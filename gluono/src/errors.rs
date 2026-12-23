@@ -225,6 +225,17 @@ refusal_codes! {
     PassphraseUppercaseMissing => "passphrase_uppercase_missing",
     /// A passphrase of an export has no digit.
     PassphraseDigitMissing => "passphrase_digit_missing",
+    /// This machine has no site and no storage to export.
+    ExportEmpty => "export_empty",
+    /// The passphrase does not open the export.
+    ExportPassphraseWrong => "export_passphrase_wrong",
+    /// The export's text or its encrypted data is damaged.
+    ExportDamaged => "export_damaged",
+    /// The text is no export of Gluono's: no age armor, no passphrase
+    /// encryption, or a payload of another shape.
+    ExportInvalid => "export_invalid",
+    /// A newer Gluono wrote the export. Parameter `version`.
+    ExportNewer => "export_newer",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -849,6 +860,38 @@ impl Refusal {
     /// Refuses a passphrase without a digit.
     pub fn passphrase_digit_missing() -> Self {
         Self::with_parameters(RefusalCode::PassphraseDigitMissing, &[])
+    }
+
+    /// Refuses an export of a machine with no site and no storage.
+    pub fn export_empty() -> Self {
+        Self::with_parameters(RefusalCode::ExportEmpty, &[])
+    }
+
+    /// Refuses a passphrase that does not open the export.
+    pub fn export_passphrase_wrong() -> Self {
+        Self::with_parameters(RefusalCode::ExportPassphraseWrong, &[])
+    }
+
+    /// Refuses an export whose text or encrypted data is damaged.
+    pub fn export_damaged() -> Self {
+        Self::with_parameters(RefusalCode::ExportDamaged, &[])
+    }
+
+    /// Refuses a text that is no export of Gluono's.
+    pub fn export_invalid() -> Self {
+        Self::with_parameters(RefusalCode::ExportInvalid, &[])
+    }
+
+    /// Refuses an export a newer Gluono wrote.
+    ///
+    /// # Arguments
+    ///
+    /// * `version` - The export's format version.
+    pub fn export_newer(version: u64) -> Self {
+        Self::with_parameters(
+            RefusalCode::ExportNewer,
+            &[("version", &version.to_string())],
+        )
     }
 }
 

@@ -1,6 +1,8 @@
 //! The configuration document `config.json` and the secrets file
-//! `secrets.json`: their types, the reader, the writer and their lock.
+//! `secrets.json`: their types, the reader, the writer and their lock, and
+//! the export and import of their sites and storages.
 
+mod config_export;
 mod config_lock;
 mod document;
 mod export_passphrase;
@@ -9,6 +11,7 @@ mod reader;
 mod secrets;
 mod writer;
 
+pub use config_export::ConfigExport;
 pub use config_lock::ConfigLock;
 pub use document::{
     Appearance, ConfigDocument, DirectoryAddress, LanguageSetting, Repository, S3Address, Site,

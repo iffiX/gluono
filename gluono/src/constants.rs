@@ -284,6 +284,19 @@ pub const CONFIG_LOCK_FILE_NAME: &str = "config.lock";
 
 // --- export ---
 
+/// The format name of an export's payload, under the encryption.
+pub const EXPORT_FORMAT_NAME: &str = "gluono-export";
+
+/// The shape of an export's payload this Gluono writes. A payload with a
+/// greater number is refused.
+pub const EXPORT_FORMAT_VERSION: u32 = 1;
+
+/// The first line of age's armor, the first line of every export.
+pub const EXPORT_ARMOR_BEGIN: &str = "-----BEGIN AGE ENCRYPTED FILE-----";
+
+/// The last line of age's armor.
+pub const EXPORT_ARMOR_END: &str = "-----END AGE ENCRYPTED FILE-----";
+
 /// The fewest characters of an export's passphrase.
 pub const EXPORT_PASSPHRASE_LENGTH_MIN: usize = 8;
 

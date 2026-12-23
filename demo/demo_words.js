@@ -241,7 +241,12 @@ document.getElementById("words").textContent = JSON.stringify({
   "code.passphrase_too_short": "At least {count} characters",
   "code.passphrase_lowercase_missing": "Still needs a lowercase letter",
   "code.passphrase_uppercase_missing": "Still needs an uppercase letter",
-  "code.passphrase_digit_missing": "Still needs a digit"
+  "code.passphrase_digit_missing": "Still needs a digit",
+  "code.export_empty": "This machine has no site and no storage to export",
+  "code.export_passphrase_wrong": "The passphrase does not open this text",
+  "code.export_damaged": "The text is damaged",
+  "code.export_invalid": "The text is no export of Gluono's",
+  "code.export_newer": "A newer Gluono exported this text"
  },
  "zh-CN": {
   "add_site.kind": "类型",
@@ -482,6 +487,11 @@ document.getElementById("words").textContent = JSON.stringify({
   "code.passphrase_too_short": "至少要 {count} 个字符",
   "code.passphrase_lowercase_missing": "还缺小写字母",
   "code.passphrase_uppercase_missing": "还缺大写字母",
-  "code.passphrase_digit_missing": "还缺数字"
+  "code.passphrase_digit_missing": "还缺数字",
+  "code.export_empty": "这台机器没有可导出的托管平台和存储",
+  "code.export_passphrase_wrong": "口令打不开这段文字",
+  "code.export_damaged": "这段文字已损坏",
+  "code.export_invalid": "这段文字不是 Gluono 导出的",
+  "code.export_newer": "这段文字由更新版本的 Gluono 导出"
  }
 });

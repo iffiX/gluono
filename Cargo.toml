@@ -10,6 +10,7 @@ license = "MIT"
 
 # Each crate named here is a row of skills/core-code-author/design/min_support.md.
 [workspace.dependencies]
+age = { version = "0.13.0", default-features = false, features = ["armor"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 bytes = "1.12.2"
 clap = { version = "4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }

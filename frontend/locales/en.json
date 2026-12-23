@@ -237,5 +237,10 @@
   "code.passphrase_too_short": "At least {count} characters",
   "code.passphrase_lowercase_missing": "Still needs a lowercase letter",
   "code.passphrase_uppercase_missing": "Still needs an uppercase letter",
-  "code.passphrase_digit_missing": "Still needs a digit"
+  "code.passphrase_digit_missing": "Still needs a digit",
+  "code.export_empty": "This machine has no site and no storage to export",
+  "code.export_passphrase_wrong": "The passphrase does not open this text",
+  "code.export_damaged": "The text is damaged",
+  "code.export_invalid": "The text is no export of Gluono's",
+  "code.export_newer": "A newer Gluono exported this text"
 }
