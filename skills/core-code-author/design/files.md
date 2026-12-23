@@ -80,6 +80,10 @@ The configuration root also holds `gluono.gitconfig`, Gluono's own git
 configuration file ([git_setup.md](git_setup.md)). It holds no key and no
 token.
 
+The cache root holds `webview/`, the data the window's web view keeps
+([window_program.md](window_program.md)). On macOS the system's WebKit
+places that data itself.
+
 The service's registration is outside the roots, where each system's service
 manager reads it ([window_program.md](window_program.md)). `--dev` writes none.
 

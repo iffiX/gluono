@@ -67,6 +67,7 @@ pub fn run(options: WindowOptions) -> Result<i32, WindowStartError> {
     );
     let state = Arc::new(WindowState {
         origin,
+        webview_root: options.webview_root,
         client,
         starter,
         screens,
@@ -138,6 +139,8 @@ pub struct WindowOptions {
     pub port: u16,
     /// The configuration root, whose `secrets.json` holds the machine key.
     pub config_root: PathBuf,
+    /// The folder of the web view's data, in the cache root.
+    pub webview_root: PathBuf,
     /// The program `gluono` beside the window program.
     pub program: PathBuf,
     /// The values the platform places the roots with.
@@ -154,6 +157,8 @@ pub struct WindowOptions {
 /// share.
 struct WindowState {
     origin: Url,
+    /// The folder of the web view's data.
+    webview_root: PathBuf,
     client: Arc<ServiceClient>,
     starter: Arc<ServiceStarter>,
     screens: ScreenRenderer,
@@ -216,6 +221,7 @@ fn setup(app: &AppHandle, state: &Arc<WindowState>) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::CustomProtocol(waiting))
         .title(WINDOW_TITLE)
         .inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
+        .data_directory(state.webview_root.clone())
         .initialization_script(script)
         .on_navigation(move |url| on_navigation(&navigation_app, &navigation_state, url))
         .on_new_window(|_url, _features| NewWindowResponse::Deny)

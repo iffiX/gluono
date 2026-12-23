@@ -20,6 +20,9 @@ pub const WINDOW_HEIGHT: f64 = 760.0;
 /// window then runs beside an installed one.
 pub const WINDOW_DEV_IDENTIFIER_SUFFIX: &str = ".dev";
 
+/// The folder of the web view's data in the cache root.
+pub const WINDOW_WEBVIEW_DIR_NAME: &str = "webview";
+
 /// The argument that runs the window program against the `--dev` root.
 pub const WINDOW_DEV_ARGUMENT: &str = "--dev";
 

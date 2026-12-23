@@ -9,7 +9,7 @@ use gluono::config::{Appearance, ConfigReader, LanguageSetting, Theme};
 use gluono::constants::GLUONO_COMMAND;
 use gluono::words::Words;
 
-use crate::constants::WINDOW_DEV_ARGUMENT;
+use crate::constants::{WINDOW_DEV_ARGUMENT, WINDOW_WEBVIEW_DIR_NAME};
 use crate::errors::WindowStartError;
 use crate::window::{WindowOptions, run};
 use crate::window_words::WindowLanguage;
@@ -44,6 +44,7 @@ pub fn entry() -> ExitCode {
 fn start(is_dev: bool) -> Result<i32, WindowStartError> {
     let invocation = read_window_invocation(is_dev)?;
     let config_root = invocation.roots.config_root;
+    let webview_root = invocation.roots.cache_root.join(WINDOW_WEBVIEW_DIR_NAME);
     let appearance = match ConfigReader::new(&config_root).read_document() {
         Ok(Some(document)) => document.appearance,
         _ => Appearance {
@@ -57,6 +58,7 @@ fn start(is_dev: bool) -> Result<i32, WindowStartError> {
     run(WindowOptions {
         port: invocation.service_port,
         config_root,
+        webview_root,
         program,
         platform_environment: invocation.platform_environment,
         dev_root: invocation.dev_root,
