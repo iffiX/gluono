@@ -1,5 +1,7 @@
 //! Drives `gluono install` and `gluono uninstall` through the built
-//! program, then asks git what it reads.
+//! program, then asks git what it reads: the question, the dry runs, a
+//! missing git-lfs with no package manager or with one that installs
+//! nothing, and a program path that git's configuration cannot name.
 
 // A test fails by panicking.
 #![allow(
@@ -480,4 +482,139 @@ fn a_dev_install_registers_no_service() {
     );
     assert!(!scratch.path().join("fake").join("calls").exists());
     assert!(!scratch.path().join("home").exists());
+}
+
+/// Returns a `PATH` of one scratch directory: a link to git, no git-lfs, no
+/// package manager, and the fake programs given.
+#[cfg(unix)]
+fn path_with_git_alone(scratch: &Path, programs: &[(&str, &str)]) -> std::ffi::OsString {
+    let bin = scratch.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|directory| directory.join("git"))
+        .find(|program| program.is_file())
+        .unwrap();
+    std::os::unix::fs::symlink(git, bin.join("git")).unwrap();
+    for (name, text) in programs {
+        fakes::write_program(&bin.join(name), text);
+    }
+    bin.into_os_string()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_missing_git_lfs_with_no_package_manager_is_refused() {
+    let scratch = tempfile::tempdir().unwrap();
+    if !has_git() {
+        return;
+    }
+    let path = path_with_git_alone(scratch.path(), &[]);
+    let output = gluono(scratch.path())
+        .env("PATH", &path)
+        .args(["install", "--yes"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "git-lfs missing, and no package manager Gluono uses is installed. Install git-lfs, \
+         then run gluono install again.\n"
+    );
+    assert!(!scratch.path().join("gitconfig").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_package_manager_that_installs_nothing_leaves_git_lfs_missing() {
+    let scratch = tempfile::tempdir().unwrap();
+    if !has_git() {
+        return;
+    }
+    let shell: std::path::PathBuf = ["/bin/sh", "/usr/bin/sh"]
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .find(|program| program.is_file())
+        .unwrap();
+    let path = path_with_git_alone(
+        scratch.path(),
+        &[
+            ("apt-get", "#!/bin/sh\nexit 0\n"),
+            ("brew", "#!/bin/sh\nexit 0\n"),
+            ("sudo", "#!/bin/sh\nexec \"$@\"\n"),
+        ],
+    );
+    std::os::unix::fs::symlink(shell, Path::new(&path).join("sh")).unwrap();
+    let declined = run_with_input(
+        gluono(scratch.path()).env("PATH", &path).arg("install"),
+        "n\n",
+    );
+    assert_eq!(declined.status.code(), Some(1), "{declined:?}");
+    let lines = stdout_lines(&declined);
+    assert_eq!(lines[0], "Missing: git-lfs", "{lines:?}");
+    assert!(lines[1].starts_with("Install command: "), "{lines:?}");
+    assert!(
+        lines
+            .last()
+            .unwrap()
+            .ends_with("[y/N] Nothing was changed."),
+        "{lines:?}"
+    );
+    let output = gluono(scratch.path())
+        .env("PATH", &path)
+        .args(["install", "--yes"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "git-lfs is not installed or does not run. Install it, then run gluono install again.\n"
+    );
+    assert!(!scratch.path().join("gitconfig").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_path_that_is_no_unicode_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let scratch = tempfile::tempdir().unwrap();
+    // macOS keeps no file name that is no UTF-8.
+    if !has_git() || std::env::consts::OS != "linux" {
+        return;
+    }
+    let directory = scratch
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"tools-\xff"));
+    fs::create_dir_all(&directory).unwrap();
+    let program = directory.join("gluono");
+    fs::copy(env!("CARGO_BIN_EXE_gluono"), &program).unwrap();
+    let output = output_of_copied_program(
+        scratch_command(&program, scratch.path()).args(["--dev", "install", "--yes"]),
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.starts_with("git's configuration cannot name ")
+            && stderr.ends_with(". Move Gluono to a path of Unicode characters.\n"),
+        "{stderr}"
+    );
+    assert!(!scratch.path().join("dev").join("gitconfig").exists());
+}
+
+#[test]
+fn an_install_on_windows_without_the_account_s_name_is_refused() {
+    let scratch = tempfile::tempdir().unwrap();
+    if !has_git() || std::env::consts::OS != "windows" {
+        return;
+    }
+    let output = gluono(scratch.path())
+        .env_remove("USERNAME")
+        .args(["install", "--dry-run"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "USERNAME is not set. Set it to this account's name.\n"
+    );
 }

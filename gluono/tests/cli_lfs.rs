@@ -750,6 +750,48 @@ fn a_folder_that_is_not_the_top_or_no_choice_is_refused() {
 }
 
 #[test]
+fn set_refuses_site_lfs_to_a_storage_a_bad_pattern_and_another_lfs_server() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let site = lab.repository("site");
+    let set = lab.gluono(
+        &site,
+        &["lfs", "set", "--site-lfs", "--track", "*.bin", "--yes"],
+    );
+    assert!(set.status.success(), "{set:?}");
+    let output = lab.gluono(&site, &["lfs", "set", "--storage", "lab-nas", "--yes"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr_of(&output),
+        "The repository keeps its large files in its site's LFS. Its storage cannot change.\n"
+    );
+    let output = lab.gluono(&site, &["lfs", "set", "--track", "#notes", "--yes"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr_of(&output),
+        "#notes cannot be a tracked pattern. Name files, as *.psd or assets/**.\n"
+    );
+    let other = lab.repository("other");
+    fs::write(
+        other.join(".lfsconfig"),
+        "[lfs]\n\turl = https://lfs.example.com/other\n",
+    )
+    .unwrap();
+    lab.git(&other, &["add", ".lfsconfig"]);
+    lab.git(&other, &["commit", "-q", "-m", "Other LFS."]);
+    let head = lab.head(&other);
+    let output = lab.gluono(&other, SET_ON_NAS);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr_of(&output),
+        ".lfsconfig names the LFS server https://lfs.example.com/other. Remove that address to \
+         use a storage.\n"
+    );
+    assert_eq!(lab.head(&other), head);
+}
+
+#[test]
 fn set_answered_no_commits_nothing() {
     let Some(lab) = Lab::new() else {
         return;
@@ -965,6 +1007,81 @@ fn a_failed_fetch_or_a_shallow_clone_cleans_nothing() {
 }
 
 #[test]
+fn a_clone_whose_history_other_clones_do_not_share_cleans_nothing() {
+    let Some(mut scratch) = LfsScratch::with_storage() else {
+        return;
+    };
+    let history = build_e8(&mut scratch);
+    let before = scratch.listing();
+    let work = history.work.as_path();
+    // git names the top folder through its links. The test compares the
+    // text around it.
+    let cases: [(&[&str], &[&str], [&str; 2]); 4] = [
+        (
+            &["config", "extensions.partialClone", "origin"],
+            &["config", "--unset", "extensions.partialClone"],
+            ["", " is a partial clone. Clean from a full clone."],
+        ),
+        (
+            &["update-ref", "refs/replace/sample", "HEAD"],
+            &["update-ref", "-d", "refs/replace/sample"],
+            [
+                "Grafts or replace refs change the history of ",
+                ". Clean from a clone without them.",
+            ],
+        ),
+        (
+            &[
+                "config",
+                "remote.origin.fetch",
+                "+refs/heads/main:refs/remotes/origin/main",
+            ],
+            &[
+                "config",
+                "remote.origin.fetch",
+                "+refs/heads/*:refs/remotes/origin/*",
+            ],
+            [
+                "git fetch --all leaves branches of remote origin out of ",
+                ". Fetch every branch with +refs/heads/*:refs/remotes/origin/*.",
+            ],
+        ),
+        (
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://github.com/acme/other.git",
+            ],
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://github.com/acme/atlas.git",
+            ],
+            [
+                "No remote of ",
+                " is acme/atlas, the repository its .lfsconfig names. Clean from a clone of \
+                 acme/atlas.",
+            ],
+        ),
+    ];
+    for (change, undo, [before_folder, after_folder]) in cases {
+        scratch.git(work, change);
+        let output = scratch.gluono(work, &["lfs", "clean", "--yes"], "");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stderr = stderr_of(&output);
+        assert!(
+            stderr.starts_with(before_folder) && stderr.ends_with(&format!("{after_folder}\n")),
+            "{stderr}"
+        );
+        assert_eq!(stderr.lines().count(), 1, "{stderr}");
+        scratch.git(work, undo);
+    }
+    assert_eq!(scratch.listing(), before);
+}
+
+#[test]
 fn a_folder_with_no_storage_of_gluono_s_is_refused() {
     let Some(scratch) = LfsScratch::with_storage() else {
         return;
@@ -977,4 +1094,35 @@ fn a_folder_with_no_storage_of_gluono_s_is_refused() {
         stderr_of(&output).contains("keeps its large files in no storage of Gluono's"),
         "{output:?}"
     );
+}
+
+#[test]
+fn restore_and_versions_refuse_what_names_no_object() {
+    let Some(mut scratch) = LfsScratch::with_storage() else {
+        return;
+    };
+    let history = build_e8(&mut scratch);
+    let output = scratch.gluono(&history.work, &["lfs", "restore", "--yes", "ABC"], "");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr_of(&output),
+        "ABC is no LFS object id. An id is 64 lowercase hex digits.\n"
+    );
+    let outside = scratch.gluono(&history.work, &["lfs", "versions", "../elsewhere.bin"], "");
+    assert_eq!(outside.status.code(), Some(1), "{outside:?}");
+    assert_eq!(
+        stderr_of(&outside),
+        "../elsewhere.bin is outside the working tree of this clone.\n"
+    );
+    let before = scratch.listing();
+    let oid = scratch.oid("A1");
+    let cleaned = scratch.gluono(&history.work, &["lfs", "clean", "--yes"], "");
+    assert!(cleaned.status.success(), "{cleaned:?}");
+    let declined = scratch.gluono(&history.work, &["lfs", "restore", &oid], "n\n");
+    assert_eq!(declined.status.code(), Some(1), "{declined:?}");
+    assert_eq!(
+        stdout_of(&declined),
+        format!("Restore {oid} to storage lab-nas? [y/N] Nothing was changed.\n")
+    );
+    assert_ne!(scratch.listing(), before);
 }

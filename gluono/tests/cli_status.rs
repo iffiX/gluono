@@ -198,6 +198,47 @@ fn a_configuration_of_a_newer_shape_is_refused_and_left_as_it_is() {
 }
 
 #[test]
+fn a_configuration_that_does_not_parse_is_refused_with_its_line() {
+    let scratch = tempfile::tempdir().unwrap();
+    let dev_root = scratch.path().join("dev");
+    fs::create_dir_all(&dev_root).unwrap();
+    let config = dev_root.join("config.json");
+    fs::write(&config, "{\n  \"version\": 1,\n  oops\n}\n").unwrap();
+    let output = gluono(scratch.path())
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!(
+            "{} is not valid at line 3. Correct it, or move it away to set this machine up \
+             again.\n",
+            config.display()
+        )
+    );
+}
+
+#[test]
+fn without_a_home_directory_the_roots_are_refused() {
+    let scratch = tempfile::tempdir().unwrap();
+    let output = gluono(scratch.path())
+        .env_remove("HOME")
+        .env_remove("USERPROFILE")
+        .env_remove("APPDATA")
+        .env_remove("LOCALAPPDATA")
+        .arg("status")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.ends_with(" is not set. Set it to your home directory.\n"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn dev_without_a_root_is_refused() {
     let scratch = tempfile::tempdir().unwrap();
     let output = gluono(scratch.path())

@@ -1,5 +1,5 @@
-//! Drives `gluono storage add`, `list` and `forget` through the built
-//! program, against a scratch root and a scratch directory storage.
+//! Drives `gluono storage add`, `list`, `forget` and `clean` through the
+//! built program, against a scratch root and a scratch directory storage.
 
 // A test fails by panicking.
 #![allow(
@@ -105,6 +105,39 @@ fn add_answered_no_adds_nothing() {
     );
     let listed = run(scratch.path(), &["storage", "list"], "");
     assert_eq!(stdout_of(&listed), "No storage on this machine.\n");
+}
+
+#[test]
+fn a_storage_without_its_key_is_listed_with_the_refusal() {
+    let scratch = tempfile::tempdir().unwrap();
+    assert!(
+        run(scratch.path(), &["storage", "list"], "")
+            .status
+            .success()
+    );
+    let config = scratch.path().join("dev").join("config.json");
+    let mut document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
+    document["storages"] = serde_json::json!([{
+        "name": "r2-main",
+        "address": {
+            "kind": "s3",
+            "provider": "r2",
+            "endpoint": "https://4f2a.r2.cloudflarestorage.com",
+            "bucket": "gluono-main",
+            "region": "auto",
+            "is_path_style": true
+        }
+    }]);
+    fs::write(&config, document.to_string()).unwrap();
+    let listed = run(scratch.path(), &["storage", "list"], "");
+    assert!(listed.status.success(), "{listed:?}");
+    assert_eq!(
+        stdout_of(&listed),
+        "r2-main · s3 Cloudflare R2 · https://4f2a.r2.cloudflarestorage.com/gluono-main · \
+         unreachable: The secrets file has no key for storage r2-main. Forget the storage and add \
+         it again.\n"
+    );
 }
 
 #[test]
@@ -433,4 +466,8 @@ fn a_storage_clean_moves_every_local_repository_s_objects_after_one_question() {
     assert_eq!(scratch.names_under("acme/tide/"), ["W2"]);
     let unknown = scratch.gluono(scratch.path(), &["storage", "clean", "r2-main"], "");
     assert_eq!(unknown.status.code(), Some(1), "{unknown:?}");
+    assert_eq!(
+        String::from_utf8(unknown.stderr.clone()).unwrap(),
+        "This machine has no storage named r2-main. gluono storage list shows the storages.\n"
+    );
 }
