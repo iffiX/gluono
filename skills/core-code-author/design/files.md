@@ -1,0 +1,88 @@
+# Files
+
+Gluono's files are what it writes about itself on a machine. They sit
+under three roots, and each root answers one question. Two of the files
+make a machine a Gluono machine: the configuration document `config.json`
+and the secrets file `secrets.json`. What they hold follows from
+[architecture.md](architecture.md), "The configuration document is the one
+source of truth".
+
+## The roots
+
+Each root is one directory, placed on each system as follows:
+
+| Root | Question | Linux | macOS | Windows |
+| --- | --- | --- | --- | --- |
+| configuration | What has the person set up on this machine? | `$XDG_CONFIG_HOME/gluono`, else `~/.config/gluono` | `~/Library/Application Support/Gluono` | `%APPDATA%\Gluono` |
+| state | What happened? The logs. | `$XDG_STATE_HOME/gluono`, else `~/.local/state/gluono` | `~/Library/Logs/Gluono` | `%LOCALAPPDATA%\Gluono\state` |
+| cache | What can be fetched again? | `$XDG_CACHE_HOME/gluono`, else `~/.cache/gluono` | `~/Library/Caches/Gluono` | `%LOCALAPPDATA%\Gluono\cache` |
+
+| Rule | Reason |
+| --- | --- |
+| `platforms/` places the roots, in one file per system that compiles on that system alone. `cli/` reads the environment variables and passes them in as one `PlatformEnvironment`. | Only `platforms/` asks which system this is, and only `cli/` reads the environment ([../coding_style/rust.md](../coding_style/rust.md), "Where each effect happens"). |
+| An XDG variable that holds a relative path is ignored, and the default under `HOME` is used. | The XDG base directory specification says so. |
+| A system with no home directory set (`HOME`, or `USERPROFILE` on Windows) is refused with the code `home_unknown`. | A root made up from a guess is a root nobody finds again. |
+| Each root is created when Gluono first writes a file into it. | An empty directory tells nobody anything. |
+
+## The two files
+
+`config.json` and `secrets.json` both lie in the configuration root.
+`config.json` holds the sites, the storages with the address of each one's
+kind, the local folder of each repository, the appearance and start at login:
+
+```json
+{
+  "version": 1,
+  "sites": [{ "kind": "github", "host": "github.com", "account": "sample-account" }],
+  "storages": [
+    { "name": "r2-main",
+      "address": { "kind": "s3", "endpoint": "https://4f2a.r2.cloudflarestorage.com",
+                   "bucket": "gluono-main", "region": "auto", "is_path_style": false } },
+    { "name": "lab-nas", "address": { "kind": "directory", "path": "/mnt/nas/gluono" } }
+  ],
+  "repositories": [
+    { "host": "github.com", "name": "sample-account/atlas-assets", "folder": "/home/sample/atlas-assets" }
+  ],
+  "appearance": { "language": "system", "theme": "system" },
+  "is_start_at_login": true
+}
+```
+
+`secrets.json` holds the machine key, each site's token and each S3-kind
+storage's key, keyed as `config.json` keys the site or the storage:
+
+```json
+{
+  "version": 1,
+  "machine_key": "<64-hex-digits>",
+  "sites": [{ "host": "github.com", "account": "sample-account", "token": "<token>" }],
+  "storages": [{ "name": "r2-main", "access_key_id": "<key-id>", "secret_access_key": "<secret>" }]
+}
+```
+
+| Rule | Reason |
+| --- | --- |
+| A key or a token is in `secrets.json` alone. | The state document the window reads, a log and an issue report all draw on `config.json`. One file is then the one to protect. |
+| `secrets.json` is owner-only from its creation. On Linux and macOS it is created with mode 600. On Windows it is created empty, and `icacls` then removes its inherited access and grants the account alone, before the first byte is written. | A file restricted after its write is readable by others in between. |
+| A write replaces the whole file. The new text goes into a file beside it, is flushed to the disk and is renamed over the old file. | A crash then leaves the old file or the new one, never half of either. |
+| When a file's `version` is greater than the one this Gluono writes, Gluono stops with an error that names the file. It does the same for a file with an unknown field or invalid JSON. None of these files is rewritten. | An older Gluono that rewrites a newer file drops every field it does not know. |
+| When a file is missing, as on a new machine, Gluono writes it before going on. The new document is empty. The new secrets hold a machine key of 32 random bytes from the system, in hex. | git signs in to the service with the machine key. Another account of the machine cannot read `secrets.json`, so it cannot use the service. |
+| A key or a token is the type `Secret`. Its `Debug` prints `Secret(***)`, and it has no `Display`. | A derived `Debug` of a document prints every field into a log line, a key among them. |
+
+## The `--dev` root
+
+`--dev` places every root inside one directory, the `--dev` root. The rest
+of what `--dev` changes is in [development.md](development.md).
+
+| Inside the `--dev` root | Is |
+| --- | --- |
+| `config.json`, `secrets.json` | the configuration root itself |
+| `state/` | the state root |
+| `cache/` | the cache root |
+| `gitconfig` | the file git reads as its global configuration, through `GIT_CONFIG_GLOBAL` |
+
+| Rule | Reason |
+| --- | --- |
+| The `--dev` root is `GLUONO_DEV_ROOT` when it is set. | A test of the built program then runs it against a scratch directory. |
+| Without it, the `--dev` root is `gluono_dev_root/` at the top of the checkout. `cargo run` sets `CARGO_MANIFEST_DIR` to `gluono/` of the checkout, and the checkout is its parent. A test of the built program removes that variable. | A path compiled into the program puts the build machine's folders into every released program. |
+| With neither, `--dev` is refused with the code `dev_root_unknown`. | A `--dev` root guessed from the current directory scatters `gluono_dev_root/` over the working copy. |

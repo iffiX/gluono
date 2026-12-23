@@ -43,6 +43,7 @@ change it in `skills/` and leave this file pointing at it.**
 | [design/type_design.md](skills/core-code-author/design/type_design.md) | Adding or naming a type: one concept per type, explicit construction, each module's family. |
 | [design/tests.md](skills/core-code-author/design/tests.md) | Writing or moving a test: the four blocks, parallel runs, the mirror rule, what a change owes. |
 | [design/min_support.md](skills/core-code-author/design/min_support.md) | Adding a crate or moving the toolchain: the dependency rule and its table. |
+| [design/files.md](skills/core-code-author/design/files.md) | Touching a path Gluono writes, `config/` or `platforms/`: the roots on each system, `config.json` and `secrets.json`, the `--dev` root. |
 | [coding_style/javascript.md](skills/core-code-author/coding_style/javascript.md) | Touching `frontend/`, `demo/` or `worker/`: the page's code and its tests. |
 | [design/window.md](skills/core-code-author/design/window.md) | Touching the window or the page: the one state document, the frame, the row, the buttons, the dialogs, each page as approved. |
 | [design/visual.md](skills/core-code-author/design/visual.md) | Touching `frontend/style.css`: the accent, the button tiers, frames, the colour variables. |
