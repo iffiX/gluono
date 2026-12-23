@@ -20,6 +20,9 @@
 #                git's helper line and token for github.com
 #   import age   on m2, under another home: `gluono import` of the file age
 #                wrote, and the same sites and storages as the first import
+#   site remove  on m2: `gluono site remove`, then git reads no helper for
+#                github.com, the service's helper stays, and the person's
+#                file is unchanged
 #
 # git reaches https://github.com/lab/<repo>.git at file:///srv/git/<repo>.git
 # through an `insteadOf` of the person's own, which stands in for GitHub. The
@@ -195,6 +198,24 @@ check() {
 check "same sites" "\$(HOME=/tmp/other gluono site list)" "\$(gluono site list)"
 check "same storages" "\$(HOME=/tmp/other gluono storage list)" "\$(gluono storage list)"
 exit "\$failed"
+SCRIPT
+
+step "site remove: git reads the rewritten file of Gluono's alone on m2"
+on "$m2" <<'SCRIPT'
+set -euo pipefail
+person="$(sha256sum ~/.gitconfig)"
+gluono site remove github.com --yes > /dev/null
+failed=0
+check() {
+    if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: expected [$3], got [$2]"; failed=1; fi
+}
+check "no helper for github.com" \
+    "$(git config --global --includes --get-all credential.https://github.com.helper | grep -c credential || true)" "0"
+check "service helper kept" \
+    "$(git config --global --includes --get-all credential.http://127.0.0.1:23245.helper | tail -1 | sed 's/.* //')" \
+    "credential"
+check "person's file unchanged" "$(sha256sum ~/.gitconfig)" "$person"
+exit "$failed"
 SCRIPT
 
 step "service logs: batch requests, and no token or key"
