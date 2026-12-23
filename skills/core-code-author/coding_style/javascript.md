@@ -18,7 +18,7 @@ page draws is [window.md](../design/window.md); the names follow
 | File | Holds |
 | --- | --- |
 | `frontend/index.html` | the frame: the head with `#back`, `#page_title` and `#refresh`, then `#content` and `#tabs`, and the `#words` slot the service fills with both catalogs; it loads `style.css`, `bridge.js` and `app.js` |
-| `frontend/bridge.js` | `window.gluono_bridge` over the window program's `window.gluono_host`: `state()`, `ask(action, parameters)`, `pick_folder()`, `open_url(url)` |
+| `frontend/bridge.js` | `window.gluono_bridge` over the window program's `window.gluono_host`: `state()`, `ask(action, parameters)`, `pick_folder(start)`, `open_url(url)` |
 | `frontend/style.css` | the two palettes and every rule ([visual.md](../design/visual.md)) |
 | `frontend/app.js` | the page's code |
 | `frontend/locales/en.json`, `frontend/locales/zh-CN.json` | the two catalogs, one per language, under the keys `app.js` uses; the page reads them from `#words`, else from the files beside `app.js` |

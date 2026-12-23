@@ -420,7 +420,7 @@ function repository_row(site, repository, is_busy) {
         if (folder) ask("choose_local_folder", { ...target, folder });
       }, { disabled: is_disabled }),
         job_button("", "button.clone", job && job.kind === "clone" ? job : null, async () => {
-          const parent = await window.gluono_bridge.pick_folder();
+          const parent = await window.gluono_bridge.pick_folder(state.machine.clone_parent);
           if (parent) ask("clone_repository", { ...target, parent });
         }, { disabled: is_disabled })],
   });

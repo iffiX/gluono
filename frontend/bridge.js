@@ -16,9 +16,10 @@ window.gluono_bridge = {
     return answer.body && answer.body.code ? answer.body
       : { code: "service_unreachable", parameters: {} };
   },
-  // Opens the system's folder dialog. Returns a path, or null.
-  pick_folder() {
-    return window.gluono_host.pick_folder();
+  // Opens the system's folder dialog at a start folder, or at the system's
+  // default place without one. Returns a path, or null.
+  pick_folder(start) {
+    return window.gluono_host.pick_folder(start || null);
   },
   // Opens an http or https address in the system's browser.
   open_url(url) {

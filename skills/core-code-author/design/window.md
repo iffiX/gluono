@@ -29,7 +29,9 @@ through nothing else. The page needs of it:
   `window.gluono_state(document)`;
 - `ask(action, parameters)`, which asks the service for an action and
   returns the new document or a code;
-- `pick_folder()`, which returns a folder the person picks, or `null`;
+- `pick_folder(start)`, which returns a folder the person picks, or
+  `null`, from a dialog that opens at `start` when one is given: **克隆**
+  gives the last clone's parent folder, **选择本地仓库** gives none;
 - `open_url(url)`, which opens an address in the person's browser.
 
 `frontend/bridge.js` builds the bridge over `window.gluono_host`, which the

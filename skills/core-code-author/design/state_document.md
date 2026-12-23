@@ -28,7 +28,7 @@ nothing to show is `null`.
 | Part | Fields |
 | --- | --- |
 | the document | `revision`, `machine`, `sites[]`, `storages[]`, `sign_in` |
-| `machine` | `version`, `git`, `git_lfs` (each a version, or `null` when absent), `credential_helper` (`gluono` when the one helper git runs for the service is Gluono's own, `other`, `unset`, or `null` before git was read), `port`, `config_dir`, `is_start_at_login` (what the service manager's registration reads back, `false` under `--dev`), `language` (`system`, `en`, `zh-CN`), `theme` (`system`, `light`, `dark`), `update`, `failure` |
+| `machine` | `version`, `git`, `git_lfs` (each a version, or `null` when absent), `credential_helper` (`gluono` when the one helper git runs for the service is Gluono's own, `other`, `unset`, or `null` before git was read), `port`, `config_dir`, `clone_parent` (the folder the last clone went into), `is_start_at_login` (what the service manager's registration reads back, `false` under `--dev`), `language` (`system`, `en`, `zh-CN`), `theme` (`system`, `light`, `dark`), `update`, `failure` |
 | `machine.update` | `checked_at`, `latest`, `address` (the release's page), `is_newer`, `job`, `failure` |
 | `sites[]` | `kind`, `label`, `host`, `account`, `state` (`ok`, `sign_in_expired`), `fetched_at`, `repositories[]`, `job`, `failure` |
 | `sites[].repositories[]` | `name`, `full_name` (`owner/name`), `is_public`, `lfs` (`none`, `site`, `storage`, `unknown`), `storage`, `prefix`, `folder`, `patterns`, `matches[]`, `usage`, `suggestions[]`, `is_public_download`, `job`, `failure` |

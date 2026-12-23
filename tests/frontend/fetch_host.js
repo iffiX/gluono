@@ -6,6 +6,8 @@
   const authorization = "Basic " + btoa("gluono:" + key);
   // The folders the next folder dialogs return, oldest first.
   window.gluono_test_folders = [];
+  // The start folder of each folder dialog, in order.
+  window.gluono_test_starts = [];
   // The addresses the page asked the browser to open.
   window.gluono_test_opened = [];
   window.gluono_host = {
@@ -20,7 +22,8 @@
         return { status: 0, body: { code: "service_unreachable", parameters: {} } };
       }
     },
-    async pick_folder() {
+    async pick_folder(start) {
+      window.gluono_test_starts.push(start);
       return window.gluono_test_folders.shift() || null;
     },
     open_url(url) {

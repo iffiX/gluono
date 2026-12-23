@@ -99,6 +99,11 @@ fn compose_machine(inputs: &ControlInputs<'_>) -> ControlMachine {
         port: inputs.port,
         config_dir: inputs.config_dir.display().to_string(),
         is_start_at_login: held.is_start_at_login,
+        clone_parent: inputs
+            .document
+            .clone_parent
+            .as_ref()
+            .map(|parent| parent.display().to_string()),
         language: inputs.document.appearance.language,
         theme: inputs.document.appearance.theme,
         update: ControlUpdate {
@@ -335,6 +340,9 @@ pub struct ControlMachine {
     /// Whether the service manager starts the service when the person logs
     /// in, as its registration reads back. `false` under `--dev`.
     pub is_start_at_login: bool,
+    /// The folder the last clone went into, where the clone's folder dialog
+    /// opens.
+    pub clone_parent: Option<String>,
     /// The language the person chose.
     pub language: LanguageSetting,
     /// The theme the person chose.

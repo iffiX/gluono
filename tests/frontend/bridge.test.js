@@ -23,7 +23,7 @@ function bridge_over(answer) {
         calls.push({ method, route, body });
         return answer(method, route, body);
       },
-      pick_folder: async () => { calls.push({ pick_folder: true }); return "/scratch/folder"; },
+      pick_folder: async (start) => { calls.push({ pick_folder: start }); return "/scratch/folder"; },
       open_url: (url) => { calls.push({ open_url: url }); },
     },
   };
@@ -70,9 +70,10 @@ test("an action with no parameters sends an empty object", async () => {
 test("the folder dialog and the browser go to the host", async () => {
   const { bridge, calls } = bridge_over(() => ({ status: 200, body: DOCUMENT }));
   assert.strictEqual(await bridge.pick_folder(), "/scratch/folder");
+  assert.strictEqual(await bridge.pick_folder("/scratch/clones"), "/scratch/folder");
   bridge.open_url("https://github.com/login/device");
   bridge.open_url("file:///etc/passwd");
   bridge.open_url("javascript:alert(1)");
-  assert.deepStrictEqual(calls, [{ pick_folder: true },
+  assert.deepStrictEqual(calls, [{ pick_folder: null }, { pick_folder: "/scratch/clones" },
     { open_url: "https://github.com/login/device" }]);
 });

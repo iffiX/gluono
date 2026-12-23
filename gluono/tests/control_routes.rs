@@ -891,6 +891,10 @@ async fn a_repository_is_cloned_configured_and_its_storage_cleaned() {
     assert_eq!(atlas["lfs"], "none");
     let folder = PathBuf::from(atlas["folder"].as_str().unwrap());
     assert_eq!(folder, parent.join("atlas"));
+    assert_eq!(
+        cloned["machine"]["clone_parent"],
+        parent.display().to_string()
+    );
 
     let answer = service
         .ask_ok(
