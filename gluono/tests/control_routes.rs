@@ -615,6 +615,124 @@ async fn a_refused_and_a_cancelled_sign_in_end_in_the_document() {
     service.stop().await;
 }
 
+/// Returns whether the document's one site has its five repositories and
+/// no refresh running.
+fn is_listed(document: &Value) -> bool {
+    let site = &document["sites"][0];
+    site["job"].is_null()
+        && site["repositories"]
+            .as_array()
+            .is_some_and(|repositories| repositories.len() == 5)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_site_whose_sign_in_ends_keeps_its_rows_and_gets_no_request() {
+    let fake = FakeGithub::start();
+    let token = fake.state().grant();
+    let machine = Machine {
+        token: Some(token),
+        ..Machine::default()
+    };
+    let service = Service::start(&fake, machine).await;
+    let first = service.wait_for(is_listed).await;
+    assert_eq!(first["sites"][0]["state"], "ok");
+    let fetched_at = first["sites"][0]["fetched_at"].clone();
+    assert!(fetched_at.is_u64(), "{first}");
+    {
+        let mut state = fake.state();
+        state.access_tokens.clear();
+        state.is_refresh_refused = true;
+    }
+    service.ask_ok("refresh_repositories", json!({})).await;
+    let expired = service
+        .wait_for(|document| {
+            document["sites"][0]["state"] == "sign_in_expired" && is_listed(document)
+        })
+        .await;
+    let site = &expired["sites"][0];
+    assert_eq!(site["fetched_at"], fetched_at);
+    assert_eq!(site["failure"], Value::Null);
+    assert_eq!(fake.state().refresh_count, 1);
+
+    let requests = fake.state().requests.len();
+    let answer = service.ask_ok("refresh_repositories", json!({})).await;
+    assert_eq!(answer["sites"][0]["job"], Value::Null);
+    assert_eq!(answer["sites"][0]["state"], "sign_in_expired");
+    let document = service.state().await;
+    assert!(is_listed(&document), "{document}");
+    assert_eq!(document["sites"][0]["fetched_at"], fetched_at);
+    assert_eq!(fake.state().requests.len(), requests);
+
+    let folder = service.path().join("lantern");
+    fs::create_dir_all(&folder).unwrap();
+    let config_path = service.path().join("config").join("config.json");
+    let mut config: Value =
+        serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+    config["repositories"] = json!([
+        { "host": "github.com", "name": "fake-account/lantern", "folder": folder }
+    ]);
+    fs::write(&config_path, config.to_string()).unwrap();
+    let parent = service.path().to_path_buf();
+    let code = service
+        .ask_refused(
+            "clone_repository",
+            json!({ "host": "github.com", "repository": "fake-account/atlas", "parent": parent }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    assert_eq!(code, "sign_in_expired");
+    assert!(!parent.join("atlas").exists());
+    let code = service
+        .ask_refused(
+            "configure_lfs",
+            json!({
+                "host": "github.com", "repository": "fake-account/lantern", "storage": null,
+                "is_site_lfs": true, "patterns": ["*.bin"], "is_convert": false,
+                "is_push": true, "message": null,
+            }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    assert_eq!(code, "sign_in_expired");
+    assert!(!folder.join(".gitattributes").exists());
+    assert_eq!(fake.state().requests.len(), requests);
+
+    fake.state().is_refresh_refused = false;
+    fake.state().device_answers.push_back(DeviceAnswer::Grant);
+    service.ask_ok("sign_in", json!({ "kind": "github" })).await;
+    let signed_in = service
+        .wait_for(|document| {
+            document["sites"][0]["state"] == "ok"
+                && document["sign_in"].is_null()
+                && is_listed(document)
+                && fake.state().count_of("GET /user/repos") >= 2
+        })
+        .await;
+    assert_eq!(signed_in["sites"][0]["failure"], Value::Null);
+    service.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unreachable_site_keeps_its_sign_in_and_shows_its_failure() {
+    let fake = FakeGithub::start();
+    let token = fake.state().grant();
+    let machine = Machine {
+        token: Some(token),
+        ..Machine::default()
+    };
+    let service = Service::start(&fake, machine).await;
+    service.wait_for(is_listed).await;
+    drop(fake);
+    service.ask_ok("refresh_repositories", json!({})).await;
+    let failed = service
+        .wait_for(|document| is_listed(document) && !document["sites"][0]["failure"].is_null())
+        .await;
+    let site = &failed["sites"][0];
+    assert_eq!(site["state"], "ok");
+    assert_eq!(site["failure"]["code"], "site_unreachable");
+    service.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn each_refusal_is_its_code_and_its_status() {
     let fake = FakeGithub::start();

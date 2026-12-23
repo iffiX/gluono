@@ -32,8 +32,8 @@ use crate::lfs::{
     read_storage_figures, scan_suggestions,
 };
 use crate::sites::{
-    add_site, clone_repository, fetch_site, https_clone_address, list_repositories, site_kind_host,
-    site_of,
+    SiteState, add_site, clone_repository, fetch_site, https_clone_address, list_repositories,
+    site_kind_host, site_of, site_state,
 };
 
 /// Returns the seconds since the Unix epoch.
@@ -74,7 +74,7 @@ pub(super) async fn read_machine(store: &Arc<ControlStore>) -> Result<MachineCon
 pub(super) async fn start_first_refresh(store: &Arc<ControlStore>) {
     start_machine_probe(store);
     if let Ok(machine) = read_machine(store).await {
-        start_refresh_repositories(store, &machine.document).await;
+        start_refresh_repositories(store, &machine).await;
         start_refresh_storages(store, &machine).await;
     }
 }
@@ -130,19 +130,28 @@ fn helper_owner(environment: &ControlEnvironment) -> Option<HelperOwner> {
 }
 
 /// Starts the refresh of every site: its repositories fetched again, and
-/// each local clone's files read again. It is dropped while one runs.
-pub(super) async fn start_refresh_repositories(
-    store: &Arc<ControlStore>,
-    document: &ConfigDocument,
-) {
+/// each local clone's files read again. A site whose sign-in expired is
+/// skipped: it keeps the list it last read and gets no request. It is
+/// dropped while one runs.
+pub(super) async fn start_refresh_repositories(store: &Arc<ControlStore>, machine: &MachineConfig) {
+    let document = &machine.document;
+    let signed_in: Vec<SiteEntry> = document
+        .sites
+        .iter()
+        .filter(|site| site_state(&machine.secrets, site) == SiteState::Ok)
+        .cloned()
+        .collect();
     let is_started = store.change(|model| {
         if model.sites.values().any(|site| site.job.is_some()) {
             return false;
         }
         for site in &document.sites {
             let held = model.sites.entry(site.host.clone()).or_default();
-            held.job = Some(JobKind::Refresh);
             held.failure = None;
+        }
+        for site in &signed_in {
+            let held = model.sites.entry(site.host.clone()).or_default();
+            held.job = Some(JobKind::Refresh);
         }
         for held in model.repositories.values_mut() {
             held.failure = None;
@@ -156,16 +165,17 @@ pub(super) async fn start_refresh_repositories(
     let refreshing = Arc::clone(store);
     let document = document.clone();
     store.spawn(async move {
-        refresh_sites(&refreshing, &document).await;
+        refresh_sites(&refreshing, &document, &signed_in).await;
         read_local_clones(&refreshing, &document).await;
         refreshing.publish().await;
     });
 }
 
-/// Fetches each site of the document again, one after another.
-async fn refresh_sites(store: &Arc<ControlStore>, document: &ConfigDocument) {
+/// Fetches each signed-in site again, one after another. A site whose
+/// sign-in expires in its fetch keeps the list it last read.
+async fn refresh_sites(store: &Arc<ControlStore>, document: &ConfigDocument, sites: &[SiteEntry]) {
     let environment = &store.environment;
-    for site in &document.sites {
+    for site in sites {
         let local_repositories: Vec<String> = document
             .repositories
             .iter()
@@ -200,6 +210,14 @@ async fn refresh_sites(store: &Arc<ControlStore>, document: &ConfigDocument) {
             let held = model.sites.entry(site.host.clone()).or_default();
             held.job = None;
             match listing {
+                Ok(listing) if listing.state == SiteState::SignInExpired => {
+                    if let Some(failure) = &listing.failure {
+                        logged(
+                            store,
+                            site_token_refusal(site.kind, &environment.config_root, failure),
+                        );
+                    }
+                }
                 Ok(listing) => {
                     held.failure = listing.failure.as_ref().map(|failure| {
                         logged(
@@ -422,7 +440,7 @@ pub(super) async fn start_sign_in(store: &Arc<ControlStore>, kind: SiteKind) {
                 signing.change(|model| model.sign_in = None);
                 signing.publish().await;
                 if let Ok(machine) = read_machine(&signing).await {
-                    start_refresh_repositories(&signing, &machine.document).await;
+                    start_refresh_repositories(&signing, &machine).await;
                 }
             }
             Err(refusal) => {

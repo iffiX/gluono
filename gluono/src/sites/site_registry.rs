@@ -8,12 +8,13 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::config::{
-    ConfigLock, ConfigReader, ConfigWriter, MachineConfig, SecretsDocument, Site as SiteEntry,
+    ConfigDocument, ConfigLock, ConfigReader, ConfigWriter, MachineConfig, SecretsDocument,
+    Site as SiteEntry,
 };
-use crate::errors::SiteTokenError;
+use crate::errors::{Refusal, SiteTokenError};
 use crate::platforms::Platform;
-use crate::sites::SiteTokenGrant;
 use crate::sites::site_token::{is_token_of, token_of_grant, unix_now};
+use crate::sites::{SiteTokenGrant, site_kind_name};
 
 /// Records a signed-in site and its token, and replaces a site of the same
 /// host. git's credential request names a host, and one token serves it.
@@ -108,6 +109,30 @@ pub fn site_state(secrets: &SecretsDocument, site: &SiteEntry) -> SiteState {
     }
 }
 
+/// Checks that the site of a host is signed in, before an action that needs
+/// the site: a clone, a push.
+///
+/// # Errors
+///
+/// Returns a [`Refusal`] with the code `sign_in_expired` when the site of
+/// the host has no stored token. A host of no site passes.
+pub fn check_signed_in(
+    document: &ConfigDocument,
+    secrets: &SecretsDocument,
+    host: &str,
+) -> Result<(), Refusal> {
+    match document
+        .sites
+        .iter()
+        .find(|site| site.host.eq_ignore_ascii_case(host))
+    {
+        Some(site) if site_state(secrets, site) == SiteState::SignInExpired => Err(
+            Refusal::sign_in_expired(&site.host, site_kind_name(site.kind)),
+        ),
+        _ => Ok(()),
+    }
+}
+
 /// Returns the site a repository named as `owner/name` is on: the site
 /// whose account is the owner, else the first site. It returns `None` for a
 /// machine with no site.
@@ -127,8 +152,9 @@ pub fn site_of_repository<'a>(sites: &'a [SiteEntry], repository: &str) -> Optio
 pub enum SiteState {
     /// The site's token is stored.
     Ok,
-    /// The site refused the token and its refresh, and the token was
-    /// dropped. Nothing retries until the person signs in again.
+    /// The site has no stored token: the site refused it and its refresh,
+    /// or `secrets.json` lacks it. Nothing sends a request to the site
+    /// until the person signs in again.
     SignInExpired,
 }
 
@@ -221,5 +247,29 @@ mod tests {
         assert_eq!(site_of_repository(&sites, "Acme/atlas"), Some(&sites[1]));
         assert_eq!(site_of_repository(&sites, "other/atlas"), Some(&sites[0]));
         assert_eq!(site_of_repository(&[], "acme/atlas"), None);
+    }
+
+    #[test]
+    fn an_action_on_a_site_without_its_token_is_refused() {
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path();
+        let platform = platform();
+        add_site(root, platform.as_ref(), site("first"), grant("token-one")).unwrap();
+        let reader = ConfigReader::new(root);
+        let document = reader.read_document().unwrap().unwrap();
+        let mut secrets = reader.read_secrets().unwrap().unwrap();
+        assert_eq!(check_signed_in(&document, &secrets, "GitHub.com"), Ok(()));
+        assert_eq!(check_signed_in(&document, &secrets, "gitlab.com"), Ok(()));
+        secrets.sites.clear();
+        let refusal = check_signed_in(&document, &secrets, "github.com").unwrap_err();
+        assert_eq!(refusal.code(), crate::errors::RefusalCode::SignInExpired);
+        assert_eq!(
+            refusal.parameters(),
+            [
+                ("host", "github.com".to_owned()),
+                ("kind", "github".to_owned())
+            ]
+        );
+        assert_eq!(check_signed_in(&document, &secrets, "gitlab.com"), Ok(()));
     }
 }

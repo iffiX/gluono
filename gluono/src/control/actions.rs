@@ -31,7 +31,7 @@ use crate::control::state_model::repository_key;
 use crate::control::state_store::ControlStore;
 use crate::errors::Refusal;
 use crate::lfs::{LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice};
-use crate::sites::{choose_local_folder, local_folder_of, site_kind_of};
+use crate::sites::{check_signed_in, choose_local_folder, local_folder_of, site_kind_of};
 
 /// Runs an action of the page with its parameters.
 ///
@@ -48,7 +48,7 @@ pub(super) async fn run_action(
     match action {
         "refresh_repositories" => {
             let machine = read_machine(store).await?;
-            start_refresh_repositories(store, &machine.document).await;
+            start_refresh_repositories(store, &machine).await;
             Ok(())
         }
         "refresh_storages" => {
@@ -183,7 +183,8 @@ async fn choose_folder(
     Ok(())
 }
 
-/// Starts a clone of a repository of a site of this machine.
+/// Starts a clone of a repository of a site of this machine that is
+/// signed in.
 async fn clone(store: &Arc<ControlStore>, parameters: CloneParameters) -> Result<(), Refusal> {
     let machine = read_machine(store).await?;
     if !machine
@@ -194,6 +195,7 @@ async fn clone(store: &Arc<ControlStore>, parameters: CloneParameters) -> Result
     {
         return Err(Refusal::site_unknown(&parameters.host));
     }
+    check_signed_in(&machine.document, &machine.secrets, &parameters.host)?;
     start_clone(
         store,
         &parameters.host,
@@ -205,7 +207,8 @@ async fn clone(store: &Arc<ControlStore>, parameters: CloneParameters) -> Result
 }
 
 /// Plans a repository's LFS from the person's choice, and starts its
-/// commits, conversion and push. A plan that is refused starts nothing.
+/// commits, conversion and push. A plan that is refused starts nothing, and
+/// so does a push to a site whose sign-in expired.
 async fn configure(
     store: &Arc<ControlStore>,
     parameters: ConfigureParameters,
@@ -218,6 +221,9 @@ async fn configure(
     )
     .map(Path::to_path_buf)
     .ok_or_else(Refusal::repository_unknown)?;
+    if parameters.is_push {
+        check_signed_in(&machine.document, &machine.secrets, &parameters.host)?;
+    }
     let choice = LfsConfigureChoice {
         storage: match (&parameters.storage, parameters.is_site_lfs) {
             (Some(name), _) => Some(LfsStorageChoice::Storage(name.clone())),
