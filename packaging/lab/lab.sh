@@ -15,7 +15,8 @@
 #   P-net    a bridge network of the lab's own. Containers reach each other
 #            by alias and reach the internet; nothing is published on the host.
 #   P-minio  MinIO (alias `minio`, port 9000), root key gluono / 12345678,
-#            one bucket `gluono`.
+#            one bucket `gluono`, reached path-style at minio:9000/gluono and
+#            virtual-hosted at gluono.minio:9000.
 #   P-m1     a machine (alias `m1`): machine.Dockerfile, user `user`, the
 #   P-m2     client scripts read-only at /lab, and the volume P-repos at
 #            /srv/git, which both machines share as the git remote
@@ -90,7 +91,7 @@ up() {
     docker network create --label "$label" "$p-net" >/dev/null
     docker volume create --label "$label" "$p-repos" >/dev/null
     docker run -d --name "$p-minio" --label "$label" --network "$p-net" \
-        --network-alias minio \
+        --network-alias minio --network-alias "$BUCKET.minio" -e MINIO_DOMAIN=minio \
         -e "MINIO_ROOT_USER=$LAB_KEY_ID" -e "MINIO_ROOT_PASSWORD=$LAB_KEY_SECRET" \
         "glu${round}-minio:lab" >/dev/null
     local m
