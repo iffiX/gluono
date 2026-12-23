@@ -11,6 +11,7 @@ const ENGLISH = JSON.parse(fs.readFileSync(path.join(ROOT, "frontend", "locales"
 const ERRORS = fs.readFileSync(path.join(ROOT, "gluono", "src", "errors.rs"), "utf8");
 const HOST_ERRORS = fs.readFileSync(path.join(ROOT, "gui", "src", "errors.rs"), "utf8");
 const STATE_MODEL = fs.readFileSync(path.join(ROOT, "gluono", "src", "control", "state_model.rs"), "utf8");
+const WORDS = fs.readFileSync(path.join(ROOT, "gluono", "src", "words.rs"), "utf8");
 
 // Every match of a pattern's first group in a text.
 function matches(text, pattern) {
@@ -77,4 +78,13 @@ test("no word is a literal of the code", () => {
   const chinese = APP.split("\n").filter((line) => /[\u4e00-\u9fff]/.test(line)
     && !line.includes("简体中文"));
   assert.deepStrictEqual(chinese, []);
+});
+
+test("a size is written as the command line writes it", () => {
+  const start = APP.indexOf("function size(bytes) {");
+  const size = new Function(APP.slice(start, APP.indexOf("\n}\n", start) + 2) + "return size;")();
+  const table = WORDS.slice(WORDS.indexOf("const SIZE_TEXTS"), WORDS.indexOf("];", WORDS.indexOf("const SIZE_TEXTS")));
+  const rows = [...table.matchAll(/\((\d+), "([^"]*)"\)/g)];
+  assert.ok(rows.length > 20, "found " + rows.length);
+  for (const [, bytes, text] of rows) assert.strictEqual(size(Number(bytes)), text, bytes);
 });
