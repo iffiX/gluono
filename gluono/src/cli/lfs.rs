@@ -98,10 +98,10 @@ pub(super) fn current_folder(words: &Words) -> Result<PathBuf, ExitCode> {
 ///
 /// # Errors
 ///
-/// Returns a [`Refusal`] with the code `lfs_prefix_invalid` for a text that
-/// is no `<account>/<repository>`.
+/// Returns a [`Refusal`] with the code `prefix_invalid` for a text that is
+/// no `<account>/<repository>`.
 pub(super) fn parse_prefix(text: &str) -> Result<RepositoryPrefix, Refusal> {
-    RepositoryPrefix::parse(text).ok_or_else(|| Refusal::lfs_prefix_invalid(text))
+    RepositoryPrefix::parse(text).ok_or_else(|| Refusal::prefix_invalid(text))
 }
 
 /// Returns a path the person named as a path from the clone's top folder,
@@ -291,7 +291,7 @@ mod tests {
         for text in ["acme", "acme/atlas/x", "_trash/x", "/atlas"] {
             assert_eq!(
                 parse_prefix(text).unwrap_err().code().as_str(),
-                "lfs_prefix_invalid",
+                "prefix_invalid",
                 "{text}"
             );
         }

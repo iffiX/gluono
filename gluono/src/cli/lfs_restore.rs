@@ -35,7 +35,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &LfsRestoreArguments) -> E
     let oid = match &arguments.commit {
         None => match Oid::parse(&arguments.object) {
             Some(oid) => oid,
-            None => return refuse(Refusal::lfs_oid_invalid(&arguments.object)),
+            None => return refuse(Refusal::oid_invalid(&arguments.object)),
         },
         Some(commit) => {
             let path = match repository_path(&git, &clone, Path::new(&arguments.object)) {

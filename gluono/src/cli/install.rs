@@ -311,7 +311,7 @@ fn install_programs(
     let git = GitOperator::new(None);
     let git_lfs = GitLfsOperator::new(None);
     match missing_programs(&git, &git_lfs).first() {
-        Some(program) => Err(print_refusal(&Refusal::program_missing(program.name()))),
+        Some(program) => Err(print_refusal(&Refusal::program_unavailable(program.name()))),
         None => Ok(()),
     }
 }

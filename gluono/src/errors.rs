@@ -43,9 +43,6 @@ refusal_codes! {
     /// No package manager Gluono drives is on this system, and a program is
     /// missing. Parameter `programs`.
     PackageManagerUnknown => "package_manager_unknown",
-    /// A program is still missing after its package was installed. Parameter
-    /// `program`.
-    ProgramMissing => "program_missing",
     /// The path of the program `gluono` or of Gluono's git configuration is
     /// no Unicode text, which git's configuration cannot name. Parameter
     /// `path`.
@@ -95,17 +92,11 @@ refusal_codes! {
     /// The `.lfsconfig` of a local clone names no storage of the service.
     /// Parameter `folder`.
     LfsStorageNone => "lfs_storage_none",
-    /// The prefix of a `.lfsconfig` address is no `<account>/<repository>`.
-    /// Parameter `prefix`.
-    LfsPrefixInvalid => "lfs_prefix_invalid",
     /// A path lies outside the working tree of the local clone. Parameter
     /// `path`.
     LfsPathOutside => "lfs_path_outside",
     /// A path in a commit is no pointer file. Parameters `path` and `commit`.
     LfsVersionMissing => "lfs_version_missing",
-    /// A text named as an oid is no 64 lowercase hex digits. Parameter
-    /// `oid`.
-    LfsOidInvalid => "lfs_oid_invalid",
     /// `git fetch --all --tags` failed, and nothing is cleaned without it.
     /// Parameter `folder`.
     CleanFetchFailed => "clean_fetch_failed",
@@ -145,9 +136,12 @@ refusal_codes! {
     /// The storage answered in a shape Gluono does not read. Parameter
     /// `name`.
     StorageAnswerInvalid => "storage_answer_invalid",
-    /// A prefix that is no two plain names. Parameter `prefix`.
+    /// A prefix that is no `<account>/<repository>` of two plain names: in
+    /// a request, a `.lfsconfig` address or a repository a person named.
+    /// Parameter `prefix`.
     PrefixInvalid => "prefix_invalid",
-    /// An LFS object id that is no 64 lowercase hex digits. Parameter `oid`.
+    /// A text named as an LFS object id that is no 64 lowercase hex digits.
+    /// Parameter `oid`.
     OidInvalid => "oid_invalid",
     /// The storage has no object of the oid. Parameters `name` and `oid`.
     ObjectMissing => "object_missing",
@@ -278,14 +272,6 @@ impl Refusal {
         Self {
             code: RefusalCode::PackageManagerUnknown,
             parameters: vec![("programs", programs.to_owned())],
-        }
-    }
-
-    /// Refuses to go on with a program still missing after its install.
-    pub fn program_missing(program: &str) -> Self {
-        Self {
-            code: RefusalCode::ProgramMissing,
-            parameters: vec![("program", program.to_owned())],
         }
     }
 
@@ -460,11 +446,6 @@ impl Refusal {
         Self::with_folder(RefusalCode::LfsStorageNone, folder)
     }
 
-    /// Refuses a `.lfsconfig` prefix that is no `<account>/<repository>`.
-    pub fn lfs_prefix_invalid(prefix: &str) -> Self {
-        Self::with_parameters(RefusalCode::LfsPrefixInvalid, &[("prefix", prefix)])
-    }
-
     /// Refuses a path outside the working tree.
     pub fn lfs_path_outside(path: &Path) -> Self {
         Self::with_parameters(
@@ -484,11 +465,6 @@ impl Refusal {
             RefusalCode::LfsVersionMissing,
             &[("path", path), ("commit", commit)],
         )
-    }
-
-    /// Refuses a text named as an oid that is no oid.
-    pub fn lfs_oid_invalid(oid: &str) -> Self {
-        Self::with_parameters(RefusalCode::LfsOidInvalid, &[("oid", oid)])
     }
 
     /// Refuses a clean whose fetch failed.
@@ -674,7 +650,8 @@ impl Refusal {
     ///
     /// # Arguments
     ///
-    /// * `prefix` - The prefix as the request named it, `<account>/<repository>`.
+    /// * `prefix` - The prefix as a request, a `.lfsconfig` or the person
+    ///   named it, `<account>/<repository>`.
     pub fn prefix_invalid(prefix: &str) -> Self {
         Self::with_parameters(RefusalCode::PrefixInvalid, &[("prefix", prefix)])
     }
