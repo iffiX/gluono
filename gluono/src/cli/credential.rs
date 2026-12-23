@@ -8,7 +8,7 @@ use std::io::{self, BufRead};
 use std::process::ExitCode;
 
 use crate::cli::entry::{Invocation, print_error};
-use crate::cli::site::describe_site_error;
+use crate::cli::repo_site::describe_site_error;
 use crate::cli::status::describe_config_error;
 use crate::config::ConfigReader;
 use crate::git_setup::{GitCredentialHelper, GitCredentialRequest};

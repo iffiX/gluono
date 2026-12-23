@@ -1,4 +1,4 @@
-//! `gluono lfs set`: chooses a repository's storage and tracked patterns,
+//! `gluono repo lfs set`: chooses a repository's storage and tracked patterns,
 //! prints the plan, and after a `[y/N]` question commits `.lfsconfig` and
 //! the attributes files alone, converts the files already committed in a second
 //! commit, and pushes. Without `--track` and `--untrack`, the plan takes the
@@ -14,26 +14,26 @@ use crate::backends::RepositoryPrefix;
 use crate::cli::entry::{
     Invocation, confirm, is_progress_shown, open_machine, print_error, print_lines,
 };
-use crate::cli::lfs::{current_folder, print_lfs_error, table_lines};
 use crate::cli::repo::describe_local_folder_error;
+use crate::cli::repo_lfs::{check_folder_signed_in, command_folder, print_lfs_error, table_lines};
 use crate::constants::{LFS_ATTRIBUTES_FILE_NAME, LFS_CONFIG_FILE_NAME};
-use crate::errors::{GitCommandError, RepositoryLfsError};
+use crate::errors::RepositoryLfsError;
 use crate::lfs::{
     LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice, LfsSuggestion,
     TrackedPattern, scan_suggestions, tracking_line,
 };
-use crate::sites::{FolderRepository, check_signed_in, choose_local_folder, repository_of_folder};
+use crate::sites::{FolderRepository, choose_local_folder};
 use crate::system::GitOperator;
 use crate::words::{Words, size_text};
 
-/// Plans the change, asks, and makes the commits and the push. A push to a
-/// site whose sign-in expired is refused first.
-pub(super) fn run(invocation: &Invocation, arguments: &LfsSetArguments) -> ExitCode {
+/// Plans the change, asks, and makes the commits and the push. A
+/// repository of a site whose sign-in expired is refused first.
+pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> ExitCode {
     let (machine, _, _, words) = match open_machine(invocation) {
         Ok(opened) => opened,
         Err(code) => return code,
     };
-    let folder = match current_folder(&words) {
+    let folder = match command_folder(&machine, &words, arguments.repository.as_deref()) {
         Ok(folder) => folder,
         Err(code) => return code,
     };
@@ -43,21 +43,14 @@ pub(super) fn run(invocation: &Invocation, arguments: &LfsSetArguments) -> ExitC
         Ok(applier) => applier,
         Err(error) => return fail(&words, &error),
     };
+    let repository = match check_folder_signed_in(&machine, &git, &words, applier.folder()) {
+        Ok(repository) => repository,
+        Err(code) => return code,
+    };
     let committed = match applier.committed_files() {
         Ok(committed) => committed,
         Err(error) => return fail(&words, &error),
     };
-    let repository = match repository_of_folder(&machine.document, &git, applier.folder()) {
-        Ok(repository) => repository,
-        Err(error) => return fail(&words, &GitCommandError::from(error).into()),
-    };
-    if arguments.is_push
-        && let Some(repository) = &repository
-        && let Err(refusal) = check_signed_in(&machine.document, &machine.secrets, &repository.host)
-    {
-        print_error(&words.refusal(&refusal));
-        return ExitCode::FAILURE;
-    }
     let mut tracked_patterns = committed.tracked_labels();
     if arguments.track.is_empty() && arguments.untrack.is_empty() {
         let suggestions = match scan_suggestions(&git, applier.folder()) {
@@ -326,9 +319,11 @@ fn file_names(plan: &LfsConfigurePlan) -> String {
         .join(", ")
 }
 
-/// The command line of `gluono lfs set`.
+/// The command line of `gluono repo lfs set`.
 #[derive(Args)]
-pub(super) struct LfsSetArguments {
+pub(super) struct RepoLfsSetArguments {
+    /// The repository, as <account>/<name>, configured in its local folder. Default: the repository you are in.
+    repository: Option<String>,
     /// The storage of a repository with no LFS yet. A repository's storage cannot change.
     #[arg(long = "storage", value_name = "NAME", conflicts_with = "is_site_lfs")]
     storage: Option<String>,
@@ -338,7 +333,7 @@ pub(super) struct LfsSetArguments {
     /// A pattern to track, as '*.blend' or 'assets/**'. Repeat it for more. The plan then leaves the suggestion out.
     #[arg(long = "track", value_name = "PATTERN")]
     track: Vec<String>,
-    /// A tracked pattern to stop tracking, as gluono lfs show prints it: '*.psd' or '*.psd (design/)'. Repeat it for more. The plan then leaves the suggestion out.
+    /// A tracked pattern to stop tracking, as gluono repo lfs show prints it: '*.psd' or '*.psd (design/)'. Repeat it for more. The plan then leaves the suggestion out.
     #[arg(long = "untrack", value_name = "PATTERN")]
     untrack: Vec<String>,
     /// Leave the files already committed as they are.

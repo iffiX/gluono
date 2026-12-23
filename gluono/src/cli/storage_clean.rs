@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use clap::Args;
 
 use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
-use crate::cli::lfs_clean::clean_storage;
+use crate::cli::repo_lfs_clean::clean_storage;
 use crate::errors::Refusal;
 use crate::lfs::local_clones_of;
 use crate::system::GitOperator;

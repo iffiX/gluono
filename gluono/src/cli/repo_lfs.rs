@@ -1,6 +1,8 @@
-//! `gluono lfs`: the LFS of the repository the command runs in, and the
-//! large files of its local clone. Each subcommand is a file of its own, and
-//! this file has the parts they share.
+//! `gluono repo lfs`: the LFS of a repository, and the large files of its
+//! local clone. A command acts in the local folder recorded for the
+//! repository it names, or in the folder it runs in. A repository of a site
+//! whose sign-in expired is refused before anything is read. Each
+//! subcommand is a file of its own, and this file has the parts they share.
 
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
@@ -9,44 +11,95 @@ use clap::Subcommand;
 
 use crate::backends::RepositoryPrefix;
 use crate::cli::entry::{Invocation, print_error};
-use crate::cli::lfs_clean::{self, LfsCleanArguments};
-use crate::cli::lfs_restore::{self, LfsRestoreArguments};
-use crate::cli::lfs_set::{self, LfsSetArguments};
-use crate::cli::lfs_show;
-use crate::cli::lfs_versions::{self, LfsVersionsArguments};
+use crate::cli::repo::{check_site_signed_in, repository_site};
+use crate::cli::repo_lfs_clean::{self, RepoLfsCleanArguments};
+use crate::cli::repo_lfs_restore::{self, RepoLfsRestoreArguments};
+use crate::cli::repo_lfs_set::{self, RepoLfsSetArguments};
+use crate::cli::repo_lfs_show::{self, RepoLfsShowArguments};
+use crate::cli::repo_lfs_versions::{self, RepoLfsVersionsArguments};
 use crate::cli::storage::describe_request_error;
 use crate::config::{MachineConfig, Storage};
 use crate::errors::{
     GitCommandError, ObjectMoveError, ProgramRunError, Refusal, RepositoryLfsError,
 };
 use crate::lfs::{LfsStorageAddress, read_folder_storage};
+use crate::sites::{FolderRepository, local_folder_of, repository_of_folder};
 use crate::system::GitOperator;
 use crate::words::Words;
 
-/// Runs an `lfs` subcommand.
-pub(super) fn run(invocation: &Invocation, command: &LfsCommand) -> ExitCode {
+/// Runs a `repo lfs` subcommand.
+pub(super) fn run(invocation: &Invocation, command: &RepoLfsCommand) -> ExitCode {
     match command {
-        LfsCommand::Set(arguments) => lfs_set::run(invocation, arguments),
-        LfsCommand::Show => lfs_show::run(invocation),
-        LfsCommand::Clean(arguments) => lfs_clean::run(invocation, arguments),
-        LfsCommand::Versions(arguments) => lfs_versions::run(invocation, arguments),
-        LfsCommand::Restore(arguments) => lfs_restore::run(invocation, arguments),
+        RepoLfsCommand::Show(arguments) => repo_lfs_show::run(invocation, arguments),
+        RepoLfsCommand::Set(arguments) => repo_lfs_set::run(invocation, arguments),
+        RepoLfsCommand::Clean(arguments) => repo_lfs_clean::run(invocation, arguments),
+        RepoLfsCommand::Versions(arguments) => repo_lfs_versions::run(invocation, arguments),
+        RepoLfsCommand::Restore(arguments) => repo_lfs_restore::run(invocation, arguments),
     }
 }
 
-/// Returns the local clone the command runs in, with its storage and its
-/// prefix, or prints why there is none.
+/// Returns the folder a command acts in: the local folder recorded for a
+/// repository named as `<account>/<name>`, else the folder the command
+/// runs in. A named repository of a site whose sign-in expired is refused,
+/// and so is one with no recorded local folder.
+pub(super) fn command_folder(
+    machine: &MachineConfig,
+    words: &Words,
+    repository: Option<&str>,
+) -> Result<PathBuf, ExitCode> {
+    let Some(repository) = repository else {
+        return current_folder(words);
+    };
+    let site = repository_site(&machine.document, words, repository)?;
+    check_site_signed_in(machine, words, &site.host)?;
+    local_folder_of(&machine.document.repositories, &site.host, repository)
+        .map(Path::to_path_buf)
+        .ok_or_else(|| {
+            print_error(&words.refusal(&Refusal::repository_unknown()));
+            ExitCode::FAILURE
+        })
+}
+
+/// Returns the repository of a site a local clone is of, or `None` for a
+/// folder of no site. A repository of a site whose sign-in expired is
+/// refused, and the refusal printed.
+///
+/// # Arguments
+///
+/// * `folder` - The top folder of the clone's working tree.
+pub(super) fn check_folder_signed_in(
+    machine: &MachineConfig,
+    git: &GitOperator,
+    words: &Words,
+    folder: &Path,
+) -> Result<Option<FolderRepository>, ExitCode> {
+    let repository = repository_of_folder(&machine.document, git, folder).map_err(|error| {
+        print_error(&describe_program_error(words, &error));
+        ExitCode::FAILURE
+    })?;
+    if let Some(repository) = &repository {
+        check_site_signed_in(machine, words, &repository.host)?;
+    }
+    Ok(repository)
+}
+
+/// Returns the local clone a folder is in, with its storage and its prefix,
+/// or prints why there is none.
+///
+/// # Arguments
+///
+/// * `current` - The folder the command acts in.
 pub(super) fn open_local_clone(
     invocation: &Invocation,
     machine: &MachineConfig,
     git: &GitOperator,
     words: &Words,
+    current: PathBuf,
 ) -> Result<LocalClone, ExitCode> {
     let fail = |line: String| {
         print_error(&line);
         ExitCode::FAILURE
     };
-    let current = current_folder(words)?;
     let folder = match git.top_level(&current) {
         Ok(Some(folder)) => folder,
         Ok(None) => {
@@ -56,6 +109,7 @@ pub(super) fn open_local_clone(
         }
         Err(error) => return Err(fail(describe_program_error(words, &error))),
     };
+    check_folder_signed_in(machine, git, words, &folder)?;
     let address = read_folder_storage(&folder, invocation.service_port).map_err(|error| {
         fail(words.word(
             "failure.read",
@@ -239,11 +293,11 @@ pub(super) fn table_lines(rows: &[Vec<String>]) -> Vec<String> {
         .collect()
 }
 
-/// The local clone a command runs in.
+/// The local clone a command acts in.
 pub(super) struct LocalClone {
     /// The top folder of its working tree.
     pub(super) folder: PathBuf,
-    /// The folder the command runs in.
+    /// The folder the command acts in.
     pub(super) current: PathBuf,
     /// The storage its `.lfsconfig` names.
     pub(super) storage: Storage,
@@ -251,19 +305,19 @@ pub(super) struct LocalClone {
     pub(super) prefix: RepositoryPrefix,
 }
 
-/// The subcommands of `gluono lfs`, one file of `cli/` each.
+/// The subcommands of `gluono repo lfs`, one file of `cli/` each.
 #[derive(Subcommand)]
-pub(super) enum LfsCommand {
-    /// Choose the storage and the tracked patterns, commit .lfsconfig and .gitattributes alone, convert the files already committed, and push.
-    Set(Box<LfsSetArguments>),
+pub(super) enum RepoLfsCommand {
     /// Print the repository, its storage, what it holds there, and what each tracked pattern matches.
-    Show,
-    /// Move the obsolete objects of the repository you are in to the trash of its storage.
-    Clean(LfsCleanArguments),
+    Show(RepoLfsShowArguments),
+    /// Choose the storage and the tracked patterns, commit .lfsconfig and .gitattributes alone, convert the files already committed, and push.
+    Set(Box<RepoLfsSetArguments>),
+    /// Move the obsolete objects of a repository to the trash of its storage.
+    Clean(RepoLfsCleanArguments),
     /// List each version of a file with its commit, its size and where it is.
-    Versions(LfsVersionsArguments),
+    Versions(RepoLfsVersionsArguments),
     /// Move an object out of the trash, back to its place in the storage.
-    Restore(LfsRestoreArguments),
+    Restore(RepoLfsRestoreArguments),
 }
 
 #[cfg(test)]

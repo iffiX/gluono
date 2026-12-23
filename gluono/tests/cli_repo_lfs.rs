@@ -1,4 +1,4 @@
-//! Drives `gluono lfs` through the built program. `set` and `show` run on
+//! Drives `gluono repo lfs` through the built program. `set` and `show` run on
 //! scratch repositories with the system's git and git-lfs, where git reads a
 //! scratch global file with Gluono's lines and a scratch identity. `clean`,
 //! `versions` and `restore` run in a scratch clone of E8's history with a
@@ -193,6 +193,7 @@ fn file_address(folder: &Path) -> String {
 }
 
 const SET_ON_NAS: &[&str] = &[
+    "repo",
     "lfs",
     "set",
     "--storage",
@@ -277,6 +278,7 @@ fn a_committed_gitattributes_keeps_its_lines_and_is_committed_with_lfsconfig() {
     let output = lab.gluono(
         &repository,
         &[
+            "repo",
             "lfs",
             "set",
             "--site-lfs",
@@ -297,7 +299,10 @@ fn a_committed_gitattributes_keeps_its_lines_and_is_committed_with_lfsconfig() {
         lab.git(&repository, &["log", "-1", "--format=%s"]),
         "LFS: track *.bin in site LFS\n"
     );
-    let output = lab.gluono(&repository, &["lfs", "set", "--untrack", "*.psd", "--yes"]);
+    let output = lab.gluono(
+        &repository,
+        &["repo", "lfs", "set", "--untrack", "*.psd", "--yes"],
+    );
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         lab.git(&repository, &["show", "HEAD:.gitattributes"]),
@@ -306,6 +311,7 @@ fn a_committed_gitattributes_keeps_its_lines_and_is_committed_with_lfsconfig() {
     let refused = lab.gluono(
         &repository,
         &[
+            "repo",
             "lfs",
             "set",
             "--storage",
@@ -550,7 +556,7 @@ fn dry_run_prints_the_suggestion_and_the_plan_and_changes_nothing() {
     let head = lab.head(&repository);
     let output = lab.gluono(
         &repository,
-        &["lfs", "set", "--storage", "lab-nas", "--dry-run"],
+        &["repo", "lfs", "set", "--storage", "lab-nas", "--dry-run"],
     );
     assert!(output.status.success(), "{output:?}");
     let stdout = stdout_of(&output);
@@ -580,7 +586,7 @@ fn show_prints_the_storage_and_what_each_pattern_matches() {
         return;
     };
     let repository = lab.repository("show");
-    let output = lab.gluono(&repository, &["lfs", "show"]);
+    let output = lab.gluono(&repository, &["repo", "lfs", "show"]);
     assert!(output.status.success(), "{output:?}");
     let stdout = stdout_of(&output);
     let lines: Vec<&str> = stdout.lines().collect();
@@ -595,6 +601,7 @@ fn show_prints_the_storage_and_what_each_pattern_matches() {
     let set = lab.gluono(
         &repository,
         &[
+            "repo",
             "lfs",
             "set",
             "--storage",
@@ -607,7 +614,7 @@ fn show_prints_the_storage_and_what_each_pattern_matches() {
         ],
     );
     assert!(set.status.success(), "{set:?}");
-    let output = lab.gluono(&repository, &["lfs", "show"]);
+    let output = lab.gluono(&repository, &["repo", "lfs", "show"]);
     assert!(output.status.success(), "{output:?}");
     let stdout = stdout_of(&output);
     assert!(stdout.contains("LFS: storage lab-nas"), "{stdout}");
@@ -633,7 +640,7 @@ fn commit_files(lab: &Lab, repository: &Path, files: &[(&str, &str)]) {
     lab.git(repository, &["commit", "-q", "-m", "Attributes."]);
 }
 
-const UNTRACK: &[&str] = &["lfs", "set", "--no-convert", "--yes", "--untrack"];
+const UNTRACK: &[&str] = &["repo", "lfs", "set", "--no-convert", "--yes", "--untrack"];
 
 #[test]
 fn a_sub_folder_s_pattern_is_removed_from_its_file_in_the_configure_s_commit() {
@@ -652,7 +659,7 @@ fn a_sub_folder_s_pattern_is_removed_from_its_file_in_the_configure_s_commit() {
             ("assets/tex.bin", "texture\n"),
         ],
     );
-    let output = lab.gluono(&repository, &["lfs", "show"]);
+    let output = lab.gluono(&repository, &["repo", "lfs", "show"]);
     let stdout = stdout_of(&output);
     assert!(stdout.contains("LFS: site LFS\n"), "{stdout}");
     assert!(stdout.contains("  *.bin (assets/)  1 file  "), "{stdout}");
@@ -702,7 +709,7 @@ fn a_sub_folder_s_pattern_is_removed_from_its_file_in_the_configure_s_commit() {
     );
     let status = lab.status(&repository);
     assert!(!status.contains(".gitattributes"), "{status}");
-    let output = lab.gluono(&repository, &["lfs", "show"]);
+    let output = lab.gluono(&repository, &["repo", "lfs", "show"]);
     assert!(stdout_of(&output).contains("LFS: no LFS\n"), "{output:?}");
 }
 
@@ -765,7 +772,7 @@ fn a_pattern_of_info_attributes_is_written_and_no_commit_holds_it() {
         "# Local.\n*.dat filter=lfs diff=lfs merge=lfs -text\n",
     )
     .unwrap();
-    let output = lab.gluono(&repository, &["lfs", "show"]);
+    let output = lab.gluono(&repository, &["repo", "lfs", "show"]);
     let stdout = stdout_of(&output);
     assert!(stdout.contains("LFS: site LFS\n"), "{stdout}");
     assert!(
@@ -807,7 +814,7 @@ fn a_macro_line_of_a_sub_folder_goes_and_the_top_definition_stays() {
             ("models/.gitattributes", "*.ckpt big\n*.txt text\n"),
         ],
     );
-    let output = lab.gluono(&repository, &["lfs", "show"]);
+    let output = lab.gluono(&repository, &["repo", "lfs", "show"]);
     assert!(
         stdout_of(&output).contains("  *.ckpt (models/)  "),
         "{output:?}"
@@ -849,7 +856,7 @@ fn a_sub_folder_line_that_unsets_a_parent_s_pattern_stays_when_the_parent_s_goes
     );
     assert_eq!(filter_of(&lab, &repository, "x.bin"), "lfs");
     assert_eq!(filter_of(&lab, &repository, "assets/y.bin"), "unset");
-    let output = lab.gluono(&repository, &["lfs", "show"]);
+    let output = lab.gluono(&repository, &["repo", "lfs", "show"]);
     let stdout = stdout_of(&output);
     assert!(stdout.contains("  *.bin  "), "{stdout}");
     assert!(!stdout.contains("(assets/)"), "{stdout}");
@@ -905,6 +912,7 @@ fn git_s_variables_of_another_repository_leave_the_folder_s_answer() {
         let set = lab.gluono(
             repository,
             &[
+                "repo",
                 "lfs",
                 "set",
                 "--storage",
@@ -920,7 +928,7 @@ fn git_s_variables_of_another_repository_leave_the_folder_s_answer() {
         .current_dir(&own)
         .env("GIT_DIR", other.join(".git"))
         .env("GIT_WORK_TREE", &other)
-        .args(["--dev", "lfs", "show"])
+        .args(["--dev", "repo", "lfs", "show"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
@@ -954,6 +962,7 @@ fn site_lfs_pushes_the_current_branch_and_a_branch_with_no_upstream_fails() {
     let output = lab.gluono(
         &repository,
         &[
+            "repo",
             "lfs",
             "set",
             "--site-lfs",
@@ -979,7 +988,7 @@ fn site_lfs_pushes_the_current_branch_and_a_branch_with_no_upstream_fails() {
     lab.git(&repository, &["checkout", "-q", "-b", "lonely"]);
     let output = lab.gluono(
         &repository,
-        &["lfs", "set", "--track", "*.iso", "--push", "--yes"],
+        &["repo", "lfs", "set", "--track", "*.iso", "--push", "--yes"],
     );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = stderr_of(&output);
@@ -1005,7 +1014,10 @@ fn a_folder_that_is_not_the_top_or_no_choice_is_refused() {
         stderr_of(&output).contains("is not the top folder of a git repository"),
         "{output:?}"
     );
-    let output = lab.gluono(&repository, &["lfs", "set", "--track", "*.bin", "--yes"]);
+    let output = lab.gluono(
+        &repository,
+        &["repo", "lfs", "set", "--track", "*.bin", "--yes"],
+    );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(stderr_of(&output).contains("--site-lfs"), "{output:?}");
     let set = lab.gluono(&repository, SET_ON_NAS);
@@ -1013,6 +1025,7 @@ fn a_folder_that_is_not_the_top_or_no_choice_is_refused() {
     let output = lab.gluono(
         &repository,
         &[
+            "repo",
             "lfs",
             "set",
             "--storage",
@@ -1037,16 +1050,27 @@ fn set_refuses_site_lfs_to_a_storage_a_bad_pattern_and_another_lfs_server() {
     let site = lab.repository("site");
     let set = lab.gluono(
         &site,
-        &["lfs", "set", "--site-lfs", "--track", "*.bin", "--yes"],
+        &[
+            "repo",
+            "lfs",
+            "set",
+            "--site-lfs",
+            "--track",
+            "*.bin",
+            "--yes",
+        ],
     );
     assert!(set.status.success(), "{set:?}");
-    let output = lab.gluono(&site, &["lfs", "set", "--storage", "lab-nas", "--yes"]);
+    let output = lab.gluono(
+        &site,
+        &["repo", "lfs", "set", "--storage", "lab-nas", "--yes"],
+    );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(
         stderr_of(&output),
         "The repository keeps its large files in its site's LFS. Its storage cannot change.\n"
     );
-    let output = lab.gluono(&site, &["lfs", "set", "--track", "#notes", "--yes"]);
+    let output = lab.gluono(&site, &["repo", "lfs", "set", "--track", "#notes", "--yes"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(
         stderr_of(&output),
@@ -1082,6 +1106,7 @@ fn set_answered_no_commits_nothing() {
         .current_dir(&repository)
         .args([
             "--dev",
+            "repo",
             "lfs",
             "set",
             "--storage",
@@ -1107,7 +1132,7 @@ fn a_dry_run_prints_the_plan_by_file_and_moves_nothing() {
     };
     let history = build_e8(&mut scratch);
     let before = scratch.listing();
-    let output = scratch.gluono(&history.work, &["lfs", "clean", "--dry-run"], "");
+    let output = scratch.gluono(&history.work, &["repo", "lfs", "clean", "--dry-run"], "");
     let stdout = stdout_of(&output);
     assert!(output.status.success(), "{output:?}");
     for line in [
@@ -1130,7 +1155,7 @@ fn a_clean_moves_the_old_obsolete_objects_and_a_restore_brings_back_the_listing(
     };
     let history = build_e8(&mut scratch);
     let before = scratch.listing();
-    let cleaned = scratch.gluono(&history.work, &["lfs", "clean", "--yes"], "");
+    let cleaned = scratch.gluono(&history.work, &["repo", "lfs", "clean", "--yes"], "");
     assert!(cleaned.status.success(), "{cleaned:?}");
     assert!(
         stdout_of(&cleaned).contains("Moved 2 objects, 24 B, to the trash of lab-nas."),
@@ -1143,14 +1168,14 @@ fn a_clean_moves_the_old_obsolete_objects_and_a_restore_brings_back_the_listing(
     assert_eq!(scratch.names_under("acme/atlas/"), kept);
     assert_eq!(scratch.names_under("acme/other/"), ["A1"]);
 
-    let again = scratch.gluono(&history.work, &["lfs", "clean", "--yes"], "");
+    let again = scratch.gluono(&history.work, &["repo", "lfs", "clean", "--yes"], "");
     assert!(again.status.success(), "{again:?}");
     assert!(
         stdout_of(&again).contains("Nothing to clean in lab-nas"),
         "{again:?}"
     );
 
-    let versions = scratch.gluono(&history.work, &["lfs", "versions", "model.bin"], "");
+    let versions = scratch.gluono(&history.work, &["repo", "lfs", "versions", "model.bin"], "");
     assert!(versions.status.success(), "{versions:?}");
     let lines: Vec<String> = stdout_of(&versions).lines().map(str::to_owned).collect();
     let state_of = |name: &str| {
@@ -1177,7 +1202,7 @@ fn a_clean_moves_the_old_obsolete_objects_and_a_restore_brings_back_the_listing(
 
     let by_oid = scratch.gluono(
         &history.work,
-        &["lfs", "restore", "--yes", &scratch.oid("A1")],
+        &["repo", "lfs", "restore", "--yes", &scratch.oid("A1")],
         "",
     );
     assert!(by_oid.status.success(), "{by_oid:?}");
@@ -1186,6 +1211,7 @@ fn a_clean_moves_the_old_obsolete_objects_and_a_restore_brings_back_the_listing(
     let by_path = scratch.gluono(
         &folder,
         &[
+            "repo",
             "lfs",
             "restore",
             "--yes",
@@ -1199,7 +1225,7 @@ fn a_clean_moves_the_old_obsolete_objects_and_a_restore_brings_back_the_listing(
 
     let in_place = scratch.gluono(
         &history.work,
-        &["lfs", "restore", "--yes", &scratch.oid("A1")],
+        &["repo", "lfs", "restore", "--yes", &scratch.oid("A1")],
         "",
     );
     assert!(
@@ -1208,7 +1234,7 @@ fn a_clean_moves_the_old_obsolete_objects_and_a_restore_brings_back_the_listing(
     );
     let missing = scratch.gluono(
         &history.work,
-        &["lfs", "restore", "--yes", &"0".repeat(64)],
+        &["repo", "lfs", "restore", "--yes", &"0".repeat(64)],
         "",
     );
     assert_eq!(missing.status.code(), Some(1), "{missing:?}");
@@ -1219,6 +1245,7 @@ fn a_clean_moves_the_old_obsolete_objects_and_a_restore_brings_back_the_listing(
     let not_lfs = scratch.gluono(
         &history.work,
         &[
+            "repo",
             "lfs",
             "restore",
             "--yes",
@@ -1240,7 +1267,7 @@ fn a_no_to_the_question_moves_nothing() {
     };
     let history = build_e8(&mut scratch);
     let before = scratch.listing();
-    let output = scratch.gluono(&history.work, &["lfs", "clean"], "n\n");
+    let output = scratch.gluono(&history.work, &["repo", "lfs", "clean"], "n\n");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stdout = stdout_of(&output);
     assert!(stdout.contains("[y/N]"), "{stdout}");
@@ -1267,7 +1294,7 @@ fn a_failed_fetch_or_a_shallow_clone_cleans_nothing() {
     );
     let shallow = scratch.gluono(
         &scratch.path().join("shallow"),
-        &["lfs", "clean", "--yes"],
+        &["repo", "lfs", "clean", "--yes"],
         "",
     );
     assert_eq!(shallow.status.code(), Some(1), "{shallow:?}");
@@ -1277,7 +1304,7 @@ fn a_failed_fetch_or_a_shallow_clone_cleans_nothing() {
     );
     let remotes = scratch.path().join("remotes");
     fs::rename(&remotes, scratch.path().join("moved")).unwrap();
-    let failed = scratch.gluono(&history.work, &["lfs", "clean", "--yes"], "");
+    let failed = scratch.gluono(&history.work, &["repo", "lfs", "clean", "--yes"], "");
     assert_eq!(failed.status.code(), Some(1), "{failed:?}");
     assert!(
         stderr_of(&failed).contains("git fetch --all --tags failed"),
@@ -1348,7 +1375,7 @@ fn a_clone_whose_history_other_clones_do_not_share_cleans_nothing() {
     ];
     for (change, undo, [before_folder, after_folder]) in cases {
         scratch.git(work, change);
-        let output = scratch.gluono(work, &["lfs", "clean", "--yes"], "");
+        let output = scratch.gluono(work, &["repo", "lfs", "clean", "--yes"], "");
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         let stderr = stderr_of(&output);
         assert!(
@@ -1368,7 +1395,7 @@ fn a_folder_with_no_storage_of_gluono_s_is_refused() {
     };
     let work = scratch.new_clone("plain", "acme/plain", "acme/plain");
     fs::remove_file(work.join(".lfsconfig")).unwrap();
-    let output = scratch.gluono(&work, &["lfs", "clean"], "");
+    let output = scratch.gluono(&work, &["repo", "lfs", "clean"], "");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
         stderr_of(&output).contains("keeps its large files in no storage of Gluono's"),
@@ -1382,13 +1409,21 @@ fn restore_and_versions_refuse_what_names_no_object() {
         return;
     };
     let history = build_e8(&mut scratch);
-    let output = scratch.gluono(&history.work, &["lfs", "restore", "--yes", "ABC"], "");
+    let output = scratch.gluono(
+        &history.work,
+        &["repo", "lfs", "restore", "--yes", "ABC"],
+        "",
+    );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(
         stderr_of(&output),
         "ABC is no LFS object id. An id is 64 lowercase hex digits.\n"
     );
-    let outside = scratch.gluono(&history.work, &["lfs", "versions", "../elsewhere.bin"], "");
+    let outside = scratch.gluono(
+        &history.work,
+        &["repo", "lfs", "versions", "../elsewhere.bin"],
+        "",
+    );
     assert_eq!(outside.status.code(), Some(1), "{outside:?}");
     assert_eq!(
         stderr_of(&outside),
@@ -1396,9 +1431,9 @@ fn restore_and_versions_refuse_what_names_no_object() {
     );
     let before = scratch.listing();
     let oid = scratch.oid("A1");
-    let cleaned = scratch.gluono(&history.work, &["lfs", "clean", "--yes"], "");
+    let cleaned = scratch.gluono(&history.work, &["repo", "lfs", "clean", "--yes"], "");
     assert!(cleaned.status.success(), "{cleaned:?}");
-    let declined = scratch.gluono(&history.work, &["lfs", "restore", &oid], "n\n");
+    let declined = scratch.gluono(&history.work, &["repo", "lfs", "restore", &oid], "n\n");
     assert_eq!(declined.status.code(), Some(1), "{declined:?}");
     assert_eq!(
         stdout_of(&declined),
@@ -1413,14 +1448,14 @@ fn show_prints_what_the_repository_holds_in_its_storage() {
         return;
     };
     let tide = build_two_files(&mut scratch, "acme/tide");
-    let not_recorded = scratch.gluono(&tide, &["lfs", "show"], "");
+    let not_recorded = scratch.gluono(&tide, &["repo", "lfs", "show"], "");
     assert!(not_recorded.status.success(), "{not_recorded:?}");
     assert!(
         stdout_of(&not_recorded).contains("LFS: storage lab-nas\nTotal: 36 B\nTrash: 0\nTracked"),
         "{not_recorded:?}"
     );
     scratch.record_folders(&[("acme/tide", &tide)]);
-    let recorded = scratch.gluono(&tide, &["lfs", "show"], "");
+    let recorded = scratch.gluono(&tide, &["repo", "lfs", "show"], "");
     assert!(recorded.status.success(), "{recorded:?}");
     assert!(
         stdout_of(&recorded)
@@ -1429,7 +1464,7 @@ fn show_prints_what_the_repository_holds_in_its_storage() {
     );
     let storage = scratch.storage.clone();
     fs::rename(&storage, storage.with_extension("gone")).unwrap();
-    let unreachable = scratch.gluono(&tide, &["lfs", "show"], "");
+    let unreachable = scratch.gluono(&tide, &["repo", "lfs", "show"], "");
     assert!(unreachable.status.success(), "{unreachable:?}");
     let stdout = stdout_of(&unreachable);
     assert!(
@@ -1438,7 +1473,7 @@ fn show_prints_what_the_repository_holds_in_its_storage() {
     );
     fs::rename(storage.with_extension("gone"), &storage).unwrap();
     fs::remove_file(tide.join(".lfsconfig")).unwrap();
-    let site_lfs = scratch.gluono(&tide, &["lfs", "show"], "");
+    let site_lfs = scratch.gluono(&tide, &["repo", "lfs", "show"], "");
     assert!(site_lfs.status.success(), "{site_lfs:?}");
     let stdout = stdout_of(&site_lfs);
     assert!(stdout.contains("LFS: site LFS\n"), "{stdout}");
@@ -1449,19 +1484,34 @@ fn show_prints_what_the_repository_holds_in_its_storage() {
 }
 
 #[test]
-fn a_push_to_a_site_whose_sign_in_expired_is_refused_and_the_folder_still_works() {
+fn every_repository_command_of_a_site_whose_sign_in_expired_is_refused() {
     let Some(lab) = Lab::new() else {
         return;
     };
     let repository = lab.repository("signed-out");
+    let named = format!("{FAKE_ACCOUNT}/signed-out");
+    let recorded = lab.gluono(
+        lab.path(),
+        &[
+            "repo",
+            "folder",
+            &named,
+            repository.to_str().unwrap(),
+            "--yes",
+        ],
+    );
+    assert!(recorded.status.success(), "{recorded:?}");
     let secrets = lab.path().join("dev").join("secrets.json");
     let mut document: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&secrets).unwrap()).unwrap();
     document["sites"] = serde_json::json!([]);
     fs::write(&secrets, document.to_string()).unwrap();
-    let pushed = lab.gluono(
-        &repository,
+    let config = lab.path().join("dev").join("config.json");
+    let config_before = fs::read(&config).unwrap();
+    let oid = "0".repeat(64);
+    let in_folder: [&[&str]; 9] = [
         &[
+            "repo",
             "lfs",
             "set",
             "--site-lfs",
@@ -1470,27 +1520,125 @@ fn a_push_to_a_site_whose_sign_in_expired_is_refused_and_the_folder_still_works(
             "--push",
             "--yes",
         ],
-    );
-    assert_eq!(pushed.status.code(), Some(1), "{pushed:?}");
-    assert_eq!(
-        stderr_of(&pushed),
-        "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
-    );
-    assert_eq!(stdout_of(&pushed), "");
+        &[
+            "repo",
+            "lfs",
+            "set",
+            "--site-lfs",
+            "--track",
+            "*.iso",
+            "--yes",
+        ],
+        &["repo", "lfs", "set", "--site-lfs", "--dry-run"],
+        &["repo", "lfs", "show"],
+        &["repo", "lfs", "clean", "--yes"],
+        &["repo", "lfs", "clean", "--dry-run"],
+        &["repo", "lfs", "versions", "big.bin"],
+        &["repo", "lfs", "restore", &oid, "--yes"],
+        &["repo", "lfs", "restore", "big.bin", "HEAD", "--yes"],
+    ];
+    let elsewhere: [&[&str]; 5] = [
+        &["repo", "lfs", "show", &named],
+        &["repo", "lfs", "set", &named, "--site-lfs", "--yes"],
+        &["repo", "lfs", "clean", &named, "--dry-run"],
+        &[
+            "repo",
+            "folder",
+            &named,
+            repository.to_str().unwrap(),
+            "--yes",
+        ],
+        &["repo", "clone", &named, "--yes"],
+    ];
+    let runs = in_folder
+        .iter()
+        .map(|arguments| (repository.as_path(), *arguments))
+        .chain(elsewhere.iter().map(|arguments| (lab.path(), *arguments)));
+    for (folder, arguments) in runs {
+        let output = lab.gluono(folder, arguments);
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}: {output:?}");
+        assert_eq!(
+            stderr_of(&output),
+            "The sign-in to github.com expired. Sign in again with gluono repo site add github.\n",
+            "{arguments:?}"
+        );
+        assert_eq!(stdout_of(&output), "", "{arguments:?}");
+    }
     assert_eq!(
         lab.git(&repository, &["log", "-1", "--format=%s"]),
         "Start.\n"
     );
+    assert_eq!(lab.status(&repository), "");
+    assert_eq!(fs::read(&config).unwrap(), config_before);
+    for arguments in [
+        &["repo", "site", "list"][..],
+        &["storage", "list"],
+        &["settings", "show"],
+    ] {
+        let output = lab.gluono(&repository, arguments);
+        assert!(output.status.success(), "{arguments:?}: {output:?}");
+    }
+}
+
+#[test]
+fn a_named_repository_is_read_and_configured_in_its_recorded_folder() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.repository("named");
+    let named = format!("{FAKE_ACCOUNT}/named");
+    let unrecorded = lab.gluono(lab.path(), &["repo", "lfs", "show", &named]);
+    assert_eq!(unrecorded.status.code(), Some(1), "{unrecorded:?}");
+    assert_eq!(
+        stderr_of(&unrecorded),
+        "This folder is no clone of a repository of a site on this machine. \
+         Sign in to its site with gluono repo site add github.\n"
+    );
+    let recorded = lab.gluono(
+        lab.path(),
+        &[
+            "repo",
+            "folder",
+            &named,
+            repository.to_str().unwrap(),
+            "--yes",
+        ],
+    );
+    assert!(recorded.status.success(), "{recorded:?}");
     let set = lab.gluono(
-        &repository,
-        &["lfs", "set", "--site-lfs", "--track", "*.iso", "--yes"],
+        lab.path(),
+        &[
+            "repo",
+            "lfs",
+            "set",
+            &named,
+            "--storage",
+            "lab-nas",
+            "--track",
+            "*.bin",
+            "--no-convert",
+            "--yes",
+        ],
     );
     assert!(set.status.success(), "{set:?}");
     assert_eq!(
         lab.git(&repository, &["log", "-1", "--format=%s"]),
-        "LFS: track *.iso in site LFS\n"
+        "LFS: track *.bin in lab-nas\n"
     );
-    let shown = lab.gluono(&repository, &["lfs", "show"]);
+    let shown = lab.gluono(lab.path(), &["repo", "lfs", "show", &named]);
     assert!(shown.status.success(), "{shown:?}");
-    assert!(stdout_of(&shown).contains("*.iso"), "{shown:?}");
+    let stdout = stdout_of(&shown);
+    assert!(
+        stdout.starts_with(&format!(
+            "Repository: {named} on github.com\nFolder: {}\nLFS: storage lab-nas\n",
+            repository.display()
+        )),
+        "{stdout}"
+    );
+    let cleaned = lab.gluono(lab.path(), &["repo", "lfs", "clean", &named, "--dry-run"]);
+    let stdout = stdout_of(&cleaned);
+    assert!(
+        stdout.starts_with("Fetching every remote of ") && stdout.ends_with("named.\n"),
+        "{cleaned:?}"
+    );
 }

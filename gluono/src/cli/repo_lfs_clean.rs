@@ -1,5 +1,5 @@
-//! `gluono lfs clean`: fetches every remote of the local clone, prints by
-//! file what a clean moves to the trash, and moves it after a `[y/N]`
+//! `gluono repo lfs clean`: fetches every remote of the local clone, prints
+//! by file what a clean moves to the trash, and moves it after a `[y/N]`
 //! question. Another local folder of the same prefix joins the plan.
 
 use std::collections::BTreeMap;
@@ -11,7 +11,9 @@ use clap::Args;
 
 use crate::backends::{RepositoryPrefix, open_backend};
 use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
-use crate::cli::lfs::{describe_move_error, describe_program_error, open_local_clone};
+use crate::cli::repo_lfs::{
+    command_folder, describe_move_error, describe_program_error, open_local_clone,
+};
 use crate::cli::storage::{block_on, describe_request_error};
 use crate::config::{MachineConfig, Storage};
 use crate::errors::UsageReadError;
@@ -22,13 +24,17 @@ use crate::system::GitOperator;
 use crate::words::{Words, size_text};
 
 /// Plans the clean of the clone's repository, asks, then moves.
-pub(super) fn run(invocation: &Invocation, arguments: &LfsCleanArguments) -> ExitCode {
+pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsCleanArguments) -> ExitCode {
     let (machine, _, _, words) = match open_machine(invocation) {
         Ok(opened) => opened,
         Err(code) => return code,
     };
     let git = GitOperator::new(invocation.git_global_config.clone());
-    let clone = match open_local_clone(invocation, &machine, &git, &words) {
+    let current = match command_folder(&machine, &words, arguments.repository.as_deref()) {
+        Ok(folder) => folder,
+        Err(code) => return code,
+    };
+    let clone = match open_local_clone(invocation, &machine, &git, &words, current) {
         Ok(clone) => clone,
         Err(code) => return code,
     };
@@ -224,9 +230,11 @@ fn describe_plan(words: &Words, plan: &LfsCleanupPlan) -> Vec<String> {
     lines
 }
 
-/// The command line of `gluono lfs clean`.
+/// The command line of `gluono repo lfs clean`.
 #[derive(Args)]
-pub(super) struct LfsCleanArguments {
+pub(super) struct RepoLfsCleanArguments {
+    /// The repository, as <account>/<name>, cleaned from its local folder. Default: the repository you are in.
+    repository: Option<String>,
     /// Move without asking.
     #[arg(long = "yes")]
     is_yes: bool,

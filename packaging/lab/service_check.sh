@@ -19,7 +19,7 @@
 #   two addresses .lfsconfig with url (lab-nas-down) and pushurl (lab-nas),
 #                 and the batch requests each machine's service logged
 #   sub-folder    a repository whose only tracked pattern is in
-#                 assets/.gitattributes: push on m1, `gluono lfs show`, the
+#                 assets/.gitattributes: push on m1, `gluono repo lfs show`, the
 #                 objects stored, and clone_check.sh on m2
 #   stopped       a clone on m2 while its service is stopped, word for word
 #   unknown       a push to a storage m1 lacks, in English and in Chinese
@@ -245,7 +245,7 @@ git add .
 git commit -q -m "Add a texture."
 git remote add origin file:///srv/git/r-sub.git
 git push -q -u origin main 2>&1 | grep -v '^branch' || true
-gluono lfs show | sed -n '3p;\$p'
+gluono repo lfs show | sed -n '3p;\$p'
 echo "objects in $NAS/lab/r-sub: \$(find $NAS/lab/r-sub -type f | wc -l)"
 echo "texture.bin in the remote: \$(git -C /srv/git/r-sub.git cat-file -s HEAD:assets/texture.bin) bytes"
 SCRIPT

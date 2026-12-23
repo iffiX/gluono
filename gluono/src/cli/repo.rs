@@ -1,5 +1,6 @@
-//! `gluono repo`: each site's repositories. Each subcommand is a file of
-//! its own, and this file has the parts they share.
+//! `gluono repo`: each site's repositories, the sites under `repo site` and
+//! a repository's LFS under `repo lfs`. Each subcommand is a file of its
+//! own, and this file has the parts they share.
 
 use std::process::ExitCode;
 
@@ -9,11 +10,13 @@ use crate::backends::RepositoryPrefix;
 use crate::cli::entry::{Invocation, error_chain, print_error};
 use crate::cli::repo_clone::{self, RepoCloneArguments};
 use crate::cli::repo_folder::{self, RepoFolderArguments};
+use crate::cli::repo_lfs::{self, RepoLfsCommand};
 use crate::cli::repo_list;
+use crate::cli::repo_site::{self, RepoSiteArguments};
 use crate::cli::status::describe_config_error;
-use crate::config::{ConfigDocument, Site};
+use crate::config::{ConfigDocument, MachineConfig, Site};
 use crate::errors::{LocalFolderError, Refusal};
-use crate::sites::site_of_repository;
+use crate::sites::{check_signed_in, site_of_repository};
 use crate::words::Words;
 
 /// Runs a `repo` subcommand.
@@ -22,6 +25,8 @@ pub(super) fn run(invocation: &Invocation, command: &RepoCommand) -> ExitCode {
         RepoCommand::List => repo_list::run(invocation),
         RepoCommand::Clone(arguments) => repo_clone::run(invocation, arguments),
         RepoCommand::Folder(arguments) => repo_folder::run(invocation, arguments),
+        RepoCommand::Site(arguments) => repo_site::run(invocation, arguments),
+        RepoCommand::Lfs { command } => repo_lfs::run(invocation, command),
     }
 }
 
@@ -38,6 +43,18 @@ pub(super) fn repository_site<'a>(
     }
     site_of_repository(&document.sites, repository).ok_or_else(|| {
         print_error(&words.word("site.none", &[]));
+        ExitCode::FAILURE
+    })
+}
+
+/// Refuses a repository of a site whose sign-in expired, and prints why.
+pub(super) fn check_site_signed_in(
+    machine: &MachineConfig,
+    words: &Words,
+    host: &str,
+) -> Result<(), ExitCode> {
+    check_signed_in(&machine.document, &machine.secrets, host).map_err(|refusal| {
+        print_error(&words.refusal(&refusal));
         ExitCode::FAILURE
     })
 }
@@ -66,4 +83,11 @@ pub(super) enum RepoCommand {
     Clone(RepoCloneArguments),
     /// Record a clone of a repository as its local folder.
     Folder(RepoFolderArguments),
+    /// Sign in to sites, list them and remove them.
+    Site(RepoSiteArguments),
+    /// Configure a repository's LFS, and clean, list and restore its large files.
+    Lfs {
+        #[command(subcommand)]
+        command: RepoLfsCommand,
+    },
 }

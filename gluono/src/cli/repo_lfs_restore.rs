@@ -1,4 +1,4 @@
-//! `gluono lfs restore`: moves an object of the local clone's repository
+//! `gluono repo lfs restore`: moves an object of the local clone's repository
 //! out of the trash, back to its key. The object is named by its oid, or by
 //! a file's path and a commit.
 
@@ -9,8 +9,8 @@ use clap::Args;
 
 use crate::backends::{Oid, open_backend};
 use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
-use crate::cli::lfs::{
-    describe_move_error, describe_program_error, open_local_clone, repository_path,
+use crate::cli::repo_lfs::{
+    current_folder, describe_move_error, describe_program_error, open_local_clone, repository_path,
 };
 use crate::cli::storage::{block_on, describe_request_error};
 use crate::errors::Refusal;
@@ -18,7 +18,7 @@ use crate::lfs::{LfsObjectMove, LfsPointer, LfsTrash};
 use crate::system::GitOperator;
 
 /// Restores the object the arguments name.
-pub(super) fn run(invocation: &Invocation, arguments: &LfsRestoreArguments) -> ExitCode {
+pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsRestoreArguments) -> ExitCode {
     let (machine, _, _, words) = match open_machine(invocation) {
         Ok(opened) => opened,
         Err(code) => return code,
@@ -28,7 +28,11 @@ pub(super) fn run(invocation: &Invocation, arguments: &LfsRestoreArguments) -> E
         ExitCode::FAILURE
     };
     let git = GitOperator::new(invocation.git_global_config.clone());
-    let clone = match open_local_clone(invocation, &machine, &git, &words) {
+    let current = match current_folder(&words) {
+        Ok(folder) => folder,
+        Err(code) => return code,
+    };
+    let clone = match open_local_clone(invocation, &machine, &git, &words, current) {
         Ok(clone) => clone,
         Err(code) => return code,
     };
@@ -100,9 +104,9 @@ pub(super) fn run(invocation: &Invocation, arguments: &LfsRestoreArguments) -> E
     }
 }
 
-/// The command line of `gluono lfs restore`.
+/// The command line of `gluono repo lfs restore`.
 #[derive(Args)]
-pub(super) struct LfsRestoreArguments {
+pub(super) struct RepoLfsRestoreArguments {
     /// The object's oid, or a file's path when a commit follows.
     object: String,
     /// The commit whose version of the file is restored.

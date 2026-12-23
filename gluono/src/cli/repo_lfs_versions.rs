@@ -1,4 +1,4 @@
-//! `gluono lfs versions`: each version of a file in every ref's history,
+//! `gluono repo lfs versions`: each version of a file in every ref's history,
 //! after the versions its commit descends from, with the commit that brought
 //! it, its size, and whether it is in use, obsolete, in the trash or not in
 //! the storage.
@@ -10,7 +10,9 @@ use clap::Args;
 
 use crate::backends::{Oid, object_key, open_backend, trash_key};
 use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
-use crate::cli::lfs::{describe_program_error, open_local_clone, repository_path};
+use crate::cli::repo_lfs::{
+    current_folder, describe_program_error, open_local_clone, repository_path,
+};
 use crate::cli::storage::{block_on, describe_request_error};
 use crate::constants::WORDS_COMMIT_ID_LENGTH;
 use crate::errors::StorageRequestError;
@@ -19,13 +21,17 @@ use crate::system::GitOperator;
 use crate::words::size_text;
 
 /// Prints the versions of the file the arguments name.
-pub(super) fn run(invocation: &Invocation, arguments: &LfsVersionsArguments) -> ExitCode {
+pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsVersionsArguments) -> ExitCode {
     let (machine, _, _, words) = match open_machine(invocation) {
         Ok(opened) => opened,
         Err(code) => return code,
     };
     let git = GitOperator::new(invocation.git_global_config.clone());
-    let clone = match open_local_clone(invocation, &machine, &git, &words) {
+    let current = match current_folder(&words) {
+        Ok(folder) => folder,
+        Err(code) => return code,
+    };
+    let clone = match open_local_clone(invocation, &machine, &git, &words, current) {
         Ok(clone) => clone,
         Err(code) => return code,
     };
@@ -137,9 +143,9 @@ fn is_present<T>(stat: Result<T, StorageRequestError>) -> Result<bool, StorageRe
     }
 }
 
-/// The command line of `gluono lfs versions`.
+/// The command line of `gluono repo lfs versions`.
 #[derive(Args)]
-pub(super) struct LfsVersionsArguments {
+pub(super) struct RepoLfsVersionsArguments {
     /// The file, from this folder or as an absolute path.
     path: PathBuf,
 }

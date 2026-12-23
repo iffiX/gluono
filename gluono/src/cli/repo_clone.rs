@@ -14,13 +14,13 @@ use clap::Args;
 use crate::cli::entry::{
     Invocation, confirm, error_chain, is_progress_shown, open_machine, print_error, print_lines,
 };
-use crate::cli::lfs::{current_folder, print_git_error};
-use crate::cli::repo::repository_site;
+use crate::cli::repo::{check_site_signed_in, repository_site};
+use crate::cli::repo_lfs::{current_folder, print_git_error};
 use crate::cli::status::describe_config_error;
 use crate::cli::storage::block_on;
 use crate::errors::RepositoryCloneError;
 use crate::platforms::StopSignal;
-use crate::sites::{check_signed_in, clone_repository, https_clone_address};
+use crate::sites::{clone_repository, https_clone_address};
 use crate::system::GitOperator;
 use crate::words::Words;
 
@@ -36,9 +36,8 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoCloneArguments) -> Ex
         Ok(site) => site.clone(),
         Err(code) => return code,
     };
-    if let Err(refusal) = check_signed_in(&machine.document, &machine.secrets, &site.host) {
-        print_error(&words.refusal(&refusal));
-        return ExitCode::FAILURE;
+    if let Err(code) = check_site_signed_in(&machine, &words, &site.host) {
+        return code;
     }
     let parent = match &arguments.parent {
         Some(parent) => parent.clone(),

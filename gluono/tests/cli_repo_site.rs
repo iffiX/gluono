@@ -1,4 +1,4 @@
-//! Drives `gluono site add`, `list` and `remove` through the built program,
+//! Drives `gluono repo site add`, `list` and `remove` through the built program,
 //! against a scratch root and the fake GitHub.
 
 // A test fails by panicking.
@@ -63,7 +63,7 @@ fn site_add_prints_the_code_waits_and_names_the_account() {
         DeviceAnswer::SlowDown,
         DeviceAnswer::Grant,
     ]);
-    let output = run(scratch.path(), &fake, &["site", "add", "github"]);
+    let output = run(scratch.path(), &fake, &["repo", "site", "add", "github"]);
     assert!(output.status.success(), "{output:?}");
     let lines: Vec<String> = stdout_of(&output).lines().map(str::to_owned).collect();
     assert_eq!(
@@ -95,7 +95,7 @@ fn a_token_that_does_not_expire_is_used_until_the_site_rejects_it() {
         state.is_expiring = false;
         state.device_answers.push_back(DeviceAnswer::Grant);
     }
-    let added = run(scratch.path(), &fake, &["site", "add", "github"]);
+    let added = run(scratch.path(), &fake, &["repo", "site", "add", "github"]);
     assert!(added.status.success(), "{added:?}");
     let dev_root = scratch.path().join("dev");
     let text = fs::read_to_string(dev_root.join("secrets.json")).unwrap();
@@ -114,7 +114,7 @@ fn a_token_that_does_not_expire_is_used_until_the_site_rejects_it() {
         stdout_of(&helper),
         format!("username=fake-account\npassword={access}\n")
     );
-    let listed = run(scratch.path(), &fake, &["site", "list"]);
+    let listed = run(scratch.path(), &fake, &["repo", "site", "list"]);
     assert_eq!(
         stdout_of(&listed),
         "github.com · fake-account · signed in\n"
@@ -125,11 +125,11 @@ fn a_token_that_does_not_expire_is_used_until_the_site_rejects_it() {
     assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
     assert_eq!(
         stderr_of(&rejected),
-        "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+        "The sign-in to github.com expired. Sign in again with gluono repo site add github.\n"
     );
     assert_eq!(stored_token(&dev_root), None);
     assert_eq!(fake.state().refresh_count, 0);
-    let expired = run(scratch.path(), &fake, &["site", "list"]);
+    let expired = run(scratch.path(), &fake, &["repo", "site", "list"]);
     assert_eq!(
         stdout_of(&expired),
         "github.com · fake-account · sign-in expired\n"
@@ -160,13 +160,13 @@ fn a_site_added_or_removed_after_the_install_rewrites_gluono_s_file_alone() {
     let dev_root = scratch.path().join("dev");
     let gluono_config = dev_root.join("gluono.gitconfig");
     fake.state().device_answers.push_back(DeviceAnswer::Grant);
-    let before_install = run(scratch.path(), &fake, &["site", "add", "github"]);
+    let before_install = run(scratch.path(), &fake, &["repo", "site", "add", "github"]);
     assert!(before_install.status.success(), "{before_install:?}");
     assert!(!gluono_config.exists());
     let removed = run(
         scratch.path(),
         &fake,
-        &["site", "remove", "github.com", "--yes"],
+        &["repo", "site", "remove", "github.com", "--yes"],
     );
     assert!(removed.status.success(), "{removed:?}");
     assert!(!gluono_config.exists());
@@ -183,7 +183,7 @@ fn a_site_added_or_removed_after_the_install_rewrites_gluono_s_file_alone() {
     );
 
     fake.state().device_answers.push_back(DeviceAnswer::Grant);
-    let added = run(scratch.path(), &fake, &["site", "add", "github"]);
+    let added = run(scratch.path(), &fake, &["repo", "site", "add", "github"]);
     assert!(added.status.success(), "{added:?}");
     assert_eq!(fs::read(&global_config).unwrap(), installed);
     let origins = helper_origins(scratch.path(), &global_config, "https://github.com");
@@ -204,7 +204,7 @@ fn a_site_added_or_removed_after_the_install_rewrites_gluono_s_file_alone() {
     let removed = run(
         scratch.path(),
         &fake,
-        &["site", "remove", "github.com", "--yes"],
+        &["repo", "site", "remove", "github.com", "--yes"],
     );
     assert!(removed.status.success(), "{removed:?}");
     assert_eq!(fs::read(&global_config).unwrap(), installed);
@@ -221,7 +221,7 @@ fn site_add_refused_by_the_person_records_nothing() {
     let scratch = tempfile::tempdir().unwrap();
     let fake = FakeGithub::start();
     fake.state().device_answers.push_back(DeviceAnswer::Denied);
-    let output = run(scratch.path(), &fake, &["site", "add", "github"]);
+    let output = run(scratch.path(), &fake, &["repo", "site", "add", "github"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
         stderr_of(&output).contains("The sign-in to github.com was refused on its page."),
@@ -235,7 +235,7 @@ fn site_add_with_an_expired_code_records_nothing() {
     let scratch = tempfile::tempdir().unwrap();
     let fake = FakeGithub::start();
     fake.state().device_answers.push_back(DeviceAnswer::Expired);
-    let output = run(scratch.path(), &fake, &["site", "add", "github"]);
+    let output = run(scratch.path(), &fake, &["repo", "site", "add", "github"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
         stderr_of(&output).contains("expired before it was entered"),
@@ -248,7 +248,7 @@ fn site_add_with_an_expired_code_records_nothing() {
 fn site_add_of_an_unknown_kind_is_refused_with_no_request() {
     let scratch = tempfile::tempdir().unwrap();
     let fake = FakeGithub::start();
-    let output = run(scratch.path(), &fake, &["site", "add", "gitlab"]);
+    let output = run(scratch.path(), &fake, &["repo", "site", "add", "gitlab"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
         stderr_of(&output).contains("no site kind named gitlab"),
@@ -261,15 +261,15 @@ fn site_add_of_an_unknown_kind_is_refused_with_no_request() {
 fn site_list_prints_each_site_and_its_state() {
     let scratch = tempfile::tempdir().unwrap();
     let fake = FakeGithub::start();
-    let empty = run(scratch.path(), &fake, &["site", "list"]);
+    let empty = run(scratch.path(), &fake, &["repo", "site", "list"]);
     assert!(empty.status.success(), "{empty:?}");
     assert_eq!(
         stdout_of(&empty),
-        "No site. Sign in to one with gluono site add github.\n"
+        "No site. Sign in to one with gluono repo site add github.\n"
     );
     let dev_root = scratch.path().join("dev");
     write_signed_in(&dev_root, "some-token", None, None);
-    let signed_in = run(scratch.path(), &fake, &["site", "list"]);
+    let signed_in = run(scratch.path(), &fake, &["repo", "site", "list"]);
     assert_eq!(
         stdout_of(&signed_in),
         "github.com · fake-account · signed in\n"
@@ -279,7 +279,7 @@ fn site_list_prints_each_site_and_its_state() {
         serde_json::from_str(&fs::read_to_string(&secrets).unwrap()).unwrap();
     value["sites"] = serde_json::json!([]);
     fs::write(&secrets, value.to_string()).unwrap();
-    let expired = run(scratch.path(), &fake, &["site", "list"]);
+    let expired = run(scratch.path(), &fake, &["repo", "site", "list"]);
     assert_eq!(
         stdout_of(&expired),
         "github.com · fake-account · sign-in expired\n"
@@ -300,7 +300,7 @@ fn site_remove_asks_first_and_names_the_page_that_revokes_access() {
     let declined = answer(
         scratch.path(),
         &fake,
-        &["site", "remove", "github.com"],
+        &["repo", "site", "remove", "github.com"],
         "n\n",
     );
     assert_eq!(declined.status.code(), Some(1), "{declined:?}");
@@ -311,14 +311,18 @@ fn site_remove_asks_first_and_names_the_page_that_revokes_access() {
     assert_eq!(sites_in_config(&dev_root).len(), 1);
     assert_eq!(stored_token(&dev_root).as_deref(), Some("some-token"));
 
-    let closed = run(scratch.path(), &fake, &["site", "remove", "github.com"]);
+    let closed = run(
+        scratch.path(),
+        &fake,
+        &["repo", "site", "remove", "github.com"],
+    );
     assert_eq!(closed.status.code(), Some(1), "{closed:?}");
     assert!(stdout_of(&closed).ends_with("Nothing was changed.\n"));
 
     let accepted = answer(
         scratch.path(),
         &fake,
-        &["site", "remove", "github.com"],
+        &["repo", "site", "remove", "github.com"],
         "y\n",
     );
     assert!(accepted.status.success(), "{accepted:?}");
@@ -349,7 +353,7 @@ fn site_remove_with_yes_asks_nothing() {
     let output = run(
         scratch.path(),
         &fake,
-        &["site", "remove", "github.com", "--yes"],
+        &["repo", "site", "remove", "github.com", "--yes"],
     );
     assert!(output.status.success(), "{output:?}");
     assert!(stdout_of(&output).starts_with("Removed github.com"));
@@ -363,7 +367,7 @@ fn site_remove_of_an_unknown_host_is_refused() {
     let output = run(
         scratch.path(),
         &fake,
-        &["site", "remove", "gitlab.com", "--yes"],
+        &["repo", "site", "remove", "gitlab.com", "--yes"],
     );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(

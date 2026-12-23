@@ -436,10 +436,10 @@ fn an_imported_token_the_site_rejects_ends_the_sign_in_at_its_first_use() {
     assert_eq!(listed.status.code(), Some(1), "{listed:?}");
     assert_eq!(
         stderr_of(&listed),
-        "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+        "The sign-in to github.com expired. Sign in again with gluono repo site add github.\n"
     );
     assert_eq!(stored_token(&config_root(target.path())), None);
-    let sites = run(target.path(), &["site", "list"], "");
+    let sites = run(target.path(), &["repo", "site", "list"], "");
     assert_eq!(
         stdout_of(&sites),
         format!("github.com · {FAKE_ACCOUNT} · sign-in expired\n")

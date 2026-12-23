@@ -1,6 +1,7 @@
-//! `gluono site add`, `list` and `remove`: signs in to a site through the
-//! browser with a one-time code, lists the sites, and removes one from this
-//! machine. An add and a remove write Gluono's git configuration file again.
+//! `gluono repo site list`, `add` and `remove`: lists the sites, signs in
+//! to a site through the browser with a one-time code, and removes one from
+//! this machine. An add and a remove write Gluono's git configuration file
+//! again.
 
 use std::process::ExitCode;
 
@@ -16,16 +17,18 @@ use crate::sites::{
 };
 use crate::words::Words;
 
-/// Runs a `site` subcommand.
-pub(super) fn run(invocation: &Invocation, arguments: &SiteArguments) -> ExitCode {
+/// Runs a `repo site` subcommand.
+pub(super) fn run(invocation: &Invocation, arguments: &RepoSiteArguments) -> ExitCode {
     let (machine, _, _, words) = match open_machine(invocation) {
         Ok(opened) => opened,
         Err(code) => return code,
     };
     match &arguments.command {
-        SiteCommand::Add { kind } => add(invocation, &words, kind),
-        SiteCommand::List => list(&machine, &words),
-        SiteCommand::Remove { host, is_yes } => remove(invocation, &machine, &words, host, *is_yes),
+        RepoSiteCommand::List => list(&machine, &words),
+        RepoSiteCommand::Add { kind } => add(invocation, &words, kind),
+        RepoSiteCommand::Remove { host, is_yes } => {
+            remove(invocation, &machine, &words, host, *is_yes)
+        }
     }
 }
 
@@ -224,23 +227,23 @@ fn remove(
     rewrite_sites(invocation, words)
 }
 
-/// The arguments of `gluono site`.
+/// The arguments of `gluono repo site`.
 #[derive(Args)]
-pub(super) struct SiteArguments {
+pub(super) struct RepoSiteArguments {
     #[command(subcommand)]
-    command: SiteCommand,
+    command: RepoSiteCommand,
 }
 
-/// The subcommands of `gluono site`.
+/// The subcommands of `gluono repo site`.
 #[derive(Subcommand)]
-enum SiteCommand {
+enum RepoSiteCommand {
+    /// List the sites and the state of each one's sign-in.
+    List,
     /// Sign in to a site through the browser with a one-time code.
     Add {
         /// The site's kind: github.
         kind: String,
     },
-    /// List the sites and the state of each one's sign-in.
-    List,
     /// Remove a site and its token from this machine.
     Remove {
         /// The site's host, as github.com.

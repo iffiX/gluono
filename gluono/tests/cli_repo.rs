@@ -423,7 +423,7 @@ fn a_refused_refresh_expires_the_sign_in_and_nothing_retries() {
     assert_eq!(first.status.code(), Some(1), "{first:?}");
     assert_eq!(
         stderr_of(&first),
-        "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+        "The sign-in to github.com expired. Sign in again with gluono repo site add github.\n"
     );
     assert_eq!(stored_token(&dev_root), None);
     let requests = fake.state().requests.len();
@@ -431,7 +431,7 @@ fn a_refused_refresh_expires_the_sign_in_and_nothing_retries() {
     let second = run(scratch.path(), fake.address(), &["repo", "list"]);
     assert_eq!(second.status.code(), Some(1), "{second:?}");
     assert_eq!(fake.state().requests.len(), requests);
-    let list = run(scratch.path(), fake.address(), &["site", "list"]);
+    let list = run(scratch.path(), fake.address(), &["repo", "site", "list"]);
     assert_eq!(
         stdout_of(&list),
         "github.com · fake-account · sign-in expired\n"
@@ -464,7 +464,7 @@ fn a_token_the_site_rejects_signs_out_and_the_last_list_is_printed_with_no_reque
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert_eq!(
             stderr_of(&output),
-            "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+            "The sign-in to github.com expired. Sign in again with gluono repo site add github.\n"
         );
         let text = stdout_of(&output);
         let lines: Vec<&str> = text.lines().collect();
@@ -483,7 +483,7 @@ fn a_token_the_site_rejects_signs_out_and_the_last_list_is_printed_with_no_reque
         );
     }
     assert_eq!(fake.state().requests.len(), requests);
-    let list = run(scratch.path(), fake.address(), &["site", "list"]);
+    let list = run(scratch.path(), fake.address(), &["repo", "site", "list"]);
     assert_eq!(
         stdout_of(&list),
         "github.com · fake-account · sign-in expired\n"
@@ -501,7 +501,7 @@ fn an_unreachable_site_stays_signed_in() {
     let output = run(scratch.path(), &gone, &["repo", "list"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(stored_token(&scratch.path().join("dev")).is_some());
-    let list = run(scratch.path(), &gone, &["site", "list"]);
+    let list = run(scratch.path(), &gone, &["repo", "site", "list"]);
     assert_eq!(stdout_of(&list), "github.com · fake-account · signed in\n");
 }
 
@@ -534,7 +534,7 @@ fn no_token_is_in_any_output_log_cache_or_document() {
     outputs.push(run(
         scratch.path(),
         fake.address(),
-        &["site", "add", "github"],
+        &["repo", "site", "add", "github"],
     ));
     let dev_root = scratch.path().join("dev");
     let secrets_path = dev_root.join("secrets.json");
@@ -546,7 +546,11 @@ fn no_token_is_in_any_output_log_cache_or_document() {
     assert_eq!(fake.state().refresh_count, 1);
     fake.state().rate_limit = Some(RateLimit::Secondary);
     outputs.push(run(scratch.path(), fake.address(), &["repo", "list"]));
-    outputs.push(run(scratch.path(), fake.address(), &["site", "list"]));
+    outputs.push(run(
+        scratch.path(),
+        fake.address(),
+        &["repo", "site", "list"],
+    ));
     let issued = fake.state().issued.clone();
     let address = fake.address().to_owned();
     drop(fake);
@@ -555,7 +559,7 @@ fn no_token_is_in_any_output_log_cache_or_document() {
     outputs.push(run(
         scratch.path(),
         &address,
-        &["site", "remove", "github.com", "--yes"],
+        &["repo", "site", "remove", "github.com", "--yes"],
     ));
     assert_eq!(issued.len(), 5, "{issued:?}");
     for (index, output) in outputs.iter().enumerate() {
@@ -768,7 +772,7 @@ fn clone_refuses_a_missing_parent_a_name_that_is_no_repository_and_no_site() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(
         stderr_of(&output),
-        "No site. Sign in to one with gluono site add github.\n"
+        "No site. Sign in to one with gluono repo site add github.\n"
     );
 }
 
@@ -800,7 +804,7 @@ fn clone_of_a_site_whose_sign_in_expired_is_refused_before_anything_changes() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(
         stderr_of(&output),
-        "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+        "The sign-in to github.com expired. Sign in again with gluono repo site add github.\n"
     );
     assert_eq!(stdout_of(&output), "");
     assert!(!parent.join("atlas").exists());

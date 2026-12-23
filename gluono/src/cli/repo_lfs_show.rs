@@ -1,45 +1,55 @@
-//! `gluono lfs show`: prints a repository's site repository, its folder,
+//! `gluono repo lfs show`: prints a repository's site repository, its folder,
 //! its LFS state, what it holds in its storage in use, obsolete and in the
 //! trash, and for each tracked pattern the files of the working tree it
 //! matches and their size.
 
 use std::process::ExitCode;
 
+use clap::Args;
+
 use crate::backends::{
     RepositoryPrefix, list_every_object, objects_list_prefix, open_backend, trash_list_prefix,
 };
 use crate::cli::entry::{Invocation, open_machine, print_lines};
-use crate::cli::lfs::{current_folder, print_lfs_error, table_lines};
+use crate::cli::repo_lfs::{check_folder_signed_in, command_folder, print_lfs_error, table_lines};
 use crate::cli::storage::{block_on, describe_request_error, describe_usage};
 use crate::config::MachineConfig;
-use crate::errors::{GitCommandError, Refusal, StorageRequestError};
+use crate::errors::{Refusal, StorageRequestError};
 use crate::lfs::{
     LfsAttributeFiles, LfsState, count_pattern_matches, read_storage_figures, top_folder,
 };
-use crate::sites::repository_of_folder;
 use crate::system::GitOperator;
 use crate::words::{Words, size_text};
 
-/// Prints the repository's LFS.
-pub(super) fn run(invocation: &Invocation) -> ExitCode {
+/// Prints the repository's LFS. A repository of a site whose sign-in
+/// expired is refused before its folder is read.
+pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsShowArguments) -> ExitCode {
     let (machine, _, _, words) = match open_machine(invocation) {
         Ok(opened) => opened,
         Err(code) => return code,
     };
-    let folder = match current_folder(&words) {
+    let folder = match command_folder(&machine, &words, arguments.repository.as_deref()) {
         Ok(folder) => folder,
         Err(code) => return code,
     };
     let git = GitOperator::new(invocation.git_global_config.clone());
-    let shown = top_folder(&git, &folder).and_then(|top| {
-        let repository =
-            repository_of_folder(&machine.document, &git, &top).map_err(GitCommandError::from)?;
-        let state = LfsState::read_folder(&git, &top, invocation.service_port)?;
+    let top = match top_folder(&git, &folder) {
+        Ok(top) => top,
+        Err(error) => {
+            print_lfs_error(&words, &error);
+            return ExitCode::FAILURE;
+        }
+    };
+    let repository = match check_folder_signed_in(&machine, &git, &words, &top) {
+        Ok(repository) => repository,
+        Err(code) => return code,
+    };
+    let shown = LfsState::read_folder(&git, &top, invocation.service_port).and_then(|state| {
         let files = LfsAttributeFiles::read(&git, &top)?;
         let matches = count_pattern_matches(&git, &top, &files)?;
-        Ok((repository, state, matches))
+        Ok((state, matches))
     });
-    let (repository, state, matches) = match shown {
+    let (state, matches) = match shown {
         Ok(shown) => shown,
         Err(error) => {
             print_lfs_error(&words, &error);
@@ -134,4 +144,11 @@ fn describe_storage_usage(
         .find(|figures| figures.prefix == prefix.as_str())
         .map(|figures| describe_usage(words, figures))
         .unwrap_or_default()
+}
+
+/// The command line of `gluono repo lfs show`.
+#[derive(Args)]
+pub(super) struct RepoLfsShowArguments {
+    /// The repository, as <account>/<name>, read from its local folder. Default: the repository you are in.
+    repository: Option<String>,
 }

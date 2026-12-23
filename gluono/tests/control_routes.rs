@@ -1144,13 +1144,13 @@ async fn a_configure_removes_a_pattern_of_a_sub_folder_s_file_in_its_commit() {
     service.stop().await;
 }
 
-/// Returns the patterns `gluono --dev lfs set --dry-run` suggests in a
+/// Returns the patterns `gluono --dev repo lfs set --dry-run` suggests in a
 /// folder, from the table under its title.
 fn suggested_by_the_command_line(folder: &Path) -> Vec<String> {
     let scratch = tempfile::tempdir().unwrap();
     let output = fakes::gluono(scratch.path())
         .current_dir(folder)
-        .args(["--dev", "lfs", "set", "--dry-run"])
+        .args(["--dev", "repo", "lfs", "set", "--dry-run"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");

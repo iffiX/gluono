@@ -28,7 +28,7 @@ A site kind is one file of `gluono/src/sites/` that implements the trait
 | --- | --- |
 | `site.rs` holds the one table from a kind's name to its host and its implementation. No other file names a kind. | A kind is added by adding a file ([repository_tree.md](repository_tree.md)). |
 | A machine has one site per host. A second sign-in on a host replaces the first. | git's credential protocol names a host, and Gluono returns one token for it. |
-| Signing out is `gluono site remove`. It drops the site and its token on this machine, then prints the site's page that revokes Gluono's access. | Revoking an OAuth app's grant needs its client secret, and Gluono has none. |
+| Signing out is `gluono repo site remove`. It drops the site and its token on this machine, then prints the site's page that revokes Gluono's access. | Revoking an OAuth app's grant needs its client secret, and Gluono has none. |
 | A kind's API and web addresses are constants of `constants.rs`. Under `--dev`, `GLUONO_DEV_GITHUB_API_ADDRESS` and `GLUONO_DEV_GITHUB_WEB_ADDRESS` replace them. | A test of the built program runs against the fake GitHub of `gluono/tests/fakes/`, and an installed Gluono reads neither variable. |
 
 ## Signing in
@@ -38,7 +38,7 @@ client id is `GITHUB_CLIENT_ID` of `constants.rs`. It is no secret, and the
 app has no client secret.
 
 1. Gluono posts the client id and the scope `repo` to `/login/device/code`.
-1. `gluono site add` prints the code and the address for the person.
+1. `gluono repo site add` prints the code and the address for the person.
 1. Gluono polls `/login/oauth/access_token` at the interval GitHub names.
 1. After `slow_down`, the wait is the interval the answer names, else the
    last interval plus five seconds.
@@ -70,7 +70,7 @@ rejects it.
 | --- | --- |
 | A token is refreshed when it ends within 30 minutes, before Gluono returns it. A git operation that fails is never the trigger. | A refresh ends the old token at once. A token renewed mid-push breaks the push. |
 | A refresh replaces both tokens. | GitHub ends the old access token and the old refresh token at the refresh. A sign-in against GitHub showed it. |
-| A refused refresh drops the token and keeps the site in `config.json`. Its state becomes `sign_in_expired`, and nothing retries until `gluono site add` signs in again. | `bad_refresh_token` is final: the refresh token is past its 182 days, or the person revoked the app. |
+| A refused refresh drops the token and keeps the site in `config.json`. Its state becomes `sign_in_expired`, and nothing retries until `gluono repo site add` signs in again. | `bad_refresh_token` is final: the refresh token is past its 182 days, or the person revoked the app. |
 | A refresh that fails to reach GitHub drops nothing. It returns the current token while that token has not ended, and the request's error after. | A network fault says nothing about the token. |
 | When the API rejects a token, Gluono reads the secrets again in the lock. A different stored token is used. Else a stored refresh token renews it, and without one the token is dropped. | Another process can refresh between the read and the request. |
 | When git finds a site's token rejected, it runs `gluono credential erase` with it. Gluono sends `GET /user` with that token, and a rejection there follows the row above. A token that is no longer the stored one sends no request. | A revoked token fails first at a clone or a push, and the erase is the one call git makes to the helper then. |
@@ -109,9 +109,10 @@ keeps its token and stays `ok`, and its failure is `site_unreachable`.
 
 | Rule | Reason |
 | --- | --- |
-| A site whose sign-in ended gets no request until `gluono site add` or the window's **登录** signs in again. Its list is the one the machine last read. | The site refused the token, and every request with it fails the same way. |
-| A clone of its repository, and a configure or `gluono lfs set` that pushes in its local folder, are refused with `sign_in_expired` before anything changes. | Each needs the site, and a refusal at the start leaves no half-made folder or commit. |
-| What reads the local folder alone keeps working on the command line: `gluono lfs show`, `gluono lfs set` with no push, `gluono lfs clean`, `gluono repo folder`. | None of them sends a request to the site. |
+| A site whose sign-in ended gets no request until `gluono repo site add` or the window's **登录** signs in again. Its list is the one the machine last read. | The site refused the token, and every request with it fails the same way. |
+| A clone of its repository, and a configure that pushes in its local folder, are refused with `sign_in_expired` before anything changes. | Each needs the site, and a refusal at the start leaves no half-made folder or commit. |
+| On the command line, every command of its repositories is refused with `sign_in_expired` before anything is read or written: `gluono repo clone`, `gluono repo folder`, and each of `gluono repo lfs show`, `set`, `clean`, `versions` and `restore`, with or without `--push` or `--dry-run`. A command run in a folder takes the site of the folder's recorded repository, else of its first remote on a site's host. | The window greys the site's rows and leaves nothing of them to press, and the command line matches it. |
+| `gluono repo list`, `gluono repo site list`, `add` and `remove`, and every command under `gluono storage` and `gluono settings` still run. A folder whose remotes name no site of this machine is no signed-out site's. | They name no repository of the site, and `gluono repo site add` is the way back in. |
 
 ## The LFS state
 
@@ -139,7 +140,7 @@ format and `git_attributes.rs` the lines of one attributes file.
 | A macro counts when the top folder's `.gitattributes` or `.git/info/attributes` defines it. A definition in a sub-folder's file counts for nothing. | git takes macro definitions from those files alone, and warns of any other. |
 | A pattern of a sub-folder's file applies under that folder. A file then counts under the deepest file's last line that names its filter, and a line of `.git/info/attributes` wins over all. | git's order of precedence. A line that unsets a parent's pattern under a sub-folder takes that folder's files out of the parent's pattern, and the parent's pattern stays tracked. |
 | A pattern of the top folder's `.gitattributes` is shown as it is. Any other is shown with its folder, as `*.bin (assets/)`, or with `.git/info/attributes`. | Two files' `*.bin` are two lines the person tells apart. |
-| `lfs/attribute_files.rs` is the one reader of a clone's tracked patterns. The state, the window's patterns, `gluono lfs show`, `gluono lfs set`, the plan and the figures all take them from it. | One reader keeps the window and the command line in agreement. |
+| `lfs/attribute_files.rs` is the one reader of a clone's tracked patterns. The state, the window's patterns, `gluono repo lfs show`, `gluono repo lfs set`, the plan and the figures all take them from it. | One reader keeps the window and the command line in agreement. |
 | The port in the address is the port this Gluono serves, 23246 under `--dev`. An installed Gluono reads a repository configured from a checkout as site LFS or no LFS. | A repository configured from a checkout names the checkout's port, and is a draft. |
 
 ### What a refresh costs
@@ -188,7 +189,7 @@ and no token.
 | Rule | Reason |
 | --- | --- |
 | `gluono repo list` and the window's refresh fetch every site again, and a fetch that succeeds replaces the file. A site whose sign-in ended is skipped. | Refresh fetches what lies outside this machine ([window.md](window.md), "Refresh"). |
-| `gluono repo list` prints a site whose sign-in ended on the line of `gluono site list`, then its cached list with its age, and exits 1. Its error line names `gluono site add`. | The person sees the last list and the command that brings the site back, and a script sees the state. |
+| `gluono repo list` prints a site whose sign-in ended on the line of `gluono repo site list`, then its cached list with its age, and exits 1. Its error line names `gluono repo site add`. | The person sees the last list and the command that brings the site back, and a script sees the state. |
 | A fetch that fails prints its error and the cached list with its age, or a line that nothing is cached. `gluono repo list` then exits 1. | A start with no network still shows the last list, and a script still sees the failure. |
 | A local folder's state is read again on every listing, cache or not. | It costs one git process and the attributes files, and no request. |
 | A repository's revision is the moment of its last push and its default branch, both from the listing. A revision equal to the one its cached state was read at keeps that state, unknown among them, at no request. A repository read from its local folder has no revision in the cache. | A push to any branch moves the moment, so an equal pair means the default branch did not change. |

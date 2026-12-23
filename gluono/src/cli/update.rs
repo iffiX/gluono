@@ -5,7 +5,7 @@
 use std::process::ExitCode;
 
 use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
-use crate::cli::site::describe_request_error;
+use crate::cli::repo_site::describe_request_error;
 use crate::cli::storage::block_on;
 use crate::config::SiteKind;
 use crate::constants::{GITHUB_API_ADDRESS, GLUONO_VERSION};

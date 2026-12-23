@@ -1,7 +1,7 @@
 #!/bin/sh
 # The client half of configuring a repository's LFS against a running
 # service: a repository commits large files the old way, then
-# `gluono lfs set --push` commits .lfsconfig and .gitattributes, converts the
+# `gluono repo lfs set --push` commits .lfsconfig and .gitattributes, converts the
 # files and pushes. It checks what each commit holds and that the person's
 # other changes stay.
 #
@@ -75,8 +75,8 @@ echo "b unstaged" >> b.txt
 before="$(git status --porcelain=v1)"
 
 started="$(date +%s)"
-gluono lfs set --storage "$storage" --track '*.bin' --push --yes
-echo "lfs set took $(( $(date +%s) - started )) s"
+gluono repo lfs set --storage "$storage" --track '*.bin' --push --yes
+echo "repo lfs set took $(( $(date +%s) - started )) s"
 
 failed=0
 check() {

@@ -164,7 +164,7 @@ fn get_after_a_refused_refresh_prints_nothing_and_git_reports_no_credential() {
     assert_eq!((code, stdout.as_str()), (Some(0), ""));
     assert_eq!(
         stderr,
-        "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+        "The sign-in to github.com expired. Sign in again with gluono repo site add github.\n"
     );
     assert_eq!(stored_token(&dev_root), None);
     let again = get_site(scratch.path(), &fake);
@@ -258,20 +258,20 @@ fn a_token_git_and_the_site_reject_is_dropped_and_the_site_signed_out() {
         assert!(output.status.success(), "{output:?}");
         assert_eq!(
             String::from_utf8(output.stderr).unwrap(),
-            "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+            "The sign-in to github.com expired. Sign in again with gluono repo site add github.\n"
         );
     } else {
         let (code, _, stderr) = erase_site(scratch.path(), &fake, &access);
         assert_eq!(code, Some(0));
         assert_eq!(
             stderr,
-            "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+            "The sign-in to github.com expired. Sign in again with gluono repo site add github.\n"
         );
     }
     assert_eq!(stored_token(&dev_root), None);
     assert_eq!(fake.state().count_of("GET /user"), 1);
     let listed = gluono_at(scratch.path(), fake.address())
-        .args(["--dev", "site", "list"])
+        .args(["--dev", "repo", "site", "list"])
         .output()
         .unwrap();
     assert_eq!(

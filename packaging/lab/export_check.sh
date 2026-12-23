@@ -11,7 +11,7 @@
 #
 #   export       on m1: the site github.com of account lab with the token
 #                lab-token-013, the storage lab-minio, a repository pushed
-#                with `lfs set --push`, then `gluono export --output`
+#                with `repo lfs set --push`, then `gluono export --output`
 #   age reads    on m1, with the package age: `age -d` opens the export with
 #                the passphrase, and the payload is Gluono's
 #   age writes   on m1: `age -p -a` encrypts that payload again
@@ -20,7 +20,7 @@
 #                git's helper line and token for github.com
 #   import age   on m2, under another home: `gluono import` of the file age
 #                wrote, and the same sites and storages as the first import
-#   site remove  on m2: `gluono site remove`, then git reads no helper for
+#   site remove  on m2: `gluono repo site remove`, then git reads no helper for
 #                github.com, the service's helper stays, and the person's
 #                file is unchanged
 #
@@ -184,7 +184,7 @@ check "token for github.com" \
     "password=$TOKEN"
 exit "\$failed"
 SCRIPT
-on "$m2" <<<"gluono site list; gluono storage list"
+on "$m2" <<<"gluono repo site list; gluono storage list"
 
 step "import age: the file age wrote, under another home on m2"
 on "$m2" <<SCRIPT
@@ -195,7 +195,7 @@ failed=0
 check() {
     if [ "\$2" = "\$3" ]; then echo "PASS \$1"; else echo "FAIL \$1: expected [\$3], got [\$2]"; failed=1; fi
 }
-check "same sites" "\$(HOME=/tmp/other gluono site list)" "\$(gluono site list)"
+check "same sites" "\$(HOME=/tmp/other gluono repo site list)" "\$(gluono repo site list)"
 check "same storages" "\$(HOME=/tmp/other gluono storage list)" "\$(gluono storage list)"
 exit "\$failed"
 SCRIPT
@@ -204,7 +204,7 @@ step "site remove: git reads the rewritten file of Gluono's alone on m2"
 on "$m2" <<'SCRIPT'
 set -euo pipefail
 person="$(sha256sum ~/.gitconfig)"
-gluono site remove github.com --yes > /dev/null
+gluono repo site remove github.com --yes > /dev/null
 failed=0
 check() {
     if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: expected [$3], got [$2]"; failed=1; fi

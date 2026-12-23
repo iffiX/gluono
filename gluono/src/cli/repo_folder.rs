@@ -1,6 +1,7 @@
 //! `gluono repo folder`: records a clone of a repository as its local
 //! folder, as the window's choice of a local folder does. The folder is the
-//! top folder of a git working tree with a remote of the repository.
+//! top folder of a git working tree with a remote of the repository. A
+//! repository of a site whose sign-in expired is refused first.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -8,7 +9,7 @@ use std::process::ExitCode;
 use clap::Args;
 
 use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
-use crate::cli::repo::{describe_local_folder_error, repository_site};
+use crate::cli::repo::{check_site_signed_in, describe_local_folder_error, repository_site};
 use crate::sites::choose_local_folder;
 use crate::system::GitOperator;
 
@@ -23,6 +24,9 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoFolderArguments) -> E
         Ok(site) => site,
         Err(code) => return code,
     };
+    if let Err(code) = check_site_signed_in(&machine, &words, &site.host) {
+        return code;
+    }
     let folder = std::path::absolute(&arguments.folder).unwrap_or(arguments.folder.clone());
     let folder_text = folder.display().to_string();
     let question = words.word(

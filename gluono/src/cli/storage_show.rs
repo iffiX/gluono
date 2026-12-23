@@ -9,7 +9,7 @@ use clap::{Args, ValueEnum};
 
 use crate::backends::{list_every_object, open_backend};
 use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
-use crate::cli::lfs::table_lines;
+use crate::cli::repo_lfs::table_lines;
 use crate::cli::storage::{
     address_text, block_on, describe_request_error, describe_usage, kind_text,
 };
