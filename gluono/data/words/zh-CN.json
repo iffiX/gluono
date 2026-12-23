@@ -1,6 +1,7 @@
 {
   "status.version": "Gluono：{version}",
-  "status.service_listening": "服务：{address} · 有程序监听",
+  "status.service_gluono": "服务：{address} · Gluono {version}",
+  "status.service_other": "服务：{address} · 其他程序",
   "status.service_not_listening": "服务：{address} · 无程序监听",
   "status.config_dir": "配置目录：{path}",
   "status.git": "git：{version}",

@@ -1,19 +1,13 @@
 //! Which program listens on the service's port: Gluono's service with its
 //! version, another program, or none, from the answer of `/api/version`.
 
-use std::net::{SocketAddr, TcpStream as StdTcpStream};
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::net::TcpStream;
 
 use crate::constants::{GLUONO_COMMAND, SERVICE_HOST, SERVICE_VERSION_PATH};
-
-/// Returns whether a program accepts a connection on `127.0.0.1` at the port
-/// within the timeout.
-pub fn is_service_listening(port: u16, timeout: Duration) -> bool {
-    StdTcpStream::connect_timeout(&SocketAddr::from((SERVICE_HOST, port)), timeout).is_ok()
-}
 
 /// Returns which program listens on `127.0.0.1` at the port. The connection
 /// and the answer each take at most the timeout.

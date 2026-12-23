@@ -7,9 +7,10 @@ use std::net::SocketAddrV4;
 use std::process::ExitCode;
 
 use crate::cli::entry::{Invocation, print_error, print_lines};
+use crate::cli::storage::block_on;
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
 use crate::constants::{GLUONO_VERSION, SERVICE_HOST, SERVICE_PROBE_TIMEOUT};
-use crate::control::is_service_listening;
+use crate::control::{ServiceProbe, probe_service};
 use crate::errors::{ConfigFileError, GitConfigFileError, ProgramRunError};
 use crate::git_setup::{
     GitConfigApplier, IncludeState, credential_helpers_for, credential_urls, generic_helpers_after,
@@ -36,10 +37,20 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
         &invocation.locale_tags,
     ));
     let address = SocketAddrV4::new(SERVICE_HOST, invocation.service_port).to_string();
-    let service_key = if is_service_listening(invocation.service_port, SERVICE_PROBE_TIMEOUT) {
-        "status.service_listening"
-    } else {
-        "status.service_not_listening"
+    let probe = block_on(probe_service(
+        invocation.service_port,
+        SERVICE_PROBE_TIMEOUT,
+    ))
+    .unwrap_or(ServiceProbe::Other);
+    let service_line = match probe {
+        ServiceProbe::Gluono { version } => words.word(
+            "status.service_gluono",
+            &[("address", &address), ("version", &version)],
+        ),
+        ServiceProbe::Other => words.word("status.service_other", &[("address", &address)]),
+        ServiceProbe::Nothing => {
+            words.word("status.service_not_listening", &[("address", &address)])
+        }
     };
     let git = GitOperator::new(invocation.git_global_config.clone());
     let git_lfs = GitLfsOperator::new(invocation.git_global_config.clone());
@@ -51,7 +62,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
     };
     print_lines(&[
         words.word("status.version", &[("version", GLUONO_VERSION)]),
-        words.word(service_key, &[("address", &address)]),
+        service_line,
         words.word(
             "status.config_dir",
             &[("path", &config_root.display().to_string())],

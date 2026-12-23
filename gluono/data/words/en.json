@@ -1,6 +1,7 @@
 {
   "status.version": "Gluono: {version}",
-  "status.service_listening": "Service: {address} · listening",
+  "status.service_gluono": "Service: {address} · Gluono {version}",
+  "status.service_other": "Service: {address} · another program",
   "status.service_not_listening": "Service: {address} · not listening",
   "status.config_dir": "Configuration directory: {path}",
   "status.git": "git: {version}",

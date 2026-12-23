@@ -10,4 +10,4 @@ mod service_log;
 mod service_probe;
 
 pub use server::{ControlServer, ControlServerOptions};
-pub use service_probe::{ServiceProbe, is_service_listening, probe_service};
+pub use service_probe::{ServiceProbe, probe_service};

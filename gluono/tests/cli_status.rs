@@ -17,7 +17,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fakes::{git, gluono, has_git, stdout_lines};
+use fakes::{ServeProcess, git, gluono, has_git, stdout_lines};
 
 /// Returns the directory on the `PATH` that holds a program.
 fn directory_of(program: &str) -> Option<PathBuf> {
@@ -289,4 +289,53 @@ fn a_generic_helper_after_the_include_is_warned_of() {
         "Warning: git reads the credential helper store after Gluono's include. \
          It receives the machine key and every site's token."
     );
+}
+
+#[test]
+fn status_names_gluono_s_service_and_its_version() {
+    let scratch = tempfile::tempdir().unwrap();
+    let service = ServeProcess::start(scratch.path());
+    let output = gluono(scratch.path())
+        .env("GLUONO_DEV_SERVICE_PORT", service.port().to_string())
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        stdout_lines(&output)[1],
+        format!(
+            "Service: 127.0.0.1:{} · Gluono {}",
+            service.port(),
+            env!("CARGO_PKG_VERSION")
+        )
+    );
+    service.stop();
+}
+
+#[test]
+fn status_names_another_program_on_the_port() {
+    let scratch = tempfile::tempdir().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let other = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for stream in listener.incoming().take(2) {
+            let mut stream = stream.unwrap();
+            let mut request = [0_u8; 1024];
+            if stream.read(&mut request).unwrap_or(0) > 0 {
+                let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n");
+            }
+        }
+    });
+    let output = gluono(scratch.path())
+        .env("GLUONO_DEV_SERVICE_PORT", port.to_string())
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        stdout_lines(&output)[1],
+        format!("Service: 127.0.0.1:{port} · another program")
+    );
+    other.join().unwrap();
 }
