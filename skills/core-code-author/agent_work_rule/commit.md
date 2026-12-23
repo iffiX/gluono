@@ -113,6 +113,10 @@ once pushed. Every finding is either a real leak, which is removed, or safe,
 which earns a `gitleaks:allow` comment on its line saying somebody looked.
 Never silence it by narrowing a rule.
 
+`.gitleaks.toml` keeps every default rule and leaves out one path,
+`gluono_dev_root/`. A `--dev` run writes its own machine key there, the
+folder is gitignored, and a scan of it reports that key on every run.
+
 `gitleaks:allow` has to sit on the line the finding names. `rustfmt` moves a
 trailing comment when it rewraps a statement, so a value that keeps being
 reported belongs in a named constant with the marker on that line.

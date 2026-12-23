@@ -1,0 +1,7 @@
+# The secret scan of every commit: gitleaks' default rules, all of them.
+[extend]
+useDefault = true
+
+# A `--dev` run writes its own machine key here. The folder is gitignored.
+[allowlist]
+paths = ['''^gluono_dev_root/''']
