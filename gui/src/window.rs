@@ -1,0 +1,376 @@
+//! The window program: one window that shows the page the service serves,
+//! the host the page reaches the service through, the program's own
+//! screens, the tray, and the one running copy. Closing the window hides
+//! it, and neither the window nor Quit stops the service.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use gluono::config::Theme;
+use gluono::platforms::PlatformEnvironment;
+use gluono::words::{Language, Words};
+use reqwest::Url;
+use serde_json::Value;
+use tauri::async_runtime::{self, JoinHandle};
+use tauri::http::{Response, StatusCode, header};
+use tauri::ipc::CapabilityBuilder;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
+use tauri::{
+    AppHandle, Manager, RunEvent, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
+};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+use crate::constants::{
+    HOST_CAPABILITY_ID, HOST_EVENTS_RECONNECT_PAUSE, HOST_EVENTS_SILENCE_MAX, HOST_PERMISSIONS,
+    HOST_SCRIPT, HOST_URL_SCHEMES, SCREEN_RETRY_PATH, SCREEN_SCHEME, SCREEN_UNREACHABLE_PATH,
+    SCREEN_WAITING_PATH, SERVICE_START_WAIT, WINDOW_DEV_IDENTIFIER_SUFFIX, WINDOW_HEIGHT,
+    WINDOW_LABEL, WINDOW_TITLE, WINDOW_WIDTH,
+};
+use crate::errors::{HostRefusal, WindowStartError};
+use crate::host_request::{HostAnswer, HostRequest, ServiceClient, service_origin};
+use crate::platforms::{is_reopen, screen_address};
+use crate::screen::{Screen, ScreenRenderer};
+use crate::service_events::ServiceEvents;
+use crate::service_start::{ServiceReach, ServiceStarter};
+use crate::tray::{add_tray, show_window};
+
+/// Runs the window program until Quit, and returns its exit code.
+///
+/// # Errors
+///
+/// * [`WindowStartError::ServiceAddress`] or
+///   [`WindowStartError::ServiceClient`] when the client of the service
+///   cannot be built.
+/// * [`WindowStartError::Window`] when Tauri cannot build the window
+///   program.
+pub fn run(options: WindowOptions) -> Result<i32, WindowStartError> {
+    let origin = service_origin(options.port)?;
+    let client = Arc::new(ServiceClient::new(
+        origin.clone(),
+        options.config_root.clone(),
+    )?);
+    let starter = Arc::new(ServiceStarter::new(
+        options.port,
+        options.program.clone(),
+        options.platform_environment.clone(),
+        options.dev_root.clone(),
+        SERVICE_START_WAIT,
+    ));
+    let screens = ScreenRenderer::new(
+        options.language,
+        options.theme,
+        screen_address(SCREEN_RETRY_PATH),
+    );
+    let state = Arc::new(WindowState {
+        origin,
+        client,
+        starter,
+        screens,
+        language: options.language,
+        latest_document: Mutex::new(None),
+        tasks: Mutex::new(Vec::new()),
+    });
+    let mut context = tauri::generate_context!();
+    if options.dev_root.is_some() {
+        context
+            .config_mut()
+            .identifier
+            .push_str(WINDOW_DEV_IDENTIFIER_SUFFIX);
+    }
+    let setup_state = Arc::clone(&state);
+    let screen_state = Arc::clone(&state);
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(
+            |app, _arguments, _folder| {
+                show_window(app);
+            },
+        ))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(Arc::clone(&state))
+        .invoke_handler(tauri::generate_handler![
+            host_request,
+            host_pick_folder,
+            host_open_url
+        ])
+        .register_uri_scheme_protocol(SCREEN_SCHEME, move |_context, request| {
+            let screen = if request.uri().path() == SCREEN_UNREACHABLE_PATH {
+                Screen::Unreachable
+            } else {
+                Screen::Waiting
+            };
+            screen_response(screen_state.screens.render(screen))
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                // A window the system refuses to hide stays open.
+                let _ = window.hide();
+            }
+        })
+        .setup(move |app| {
+            setup(app.handle(), &setup_state)?;
+            Ok(())
+        })
+        .build(context)?;
+    Ok(app.run_return(move |app, event| {
+        if is_reopen(&event) {
+            show_window(app);
+        }
+        if let RunEvent::Exit = event {
+            state.abort_tasks();
+        }
+    }))
+}
+
+/// What the window program runs with.
+#[derive(Debug, Clone)]
+pub struct WindowOptions {
+    /// The service's port.
+    pub port: u16,
+    /// The configuration root, whose `secrets.json` holds the machine key.
+    pub config_root: PathBuf,
+    /// The program `gluono` beside the window program.
+    pub program: PathBuf,
+    /// The values the platform places the roots with.
+    pub platform_environment: PlatformEnvironment,
+    /// The `--dev` root, or `None` for an installed Gluono.
+    pub dev_root: Option<PathBuf>,
+    /// The language of the tray and the screens.
+    pub language: Language,
+    /// The theme of the screens.
+    pub theme: Theme,
+}
+
+/// What the commands, the handlers and the tasks of the window program
+/// share.
+struct WindowState {
+    origin: Url,
+    client: Arc<ServiceClient>,
+    starter: Arc<ServiceStarter>,
+    screens: ScreenRenderer,
+    language: Language,
+    /// The last document of the stream, delivered again to a page that
+    /// loads.
+    latest_document: Mutex<Option<String>>,
+    /// The running tasks, aborted when the program ends.
+    tasks: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl WindowState {
+    /// Returns whether an address is on the service's origin.
+    fn is_service_address(&self, url: &Url) -> bool {
+        url.origin() == self.origin.origin()
+    }
+
+    /// Returns whether the webview shows the service's page.
+    fn is_service_page(&self, webview: &Webview) -> bool {
+        webview.url().is_ok_and(|url| self.is_service_address(&url))
+    }
+
+    /// Keeps a task, and drops the finished ones.
+    fn keep_task(&self, task: JoinHandle<()>) {
+        let mut tasks = self.tasks.lock().unwrap_or_else(PoisonError::into_inner);
+        tasks.retain(|task| !task.inner().is_finished());
+        tasks.push(task);
+    }
+
+    /// Aborts every task.
+    fn abort_tasks(&self) {
+        let mut tasks = self.tasks.lock().unwrap_or_else(PoisonError::into_inner);
+        for task in tasks.drain(..) {
+            task.abort();
+        }
+    }
+}
+
+/// Gives the service's page the host's commands, opens the window on the
+/// waiting screen, puts the tray up, and starts reaching the service and
+/// following its stream.
+fn setup(app: &AppHandle, state: &Arc<WindowState>) -> tauri::Result<()> {
+    let mut capability = CapabilityBuilder::new(HOST_CAPABILITY_ID)
+        .remote(format!("{}*", state.origin))
+        .local(false)
+        .window(WINDOW_LABEL);
+    for permission in HOST_PERMISSIONS {
+        capability = capability.permission(permission);
+    }
+    app.add_capability(capability)?;
+    let script = HOST_SCRIPT.replace("{origin}", &state.origin.origin().ascii_serialization());
+    let navigation_app = app.clone();
+    let navigation_state = Arc::clone(state);
+    let load_state = Arc::clone(state);
+    let waiting = Url::parse(&screen_address(SCREEN_WAITING_PATH))
+        .map_err(|_| tauri::Error::InvalidWebviewUrl("screen"))?;
+    WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::CustomProtocol(waiting))
+        .title(WINDOW_TITLE)
+        .inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
+        .initialization_script(script)
+        .on_navigation(move |url| on_navigation(&navigation_app, &navigation_state, url))
+        .on_new_window(|_url, _features| NewWindowResponse::Deny)
+        .on_page_load(move |window, payload| {
+            if payload.event() == PageLoadEvent::Finished
+                && load_state.is_service_address(payload.url())
+            {
+                let latest = load_state
+                    .latest_document
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                if let Some(document) = latest {
+                    deliver_document(&window, &document);
+                }
+            }
+        })
+        .build()?;
+    let words = Words::new(state.language);
+    // tray-icon panics where Linux has no AppIndicator library. The window
+    // then runs without a tray, and a second start shows it.
+    let _ = catch_unwind(AssertUnwindSafe(|| add_tray(app, &words)));
+    let events = ServiceEvents::new(
+        Arc::clone(&state.client),
+        HOST_EVENTS_SILENCE_MAX,
+        HOST_EVENTS_RECONNECT_PAUSE,
+    );
+    let events_app = app.clone();
+    let events_state = Arc::clone(state);
+    state.keep_task(async_runtime::spawn(async move {
+        events
+            .follow(move |document| {
+                *events_state
+                    .latest_document
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = Some(document.clone());
+                if let Some(window) = events_app.get_webview_window(WINDOW_LABEL) {
+                    deliver_document(&window, &document);
+                }
+            })
+            .await;
+    }));
+    reach_service(app, state);
+    Ok(())
+}
+
+/// Reaches the service, then shows its page, or the unreachable screen.
+fn reach_service(app: &AppHandle, state: &Arc<WindowState>) {
+    let app = app.clone();
+    let task_state = Arc::clone(state);
+    state.keep_task(async_runtime::spawn(async move {
+        let reach = Arc::clone(&task_state.starter).reach().await;
+        let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
+            return;
+        };
+        let address = match reach {
+            ServiceReach::Reached => Some(task_state.origin.clone()),
+            ServiceReach::Unreachable => Url::parse(&screen_address(SCREEN_UNREACHABLE_PATH)).ok(),
+        };
+        if let Some(address) = address {
+            // A navigation the web view refuses leaves the waiting screen.
+            let _ = window.navigate(address);
+        }
+    }));
+}
+
+/// Allows a navigation to the service's page and to the program's screens,
+/// and refuses every other. The screen's retry address reaches the service
+/// again in its place.
+fn on_navigation(app: &AppHandle, state: &Arc<WindowState>, url: &Url) -> bool {
+    if state.is_service_address(url) {
+        return true;
+    }
+    let Ok(screens) = Url::parse(&screen_address(SCREEN_WAITING_PATH)) else {
+        return false;
+    };
+    // A custom scheme's origin is opaque and equals no other origin.
+    if url.scheme() != screens.scheme()
+        || url.host_str() != screens.host_str()
+        || url.port_or_known_default() != screens.port_or_known_default()
+    {
+        return false;
+    }
+    if url.path() == SCREEN_RETRY_PATH {
+        reach_service(app, state);
+        return false;
+    }
+    true
+}
+
+/// Calls the page's `gluono_state` with a document, through the host.
+fn deliver_document(window: &WebviewWindow, document: &str) {
+    // A page that is gone takes no document. The next load gets the latest.
+    let _ = window.eval(format!(
+        "window.gluono_deliver_state && window.gluono_deliver_state({document});"
+    ));
+}
+
+/// Returns a screen's HTML as the answer of the program's scheme.
+fn screen_response(html: String) -> Response<Vec<u8>> {
+    let mut response = Response::new(html.into_bytes());
+    *response.status_mut() = StatusCode::OK;
+    if let Ok(value) = header::HeaderValue::from_str("text/html; charset=utf-8") {
+        response.headers_mut().insert(header::CONTENT_TYPE, value);
+    }
+    response
+}
+
+/// Forwards a request of the service's page to the service with the machine
+/// key, and returns `{status, body}`.
+#[tauri::command]
+async fn host_request(
+    app: AppHandle,
+    webview: Webview,
+    method: String,
+    path: String,
+    body: Option<Value>,
+) -> HostAnswer {
+    let state = Arc::clone(app.state::<Arc<WindowState>>().inner());
+    let checked = if state.is_service_page(&webview) {
+        HostRequest::check(&state.origin, &method, &path, body)
+    } else {
+        Err(HostRefusal::RequestRefused { method, path })
+    };
+    match checked {
+        Ok(request) => state.client.send(&request).await,
+        Err(refusal) => HostAnswer {
+            status: 0,
+            body: refusal.to_body(),
+        },
+    }
+}
+
+/// Opens the system's folder dialog over the window, and returns the folder
+/// picked, or `None`.
+#[tauri::command]
+async fn host_pick_folder(app: AppHandle, webview: Webview) -> Option<String> {
+    let state = Arc::clone(app.state::<Arc<WindowState>>().inner());
+    if !state.is_service_page(&webview) {
+        return None;
+    }
+    let mut dialog = app.dialog().file();
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        dialog = dialog.set_parent(&window);
+    }
+    let picked = async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
+        .await
+        .ok()
+        .flatten()?;
+    let path = picked.into_path().ok()?;
+    path.to_str().map(str::to_owned)
+}
+
+/// Opens an `http` or `https` address in the system's browser. Returns
+/// `None`, or the refusal of any other address.
+#[tauri::command]
+async fn host_open_url(app: AppHandle, webview: Webview, url: String) -> Option<Value> {
+    let state = Arc::clone(app.state::<Arc<WindowState>>().inner());
+    let is_web = Url::parse(&url).is_ok_and(|parsed| HOST_URL_SCHEMES.contains(&parsed.scheme()));
+    if !is_web || !state.is_service_page(&webview) {
+        return Some(HostRefusal::UrlRefused { url }.to_body());
+    }
+    // A system with no browser opens nothing, and the page has no other way.
+    let _ = app.opener().open_url(url, None::<&str>);
+    None
+}

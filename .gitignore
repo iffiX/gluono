@@ -13,3 +13,7 @@ target/
 
 # An agent's session files and worktrees.
 .claude/
+
+# What tauri-build writes into the window program's crate at each build.
+gui/gen/
+gui/permissions/

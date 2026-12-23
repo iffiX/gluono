@@ -1,0 +1,12 @@
+{
+  "productName": "Gluono",
+  "identifier": "com.gluono.window",
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["../images/icons/gluono.png", "../images/icons/gluono.ico"]
+  }
+}

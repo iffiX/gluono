@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="{language}" data-theme="{theme}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gluono</title>
+<style>
+{style}
+</style>
+<script>
+if (document.documentElement.dataset.theme === "system") {
+  const is_light = window.matchMedia("(prefers-color-scheme: light)").matches;
+  document.documentElement.dataset.theme = is_light ? "light" : "dark";
+}
+</script>
+</head>
+<body>
+<div id="content">{content}</div>
+</body>
+</html>
