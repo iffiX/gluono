@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# The trash suite: a clean of E8's history, a restore and the purge of
+# gluono/tests/lfs_trash.rs against the lab's MinIO, from inside m1, with
+# both addressing styles.
+#
+#   trash_check.sh lab <NNN>   against the MinIO of `lab.sh up <NNN> new`
+#
+# Each run writes its objects under a prefix glu010-<random>/atlas of the
+# bucket `gluono`, and deletes them at its end. The purge acts on the whole
+# trash, so the suite runs against the lab alone.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+CHECKOUT="$(cd "$HERE/../.." && pwd)"
+
+usage() {
+    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' >&2
+    exit 2
+}
+
+step() {
+    echo "== $*" >&2
+}
+
+# Prints the path of the built test program of gluono/tests/lfs_trash.rs.
+build() {
+    (cd "$CHECKOUT" && cargo test -q -p gluono --test lfs_trash --no-run --message-format=json) |
+        python3 -I -c 'import json,sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == "lfs_trash":
+        print(m["executable"])'
+}
+
+lab() {
+    local round="$1"
+    local m1="glu${round}-new-m1"
+    docker inspect "$m1" "glu${round}-new-minio" >/dev/null
+    step "build"
+    docker cp "$(build)" "$m1:/tmp/lfs_trash"
+    local style
+    for style in true false; do
+        step "path style $style: clean, restore, purge"
+        docker exec -e GLUONO_TEST_S3_ENDPOINT=http://minio:9000 -e GLUONO_TEST_S3_BUCKET=gluono \
+            -e GLUONO_TEST_S3_REGION=us-east-1 -e GLUONO_TEST_S3_PATH_STYLE="$style" \
+            -e GLUONO_TEST_S3_ACCESS_KEY_ID=gluono -e GLUONO_TEST_S3_SECRET_ACCESS_KEY=12345678 \
+            "$m1" /tmp/lfs_trash --ignored --nocapture --test-threads=1
+    done
+    docker exec "$m1" rm -f /tmp/lfs_trash
+    step "lab: every case passed"
+}
+
+[[ $# -eq 2 && "$1" == lab && "$2" =~ ^[0-9]{3}$ ]] || usage
+lab "$2"
