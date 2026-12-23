@@ -1,7 +1,7 @@
-//! The clean of a storage's repositories with a local folder on this
-//! machine: the local clones of the storage, their sets read after a fetch,
-//! and one plan over every prefix. A prefix with a clone that cannot be read
-//! is left out of the plan.
+//! The local clones of a storage on this machine: which they are, their sets
+//! read for the storage's figures, and for a clean their sets read after a
+//! fetch and one plan over every prefix. A prefix with a clone that cannot be
+//! read is left out of the plan, and gets its totals alone in the figures.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -9,10 +9,13 @@ use std::time::SystemTime;
 
 use crate::backends::{
     Backend, ObjectInfo, RepositoryPrefix, list_every_object, objects_list_prefix,
+    trash_list_prefix,
 };
 use crate::config::ConfigDocument;
 use crate::errors::{StorageRequestError, UsageReadError};
-use crate::lfs::{LfsCleanupInput, LfsCleanupPlan, LfsState, LfsUsage};
+use crate::lfs::{
+    LfsCleanupInput, LfsCleanupPlan, LfsLocalRepository, LfsState, LfsStorageFigures, LfsUsage,
+};
 use crate::system::GitOperator;
 
 /// Returns each repository with a local folder on this machine whose
@@ -45,6 +48,54 @@ pub fn local_clones_of(
             },
         )
         .collect()
+}
+
+/// Reads the sets and the tracked patterns of each local clone of a storage
+/// whose prefix the listing holds, and returns the storage's figures.
+///
+/// # Arguments
+///
+/// * `service_port` - The service's port, 47322 under `--dev`.
+/// * `storage` - The storage's name.
+/// * `listing` - The objects of the storage, or of the prefixes asked for.
+pub fn read_storage_figures(
+    git: &GitOperator,
+    document: &ConfigDocument,
+    service_port: u16,
+    storage: &str,
+    listing: &[ObjectInfo],
+) -> LfsStorageFigures {
+    let read: Vec<(RepositoryPrefix, LfsUsage, Vec<String>)> =
+        local_clones_of(document, service_port, storage)
+            .into_iter()
+            .filter(|(_, prefix)| {
+                let objects = objects_list_prefix(prefix);
+                let trash = trash_list_prefix(prefix);
+                listing.iter().any(|object| {
+                    let key = object.key.as_str();
+                    key.starts_with(&objects) || key.starts_with(&trash)
+                })
+            })
+            .filter_map(|(folder, prefix)| {
+                let usage = LfsUsage::read(git, &folder).ok()?;
+                let patterns = match LfsState::read_folder(&folder, service_port).ok()? {
+                    LfsState::Storage {
+                        tracked_patterns, ..
+                    } => tracked_patterns,
+                    _ => Vec::new(),
+                };
+                Some((prefix, usage, patterns))
+            })
+            .collect();
+    let local: Vec<LfsLocalRepository<'_>> = read
+        .iter()
+        .map(|(prefix, usage, patterns)| LfsLocalRepository {
+            prefix,
+            usage,
+            tracked_patterns: patterns,
+        })
+        .collect();
+    LfsStorageFigures::new(listing, &local)
 }
 
 /// Fetches each local clone and reads its sets for a clean. A prefix with a

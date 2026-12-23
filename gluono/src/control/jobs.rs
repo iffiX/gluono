@@ -27,9 +27,9 @@ use crate::control::update_check::{is_newer_version, latest_release};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
 use crate::git_setup::{GitConfigApplier, credential_helpers_for};
 use crate::lfs::{
-    LfsConfigureApplier, LfsConfigurePlan, LfsLocalRepository, LfsObjectMove, LfsState,
-    LfsStorageFigures, LfsTrash, LfsUsage, count_pattern_matches, local_clones_of,
-    plan_storage_clean, read_clean_usages, scan_suggestions,
+    LfsConfigureApplier, LfsConfigurePlan, LfsObjectMove, LfsState, LfsTrash,
+    count_pattern_matches, local_clones_of, plan_storage_clean, read_clean_usages,
+    read_storage_figures, scan_suggestions,
 };
 use crate::sites::{
     add_site, clone_repository, fetch_site, https_clone_address, list_repositories, site_kind_host,
@@ -353,29 +353,13 @@ async fn refresh_storage(store: &Arc<ControlStore>, machine: &MachineConfig, sto
         let storage_name = name.to_owned();
         let figures = tokio::task::spawn_blocking(move || {
             let environment = &reading.environment;
-            let clones = local_clones_of(&document, environment.port, &storage_name);
-            let read: Vec<_> = clones
-                .into_iter()
-                .filter_map(|(folder, prefix)| {
-                    let usage = LfsUsage::read(&environment.git, &folder).ok()?;
-                    let patterns = match LfsState::read_folder(&folder, environment.port).ok()? {
-                        LfsState::Storage {
-                            tracked_patterns, ..
-                        } => tracked_patterns,
-                        _ => Vec::new(),
-                    };
-                    Some((prefix, usage, patterns))
-                })
-                .collect();
-            let local: Vec<LfsLocalRepository<'_>> = read
-                .iter()
-                .map(|(prefix, usage, patterns)| LfsLocalRepository {
-                    prefix,
-                    usage,
-                    tracked_patterns: patterns,
-                })
-                .collect();
-            LfsStorageFigures::new(&listing, &local)
+            read_storage_figures(
+                &environment.git,
+                &document,
+                environment.port,
+                &storage_name,
+                &listing,
+            )
         })
         .await
         .map_err(|_| Refusal::storage_unreachable(name))?;
