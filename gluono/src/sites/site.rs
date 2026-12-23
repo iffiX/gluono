@@ -7,7 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::config::{Secret, SiteKind};
-use crate::constants::{GITHUB_API_ADDRESS, GITHUB_HOST, GITHUB_KIND_NAME, GITHUB_WEB_ADDRESS};
+use crate::constants::{
+    GITHUB_API_ADDRESS, GITHUB_HOST, GITHUB_KIND_NAME, GITHUB_LABEL, GITHUB_WEB_ADDRESS,
+};
 use crate::errors::SiteRequestError;
 use crate::sites::GithubSite;
 
@@ -26,6 +28,13 @@ pub fn site_kind_of(name: &str) -> Option<SiteKind> {
 pub fn site_kind_name(kind: SiteKind) -> &'static str {
     match kind {
         SiteKind::Github => GITHUB_KIND_NAME,
+    }
+}
+
+/// Returns the name the window shows for a kind, as `GitHub`.
+pub fn site_kind_label(kind: SiteKind) -> &'static str {
+    match kind {
+        SiteKind::Github => GITHUB_LABEL,
     }
 }
 

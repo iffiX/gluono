@@ -21,7 +21,7 @@ pub use repository_listing::{
 };
 pub use site::{
     Site, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteTokenGrant,
-    site_kind_host, site_kind_name, site_kind_of, site_of,
+    site_kind_host, site_kind_label, site_kind_name, site_kind_of, site_of,
 };
 pub use site_cache::{CachedRepository, CachedSite, SiteCache};
 pub use site_registry::{SiteState, add_site, remove_site, site_state};

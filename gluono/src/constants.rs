@@ -116,6 +116,9 @@ pub const GITHUB_CLIENT_ID: &str = "Ov23liKdwbP389jYqFb4"; // gitleaks:allow
 /// The GitHub kind's name on the command line and in `config.json`.
 pub const GITHUB_KIND_NAME: &str = "github";
 
+/// The GitHub kind's name the window shows.
+pub const GITHUB_LABEL: &str = "GitHub";
+
 /// GitHub's host.
 pub const GITHUB_HOST: &str = "github.com";
 
