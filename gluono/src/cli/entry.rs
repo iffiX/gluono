@@ -43,26 +43,23 @@ pub fn entry() -> ExitCode {
     };
     match arguments.command {
         Command::Version => version::run(),
-        Command::Status => match Invocation::read(arguments.is_dev) {
-            Ok(invocation) => status::run(&invocation),
+        Command::Credential { operation } => match Invocation::read(arguments.is_dev) {
+            Ok(invocation) => credential::run(&invocation, &operation),
             Err(refusal) => {
                 let words = Words::new(Language::from_locale_tags(&read_locale_tags()));
                 print_error(&words.refusal(&refusal));
                 ExitCode::FAILURE
             }
         },
-        Command::Install { is_yes, is_dry_run } => match Invocation::read(arguments.is_dev) {
-            Ok(invocation) => install::run(&invocation, is_yes, is_dry_run),
-            Err(refusal) => print_refusal(&refusal),
-        },
-        Command::Uninstall { is_yes } => match Invocation::read(arguments.is_dev) {
-            Ok(invocation) => uninstall::run(&invocation, is_yes),
-            Err(refusal) => print_refusal(&refusal),
-        },
-        Command::Credential { operation } => match Invocation::read(arguments.is_dev) {
-            Ok(invocation) => credential::run(&invocation, &operation),
-            Err(refusal) => print_refusal(&refusal),
-        },
+        Command::Status => run_with_invocation(arguments.is_dev, status::run),
+        Command::Install { is_yes, is_dry_run } => {
+            run_with_invocation(arguments.is_dev, |invocation| {
+                install::run(invocation, is_yes, is_dry_run)
+            })
+        }
+        Command::Uninstall { is_yes } => run_with_invocation(arguments.is_dev, |invocation| {
+            uninstall::run(invocation, is_yes)
+        }),
         Command::Site(site_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
             site::run(invocation, &site_arguments)
         }),
@@ -83,7 +80,7 @@ pub fn entry() -> ExitCode {
 /// Prints a refusal in the system's language to the standard error, and
 /// returns the failure exit code.
 pub(super) fn print_refusal(refusal: &Refusal) -> ExitCode {
-    let words = Words::new(Language::from_locale_tags(&read_locale_tags()));
+    let words = Words::new(Language::from_locale_tags(&read_language_tags()));
     print_error(&words.refusal(refusal));
     ExitCode::FAILURE
 }
@@ -144,10 +141,14 @@ pub(super) fn error_chain(error: &dyn Error) -> String {
 }
 
 /// Reads the environment and runs a subcommand with it, or prints the
-/// refusal of an environment that places no root.
+/// refusal of an environment that places no root. The subcommand prints
+/// words, so the system's language is read for it.
 fn run_with_invocation(is_dev: bool, run: impl FnOnce(&Invocation) -> ExitCode) -> ExitCode {
     match Invocation::read(is_dev) {
-        Ok(invocation) => run(&invocation),
+        Ok(mut invocation) => {
+            invocation.locale_tags = read_language_tags();
+            run(&invocation)
+        }
         Err(refusal) => print_refusal(&refusal),
     }
 }
@@ -188,6 +189,18 @@ fn read_locale_tags() -> Vec<String> {
         .iter()
         .filter_map(|name| read_string(name))
         .collect()
+}
+
+/// Returns the locale variables that are set, or the system's own locale
+/// when none is, as on Windows and macOS. `gluono_gui` reads it the same
+/// way. git's credential helper never reads the system's locale.
+fn read_language_tags() -> Vec<String> {
+    let tags = read_locale_tags();
+    if tags.is_empty() {
+        sys_locale::get_locale().into_iter().collect()
+    } else {
+        tags
+    }
 }
 
 /// Returns the values the platforms place the roots with.
@@ -297,7 +310,7 @@ pub(super) struct Invocation {
     /// The file git reads as its global configuration under `--dev`.
     pub(super) git_global_config: Option<PathBuf>,
     /// The locale variables that are set, in the order that decides the
-    /// language.
+    /// language, or the system's locale for a subcommand that prints words.
     pub(super) locale_tags: Vec<String>,
     /// The `--dev` root, or `None` for an installed Gluono.
     pub(super) dev_root: Option<PathBuf>,
