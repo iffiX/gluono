@@ -17,6 +17,7 @@ mod repo_clone;
 mod repo_folder;
 mod repo_list;
 mod serve;
+mod settings;
 mod site;
 mod status;
 mod storage;

@@ -11,6 +11,7 @@ use clap::{Parser, Subcommand};
 
 use crate::cli::lfs::{self, LfsCommand};
 use crate::cli::repo::{self, RepoCommand};
+use crate::cli::settings::{self, SettingsCommand};
 use crate::cli::status::describe_config_error;
 use crate::cli::storage::{self, StorageCommand};
 use crate::cli::{credential, gui, install, serve, site, status, uninstall, version};
@@ -74,6 +75,9 @@ pub fn entry() -> ExitCode {
         }),
         Command::Lfs { command } => run_with_invocation(arguments.is_dev, |invocation| {
             lfs::run(invocation, &command)
+        }),
+        Command::Settings { command } => run_with_invocation(arguments.is_dev, |invocation| {
+            settings::run(invocation, &command)
         }),
         Command::Serve => run_with_invocation(arguments.is_dev, serve::run),
         Command::Gui => run_with_invocation(arguments.is_dev, gui::run),
@@ -438,6 +442,11 @@ enum Command {
     },
     /// Sign in to sites, list them and remove them.
     Site(site::SiteArguments),
+    /// Print or change the language and the service's start at login.
+    Settings {
+        #[command(subcommand)]
+        command: SettingsCommand,
+    },
     /// Print Gluono's version, the service, the configuration directory and git's setup.
     Status,
     /// Print Gluono's version.
