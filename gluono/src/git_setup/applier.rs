@@ -6,7 +6,9 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use crate::config::Site;
 use crate::errors::GitConfigFileError;
+use crate::git_setup::GitConfigRenderer;
 use crate::system::GitConfigEntry;
 
 /// Returns the files git considers for its global configuration, by git's own
@@ -314,6 +316,30 @@ pub enum IncludeState {
     Last,
     /// A section of the person's follows the include.
     NotLast,
+}
+
+/// What writes Gluono's own file again after the sites change: the applier
+/// and the helper's command an install writes.
+#[derive(Debug, Clone)]
+pub struct GitConfigRewriter {
+    /// The applier of the person's file and Gluono's own file.
+    pub applier: GitConfigApplier,
+    /// The command of [`helper_command`](crate::git_setup::helper_command).
+    pub helper_command: String,
+}
+
+impl GitConfigRewriter {
+    /// Renders Gluono's own file from the sites and writes it again when it
+    /// exists, and returns whether it did, as [`GitConfigApplier::rewrite`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GitConfigFileError::Write`] when the file cannot be written.
+    pub fn rewrite(&self, sites: &[Site], service_port: u16) -> Result<bool, GitConfigFileError> {
+        let rendered =
+            GitConfigRenderer::new(sites, self.helper_command.clone(), service_port).render();
+        self.applier.rewrite(&rendered)
+    }
 }
 
 /// The applier of Gluono's git configuration: the only code that writes the
@@ -659,6 +685,36 @@ mod tests {
         let installed = fs::read(&person).unwrap();
         assert!(applier.rewrite("[b]\n").unwrap());
         assert_eq!(fs::read(&gluono).unwrap(), b"[b]\n");
+        assert_eq!(fs::read(&person).unwrap(), installed);
+    }
+
+    #[test]
+    fn a_rewriter_renders_the_sites_into_gluono_s_file_after_an_install() {
+        let scratch = tempfile::tempdir().unwrap();
+        let person = scratch.path().join("gitconfig");
+        let gluono = scratch.path().join("gluono.gitconfig");
+        let rewriter = GitConfigRewriter {
+            applier: GitConfigApplier::new(person.clone(), gluono.clone(), GLUONO_FILE),
+            helper_command: "gluono credential".to_owned(),
+        };
+        let sites = [Site {
+            kind: crate::config::SiteKind::Github,
+            host: "github.com".to_owned(),
+            account: "sample".to_owned(),
+        }];
+        assert!(!rewriter.rewrite(&sites, 23245).unwrap());
+        assert!(!gluono.exists());
+        rewriter.applier.install("").unwrap();
+        let installed = fs::read(&person).unwrap();
+        assert!(rewriter.rewrite(&sites, 23245).unwrap());
+        let text = fs::read_to_string(&gluono).unwrap();
+        assert!(
+            text.contains("[credential \"https://github.com\"]"),
+            "{text}"
+        );
+        assert!(rewriter.rewrite(&[], 23245).unwrap());
+        let text = fs::read_to_string(&gluono).unwrap();
+        assert!(!text.contains("github.com"), "{text}");
         assert_eq!(fs::read(&person).unwrap(), installed);
     }
 
