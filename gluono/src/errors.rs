@@ -216,8 +216,9 @@ refusal_codes! {
     /// The parameters of an action are of a shape the action does not take.
     /// Parameter `action`.
     ActionInvalid => "action_invalid",
-    /// Start at login cannot be changed by this program.
-    StartAtLoginUnsupported => "start_at_login_unsupported",
+    /// The service is not registered with the service manager: it runs
+    /// under `--dev`, or `gluono install` registered nothing.
+    ServiceNotRegistered => "service_not_registered",
     /// A clean moved some objects of its plan and failed on others.
     /// Parameters `count`, the objects not moved, and `name`.
     CleanIncomplete => "clean_incomplete",
@@ -816,9 +817,10 @@ impl Refusal {
         Self::with_parameters(RefusalCode::ActionInvalid, &[("action", action)])
     }
 
-    /// Refuses a change of start at login.
-    pub fn start_at_login_unsupported() -> Self {
-        Self::with_parameters(RefusalCode::StartAtLoginUnsupported, &[])
+    /// Refuses a change of start at login while the service is not
+    /// registered.
+    pub fn service_not_registered() -> Self {
+        Self::with_parameters(RefusalCode::ServiceNotRegistered, &[])
     }
 
     /// Reports a clean that left objects of its plan unmoved.

@@ -15,11 +15,11 @@ use crate::config::{ConfigDocument, MachineConfig, Site as SiteEntry, SiteKind, 
 use crate::config::{ConfigReader, ConfigWriter};
 use crate::constants::{GITHUB_API_ADDRESS, GLUONO_VERSION, STORAGE_PROBE_TIMEOUT};
 use crate::control::failure_codes::{
-    clone_refusal, config_refusal, lfs_refusal, site_request_refusal, site_token_refusal,
-    storage_refusal, usage_refusal,
+    clone_refusal, config_refusal, lfs_refusal, registration_refusal, site_request_refusal,
+    site_token_refusal, storage_refusal, usage_refusal,
 };
 use crate::control::state_model::{CleanModel, JobKind, repository_key};
-use crate::control::state_store::ControlStore;
+use crate::control::state_store::{ControlEnvironment, ControlStore};
 use crate::control::update_check::{is_newer_version, latest_release};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
 use crate::lfs::{
@@ -94,18 +94,38 @@ pub(super) fn start_machine_probe(store: &Arc<ControlStore>) {
                 environment.git.version().ok(),
                 environment.git_lfs.version().ok(),
                 helpers,
+                read_start_at_login(environment).unwrap_or(false),
             )
         })
         .await;
-        if let Ok((git, git_lfs, helper)) = probed {
+        if let Ok((git, git_lfs, helper, is_start_at_login)) = probed {
             probing.change(|model| {
                 model.machine.git = git;
                 model.machine.git_lfs = git_lfs;
                 model.machine.credential_helper = helper;
+                model.machine.is_start_at_login = is_start_at_login;
             });
             probing.publish().await;
         }
     });
+}
+
+/// Returns whether the service manager starts the service at login, as its
+/// registration reads back: `false` under `--dev` and for a service that is
+/// not registered.
+///
+/// # Errors
+///
+/// Returns the refusal of a registration that cannot be read.
+pub(super) fn read_start_at_login(environment: &ControlEnvironment) -> Result<bool, Refusal> {
+    if environment.is_dev {
+        return Ok(false);
+    }
+    let registration = environment
+        .platform
+        .service_registration()
+        .map_err(|error| registration_refusal(&error))?;
+    Ok(registration.is_registered && registration.is_start_at_login)
 }
 
 /// Starts the refresh of every site: its repositories fetched again, and

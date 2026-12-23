@@ -73,6 +73,7 @@ impl Service {
             platform: gluono::platforms::current(PlatformEnvironment::default()).into(),
             git_global_config: Some(scratch.path().join("gitconfig")),
             site_addresses: None,
+            is_dev: true,
             locale_tags: Vec::new(),
             bind_retry_window: Duration::from_secs(1),
             stop_grace,

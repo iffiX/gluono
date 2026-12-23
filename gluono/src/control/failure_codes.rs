@@ -8,8 +8,8 @@ use crate::config::SiteKind;
 use crate::constants::{CONFIG_LOCK_FILE_NAME, SECRETS_FILE_NAME};
 use crate::errors::{
     ConfigFileError, GitCommandError, GitLfsRequestError, LocalFolderError, ProgramRunError,
-    Refusal, RepositoryCloneError, RepositoryLfsError, SiteRequestError, SiteTokenError,
-    StorageRequestError, UsageReadError,
+    Refusal, RepositoryCloneError, RepositoryLfsError, ServiceRegistrationError, SiteRequestError,
+    SiteTokenError, StorageRequestError, UsageReadError,
 };
 use crate::sites::{site_kind_host, site_kind_name};
 
@@ -131,4 +131,13 @@ pub(super) fn usage_refusal(error: &UsageReadError) -> Refusal {
 /// Returns the refusal of a failed request to a storage.
 pub(super) fn storage_refusal(name: &str, error: StorageRequestError) -> Refusal {
     GitLfsRequestError::of_storage(name, "", error).refusal
+}
+
+/// Returns the refusal of a service registration that failed.
+pub(super) fn registration_refusal(error: &ServiceRegistrationError) -> Refusal {
+    match error {
+        ServiceRegistrationError::Refused(refusal) => refusal.clone(),
+        ServiceRegistrationError::Program(error) => program_refusal(error),
+        ServiceRegistrationError::File { path, .. } => Refusal::config_file_failed(path),
+    }
 }

@@ -38,6 +38,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
         platform: Arc::clone(&invocation.platform),
         git_global_config: invocation.git_global_config.clone(),
         site_addresses: invocation.site_addresses.clone(),
+        is_dev: invocation.dev_root.is_some(),
         locale_tags: invocation.locale_tags.clone(),
         bind_retry_window: SERVICE_BIND_RETRY_WINDOW,
         stop_grace: SERVICE_STOP_GRACE,

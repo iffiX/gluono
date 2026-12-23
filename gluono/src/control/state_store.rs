@@ -54,6 +54,8 @@ pub(super) struct ControlEnvironment {
     pub(super) git_lfs: GitLfsOperator,
     /// The base addresses of a test's fake site, under `--dev` alone.
     pub(super) site_addresses: Option<SiteAddresses>,
+    /// Whether the service runs under `--dev`, which registers nothing.
+    pub(super) is_dev: bool,
 }
 
 /// The state document's holder.

@@ -103,7 +103,7 @@
   "code.site_rate_limited": "{host} 的请求次数已达上限，{minutes} 分钟后再试",
   "code.site_unknown": "这台机器上没有托管平台 {host}",
   "code.site_unreachable": "连不上 {host}",
-  "code.start_at_login_unsupported": "这里不能更改登录时启动",
+  "code.service_not_registered": "服务没有注册，不能更改登录时启动",
   "code.storage_answer_invalid": "存储 {name} 的回答读不懂",
   "code.storage_field_invalid": "{field} 无效",
   "code.storage_field_missing": "缺少 {field}",

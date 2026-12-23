@@ -64,6 +64,9 @@ pub struct ControlServerOptions {
     pub git_global_config: Option<PathBuf>,
     /// The base addresses of a test's fake site, under `--dev` alone.
     pub site_addresses: Option<SiteAddresses>,
+    /// Whether the service runs under `--dev`, which registers no service
+    /// with the service manager.
+    pub is_dev: bool,
     /// The locale variables that are set, in the order that decides the
     /// system's language.
     pub locale_tags: Vec<String>,
@@ -140,6 +143,7 @@ impl ControlServer {
             git: GitOperator::new(options.git_global_config.clone()),
             git_lfs: GitLfsOperator::new(options.git_global_config),
             site_addresses: options.site_addresses,
+            is_dev: options.is_dev,
         };
         let store = ControlStore::start(environment, log.clone()).await;
         let context = Arc::new(ServiceContext {

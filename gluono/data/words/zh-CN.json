@@ -229,6 +229,6 @@
   "code.config_file_failed": "读写 {file} 失败。",
   "code.action_unknown": "服务没有 {action} 这个动作。",
   "code.action_invalid": "服务不接受动作 {action} 的参数。",
-  "code.start_at_login_unsupported": "这里不能更改登录时启动。",
+  "code.service_not_registered": "Gluono 的服务没有在服务管理器中注册。gluono install 会注册它。",
   "code.clean_incomplete": "存储 {name} 有 {count} 个对象没有移走。gluono storage clean {name} 会再试一次。"
 }

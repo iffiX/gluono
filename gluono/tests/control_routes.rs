@@ -15,16 +15,22 @@
 
 mod fakes;
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use fakes::{DeviceAnswer, FAKE_ACCOUNT, FAKE_USER_CODE, FakeGithub, FakeS3};
 use gluono::control::{ControlServer, ControlServerOptions};
-use gluono::platforms::PlatformEnvironment;
+use gluono::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
+use gluono::platforms::{
+    Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
+};
 use gluono::sites::SiteAddresses;
+use gluono::system::PackageManagerKind;
 use reqwest::header::{CONTENT_TYPE, HOST};
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde_json::{Value, json};
@@ -66,25 +72,33 @@ impl Service {
     }
 
     /// Starts a service in a scratch directory, whose `gitconfig` is the
-    /// service's git configuration.
+    /// service's git configuration, under `--dev`.
     async fn start_in(scratch: tempfile::TempDir, fake: &FakeGithub, machine: Machine) -> Self {
+        Self::start_with(scratch, fake, machine, system_platform().into(), true).await
+    }
+
+    /// Starts a service in a scratch directory on a platform, under `--dev`
+    /// or as an installed service.
+    async fn start_with(
+        scratch: tempfile::TempDir,
+        fake: &FakeGithub,
+        machine: Machine,
+        platform: Arc<dyn Platform>,
+        is_dev: bool,
+    ) -> Self {
         write_machine(&scratch.path().join("config"), machine);
         let server = ControlServer::bind(ControlServerOptions {
             port: 0,
             config_root: scratch.path().join("config"),
             state_root: scratch.path().join("state"),
             cache_root: scratch.path().join("cache"),
-            platform: gluono::platforms::current(PlatformEnvironment {
-                user_name: std::env::var("USERNAME").ok(),
-                user_domain: std::env::var("USERDOMAIN").ok(),
-                ..PlatformEnvironment::default()
-            })
-            .into(),
+            platform,
             git_global_config: Some(scratch.path().join("gitconfig")),
             site_addresses: Some(SiteAddresses {
                 api: fake.address().to_owned(),
                 web: fake.address().to_owned(),
             }),
+            is_dev,
             locale_tags: Vec::new(),
             bind_retry_window: Duration::from_secs(1),
             stop_grace: Duration::from_secs(10),
@@ -197,6 +211,93 @@ impl Service {
             task.await.unwrap().unwrap();
         }
         fs::read_to_string(self.path().join("state").join("service.log")).unwrap()
+    }
+}
+
+/// The platform of this system, with the account Windows names the owner
+/// of `secrets.json` by.
+fn system_platform() -> Box<dyn Platform> {
+    gluono::platforms::current(PlatformEnvironment {
+        user_name: std::env::var("USERNAME").ok(),
+        user_domain: std::env::var("USERDOMAIN").ok(),
+        ..PlatformEnvironment::default()
+    })
+}
+
+/// The system's platform with a service manager of its own: the
+/// registration and its start at login are fields, and a manager that fails
+/// refuses with `service_manager_missing`.
+struct FakeManagerPlatform {
+    system: Box<dyn Platform>,
+    registration: Mutex<ServiceRegistration>,
+    is_failing: bool,
+}
+
+impl Platform for FakeManagerPlatform {
+    fn roots(&self) -> Result<Roots, Refusal> {
+        self.system.roots()
+    }
+
+    fn create_owner_only(&self, path: &Path) -> io::Result<fs::File> {
+        self.system.create_owner_only(path)
+    }
+
+    fn package_managers(&self) -> &'static [PackageManagerKind] {
+        self.system.package_managers()
+    }
+
+    fn is_sudo_needed(&self) -> bool {
+        self.system.is_sudo_needed()
+    }
+
+    fn git_path_text(&self, path: &Path) -> Option<String> {
+        self.system.git_path_text(path)
+    }
+
+    fn service_unit_place(&self) -> Result<ServiceUnitPlace, Refusal> {
+        self.system.service_unit_place()
+    }
+
+    fn render_service_unit(&self, program: &Path) -> Result<String, Refusal> {
+        self.system.render_service_unit(program)
+    }
+
+    fn service_registration(&self) -> Result<ServiceRegistration, ServiceRegistrationError> {
+        Ok(*self.registration.lock().unwrap())
+    }
+
+    fn register_service(&self, _unit: &str) -> Result<(), ServiceRegistrationError> {
+        self.registration.lock().unwrap().is_registered = true;
+        Ok(())
+    }
+
+    fn unregister_service(&self) -> Result<(), ServiceRegistrationError> {
+        *self.registration.lock().unwrap() = ServiceRegistration::absent();
+        Ok(())
+    }
+
+    fn set_service_start_at_login(
+        &self,
+        is_start_at_login: bool,
+    ) -> Result<(), ServiceRegistrationError> {
+        if self.is_failing {
+            return Err(Refusal::service_manager_missing("systemd").into());
+        }
+        self.registration.lock().unwrap().is_start_at_login = is_start_at_login;
+        Ok(())
+    }
+
+    fn start_service(&self) -> Result<bool, ServiceRegistrationError> {
+        Ok(false)
+    }
+
+    fn start_detached(
+        &self,
+        program: &Path,
+        arguments: &[&OsStr],
+        environment: &[(&str, &OsStr)],
+    ) -> Result<Child, ProgramRunError> {
+        self.system.start_detached(program, arguments, environment)
     }
 }
 
@@ -614,7 +715,7 @@ async fn each_refusal_is_its_code_and_its_status() {
             "set_start_at_login",
             json!({ "is_on": true }),
             unprocessable,
-            "start_at_login_unsupported",
+            "service_not_registered",
         ),
     ];
     for (action, parameters, status, code) in cases {
@@ -632,7 +733,7 @@ async fn each_refusal_is_its_code_and_its_status() {
     let document = service.state().await;
     assert_eq!(
         document["machine"]["failure"]["code"],
-        "start_at_login_unsupported"
+        "service_not_registered"
     );
     assert_eq!(document["machine"]["is_start_at_login"], false);
     service
@@ -912,5 +1013,105 @@ async fn the_update_check_writes_the_latest_release() {
         format!("{}/iffiX/gluono/releases/tag/v99.0.0", fake.address())
     );
     assert_eq!(update["failure"], Value::Null);
+    service.stop().await;
+}
+
+/// Reads `is_start_at_login` of a scratch's `config.json`.
+fn config_start_at_login(scratch: &Path) -> Value {
+    let text = fs::read_to_string(scratch.join("config").join("config.json")).unwrap();
+    serde_json::from_str::<Value>(&text).unwrap()["is_start_at_login"].clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn start_at_login_is_written_applied_and_read_back() {
+    let fake = FakeGithub::start();
+    let platform = Arc::new(FakeManagerPlatform {
+        system: system_platform(),
+        registration: Mutex::new(ServiceRegistration {
+            is_registered: true,
+            is_start_at_login: false,
+        }),
+        is_failing: false,
+    });
+    let scratch = tempfile::tempdir().unwrap();
+    let service =
+        Service::start_with(scratch, &fake, Machine::default(), platform.clone(), false).await;
+    let document = service
+        .wait_for(|document| document["machine"]["git"].is_string())
+        .await;
+    assert_eq!(document["machine"]["is_start_at_login"], false);
+    let answer = service
+        .ask_ok("set_start_at_login", json!({ "is_on": true }))
+        .await;
+    assert_eq!(answer["machine"]["is_start_at_login"], true);
+    assert_eq!(answer["machine"]["failure"], Value::Null);
+    assert!(platform.registration.lock().unwrap().is_start_at_login);
+    assert_eq!(config_start_at_login(service.path()), true);
+    let answer = service
+        .ask_ok("set_start_at_login", json!({ "is_on": false }))
+        .await;
+    assert_eq!(answer["machine"]["is_start_at_login"], false);
+    assert_eq!(config_start_at_login(service.path()), false);
+    service.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn start_at_login_is_refused_without_a_registration_or_a_manager() {
+    let fake = FakeGithub::start();
+    let absent = Arc::new(FakeManagerPlatform {
+        system: system_platform(),
+        registration: Mutex::new(ServiceRegistration::absent()),
+        is_failing: false,
+    });
+    let service = Service::start_with(
+        tempfile::tempdir().unwrap(),
+        &fake,
+        Machine::default(),
+        absent,
+        false,
+    )
+    .await;
+    let code = service
+        .ask_refused(
+            "set_start_at_login",
+            json!({ "is_on": true }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    assert_eq!(code, "service_not_registered");
+    assert_eq!(config_start_at_login(service.path()), false);
+    service.stop().await;
+
+    let failing = Arc::new(FakeManagerPlatform {
+        system: system_platform(),
+        registration: Mutex::new(ServiceRegistration {
+            is_registered: true,
+            is_start_at_login: false,
+        }),
+        is_failing: true,
+    });
+    let service = Service::start_with(
+        tempfile::tempdir().unwrap(),
+        &fake,
+        Machine::default(),
+        failing,
+        false,
+    )
+    .await;
+    let code = service
+        .ask_refused(
+            "set_start_at_login",
+            json!({ "is_on": true }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    assert_eq!(code, "service_manager_missing");
+    assert_eq!(config_start_at_login(service.path()), false);
+    let document = service.state().await;
+    assert_eq!(
+        document["machine"]["failure"]["code"],
+        "service_manager_missing"
+    );
+    assert_eq!(document["machine"]["is_start_at_login"], false);
     service.stop().await;
 }

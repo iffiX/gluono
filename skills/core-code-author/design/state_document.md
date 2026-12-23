@@ -28,7 +28,7 @@ nothing to show is `null`.
 | Part | Fields |
 | --- | --- |
 | the document | `revision`, `machine`, `sites[]`, `storages[]`, `sign_in` |
-| `machine` | `version`, `git`, `git_lfs`, `credential_helper` (each a version or a command, or `null` when absent), `port`, `config_dir`, `is_start_at_login`, `language` (`system`, `en`, `zh-CN`), `theme` (`system`, `light`, `dark`), `update`, `failure` |
+| `machine` | `version`, `git`, `git_lfs`, `credential_helper` (each a version or a command, or `null` when absent), `port`, `config_dir`, `is_start_at_login` (what the service manager's registration reads back, `false` under `--dev`), `language` (`system`, `en`, `zh-CN`), `theme` (`system`, `light`, `dark`), `update`, `failure` |
 | `machine.update` | `checked_at`, `latest`, `address` (the release's page), `is_newer`, `job`, `failure` |
 | `sites[]` | `kind`, `label`, `host`, `account`, `state` (`ok`, `sign_in_expired`), `fetched_at`, `repositories[]`, `job`, `failure` |
 | `sites[].repositories[]` | `name`, `full_name` (`owner/name`), `is_public`, `lfs` (`none`, `site`, `storage`, `unknown`), `storage`, `prefix`, `folder`, `patterns`, `matches[]`, `usage`, `suggestions[]`, `is_public_download`, `job`, `failure` |
@@ -92,7 +92,7 @@ unknown parameter is refused.
 | `add_storage` | `provider`; optional `account`, `region`, `endpoint`, `bucket`, `is_path_style`, `path`, `access_key_id`, `secret`, `name` | writes, reads and deletes a test object in the storage, then adds it | `storage_field_missing`, `storage_field_invalid`, `storage_name_taken`, `storage_unreachable`, `storage_refused` |
 | `set_language` | `language` | writes the language into `config.json` | none |
 | `set_theme` | `theme` | writes the theme into `config.json` | none |
-| `set_start_at_login` | `is_on` | refused until the service registers itself at login | `start_at_login_unsupported` |
+| `set_start_at_login` | `is_on` | writes `is_start_at_login` into `config.json`, then turns the registered service's start at login on or off ([window_program.md](window_program.md), "The service's registration"); a manager that fails puts `config.json` back | `service_not_registered` under `--dev` or with no registration, `service_manager_missing`, `program_unavailable`, on `machine.failure` as well |
 | `check_update` | none | starts the check of the latest release | its job ends in `site_unreachable` |
 
 Every action also returns `action_unknown` for a name of no action and

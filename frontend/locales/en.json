@@ -103,7 +103,7 @@
   "code.site_rate_limited": "{host} limits the requests. Try again in {minutes} minutes.",
   "code.site_unknown": "This machine has no site {host}",
   "code.site_unreachable": "{host} cannot be reached",
-  "code.start_at_login_unsupported": "Start at login cannot change here",
+  "code.service_not_registered": "The service is not registered, so start at login cannot change",
   "code.storage_answer_invalid": "Storage {name} answered in an unknown shape",
   "code.storage_field_invalid": "{field} is invalid",
   "code.storage_field_missing": "{field} is missing",

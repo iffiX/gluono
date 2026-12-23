@@ -43,6 +43,9 @@ pub(super) struct MachineModel {
     /// The credential helpers git runs for the service's address, joined by
     /// commas, or `None` when none is set.
     pub(super) credential_helper: Option<String>,
+    /// Whether the service manager starts the service at login, as the
+    /// registration reads back.
+    pub(super) is_start_at_login: bool,
     /// The failure of the last change of a setting.
     pub(super) failure: Option<Refusal>,
 }

@@ -148,6 +148,26 @@ impl MachineConfig {
         writer.write_document(&self.document)
     }
 
+    /// Sets whether the service starts at login. Inside the configuration
+    /// lock, it reads both files again into `self`, changes the setting and
+    /// writes the document, and returns the setting it replaced.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`MachineConfig::change_appearance`].
+    pub fn change_start_at_login(
+        &mut self,
+        is_start_at_login: bool,
+        reader: &ConfigReader,
+        writer: &ConfigWriter<'_>,
+    ) -> Result<bool, ConfigFileError> {
+        let lock = lock_of(reader)?;
+        *self = Self::open_in_lock(reader, writer, &lock)?;
+        let before = std::mem::replace(&mut self.document.is_start_at_login, is_start_at_login);
+        writer.write_document(&self.document)?;
+        Ok(before)
+    }
+
     /// Returns a refusal when the storage cannot be forgotten.
     ///
     /// # Arguments

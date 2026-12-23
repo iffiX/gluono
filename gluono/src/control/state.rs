@@ -98,7 +98,7 @@ fn compose_machine(inputs: &ControlInputs<'_>) -> ControlMachine {
         credential_helper: held.credential_helper.clone(),
         port: inputs.port,
         config_dir: inputs.config_dir.display().to_string(),
-        is_start_at_login: false,
+        is_start_at_login: held.is_start_at_login,
         language: inputs.document.appearance.language,
         theme: inputs.document.appearance.theme,
         update: ControlUpdate {
@@ -331,7 +331,8 @@ pub struct ControlMachine {
     pub port: u16,
     /// The configuration root.
     pub config_dir: String,
-    /// Whether the service starts when the person logs in.
+    /// Whether the service manager starts the service when the person logs
+    /// in, as its registration reads back. `false` under `--dev`.
     pub is_start_at_login: bool,
     /// The language the person chose.
     pub language: LanguageSetting,

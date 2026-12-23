@@ -229,6 +229,6 @@
   "code.config_file_failed": "Cannot read or write {file}.",
   "code.action_unknown": "The service has no action {action}.",
   "code.action_invalid": "The service refused the parameters of the action {action}.",
-  "code.start_at_login_unsupported": "Start at login cannot be changed here.",
+  "code.service_not_registered": "Gluono's service is not registered with the service manager. gluono install registers it.",
   "code.clean_incomplete": "{count} objects of storage {name} were not moved. gluono storage clean {name} tries them again."
 }
