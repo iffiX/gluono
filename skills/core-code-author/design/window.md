@@ -47,11 +47,11 @@ field the service adds keeps one name on both sides.
 | --- | --- |
 | The head holds the page title at the left and the refresh button at the right, and nothing else but **‹ 返回** before the title of a details page. | The refresh button is the one control that acts on a whole page. |
 | The refresh button is on **仓库** and **存储** and on their details pages, and absent on **设置**. | Refresh fetches what lies outside this machine, and Settings has nothing to fetch ("Refresh"). |
-| The bar along the bottom lists the pages in one order: **仓库**, **存储**, **设置**. Each entry is its icon, then its name. | The bar is the Neutrino client's sidebar laid flat. |
+| The bar along the bottom lists the pages in one order: **仓库**, **存储**, **设置**. Each entry is its icon, then its name. | The window is 440 pixels wide ([window_program.md](window_program.md), "The window"), and a bar along the bottom leaves the cards the whole width. |
 | The open page's entry is in the accent, with a short accent line on the bar's top edge, and has no wash and no gradient. | The accent marks what is selected ([visual.md](visual.md)). |
 | A details page is reached from its page alone, has no bar entry, and the bar marks the page it came from. | A page reached from several places is lost from each of them. |
 | A page changes with no transition. | A fade adds time to every press and tells nothing. |
-| A page's content is cards with a 16 px gutter, and a card is one concern. | The Neutrino client's reader is this window's reader. |
+| A page's content is cards with a 16 px gutter, and a card is one concern. | A page then reads as its cards, one gutter apart, and each card's title names what it holds. |
 
 ## The row
 
@@ -218,9 +218,12 @@ a chart of the files, which a repository with no local folder lacks:
 1. **关于**, in two groups under a small label. **Gluono**: **版本**,
    **服务** (the state and the address), **配置目录**. **Git**: **git**,
    **git-lfs**, **git credential helper**.
-1. **更新**, as the Neutrino client's Update card: the row **这台机器** with
-   the version, one state line under it, and **↻ 检查更新** at the card's
-   bottom right.
+1. **更新**: the row **这台机器** with the version, then **上次检查** with
+   the moment of the last check, once there is one. **新版本** follows with
+   the newer version, a link to its release, once a check found one. One
+   state line under them holds the check's failure, or
+   **这台机器已经是最新版本** when the check found nothing newer.
+   **↻ 检查更新** is at the card's bottom right.
 1. **设置**: the **语言** picker, the **主题** picker (**跟随系统**, **深色**,
    **浅色**), the **登录时启动** switch, whose name is the grey label every
    field has, and **导出与导入** with its line and **导出** and **导入**.

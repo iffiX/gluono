@@ -105,7 +105,7 @@ never shown again.
 
 | Rule | Reason |
 | --- | --- |
-| A key the window is given is write-only: no field is filled from a stored key, and the state document holds none. | Neutrino keeps every secret it is given this way, and a stored value is never read back into a field for any purpose. |
+| A key the window is given is write-only: no field is filled from a stored key, and the state document holds none. | A key never enters the state document the page reads, so no field can be filled from one. |
 
 ## An interaction no page covers
 

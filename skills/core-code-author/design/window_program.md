@@ -15,7 +15,7 @@ the system's service manager starts at login. The page itself is
 | `gluono_gui` starts `gluono` from its own directory too, and reads the configuration through the library, with the roots of `cli::read_window_invocation`. | One set of roots and one port for both programs. |
 | One copy runs per account: a second start shows the first copy's window and exits (`tauri-plugin-single-instance`). Under `--dev` the program's identifier ends in `.dev`. | A checkout's window and an installed one then run side by side. |
 | Closing the window hides it. The tray's **Quit** ends the window program, and the service keeps running. | git needs the service whether a window is open or not. |
-| The window program does not start at login. | The Neutrino client registers no start at login for its window, and the service is the part a login needs. |
+| The window program does not start at login. | The service is the part a login needs: git reaches it with no window open. |
 
 ## The window
 

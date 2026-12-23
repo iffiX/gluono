@@ -2,8 +2,7 @@
 
 Gluono's page is dense and mostly monochrome, in a dark palette or a light
 one, so that the few coloured things mean something. `frontend/style.css`
-draws it on the Neutrino client's token names and values, and its classes
-are the Neutrino client's where the two draw the same thing.
+draws it in the tokens of "Tokens", one block per palette.
 
 ## One meaning per colour
 
@@ -56,10 +55,9 @@ and a dialog, `--color-bg` again for a dialog's blocks and the fields, and
 ## Tokens
 
 A palette is one block of tokens in `style.css`: `[data-theme="dark"]` and
-`[data-theme="light"]`, the same names in the same order, and the values
-the Neutrino client uses. `data-theme` on `<html>` names the palette the page
-is drawn in. The theme is **跟随系统**, **深色** or **浅色**, and **跟随系统**
-follows the desktop's scheme.
+`[data-theme="light"]`, the same names in the same order. `data-theme` on
+`<html>` names the palette the page is drawn in. The theme is **跟随系统**,
+**深色** or **浅色**, and **跟随系统** follows the desktop's scheme.
 
 | Rule | Reason |
 | --- | --- |

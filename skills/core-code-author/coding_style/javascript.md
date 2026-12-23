@@ -10,7 +10,7 @@ page draws is [window.md](../design/window.md); the names follow
 
 | Rule | Reason |
 | --- | --- |
-| The page is plain HTML, CSS and JavaScript: no framework, no library, no bundler, no `package.json` and no compile step. | The Neutrino client's page is written this way, its code and rules apply unchanged, and the demo opens from disk with nothing built. |
+| The page is plain HTML, CSS and JavaScript: no framework, no library, no bundler, no `package.json` and no compile step. | The demo opens from disk with nothing built, and the window loads the same files with no build step between them and the web view. |
 | The window and the demo load the same files, and only the bridge differs. `app.js` never asks which of the two it runs in. | The demo is the approved reference, so it runs the code the window runs. |
 
 ## Files

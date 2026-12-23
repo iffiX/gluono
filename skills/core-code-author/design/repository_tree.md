@@ -104,7 +104,7 @@ tmp-docs/              The work file of the version in flight, and notes
 | `system/` is the only module that starts another program. | One place holds every command line Gluono builds, its timeout and its environment. |
 | `platforms/` is the only module that asks which operating system this is. | A check of the platform spread through the crate is a branch nobody tests. |
 | `frontend/`, `worker/`, `gluono/data/services/`, `gluono/data/words/` and `gui/data/` are embedded into the program at compile time from where they lie. Nothing copies them, and no `data/gui/` exists. | One file has one place. The page a developer edits is the page the service serves, and an installed Gluono deploys the Worker with no checkout. |
-| `frontend/` is outside the crates. | The page is edited and opened without building anything, as the Neutrino client's page is. |
+| `frontend/` is outside the crates. | The page is edited and opened without building anything. |
 | `demo/` reads `frontend/` in place and adds the files that answer the page's API from sample data. | The demo shows the real page. A copy of the page drifts. |
 | A unit test is in the `tests` module at the foot of the file it tests. `gluono/tests/` holds the tests that drive the public API or the built program. | A reader finds a module's tests from its path ([tests.md](tests.md)). |
 | The JavaScript tests are in `tests/frontend/` and `tests/worker/`. | The page and the Worker have no toolchain, and `node` alone runs their tests. |
