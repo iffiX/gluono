@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gluono demo</title>
+<link rel="stylesheet" href="../frontend/style.css">
+<style>
+/* The demo draws the window at its opening size in the middle of the tab. */
+body { display: flex; align-items: center; justify-content: center;
+       min-height: 100vh; background: #000; }
+.wrap { width: 440px; height: min(760px, 100vh); border: 1px solid var(--color-border-strong);
+        border-radius: 10px; overflow: hidden; background: var(--color-bg);
+        position: relative; transform: translateZ(0); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="head_title">
+      <button type="button" class="head_back" id="back" hidden></button>
+      <h2 id="page_title"></h2>
+    </div>
+    <button type="button" class="bordered refresh" id="refresh">↻</button>
+  </div>
+  <div id="content"></div>
+  <nav id="tabs"></nav>
+</div>
+<script src="demo_bridge.js"></script>
+<script src="../frontend/app.js"></script>
+<script src="demo_scene.js"></script>
+</body>
+</html>
