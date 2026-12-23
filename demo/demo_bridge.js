@@ -184,9 +184,57 @@ const DEMO_ACTIONS = {
   },
 };
 
+// The passphrase of the sample export, and the sample export: the sample
+// sites and storages with made-up tokens and keys, written by gluono export.
+const DEMO_PASSPHRASE = "Sample-Pass-2026";
+const DEMO_EXPORT_TEXT =
+  "-----BEGIN AGE ENCRYPTED FILE-----\n" +
+  "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IHNjcnlwdCBIeVFMRGkrMWw4WmNxQkhr\n" +
+  "YmpUSGJ3IDE5ClN4Z29iUEZ0ZzlXanZsZVJlSEZ1c3pUb2doZmF5MUZKS21wRDR4\n" +
+  "UlJkTmcKLS0tIFM2Ui8zZXR5UncyMndrNXByc2QrSmk2a3BKeFpRbzJpTklNeVpv\n" +
+  "RkxkbzgKb64uUIm9vPkCOahr7EZn+3QTuao0waESij0HfEfgHLxuuOhoBNPmtHOG\n" +
+  "juQMYttneDrWhsEj/HY+7ArP7XZlwhjjHEEWwSpfAarrFod/9ypcQkEIQjpFApfo\n" +
+  "uCmf588M8oQ3iWmkr8lno5rWFs6JA3rjeyjTv+qtxdQGtesunKrD7eoOr5wEQ2YJ\n" +
+  "xcchMhuCKz7HZvxvJ5lH31nV4cKS2Zto6G03+qJ0qTqmgpe/k1IEvvsR0198t2vb\n" +
+  "YrdE00KgaP5da2PlaB5xMUSnF/tkPju3oJNYSy+FBUfPW1I0TuvBmZwn+0gkbsvI\n" +
+  "8ahmN2GdVw1eVdORzOk7oKgzvkkJVGpJlSiRC7ZkM7eRKuIG68a+pmdEmr4Wp/df\n" +
+  "SoJmik24hPcAV4xgkf2/fPG9gMEZ+ZTwiWB470G6CBuirRltVCmioTcDG+WjtE9F\n" +
+  "UTr47nlnr6TBAygEHUmzA1eJWtyr3/85YsXSs7oCEATaNEjiUQJDkevJaLoZBEgQ\n" +
+  "TdeuBeFZPiqXMBxFUkETawcvbYd8j6RhK5xP1/99PQpqMkC1DjY8/Ia+nD8xXUMY\n" +
+  "ueXw9YQrZjH+qDc4LYT9+X9JPMkl5ziCWLi+OTYYorIp+ngvOAmwPM6Tm3F0nNgp\n" +
+  "fK/U+QcEYKfQAwcnv/ExZeyJ6A2CHrFX35MCNHluTYPsKgdWZKBifAMw8h8Vi0oR\n" +
+  "lSnBjlNzK938PR0FVMjN/m1QtvKvubDjejojbXXBzyq3Kqe4KbWMzXBZNtEBuJ4m\n" +
+  "Yo2J5Iq4lPuJPLPFcyhUr2a4RgH2LbSlqhBcLZHhe4/pxn8Jl2UaCIGsgGnBPzrn\n" +
+  "92bGzt5zQxfTzEdlkBO5kCdul6ZaaigdIdemAvwYpS2U4r2olfoa5vaJZy2N0XQi\n" +
+  "KhoJ8wdf/USCIzSve5Kl7N5DNf1aUhJ2UJIap7OFfMTgNsENOUEOU9rWY4B7j7HQ\n" +
+  "72qOSoACxqIlTx6DLlyJn1Cj21Wkrv4XbTf/OoAqlTaS/nRrqZJFc0W/NPnEoSuJ\n" +
+  "P4X6JQd1t+t1F+I5hLfjnigPpJjqkD5UpU5KrZAPoV/b5EnHBqCmTtgYOVqZqn/M\n" +
+  "id46Q2jHwZjitMOfKbUhX1N+58+o7LASDkO+jnQZw8Nx\n" +
+  "-----END AGE ENCRYPTED FILE-----\n";
+
+// The actions whose answer is no document, each answered from the sample
+// data. With ?hold in the address their answers never arrive, so a
+// screenshot shows the button's job.
+const DEMO_ANSWERS = {
+  export: () => ({ text: DEMO_EXPORT_TEXT, sites: 1, storages: 3 }),
+  import: ({ text, passphrase }) => {
+    if (!text.includes("BEGIN AGE ENCRYPTED FILE")) return { code: "export_invalid", parameters: {} };
+    if (passphrase !== DEMO_PASSPHRASE) return { code: "export_passphrase_wrong", parameters: {} };
+    return { added_sites: [{ host: "cnb.cool", account: "iffi-X" }], replaced_sites: [],
+      skipped_sites: [{ host: "github.com", account: "iffiX" }],
+      added_storages: [{ name: "b2-archive" }], replaced_storages: [],
+      skipped_storages: [{ name: "r2-main" }, { name: "lab-nas" }], unreachable: ["b2-archive"] };
+  },
+};
+const DEMO_HOLD = new URLSearchParams(location.search).has("hold");
+
 window.gluono_bridge = {
   state: async () => JSON.parse(JSON.stringify(DEMO_STATE)),
   ask: async (action, parameters) => {
+    if (DEMO_ANSWERS[action]) {
+      if (DEMO_HOLD) return new Promise(() => {});
+      return DEMO_ANSWERS[action](parameters || {});
+    }
     if (DEMO_ACTIONS[action]) DEMO_ACTIONS[action](parameters || {});
     return JSON.parse(JSON.stringify(DEMO_STATE));
   },
