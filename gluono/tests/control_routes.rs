@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use fakes::{DeviceAnswer, FAKE_ACCOUNT, FAKE_USER_CODE, FakeGithub, FakeS3};
 use gluono::control::{ControlServer, ControlServerOptions};
 use gluono::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
+use gluono::git_setup::{GitConfigApplier, GitConfigRewriter};
 use gluono::platforms::{
     Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
 };
@@ -53,6 +54,8 @@ struct Machine {
     storages: Vec<Value>,
     /// The storages' keys of `secrets.json`.
     keys: Vec<Value>,
+    /// Whether `gluono install` wrote Gluono's git configuration file.
+    is_installed: bool,
 }
 
 /// A service of the library, running on its own task.
@@ -86,7 +89,18 @@ impl Service {
         platform: Arc<dyn Platform>,
         is_dev: bool,
     ) -> Self {
-        write_machine(&scratch.path().join("config"), machine);
+        let config_root = scratch.path().join("config");
+        let gluono_config = config_root.join("gluono.gitconfig");
+        if machine.is_installed {
+            fs::create_dir_all(&config_root).unwrap();
+            fs::write(&gluono_config, "# installed\n").unwrap();
+        }
+        write_machine(&config_root, machine);
+        let applier = GitConfigApplier::new(
+            scratch.path().join("gitconfig"),
+            gluono_config.clone(),
+            &gluono_config.to_string_lossy(),
+        );
         let server = ControlServer::bind(ControlServerOptions {
             port: 0,
             config_root: scratch.path().join("config"),
@@ -104,6 +118,10 @@ impl Service {
             stop_grace: Duration::from_secs(10),
             purge_interval: Duration::from_secs(24 * 3600),
             is_log_on_stderr: false,
+            git_config_rewriter: Some(GitConfigRewriter {
+                applier,
+                helper_command: "gluono-test credential".to_owned(),
+            }),
         })
         .await
         .unwrap();
@@ -562,6 +580,52 @@ async fn a_change_of_config_json_from_elsewhere_reaches_the_stream() {
     service.stop().await;
 }
 
+/// Signs a service in to the fake and waits for the site's row.
+async fn sign_in_to_the_fake(service: &Service, fake: &FakeGithub) {
+    service.ask_ok("sign_in", json!({ "kind": "github" })).await;
+    service
+        .wait_for(|document| document["sign_in"]["user_code"] == FAKE_USER_CODE)
+        .await;
+    fake.state().device_answers.push_back(DeviceAnswer::Grant);
+    service
+        .wait_for(|document| document["sign_in"].is_null() && document["sites"][0]["state"] == "ok")
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_after_the_install_rewrites_gluono_s_git_file_alone() {
+    let fake = FakeGithub::start();
+    let machine = Machine {
+        is_installed: true,
+        ..Machine::default()
+    };
+    let service = Service::start(&fake, machine).await;
+    let person_config = service.path().join("gitconfig");
+    fs::write(&person_config, b"[user]\n\tname = Sample\n").unwrap();
+    sign_in_to_the_fake(&service, &fake).await;
+    let text = fs::read_to_string(service.path().join("config/gluono.gitconfig")).unwrap();
+    assert!(
+        text.contains("[credential \"https://github.com\"]"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\thelper = gluono-test credential\n"),
+        "{text}"
+    );
+    assert_eq!(
+        fs::read(&person_config).unwrap(),
+        b"[user]\n\tname = Sample\n"
+    );
+    service.stop().await;
+
+    let fake = FakeGithub::start();
+    let service = Service::start(&fake, Machine::default()).await;
+    sign_in_to_the_fake(&service, &fake).await;
+    assert!(!service.path().join("config/gluono.gitconfig").exists());
+    assert!(!service.path().join("gitconfig").exists());
+    service.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sign_in_is_in_the_answer_and_a_second_request_is_dropped() {
     let fake = FakeGithub::start();
@@ -745,7 +809,7 @@ async fn each_refusal_is_its_code_and_its_status() {
     let machine = Machine {
         token: Some(token),
         storages: vec![directory_storage("lab-nas", &nas)],
-        keys: Vec::new(),
+        ..Machine::default()
     };
     let service = Service::start_in(scratch, &fake, machine).await;
     let unprocessable = StatusCode::UNPROCESSABLE_ENTITY;
@@ -899,8 +963,7 @@ async fn a_recorded_folder_gone_from_disk_shows_the_site_s_state_and_refuses_a_c
     );
     let machine = Machine {
         token: Some(token),
-        storages: Vec::new(),
-        keys: Vec::new(),
+        ..Machine::default()
     };
     let service = Service::start_in(scratch, &fake, machine).await;
     service
@@ -958,6 +1021,7 @@ async fn the_document_the_stream_and_the_log_hold_no_key_and_no_token() {
             "access_key_id": S3_KEY_ID,
             "secret_access_key": S3_SECRET,
         })],
+        is_installed: false,
     };
     let service = Service::start(&fake, machine).await;
     let mut events = service.events().await;
@@ -1054,7 +1118,7 @@ async fn a_repository_is_cloned_configured_and_its_storage_cleaned() {
     let machine = Machine {
         token: Some(token),
         storages: vec![directory_storage("lab-nas", &nas)],
-        keys: Vec::new(),
+        ..Machine::default()
     };
     let service = Service::start_in(scratch, &fake, machine).await;
     service

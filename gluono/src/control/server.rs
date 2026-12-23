@@ -37,6 +37,7 @@ use crate::control::state_store::{ControlEnvironment, ControlStore};
 use crate::control::trash_purge::run_trash_purges;
 use crate::control::{lfs_routes, page, routes};
 use crate::errors::{Refusal, ServiceStartError};
+use crate::git_setup::GitConfigRewriter;
 use crate::platforms::Platform;
 use crate::sites::SiteAddresses;
 use crate::system::{GitLfsOperator, GitOperator};
@@ -79,6 +80,9 @@ pub struct ControlServerOptions {
     pub purge_interval: Duration,
     /// Whether each log line is also written to the standard error.
     pub is_log_on_stderr: bool,
+    /// What writes Gluono's git configuration file again after a site is
+    /// added, or `None` when the service writes it never.
+    pub git_config_rewriter: Option<GitConfigRewriter>,
 }
 
 /// The service's HTTP server, bound to its port.
@@ -144,6 +148,7 @@ impl ControlServer {
             git_lfs: GitLfsOperator::new(options.git_global_config),
             site_addresses: options.site_addresses,
             is_dev: options.is_dev,
+            git_config_rewriter: options.git_config_rewriter,
         };
         let store = ControlStore::start(environment, log.clone()).await;
         let context = Arc::new(ServiceContext {

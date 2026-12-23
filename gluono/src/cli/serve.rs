@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use crate::cli::entry::{Invocation, open_machine, print_error};
+use crate::cli::install::git_config_rewriter;
 use crate::constants::{SERVICE_BIND_RETRY_WINDOW, SERVICE_PURGE_INTERVAL, SERVICE_STOP_GRACE};
 use crate::control::{ControlServer, ControlServerOptions};
 use crate::errors::ServiceStartError;
@@ -43,6 +44,9 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
         stop_grace: SERVICE_STOP_GRACE,
         purge_interval: SERVICE_PURGE_INTERVAL,
         is_log_on_stderr: true,
+        // A rewriter that cannot be made is printed, and the service runs
+        // without one.
+        git_config_rewriter: git_config_rewriter(invocation, &words).ok(),
     };
     runtime.block_on(async {
         let stop = match StopSignal::install() {

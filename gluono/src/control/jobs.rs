@@ -20,6 +20,7 @@ use crate::control::failure_codes::{
     clone_refusal, config_refusal, lfs_refusal, site_request_refusal, site_token_refusal,
     storage_refusal, usage_refusal,
 };
+use crate::control::service_log::error_chain;
 use crate::control::start_at_login::read_start_at_login;
 use crate::control::state_model::{CleanModel, HelperOwner, JobKind, repository_key};
 use crate::control::state_store::{ControlEnvironment, ControlStore};
@@ -496,10 +497,34 @@ async fn sign_in(store: &Arc<ControlStore>, kind: SiteKind) -> Result<(), Refusa
             site,
             grant,
         )
-        .map_err(|error| site_token_refusal(kind, &environment.config_root, &error))
+        .map_err(|error| site_token_refusal(kind, &environment.config_root, &error))?;
+        rewrite_git_setup(&recording);
+        Ok(())
     })
     .await
     .map_err(|_| Refusal::site_unreachable(host))?
+}
+
+/// Writes Gluono's git configuration file again from this machine's sites,
+/// when an install wrote it. A file that cannot be read or written is
+/// logged, and the change of the sites stands.
+pub(super) fn rewrite_git_setup(store: &ControlStore) {
+    let environment = &store.environment;
+    let Some(rewriter) = &environment.git_config_rewriter else {
+        return;
+    };
+    let rewritten = ConfigReader::new(&environment.config_root)
+        .read_document()
+        .map_err(|error| error_chain(&error))
+        .and_then(|document| {
+            let sites = document.map(|document| document.sites).unwrap_or_default();
+            rewriter
+                .rewrite(&sites, environment.port)
+                .map_err(|error| error_chain(&error))
+        });
+    if let Err(failure) = rewritten {
+        store.log.write(&format!("failure {failure}"));
+    }
 }
 
 /// Cancels the sign-in in progress, and drops a failed one.

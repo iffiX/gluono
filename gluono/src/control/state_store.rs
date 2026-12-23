@@ -18,6 +18,7 @@ use crate::constants::{CONFIG_FILE_NAME, CONTROL_CONFIG_POLL_INTERVAL, SECRETS_F
 use crate::control::service_log::ServiceLog;
 use crate::control::state::{ControlInputs, ControlState, compose_state};
 use crate::control::state_model::ControlModel;
+use crate::git_setup::GitConfigRewriter;
 use crate::lfs::LfsState;
 use crate::platforms::Platform;
 use crate::sites::{SiteAddresses, SiteCache};
@@ -56,6 +57,9 @@ pub(super) struct ControlEnvironment {
     pub(super) site_addresses: Option<SiteAddresses>,
     /// Whether the service runs under `--dev`, which registers nothing.
     pub(super) is_dev: bool,
+    /// What writes Gluono's git configuration file again after a site is
+    /// added.
+    pub(super) git_config_rewriter: Option<GitConfigRewriter>,
 }
 
 /// The state document's holder.

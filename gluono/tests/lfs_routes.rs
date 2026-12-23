@@ -79,6 +79,7 @@ impl Service {
             stop_grace,
             purge_interval: Duration::from_secs(24 * 3600),
             is_log_on_stderr: false,
+            git_config_rewriter: None,
         })
         .await
         .unwrap();
