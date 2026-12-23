@@ -98,6 +98,19 @@ pub const LFS_STORAGE_PATH_PREFIX: &str = "/s/";
 /// The size a pointer file stays under, in bytes.
 pub const LFS_POINTER_SIZE_MAX: u64 = 1024;
 
+/// The start of the first line of a pointer file. The spec's version
+/// follows it.
+pub const LFS_POINTER_VERSION_PREFIX: &str = "version https://git-lfs.github.com/spec/v";
+
+/// The first line of a pointer file of git-lfs's first releases.
+pub const LFS_POINTER_VERSION_HAWSER: &str = "version https://hawser.github.com/spec/v1";
+
+/// The start of a pointer file's oid line.
+pub const LFS_POINTER_OID_PREFIX: &str = "oid sha256:";
+
+/// The start of a pointer file's size line.
+pub const LFS_POINTER_SIZE_PREFIX: &str = "size ";
+
 // --- config ---
 
 /// The configuration document's file name.
