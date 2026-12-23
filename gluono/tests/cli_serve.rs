@@ -35,8 +35,8 @@ fn serve_answers_its_version_and_stops_on_its_signal() {
         !log.contains(&machine_key(&scratch.path().join("dev"))),
         "{log}"
     );
-    // A process killed for want of a `kill` program exits with no code.
-    if exit.code().is_some() {
+    // A system without a `kill` program has its process killed.
+    if let Some(exit) = exit {
         assert!(exit.success(), "{exit:?}");
         assert!(log.trim_end().ends_with(" stop"), "{log}");
     }

@@ -865,8 +865,9 @@ impl ServeProcess {
     }
 
     /// Stops the service with SIGTERM where a `kill` program exists, and
-    /// returns its exit status. Without one, the process is killed.
-    pub fn stop(mut self) -> ExitStatus {
+    /// returns its exit status. Without one, the process is killed and the
+    /// status is `None`.
+    pub fn stop(mut self) -> Option<ExitStatus> {
         let pid = self.child.id().to_string();
         let is_signalled = Command::new("kill")
             .args(["-TERM", &pid])
@@ -879,7 +880,7 @@ impl ServeProcess {
         if let Some(reader) = self.reader.take() {
             reader.join().unwrap();
         }
-        status
+        is_signalled.then_some(status)
     }
 }
 
