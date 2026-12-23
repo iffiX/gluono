@@ -149,3 +149,43 @@ pub const SYSTEM_PROGRAM_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The longest pause between two checks of a running program.
 pub const SYSTEM_WAIT_STEP_MAX: Duration = Duration::from_millis(20);
+
+/// How long a package manager runs before it is stopped.
+pub const SYSTEM_PACKAGE_INSTALL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+/// The program that runs a package manager with administrator rights on
+/// Linux.
+pub const SYSTEM_SUDO_PROGRAM: &str = "sudo";
+
+/// The shell that runs the two commands of apt under one sudo.
+pub const SYSTEM_SHELL_PROGRAM: &str = "sh";
+
+/// Debian's and Ubuntu's package manager.
+pub const SYSTEM_APT_PROGRAM: &str = "apt-get";
+
+/// Fedora's package manager.
+pub const SYSTEM_DNF_PROGRAM: &str = "dnf";
+
+/// Arch Linux's package manager.
+pub const SYSTEM_PACMAN_PROGRAM: &str = "pacman";
+
+/// openSUSE's package manager.
+pub const SYSTEM_ZYPPER_PROGRAM: &str = "zypper";
+
+/// Homebrew on macOS.
+pub const SYSTEM_BREW_PROGRAM: &str = "brew";
+
+/// The Windows Package Manager.
+pub const SYSTEM_WINGET_PROGRAM: &str = "winget";
+
+/// git's package for winget. Git for Windows includes git-lfs.
+pub const SYSTEM_WINGET_GIT_PACKAGE: &str = "Git.Git";
+
+/// git-lfs's package for winget.
+pub const SYSTEM_WINGET_GIT_LFS_PACKAGE: &str = "GitHub.GitLFS";
+
+/// git's package for every other package manager.
+pub const SYSTEM_GIT_PACKAGE: &str = "git";
+
+/// git-lfs's package for every other package manager.
+pub const SYSTEM_GIT_LFS_PACKAGE: &str = "git-lfs";

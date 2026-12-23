@@ -77,6 +77,62 @@ pub(crate) fn run_program(
     })
 }
 
+/// Runs a program on this process's terminal to its exit, and stops it when
+/// it runs past its timeout. The person reads its output and answers its
+/// prompts.
+///
+/// # Arguments
+///
+/// * `program` - The program's name, looked up on the `PATH`.
+///
+/// # Errors
+///
+/// * [`ProgramRunError::NotInstalled`] when no such program is on the `PATH`.
+/// * [`ProgramRunError::Start`] when it could not be started.
+/// * [`ProgramRunError::Wait`] when its exit could not be read.
+/// * [`ProgramRunError::TimedOut`] when it ran past `timeout`.
+/// * [`ProgramRunError::Failed`] when it exited with a failure status.
+pub(crate) fn run_attached(
+    program: &str,
+    arguments: &[&OsStr],
+    timeout: Duration,
+) -> Result<(), ProgramRunError> {
+    let mut child = Command::new(program)
+        .args(arguments)
+        .spawn()
+        .map_err(|source| match source.kind() {
+            io::ErrorKind::NotFound => ProgramRunError::NotInstalled {
+                program: program.to_owned(),
+            },
+            _ => ProgramRunError::Start {
+                program: program.to_owned(),
+                source,
+            },
+        })?;
+    let waited = wait_with_timeout(&mut child, timeout);
+    if !matches!(waited, Ok(Some(_))) {
+        // The timeout's error is the one returned.
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let status = waited
+        .map_err(|source| ProgramRunError::Wait {
+            program: program.to_owned(),
+            source,
+        })?
+        .ok_or_else(|| ProgramRunError::TimedOut {
+            program: program.to_owned(),
+        })?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(ProgramRunError::Failed {
+            program: program.to_owned(),
+            code: status.code(),
+        })
+    }
+}
+
 /// Returns the program's exit status, or `None` when it ran past the timeout.
 fn wait_with_timeout(child: &mut Child, timeout: Duration) -> io::Result<Option<ExitStatus>> {
     let started = Instant::now();
