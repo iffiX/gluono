@@ -2,12 +2,14 @@
 //! repository, and the LFS state they give it. The pointer file, the objects
 //! each ref uses, what a clean moves, and the trash.
 
+mod cleanup_plan;
 mod git_attributes;
 mod lfs_config;
 mod lfs_state;
 mod pointer;
 mod usage;
 
+pub use cleanup_plan::{LfsCleanupInput, LfsCleanupObject, LfsCleanupPlan, LfsRepositoryCleanup};
 pub use git_attributes::parse_tracked_patterns;
 pub use git_attributes::tracked_pattern_of;
 pub use lfs_config::{LfsConfig, LfsStorageAddress};

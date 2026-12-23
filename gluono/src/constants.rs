@@ -111,6 +111,12 @@ pub const LFS_POINTER_OID_PREFIX: &str = "oid sha256:";
 /// The start of a pointer file's size line.
 pub const LFS_POINTER_SIZE_PREFIX: &str = "size ";
 
+// --- cleaning ---
+
+/// Objects uploaded within this many days are never cleaned. The commit of
+/// another machine that uses one can still be unpushed.
+pub const CLEAN_MIN_AGE_DAYS: u64 = 7;
+
 // --- config ---
 
 /// The configuration document's file name.
