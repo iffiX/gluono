@@ -23,12 +23,49 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the web view's development files
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev
       - name: Check the formatting
         run: cargo fmt --all -- --check
       - name: Run clippy
         run: cargo clippy -p gluono --all-targets -- -D warnings
       - name: Run the tests
         run: cargo test -p gluono
+      - name: Run clippy on the window program
+        run: cargo clippy -p gluono_gui --all-targets -- -D warnings
+      - name: Run the window program's tests
+        run: cargo test -p gluono_gui
+      - name: Build both programs
+        run: cargo build -p gluono -p gluono_gui
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs-${{ runner.os }}
+          path: |
+            target/debug/gluono
+            target/debug/gluono_gui
+            target/debug/gluono.exe
+            target/debug/gluono_gui.exe
+          if-no-files-found: error
+          retention-days: 3
+      # A runner has no user session of systemd until its account lingers.
+      - name: Start the account's systemd manager
+        if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          runtime="/run/user/$(id -u)"
+          deadline=$((SECONDS + 30))
+          until [[ -S "$runtime/bus" ]]; do
+            ((SECONDS < deadline)) || { echo "no user bus at $runtime after 30 s" >&2; exit 1; }
+            sleep 2
+          done
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+      - name: Register the service and remove it
+        shell: bash
+        run: packaging/ci/service_check.sh target/debug/gluono
 
   page_and_secrets:
     name: Page tests and secret scan
