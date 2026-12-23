@@ -6,6 +6,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+
 use crate::config::{Secret, SiteKind};
 use crate::constants::{
     GITHUB_API_ADDRESS, GITHUB_HOST, GITHUB_KIND_NAME, GITHUB_LABEL, GITHUB_WEB_ADDRESS,
@@ -71,7 +73,8 @@ pub fn site_of(
 }
 
 /// A kind of git hosting service: signing in, the account's repositories,
-/// one file of a repository, and where the person revokes Gluono's access.
+/// the files of a repository's default branch, and where the person revokes
+/// Gluono's access.
 pub trait Site: Send + Sync {
     /// Returns the host, as `github.com`.
     fn host(&self) -> &str;
@@ -136,13 +139,12 @@ pub trait Site: Send + Sync {
         token: &'a Secret,
     ) -> SiteFuture<'a, Result<Vec<SiteRepository>, SiteRequestError>>;
 
-    /// Returns a file of a repository at its default branch, or `None` when
-    /// the branch has no such file.
+    /// Returns the files of a repository's default branch, every folder's,
+    /// each with its blob's id. A repository with no commit has none.
     ///
     /// # Arguments
     ///
     /// * `repository` - The repository, as `owner/name`.
-    /// * `path` - The file's path in the repository, as `.lfsconfig`.
     ///
     /// # Errors
     ///
@@ -150,12 +152,31 @@ pub trait Site: Send + Sync {
     /// * [`SiteRequestError::Refused`] with the code `site_rate_limited` when
     ///   the site's rate limit is reached.
     /// * Any other [`SiteRequestError`] when the request failed.
-    fn file<'a>(
+    fn tree<'a>(
         &'a self,
         token: &'a Secret,
         repository: &'a str,
-        path: &'a str,
-    ) -> SiteFuture<'a, Result<Option<String>, SiteRequestError>>;
+    ) -> SiteFuture<'a, Result<SiteTree, SiteRequestError>>;
+
+    /// Returns the text of a blob of a repository, by its id.
+    ///
+    /// # Arguments
+    ///
+    /// * `repository` - The repository, as `owner/name`.
+    /// * `id` - The blob's id, as [`SiteTree`] names it.
+    ///
+    /// # Errors
+    ///
+    /// * [`SiteRequestError::TokenRejected`] when the site rejected the token.
+    /// * [`SiteRequestError::Refused`] with the code `site_rate_limited` when
+    ///   the site's rate limit is reached.
+    /// * Any other [`SiteRequestError`] when the request failed.
+    fn blob<'a>(
+        &'a self,
+        token: &'a Secret,
+        repository: &'a str,
+        id: &'a str,
+    ) -> SiteFuture<'a, Result<String, SiteRequestError>>;
 }
 
 /// The base addresses of a site: its API and its web pages.
@@ -203,6 +224,40 @@ pub struct SiteRepository {
     pub name: String,
     /// Whether anyone can read the repository.
     pub is_public: bool,
+    /// What tells a later listing that the repository is unchanged.
+    pub revision: SiteRevision,
+}
+
+/// What a site's listing says of a repository's last change: the moment of
+/// its last push and its default branch. A repository whose two are equal
+/// in two listings has the same default branch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SiteRevision {
+    /// The moment of the last push to any branch, as the site writes it, or
+    /// `None` when the site names none.
+    pub pushed_at: Option<String>,
+    /// The default branch, or `None` when the site names none.
+    pub default_branch: Option<String>,
+}
+
+/// The files of a repository's default branch.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SiteTree {
+    /// Each file, its path from the top folder and its blob's id. Links and
+    /// submodules are left out.
+    pub files: Vec<SiteTreeFile>,
+    /// Whether the site cut the listing short, so files are missing.
+    pub is_truncated: bool,
+}
+
+/// A file of a [`SiteTree`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteTreeFile {
+    /// The path from the top folder, as `assets/.gitattributes`.
+    pub path: String,
+    /// The blob's id.
+    pub id: String,
 }
 
 #[cfg(test)]

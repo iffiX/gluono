@@ -661,6 +661,7 @@ mod tests {
                         name: "sample-account/atlas".to_owned(),
                         is_public: false,
                         lfs_state: None,
+                        revision: None,
                     },
                     CachedRepository {
                         name: "sample-account/lantern".to_owned(),
@@ -674,6 +675,7 @@ mod tests {
                                 },
                             ],
                         }),
+                        revision: None,
                     },
                 ],
                 fetched_at: Some(1_700_000_000),

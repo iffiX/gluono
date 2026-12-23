@@ -154,6 +154,8 @@ pub struct FakeRepository {
     pub name: String,
     /// Whether it is public.
     pub is_public: bool,
+    /// The moment of its last push, as `GET /user/repos` writes it.
+    pub pushed_at: String,
 }
 
 /// The fake's script and what it recorded.
@@ -179,6 +181,11 @@ pub struct FakeState {
     /// The files at each repository's default branch, by repository and
     /// path.
     pub files: BTreeMap<(String, String), String>,
+    /// The repositories whose tree listing the fake cuts short.
+    pub truncated: BTreeSet<String>,
+    /// The repositories with no commit, whose tree the fake answers with
+    /// 409.
+    pub empty: BTreeSet<String>,
     /// The access tokens the API takes.
     pub access_tokens: BTreeSet<String>,
     /// The refresh token a refresh takes.
@@ -195,6 +202,7 @@ pub struct FakeState {
     /// release.
     pub latest_release: Option<String>,
     counter: usize,
+    pushes: usize,
 }
 
 impl FakeState {
@@ -251,6 +259,7 @@ impl FakeGithub {
         .map(|(name, is_public)| FakeRepository {
             name: format!("{FAKE_ACCOUNT}/{name}"),
             is_public,
+            pushed_at: "2026-12-24T00:00:00Z".to_owned(),
         })
         .collect();
         let state = Arc::new(Mutex::new(FakeState {
@@ -263,6 +272,8 @@ impl FakeGithub {
             repositories,
             page_size: 3,
             files: BTreeMap::new(),
+            truncated: BTreeSet::new(),
+            empty: BTreeSet::new(),
             access_tokens: BTreeSet::new(),
             refresh_token: None,
             issued: Vec::new(),
@@ -271,6 +282,7 @@ impl FakeGithub {
             poll_count: 0,
             latest_release: None,
             counter: 0,
+            pushes: 0,
         }));
         let is_stopping = Arc::new(AtomicBool::new(false));
         let connections = Arc::new(Mutex::new(Vec::new()));
@@ -311,11 +323,28 @@ impl FakeGithub {
         self.state.lock().unwrap()
     }
 
-    /// Adds a file at a repository's default branch.
+    /// Adds a file at a repository's default branch, as a push does: the
+    /// repository's `pushed_at` moves.
     pub fn add_file(&self, repository: &str, path: &str, text: &str) {
-        self.state()
+        let mut state = self.state();
+        state
             .files
             .insert((repository.to_owned(), path.to_owned()), text.to_owned());
+        state.pushes += 1;
+        let pushes = state.pushes;
+        let pushed_at = format!(
+            "2026-12-24T{:02}:{:02}:{:02}Z",
+            pushes / 3600 % 24,
+            pushes / 60 % 60,
+            pushes % 60
+        );
+        if let Some(found) = state
+            .repositories
+            .iter_mut()
+            .find(|found| found.name == repository)
+        {
+            found.pushed_at = pushed_at;
+        }
     }
 }
 
@@ -674,6 +703,7 @@ fn api_answer(
                     "full_name": repository.name,
                     "private": !repository.is_public,
                     "default_branch": "main",
+                    "pushed_at": repository.pushed_at,
                 })
             })
             .collect();
@@ -690,15 +720,54 @@ fn api_answer(
         return answer;
     }
     if let Some(rest) = path.strip_prefix("/repos/")
-        && let Some((repository, file)) = rest.split_once("/contents/")
+        && let Some(repository) = rest.strip_suffix("/git/trees/HEAD")
+    {
+        assert_eq!(
+            decode_form(query).get("recursive").map(String::as_str),
+            Some("1")
+        );
+        if state.empty.contains(repository) {
+            return Answer::json(
+                "409 Conflict",
+                serde_json::json!({ "message": "Git Repository is empty." }),
+            );
+        }
+        let tree: Vec<serde_json::Value> = state
+            .files
+            .iter()
+            .filter(|((owner, _), _)| owner == repository)
+            .map(|((_, file), text)| {
+                serde_json::json!({
+                    "path": file,
+                    "mode": "100644",
+                    "type": "blob",
+                    "sha": blob_id(repository, file, text),
+                    "size": text.len(),
+                })
+            })
+            .collect();
+        return Answer::json(
+            "200 OK",
+            serde_json::json!({
+                "sha": "0000000000000000000000000000000000000000",
+                "tree": tree,
+                "truncated": state.truncated.contains(repository),
+            }),
+        );
+    }
+    if let Some(rest) = path.strip_prefix("/repos/")
+        && let Some((repository, id)) = rest.split_once("/git/blobs/")
     {
         assert_eq!(
             headers.get("accept").map(String::as_str),
             Some("application/vnd.github.raw+json")
         );
-        let key = (repository.to_owned(), file.to_owned());
-        return match state.files.get(&key) {
-            Some(text) => Answer {
+        let found = state
+            .files
+            .iter()
+            .find(|((owner, file), text)| owner == repository && blob_id(owner, file, text) == id);
+        return match found {
+            Some((_, text)) => Answer {
                 status: "200 OK",
                 content_type: "application/vnd.github.raw+json",
                 headers: Vec::new(),
@@ -714,6 +783,18 @@ fn api_answer(
         "404 Not Found",
         serde_json::json!({ "message": "Not Found" }),
     )
+}
+
+/// Returns the fake's id of a file's blob: 40 hex digits of the SHA-256 of
+/// its repository, its path and its text.
+fn blob_id(repository: &str, path: &str, text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("{repository}\0{path}\0{text}").as_bytes());
+    digest
+        .iter()
+        .take(20)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Returns the fields of a form or a query.

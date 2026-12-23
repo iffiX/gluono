@@ -138,6 +138,14 @@ pub const GITHUB_API_VERSION: &str = "2022-11-28";
 /// The repositories asked for in one page of `GET /user/repos`.
 pub const GITHUB_REPOSITORIES_PER_PAGE: u32 = 100;
 
+/// The ref whose tree a repository's LFS state is read from: the default
+/// branch.
+pub const GITHUB_TREE_REF: &str = "HEAD";
+
+/// The mode of a tree entry that is a symbolic link. git reads no
+/// `.gitattributes` through a link.
+pub const GITHUB_LINK_MODE: &str = "120000";
+
 /// The grant type of a device sign-in's token request.
 pub const GITHUB_DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -154,12 +162,16 @@ pub const SITES_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// The repositories whose LFS state is read from a site at once.
 pub const SITES_REQUEST_CONCURRENCY: usize = 8;
 
+/// The most `.gitattributes` files of one repository read from a site. A
+/// repository with more has the LFS state unknown.
+pub const SITES_ATTRIBUTE_FILES_MAX: usize = 20;
+
 /// The directory of the site cache inside the cache root.
 pub const SITES_CACHE_DIR_NAME: &str = "sites";
 
 /// The shape of a site cache file this Gluono reads and writes. A file of
 /// another shape is ignored.
-pub const SITES_CACHE_FORMAT_VERSION: u32 = 1;
+pub const SITES_CACHE_FORMAT_VERSION: u32 = 2;
 
 /// The age from which a cached list's age is counted in hours. A younger
 /// list's age is counted in minutes.

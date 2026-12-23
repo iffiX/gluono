@@ -11,16 +11,16 @@ use tokio::task::JoinSet;
 
 use crate::config::{Repository, Secret, Site as SiteEntry};
 use crate::constants::{
-    LFS_ATTRIBUTES_FILE_NAME, LFS_CONFIG_FILE_NAME, SITES_CACHE_FORMAT_VERSION,
+    LFS_CONFIG_FILE_NAME, SITES_ATTRIBUTE_FILES_MAX, SITES_CACHE_FORMAT_VERSION,
     SITES_REQUEST_CONCURRENCY,
 };
 use crate::errors::{RefusalCode, SiteRequestError, SiteTokenError};
-use crate::lfs::{LfsState, TrackedPattern, parse_tracked_patterns};
+use crate::lfs::{LfsAttributeFiles, LfsState, is_attributes_path};
 use crate::platforms::Platform;
 use crate::sites::site_token::unix_now;
 use crate::sites::{
-    CachedRepository, CachedSite, Site, SiteCache, SiteState, site_token_after_rejection,
-    usable_site_token,
+    CachedRepository, CachedSite, Site, SiteCache, SiteRevision, SiteState, SiteTreeFile,
+    site_token_after_rejection, usable_site_token,
 };
 use crate::system::GitOperator;
 
@@ -37,11 +37,15 @@ pub fn local_folder_of<'a>(
 }
 
 /// Fetches a site's repositories, and the LFS state of each one without a
-/// local folder. A token the site rejects is renewed once, at the list or
-/// at a file read, and a rejected read is sent again.
+/// local folder. A repository whose revision equals the one the cache read
+/// its state at keeps the cached state and costs no request. A token the
+/// site rejects is renewed once, at the list or at a file read, and a
+/// rejected read is sent again.
 ///
 /// # Arguments
 ///
+/// * `cache_root` - The cache root, whose answer of the site's account is
+///   read.
 /// * `platform` - Creates the secrets file owner-only.
 /// * `site` - The site, as `config.json` records it.
 /// * `implementation` - The site's kind.
@@ -57,6 +61,7 @@ pub fn local_folder_of<'a>(
 /// * The other errors of [`usable_site_token`].
 pub async fn fetch_site(
     config_root: &Path,
+    cache_root: &Path,
     platform: &dyn Platform,
     site: &SiteEntry,
     implementation: Arc<dyn Site>,
@@ -80,24 +85,38 @@ pub async fn fetch_site(
         }
         answer => answer?,
     };
-    let mut cached: Vec<CachedRepository> = repositories
-        .into_iter()
-        .map(|repository| CachedRepository {
+    let previous: Vec<CachedRepository> = SiteCache::new(cache_root)
+        .read(&site.host)
+        .filter(|cached| cached.account == site.account)
+        .map(|cached| cached.repositories)
+        .unwrap_or_default();
+    let mut cached: Vec<CachedRepository> = Vec::with_capacity(repositories.len());
+    let mut listed_revisions: Vec<SiteRevision> = Vec::with_capacity(repositories.len());
+    let mut waiting: VecDeque<(usize, String)> = VecDeque::new();
+    for repository in repositories {
+        listed_revisions.push(repository.revision.clone());
+        let is_local = local_repositories
+            .iter()
+            .any(|local| local.eq_ignore_ascii_case(&repository.name));
+        let unchanged = previous.iter().find(|known| {
+            known.name == repository.name && known.revision.as_ref() == Some(&repository.revision)
+        });
+        let (lfs_state, revision) = match unchanged {
+            Some(known) if !is_local => (known.lfs_state.clone(), known.revision.clone()),
+            _ => {
+                if !is_local {
+                    waiting.push_back((cached.len(), repository.name.clone()));
+                }
+                (None, None)
+            }
+        };
+        cached.push(CachedRepository {
             name: repository.name,
             is_public: repository.is_public,
-            lfs_state: None,
-        })
-        .collect();
-    let mut waiting: VecDeque<(usize, String)> = cached
-        .iter()
-        .enumerate()
-        .filter(|(_, repository)| {
-            !local_repositories
-                .iter()
-                .any(|local| local.eq_ignore_ascii_case(&repository.name))
-        })
-        .map(|(index, repository)| (index, repository.name.clone()))
-        .collect();
+            lfs_state,
+            revision,
+        });
+    }
     let mut reads = JoinSet::new();
     loop {
         while reads.len() < SITES_REQUEST_CONCURRENCY {
@@ -138,7 +157,8 @@ pub async fn fetch_site(
             state => state?,
         };
         if let Some(repository) = cached.get_mut(index) {
-            repository.lfs_state = Some(state);
+            repository.lfs_state = state;
+            repository.revision = listed_revisions.get(index).cloned();
         }
     }
     Ok(CachedSite {
@@ -218,32 +238,44 @@ pub fn list_repositories(
     }
 }
 
-/// Returns the LFS state of a repository from the site's copy of its two
-/// files at the default branch.
+/// Returns the LFS state of a repository from its default branch on the
+/// site: `.lfsconfig` of the top folder and every `.gitattributes` of the
+/// tree. It is `None` when the site cut the tree's listing short, or when
+/// the tree holds more than `SITES_ATTRIBUTE_FILES_MAX` attributes files.
 async fn read_site_lfs_state(
     implementation: &dyn Site,
     token: &Secret,
     repository: &str,
     service_port: u16,
-) -> Result<LfsState, SiteRequestError> {
-    let lfs_config = implementation
-        .file(token, repository, LFS_CONFIG_FILE_NAME)
-        .await?;
-    let git_attributes = implementation
-        .file(token, repository, LFS_ATTRIBUTES_FILE_NAME)
-        .await?;
-    let tracked_patterns = git_attributes
-        .as_deref()
-        .map(parse_tracked_patterns)
-        .unwrap_or_default()
+) -> Result<Option<LfsState>, SiteRequestError> {
+    let tree = implementation.tree(token, repository).await?;
+    let attributes: Vec<&SiteTreeFile> = tree
+        .files
         .iter()
-        .map(|pattern| TrackedPattern::top(pattern))
+        .filter(|file| is_attributes_path(&file.path))
         .collect();
-    Ok(LfsState::new(
+    if tree.is_truncated || attributes.len() > SITES_ATTRIBUTE_FILES_MAX {
+        return Ok(None);
+    }
+    let mut texts = Vec::with_capacity(attributes.len());
+    for file in attributes {
+        let text = implementation.blob(token, repository, &file.id).await?;
+        texts.push((file.path.clone(), text));
+    }
+    let lfs_config = match tree
+        .files
+        .iter()
+        .find(|file| file.path == LFS_CONFIG_FILE_NAME)
+    {
+        Some(file) => Some(implementation.blob(token, repository, &file.id).await?),
+        None => None,
+    };
+    let tracked_patterns = LfsAttributeFiles::new(texts, None).tracked_patterns();
+    Ok(Some(LfsState::new(
         lfs_config.as_deref(),
         tracked_patterns,
         service_port,
-    ))
+    )))
 }
 
 /// A site's repositories, each with its LFS state and its local folder.

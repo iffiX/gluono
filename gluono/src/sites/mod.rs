@@ -20,8 +20,8 @@ pub use repository_listing::{
     ListedRepository, RepositoryListing, fetch_site, list_repositories, local_folder_of,
 };
 pub use site::{
-    Site, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteTokenGrant,
-    site_kind_host, site_kind_label, site_kind_name, site_kind_of, site_of,
+    Site, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteRevision, SiteTokenGrant,
+    SiteTree, SiteTreeFile, site_kind_host, site_kind_label, site_kind_name, site_kind_of, site_of,
 };
 pub use site_cache::{CachedRepository, CachedSite, SiteCache};
 pub use site_registry::{

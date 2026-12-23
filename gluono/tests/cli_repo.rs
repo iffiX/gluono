@@ -24,8 +24,8 @@ use std::process::{Child, Output, Stdio};
 use std::time::Duration;
 
 use fakes::{
-    DeviceAnswer, FakeGithub, LfsScratch, RateLimit, files_except_secrets, git, gluono_at,
-    stored_token, write_signed_in,
+    DeviceAnswer, FakeGithub, FakeRepository, LfsScratch, RateLimit, files_except_secrets, git,
+    gluono_at, stored_token, write_signed_in,
 };
 
 const STORAGE_R2: &str = "[lfs]\n\turl = http://127.0.0.1:23246/s/r2-main/fake-account/atlas\n";
@@ -87,7 +87,6 @@ fn record_folders(dev_root: &Path, folders: &[(&str, &Path)]) {
     fs::write(&path, config.to_string()).unwrap();
 }
 
-/// Makes a folder with the files of a working tree.
 /// Returns a new git repository under the scratch directory, with files
 /// at paths from its top folder.
 fn folder_with(scratch: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -142,13 +141,117 @@ fn each_repository_is_listed_with_its_lfs_state_from_the_site() {
         row_of(&output, "fake-account/lantern"),
         words("fake-account/lantern public no LFS no local folder")
     );
-    assert_eq!(fake.state().count_of("GET /repos/"), 10);
+    assert_eq!(fake.state().count_of("GET /repos/"), 8);
     assert!(
         scratch
             .path()
             .join("dev/cache/sites/github.com.json")
             .is_file()
     );
+}
+
+#[test]
+fn every_attributes_file_of_the_tree_counts_and_an_unchanged_repository_is_read_once() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    fake.add_file(
+        "fake-account/atlas",
+        "assets/.gitattributes",
+        "*.bin filter=lfs\n",
+    );
+    fake.add_file(
+        "fake-account/press-kit",
+        "a/.gitattributes",
+        "*.psd filter=lfs\n",
+    );
+    fake.add_file(
+        "fake-account/press-kit",
+        "a/b/.gitattributes",
+        "*.psd -filter\n",
+    );
+    fake.state()
+        .truncated
+        .insert("fake-account/field-notes".to_owned());
+    fake.state().empty.insert("fake-account/lantern".to_owned());
+    for index in 0..21 {
+        fake.add_file(
+            "fake-account/tide-gen",
+            &format!("f{index}/.gitattributes"),
+            "*.bin filter=lfs\n",
+        );
+    }
+    sign_in(scratch.path(), &fake, 8 * 3600);
+    let output = run(scratch.path(), fake.address(), &["repo", "list"]);
+    assert!(output.status.success(), "{output:?}");
+    for (repository, state) in [
+        ("atlas", "private site LFS"),
+        ("press-kit", "public site LFS"),
+        ("field-notes", "private LFS state unknown"),
+        ("lantern", "public no LFS"),
+        ("tide-gen", "private LFS state unknown"),
+    ] {
+        assert_eq!(
+            row_of(&output, &format!("fake-account/{repository}")),
+            words(&format!(
+                "fake-account/{repository} {state} no local folder"
+            ))
+        );
+    }
+    {
+        let state = fake.state();
+        assert_eq!(state.count_of("GET /repos/fake-account/atlas/"), 2);
+        assert_eq!(state.count_of("GET /repos/fake-account/press-kit/"), 3);
+        assert_eq!(state.count_of("GET /repos/fake-account/field-notes/"), 1);
+        assert_eq!(state.count_of("GET /repos/fake-account/lantern/"), 1);
+        assert_eq!(state.count_of("GET /repos/fake-account/tide-gen/"), 1);
+        assert_eq!(state.count_of("GET /repos/"), 8);
+    }
+    let again = run(scratch.path(), fake.address(), &["repo", "list"]);
+    assert_eq!(stdout_of(&again), stdout_of(&output));
+    assert_eq!(fake.state().count_of("GET /repos/"), 8);
+    fake.add_file("fake-account/atlas", ".lfsconfig", STORAGE_R2);
+    let changed = run(scratch.path(), fake.address(), &["repo", "list"]);
+    assert_eq!(
+        row_of(&changed, "fake-account/atlas"),
+        words("fake-account/atlas private storage r2-main no local folder")
+    );
+    let state = fake.state();
+    assert_eq!(state.count_of("GET /repos/fake-account/atlas/"), 5);
+    assert_eq!(state.count_of("GET /repos/"), 11);
+    assert_eq!(state.count_of("GET /user/repos"), 6);
+}
+
+#[test]
+fn a_refresh_of_100_repositories_costs_one_request_each_file_and_none_when_unchanged() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    {
+        let mut state = fake.state();
+        state.page_size = 100;
+        state.repositories = (0..100)
+            .map(|index| FakeRepository {
+                name: format!("fake-account/r{index:03}"),
+                is_public: false,
+                pushed_at: "2026-12-24T00:00:00Z".to_owned(),
+            })
+            .collect();
+    }
+    for index in 0..100 {
+        let name = format!("fake-account/r{index:03}");
+        fake.add_file(&name, ".gitattributes", TRACKED);
+        if index % 10 == 0 {
+            fake.add_file(&name, ".lfsconfig", STORAGE_R2);
+        }
+    }
+    sign_in(scratch.path(), &fake, 8 * 3600);
+    let first = run(scratch.path(), fake.address(), &["repo", "list"]);
+    assert!(first.status.success(), "{first:?}");
+    let count = || fake.state().requests.len();
+    assert_eq!(count(), 1 + 100 + 100 + 10);
+    let second = run(scratch.path(), fake.address(), &["repo", "list"]);
+    assert!(second.status.success(), "{second:?}");
+    assert_eq!(count(), 211 + 1);
+    println!("refresh of 100 repositories: first 211 requests, unchanged 1");
 }
 
 #[test]
@@ -210,7 +313,7 @@ fn a_repository_with_a_local_folder_is_read_from_the_folder() {
     let state = fake.state();
     assert_eq!(state.count_of("GET /repos/fake-account/atlas/"), 0);
     assert_eq!(state.count_of("GET /repos/fake-account/field-notes/"), 0);
-    assert_eq!(state.count_of("GET /repos/"), 2);
+    assert_eq!(state.count_of("GET /repos/"), 1);
 }
 
 #[test]

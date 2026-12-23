@@ -186,6 +186,7 @@ async fn refresh_sites(store: &Arc<ControlStore>, document: &ConfigDocument, sit
             Ok(implementation) => {
                 fetch_site(
                     &environment.config_root,
+                    &environment.cache_root,
                     environment.platform.as_ref(),
                     site,
                     implementation,
@@ -234,6 +235,7 @@ async fn refresh_sites(store: &Arc<ControlStore>, document: &ConfigDocument, sit
                             name: repository.name,
                             is_public: repository.is_public,
                             lfs_state: repository.lfs_state,
+                            revision: None,
                         })
                         .collect();
                 }

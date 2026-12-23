@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::replace_file;
 use crate::constants::{SITES_CACHE_DIR_NAME, SITES_CACHE_FORMAT_VERSION};
 use crate::lfs::LfsState;
+use crate::sites::SiteRevision;
 
 /// The cache of the sites' answers in a cache root.
 #[derive(Debug, Clone)]
@@ -99,8 +100,11 @@ pub struct CachedRepository {
     /// Whether anyone can read the repository.
     pub is_public: bool,
     /// The LFS state read from the site, or `None` for a repository whose
-    /// state was read from its local folder.
+    /// state was read from its local folder or could not be read whole.
     pub lfs_state: Option<LfsState>,
+    /// The revision the site's listing gave when `lfs_state` was read from
+    /// the site, or `None` when it was not read from the site.
+    pub revision: Option<SiteRevision>,
 }
 
 #[cfg(test)]
@@ -128,6 +132,10 @@ mod tests {
                 is_public: false,
                 lfs_state: Some(LfsState::SiteLfs {
                     tracked_patterns: vec![TrackedPattern::top("*.psd")],
+                }),
+                revision: Some(SiteRevision {
+                    pushed_at: Some("2026-12-24T08:00:00Z".to_owned()),
+                    default_branch: Some("main".to_owned()),
                 }),
             }],
         }

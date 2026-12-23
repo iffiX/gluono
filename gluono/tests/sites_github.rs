@@ -20,7 +20,7 @@ use std::time::Duration;
 use fakes::{DeviceAnswer, FAKE_ACCOUNT, FAKE_USER_CODE, FakeGithub, RateLimit};
 use gluono::config::Secret;
 use gluono::errors::{RefusalCode, SiteRequestError};
-use gluono::sites::{GithubSite, Site, SiteAddresses};
+use gluono::sites::{GithubSite, Site, SiteAddresses, SiteTree};
 
 fn github_at(fake: &FakeGithub) -> GithubSite {
     GithubSite::new(&SiteAddresses {
@@ -157,26 +157,42 @@ fn the_repositories_of_both_pages_are_listed_in_order() {
 }
 
 #[test]
-fn a_file_at_the_default_branch_is_read_and_a_missing_one_is_none() {
+fn the_tree_lists_every_folder_s_files_and_a_blob_reads_one() {
     let fake = FakeGithub::start();
     let (access, _) = fake.state().grant();
     fake.add_file("fake-account/atlas", ".gitattributes", "*.psd filter=lfs\n");
+    fake.add_file(
+        "fake-account/atlas",
+        "assets/deep/.gitattributes",
+        "*.bin filter=lfs\n",
+    );
+    fake.state().empty.insert("fake-account/lantern".to_owned());
+    fake.state()
+        .truncated
+        .insert("fake-account/tide-gen".to_owned());
+    fake.add_file("fake-account/tide-gen", "a.txt", "a\n");
     let github = github_at(&fake);
     let token = Secret::new(access);
-    let (present, missing) = block_on(async {
+    let (atlas, lantern, tide) = block_on(async {
         (
-            github
-                .file(&token, "fake-account/atlas", ".gitattributes")
-                .await
-                .unwrap(),
-            github
-                .file(&token, "fake-account/atlas", ".lfsconfig")
-                .await
-                .unwrap(),
+            github.tree(&token, "fake-account/atlas").await.unwrap(),
+            github.tree(&token, "fake-account/lantern").await.unwrap(),
+            github.tree(&token, "fake-account/tide-gen").await.unwrap(),
         )
     });
-    assert_eq!(present.as_deref(), Some("*.psd filter=lfs\n"));
-    assert_eq!(missing, None);
+    let paths: Vec<&str> = atlas.files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, [".gitattributes", "assets/deep/.gitattributes"]);
+    assert!(!atlas.is_truncated);
+    let nested = block_on(github.blob(&token, "fake-account/atlas", &atlas.files[1].id)).unwrap();
+    assert_eq!(nested, "*.bin filter=lfs\n");
+    assert_eq!(lantern, SiteTree::default());
+    assert!(tide.is_truncated);
+    let repositories = block_on(github.repositories(&token)).unwrap();
+    assert_eq!(
+        repositories[0].revision.default_branch.as_deref(),
+        Some("main")
+    );
+    assert_ne!(repositories[0].revision, repositories[1].revision);
 }
 
 #[test]

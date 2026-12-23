@@ -57,6 +57,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
             }
             Ok(implementation) => runtime.block_on(fetch_site(
                 &invocation.roots.config_root,
+                &invocation.roots.cache_root,
                 invocation.platform.as_ref(),
                 site,
                 implementation,

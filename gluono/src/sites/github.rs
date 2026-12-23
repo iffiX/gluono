@@ -1,6 +1,7 @@
 //! The GitHub kind: the device sign-in, the refresh of an expiring token,
-//! the account's own repositories and one file of a repository, over
-//! GitHub's OAuth endpoints and its REST API.
+//! the account's own repositories, and the files of a repository's default
+//! branch with one tree listing, over GitHub's OAuth endpoints and its REST
+//! API.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -12,12 +13,13 @@ use serde::de::DeserializeOwned;
 use crate::config::Secret;
 use crate::constants::{
     GITHUB_API_VERSION, GITHUB_CLIENT_ID, GITHUB_DEVICE_GRANT_TYPE, GITHUB_HOST, GITHUB_KIND_NAME,
-    GITHUB_REPOSITORIES_PER_PAGE, GITHUB_SCOPE, GLUONO_COMMAND, GLUONO_VERSION,
-    SITES_REQUEST_TIMEOUT, SITES_SLOW_DOWN_STEP,
+    GITHUB_LINK_MODE, GITHUB_REPOSITORIES_PER_PAGE, GITHUB_SCOPE, GITHUB_TREE_REF, GLUONO_COMMAND,
+    GLUONO_VERSION, SITES_REQUEST_TIMEOUT, SITES_SLOW_DOWN_STEP,
 };
 use crate::errors::{Refusal, SiteRequestError};
 use crate::sites::{
-    Site, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteTokenGrant,
+    Site, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteRevision, SiteTokenGrant,
+    SiteTree, SiteTreeFile,
 };
 
 /// Returns the wait between two polls after a `slow_down` answer: the
@@ -312,6 +314,10 @@ impl GithubSite {
             repositories.extend(page.into_iter().map(|repository| SiteRepository {
                 name: repository.full_name,
                 is_public: !repository.private,
+                revision: SiteRevision {
+                    pushed_at: repository.pushed_at,
+                    default_branch: repository.default_branch,
+                },
             }));
             match next {
                 Some(next) => address = next,
@@ -320,26 +326,59 @@ impl GithubSite {
         }
     }
 
-    async fn fetch_file(
+    async fn fetch_tree(
         &self,
         token: &Secret,
         repository: &str,
-        path: &str,
-    ) -> Result<Option<String>, SiteRequestError> {
-        let address = format!("{}/repos/{repository}/contents/{path}", self.api);
+    ) -> Result<SiteTree, SiteRequestError> {
+        let address = format!(
+            "{}/repos/{repository}/git/trees/{GITHUB_TREE_REF}?recursive=1",
+            self.api
+        );
         let response = self
-            .get_api(token, &address, "application/vnd.github.raw+json")
+            .get_api(token, &address, "application/vnd.github+json")
             .await?;
         match response.status() {
-            StatusCode::NOT_FOUND => Ok(None),
+            StatusCode::NOT_FOUND | StatusCode::CONFLICT => Ok(SiteTree::default()),
             status if status.is_success() => {
-                let bytes = response.bytes().await?;
-                Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+                let answer: TreeAnswer = read_json(response).await?;
+                Ok(SiteTree {
+                    files: answer
+                        .tree
+                        .into_iter()
+                        .filter(|entry| entry.kind == "blob" && entry.mode != GITHUB_LINK_MODE)
+                        .map(|entry| SiteTreeFile {
+                            path: entry.path,
+                            id: entry.sha,
+                        })
+                        .collect(),
+                    is_truncated: answer.truncated,
+                })
             }
             status => Err(SiteRequestError::UnexpectedAnswer {
                 status: status.as_u16(),
             }),
         }
+    }
+
+    async fn fetch_blob(
+        &self,
+        token: &Secret,
+        repository: &str,
+        id: &str,
+    ) -> Result<String, SiteRequestError> {
+        let address = format!("{}/repos/{repository}/git/blobs/{id}", self.api);
+        let response = self
+            .get_api(token, &address, "application/vnd.github.raw+json")
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(SiteRequestError::UnexpectedAnswer {
+                status: status.as_u16(),
+            });
+        }
+        let bytes = response.bytes().await?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 }
 
@@ -387,13 +426,21 @@ impl Site for GithubSite {
         Box::pin(self.fetch_repositories(token))
     }
 
-    fn file<'a>(
+    fn tree<'a>(
         &'a self,
         token: &'a Secret,
         repository: &'a str,
-        path: &'a str,
-    ) -> SiteFuture<'a, Result<Option<String>, SiteRequestError>> {
-        Box::pin(self.fetch_file(token, repository, path))
+    ) -> SiteFuture<'a, Result<SiteTree, SiteRequestError>> {
+        Box::pin(self.fetch_tree(token, repository))
+    }
+
+    fn blob<'a>(
+        &'a self,
+        token: &'a Secret,
+        repository: &'a str,
+        id: &'a str,
+    ) -> SiteFuture<'a, Result<String, SiteRequestError>> {
+        Box::pin(self.fetch_blob(token, repository, id))
     }
 }
 
@@ -422,6 +469,28 @@ struct AccountAnswer {
 struct RepositoryAnswer {
     full_name: String,
     private: bool,
+    #[serde(default)]
+    pushed_at: Option<String>,
+    #[serde(default)]
+    default_branch: Option<String>,
+}
+
+/// The fields of `GET /repos/{repository}/git/trees/{ref}` Gluono reads.
+#[derive(Deserialize)]
+struct TreeAnswer {
+    tree: Vec<TreeEntryAnswer>,
+    #[serde(default)]
+    truncated: bool,
+}
+
+/// The fields of an entry of a tree Gluono reads.
+#[derive(Deserialize)]
+struct TreeEntryAnswer {
+    path: String,
+    mode: String,
+    #[serde(rename = "type")]
+    kind: String,
+    sha: String,
 }
 
 #[cfg(test)]
