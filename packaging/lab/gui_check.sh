@@ -11,6 +11,9 @@
 #   window    the window under a virtual display, a window manager and a
 #             session bus: cargo test -p gluono_gui --test window --ignored,
 #             with the screenshots in $GLUONO_SCREENSHOT_DIR when it is set
+#   page      the real page: gluono_gui against gluono --dev serve under a
+#             virtual display (gui/page_session.sh), with the screenshots
+#             in $GLUONO_SCREENSHOT_DIR when it is set
 #   windows   cargo clippy of both crates for x86_64-pc-windows-gnu
 #   build     cargo build -p gluono -p gluono_gui
 #
@@ -25,7 +28,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECKOUT="$(cd "$HERE/../.." && pwd)"
 
 usage() {
-    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -89,6 +92,11 @@ for step in "$@"; do
             run "cargo test -p gluono_gui --test window --no-run"
             run "dbus-run-session -- xvfb-run -a -s '-screen 0 1280x1024x24' \
                 bash $HERE/gui/window_session.sh"
+            ;;
+        page)
+            run "cargo build -p gluono -p gluono_gui"
+            run "dbus-run-session -- xvfb-run -a -s '-screen 0 1280x1024x24' \
+                bash $HERE/gui/page_session.sh"
             ;;
         *) usage ;;
     esac

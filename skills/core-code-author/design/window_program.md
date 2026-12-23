@@ -147,3 +147,4 @@ registration's place and whether it starts at login, or `none`.
 | A real install and uninstall | `packaging/lab/install_check.sh`, in a container with systemd and in one without. `packaging/ci/service_check.sh` on each CI runner. |
 | The host and the stream, with no web view | Unit tests of `host_request.rs` and `service_events.rs` against a local server. |
 | The window in WebKitGTK | `gui/tests/window.rs` against a fake service, under a virtual display in the container of `packaging/lab/gui_check.sh`. |
+| The real page in the window | The step `page` of `packaging/lab/gui_check.sh`: `gluono_gui` against `gluono --dev serve`, its storage row, `set_theme` from the page, and a pushed document (`packaging/lab/gui/page_session.sh`). |
