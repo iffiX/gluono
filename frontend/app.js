@@ -2,8 +2,14 @@
 // and the window program pushes, and every action goes back through the
 // bridge.
 
-// The words: both catalogs, from the frame's #words element.
-const CATALOGS = { en: {}, "zh-CN": {} };
+// The words: both catalogs, from the frame's #words element, which the
+// service fills, and demo_words.js in the demo. They are read before the
+// first document, which the window program can hand over at once.
+const CATALOGS = (() => {
+  const slot = document.getElementById("words");
+  const filled = slot ? JSON.parse(slot.textContent || "{}") : {};
+  return { en: filled.en || {}, "zh-CN": filled["zh-CN"] || {} };
+})();
 const DEFAULT_LANGUAGE = "en";
 let language = "zh-CN";
 
@@ -1145,17 +1151,8 @@ function draw() {
   }));
 }
 
-// Reads both catalogs from the frame's #words element, which the service
-// fills, and demo_words.js in the demo.
-function load_catalogs() {
-  const slot = document.getElementById("words");
-  const filled = slot ? JSON.parse(slot.textContent || "{}") : {};
-  for (const name of Object.keys(CATALOGS)) CATALOGS[name] = filled[name] || {};
-}
-
-// The start: the catalogs, then the first document asked of the bridge.
+// The start: the first document asked of the bridge.
 async function start() {
-  load_catalogs();
   present(await window.gluono_bridge.state());
 }
 
