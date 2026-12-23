@@ -1,0 +1,61 @@
+//! What differs between Linux, macOS and Windows: the roots Gluono writes
+//! under, and a file only its owner reads. Each system's implementation is
+//! compiled on that system alone.
+
+mod environment;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+mod platform;
+mod roots;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod unix;
+#[cfg(target_os = "windows")]
+mod windows;
+
+#[cfg(test)]
+use std::path::Path;
+
+pub use environment::PlatformEnvironment;
+#[cfg(target_os = "linux")]
+pub use linux::LinuxPlatform;
+#[cfg(target_os = "macos")]
+pub use macos::MacosPlatform;
+pub use platform::Platform;
+pub use roots::Roots;
+#[cfg(target_os = "windows")]
+pub use windows::WindowsPlatform;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+compile_error!("Gluono builds for Linux, macOS and Windows.");
+
+/// Returns the platform of the system this program runs on.
+#[cfg(target_os = "linux")]
+pub fn current(environment: PlatformEnvironment) -> Box<dyn Platform> {
+    Box::new(LinuxPlatform::new(environment))
+}
+
+/// Returns the platform of the system this program runs on.
+#[cfg(target_os = "macos")]
+pub fn current(environment: PlatformEnvironment) -> Box<dyn Platform> {
+    Box::new(MacosPlatform::new(environment))
+}
+
+/// Returns the platform of the system this program runs on.
+#[cfg(target_os = "windows")]
+pub fn current(environment: PlatformEnvironment) -> Box<dyn Platform> {
+    Box::new(WindowsPlatform::new(environment))
+}
+
+/// Returns whether only the file's owner reads and writes it.
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(crate) fn is_owner_only(path: &Path) -> bool {
+    unix::is_owner_only(path)
+}
+
+/// Returns whether only the file's owner reads and writes it.
+#[cfg(all(test, target_os = "windows"))]
+pub(crate) fn is_owner_only(path: &Path) -> bool {
+    windows::is_owner_only(path)
+}

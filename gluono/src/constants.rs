@@ -29,7 +29,35 @@ pub const SERVICE_DEV_PORT: u16 = 47322;
 /// It is no secret.
 pub const GITHUB_CLIENT_ID: &str = "Ov23liKdwbP389jYqFb4"; // gitleaks:allow
 
+// --- platforms ---
+
+/// The directory name of each root on Linux.
+pub const PLATFORM_LINUX_DIR_NAME: &str = "gluono";
+
+/// The directory name of each root on macOS and Windows.
+pub const PLATFORM_TITLE_DIR_NAME: &str = "Gluono";
+
+/// The state root's directory name inside a shared directory: Windows'
+/// `%LOCALAPPDATA%\Gluono` and `gluono_dev_root/`.
+pub const PLATFORM_STATE_DIR_NAME: &str = "state";
+
+/// The cache root's directory name inside a shared directory: Windows'
+/// `%LOCALAPPDATA%\Gluono` and `gluono_dev_root/`.
+pub const PLATFORM_CACHE_DIR_NAME: &str = "cache";
+
+/// The mode of a file only its owner reads and writes, on Linux and macOS.
+pub const PLATFORM_OWNER_ONLY_MODE: u32 = 0o600;
+
 // --- environment ---
+
+/// The home directory on Linux and macOS.
+pub const ENV_HOME: &str = "HOME";
+
+/// The home directory on Windows.
+pub const ENV_USERPROFILE: &str = "USERPROFILE";
+
+/// The account's name on Windows.
+pub const ENV_USERNAME: &str = "USERNAME";
 
 /// The file git reads as its global configuration in place of the person's.
 pub const ENV_GIT_CONFIG_GLOBAL: &str = "GIT_CONFIG_GLOBAL";

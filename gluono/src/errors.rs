@@ -2,6 +2,67 @@
 
 use std::io;
 
+/// Declares `RefusalCode` with its word and its list of every code.
+macro_rules! refusal_codes {
+    ($($(#[$doc:meta])* $variant:ident => $code:literal,)*) => {
+        /// The code of a refusal. The catalogs word each code.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum RefusalCode {
+            $($(#[$doc])* $variant,)*
+        }
+
+        impl RefusalCode {
+            /// Every code, in declaration order.
+            pub const ALL: &[RefusalCode] = &[$(RefusalCode::$variant,)*];
+
+            /// Returns the code's `snake_case` word.
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(RefusalCode::$variant => $code,)*
+                }
+            }
+        }
+    };
+}
+
+refusal_codes! {
+    /// The environment variable that places the home directory is not set.
+    /// Parameter `variable`.
+    HomeUnknown => "home_unknown",
+}
+
+/// A failure a person reads and can act on: a code and its named parameters.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("refused: {}", .code.as_str())]
+pub struct Refusal {
+    code: RefusalCode,
+    parameters: Vec<(&'static str, String)>,
+}
+
+impl Refusal {
+    /// Refuses to place the roots without a home directory.
+    ///
+    /// # Arguments
+    ///
+    /// * `variable` - The environment variable that places the home directory.
+    pub fn home_unknown(variable: &str) -> Self {
+        Self {
+            code: RefusalCode::HomeUnknown,
+            parameters: vec![("variable", variable.to_owned())],
+        }
+    }
+
+    /// Returns the refusal's code.
+    pub fn code(&self) -> RefusalCode {
+        self.code
+    }
+
+    /// Returns the refusal's parameters, by name.
+    pub fn parameters(&self) -> &[(&'static str, String)] {
+        &self.parameters
+    }
+}
+
 /// A failure of a program that `system/` started.
 #[derive(Debug, thiserror::Error)]
 pub enum ProgramRunError {
@@ -49,4 +110,32 @@ pub enum ProgramRunError {
         /// The program's name.
         program: String,
     },
+}
+
+#[cfg(test)]
+// A test fails by panicking.
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_code_is_a_snake_case_word_listed_once() {
+        let mut seen = Vec::new();
+        for code in RefusalCode::ALL {
+            let word = code.as_str();
+            assert!(
+                word.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+                "{word}"
+            );
+            assert!(!seen.contains(&word), "{word} listed twice");
+            seen.push(word);
+        }
+    }
 }
