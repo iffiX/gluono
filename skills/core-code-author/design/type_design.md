@@ -63,7 +63,7 @@ from `backends/backend.rs`. Each module keeps to one family:
 | Module | Family |
 | --- | --- |
 | `config/` | `ConfigDocument`, `ConfigReader`, `ConfigWriter` |
-| `sites/` | `Site`, `GithubSite`, `GithubDeviceLogin` |
+| `sites/` | `Site`, `GithubSite`, `SiteDeviceLogin`, `SiteCache` |
 | `backends/` | `Backend`, `S3Backend`, `DirectoryBackend` |
 | `lfs/` | `LfsBatchRequest`, `LfsPointer`, `LfsCleanupPlan`, `LfsTrash` |
 | `git_setup/` | `GitConfigRenderer`, `GitConfigApplier`, `GitCredentialHelper` |

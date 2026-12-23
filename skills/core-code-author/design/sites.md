@@ -1,0 +1,138 @@
+# Sites
+
+A site is one account on one git hosting service, signed in through the
+browser with a one-time code. This page gives the interface of a site kind,
+the sign-in, and the life of the token it returns with the lock around a
+refresh. It then gives where a repository's LFS state is read, the check of
+a local folder, and the cache of what a site answered. The files that store
+a site and its token are in [files.md](files.md).
+
+## The interface
+
+A site kind is one file of `gluono/src/sites/` that implements the trait
+`Site` of `site.rs`. 0.1.0 has the kind `github`, in `github.rs`.
+
+| Method | Returns |
+| --- | --- |
+| `host` | The host, `github.com`. |
+| `revoke_address` | The site's page where the person revokes Gluono's access. |
+| `start_sign_in` | The one-time code and the page where the person enters it. |
+| `finish_sign_in` | The token, after polling until the person enters the code. |
+| `refresh` | A new token for a refresh token. |
+| `account` | The account's name. |
+| `repositories` | The account's repositories, each with its name and whether it is public. |
+| `file` | One file of a repository at its default branch, or none. |
+
+| Rule | Reason |
+| --- | --- |
+| `site.rs` holds the one table from a kind's name to its host and its implementation. No other file names a kind. | A kind is added by adding a file ([repository_tree.md](repository_tree.md)). |
+| A machine has one site per host. A second sign-in on a host replaces the first. | git's credential protocol names a host, and Gluono returns one token for it. |
+| Signing out is `gluono site remove`. It drops the site and its token on this machine, then prints the site's page that revokes Gluono's access. | Revoking an OAuth app's grant needs its client secret, and Gluono has none. |
+| A kind's API and web addresses are constants of `constants.rs`. Under `--dev`, `GLUONO_DEV_GITHUB_API_ADDRESS` and `GLUONO_DEV_GITHUB_WEB_ADDRESS` replace them. | A test of the built program runs against the fake GitHub of `gluono/tests/fakes/`, and an installed Gluono reads neither variable. |
+
+## Signing in
+
+GitHub's sign-in is its device flow, through the OAuth app Gluono. The app's
+client id is `GITHUB_CLIENT_ID` of `constants.rs`. It is no secret, and the
+app has no client secret.
+
+1. Gluono posts the client id and the scope `repo` to `/login/device/code`.
+1. `gluono site add` prints the code and the address for the person.
+1. Gluono polls `/login/oauth/access_token` at the interval GitHub names.
+1. After `slow_down`, the wait is the interval the answer names, else the
+   last interval plus five seconds.
+1. `access_denied` ends the sign-in with the code `sign_in_denied`.
+   `expired_token`, or the code's lifetime running out, ends it with
+   `sign_in_code_expired`.
+1. A token answer is followed by `GET /user`, which names the account.
+1. The site enters `config.json` and its token enters `secrets.json`.
+
+The scope `repo` is the narrowest one with which an OAuth app clones and
+pushes a private repository.
+
+## The token's life
+
+GitHub answers a sign-in in one of two shapes, and Gluono stores what the
+answer holds. With expiring tokens, the app's setting today, the access
+token lasts 8 hours and comes with a refresh token of about 182 days. With
+tokens that do not expire, the answer has no refresh token and no lifetime.
+
+| Field of `secrets.json` | Holds |
+| --- | --- |
+| `token` | The access token git and the API sign in with. |
+| `refresh_token` | The token that renews `token`. Absent for a token that does not expire. |
+| `expires_at` | When `token` ends, in seconds since the Unix epoch. Absent for a token that does not expire. |
+
+| Rule | Reason |
+| --- | --- |
+| A token is refreshed when it ends within 30 minutes, before Gluono returns it. A git operation that fails is never the trigger. | A refresh ends the old token at once. A token renewed mid-push breaks the push. |
+| A refresh replaces both tokens. | GitHub ends the old access token and the old refresh token at the refresh. A sign-in against GitHub showed it. |
+| A refused refresh drops the token and keeps the site in `config.json`. Its state becomes `sign_in_expired`, and nothing retries until `gluono site add` signs in again. | `bad_refresh_token` is final: the refresh token is past its 182 days, or the person revoked the app. |
+| A refresh that fails to reach GitHub drops nothing. It returns the current token while that token has not ended, and the request's error after. | A network fault says nothing about the token. |
+| When the API rejects a token, Gluono reads the secrets again in the lock. A different stored token is used. Else a stored refresh token renews it, and without one the token is dropped. | Another process can refresh between the read and the request. |
+
+## The lock
+
+A refresh runs inside a lock that works between processes. The service, the
+command line and git's credential helper can each need a token at one
+moment. Two refreshes with one refresh token leave the site with no valid
+token. GitHub refuses the second, and the first one's answer can still be
+unwritten.
+
+The lock is the file `config.lock` in the configuration root, held through
+`File::lock` of Rust's standard library. It takes `flock` on Linux and
+macOS and `LockFileEx` on Windows, and the system releases it when its
+process ends. A second process waits for it. The holder does this:
+
+1. It takes the lock.
+1. It reads `secrets.json` again.
+1. It returns the stored token when that token no longer ends within the
+   margin, since another process refreshed it.
+1. It refreshes, and replaces `secrets.json` whole before it lets go.
+
+| Rule | Reason |
+| --- | --- |
+| Every change to the sites in `config.json` or to the tokens in `secrets.json` takes the lock: a sign-in, a removal, a refresh, a dropped token. | A writer outside the lock can replace the file with a copy read before a refresh, and the refreshed token is lost. |
+| `site_token_for_host` returns the token git uses for a host. With no refresh due it reads `config.json` and `secrets.json`, takes no lock, sends no request and starts no async runtime. | git starts its credential helper on every operation. A read with no lock sees a whole file, since each write replaces the file whole ([files.md](files.md)). |
+
+## The LFS state
+
+A repository's LFS state follows from its `.lfsconfig` and `.gitattributes`,
+as [product.md](product.md) settles. The parsers are in `gluono/src/lfs/`:
+`lfs_config.rs` reads git's configuration format, and `git_attributes.rs`
+the tracked patterns.
+
+| State | When |
+| --- | --- |
+| no LFS | No tracked pattern, and no `.lfsconfig` address of Gluono's service on `127.0.0.1`. An address of any other LFS server counts as none. |
+| site LFS | Tracked patterns, and no `.lfsconfig` address of Gluono's service. |
+| a storage | `lfs.pushurl`, else `lfs.url`, is `http://127.0.0.1:<port>/s/<storage>/<prefix>`. The storage's name and the prefix come from it. |
+
+| Rule | Reason |
+| --- | --- |
+| The state of a repository with a local folder on this machine is read from the folder's working tree. Any other repository's state is read from the site, at its default branch. | The local clone is what the person changes, and the site is the only copy of a repository with no clone. |
+| The port in the address is the port this Gluono serves, 47322 under `--dev`. An installed Gluono reads a repository configured from a checkout as site LFS or no LFS. | A repository configured from a checkout names the checkout's port, and is a draft. |
+| A tracked pattern is a `.gitattributes` line whose last filter is `filter=lfs`, set directly or through a macro. A later line of the same pattern that unsets the filter drops it. | git applies the last line that names an attribute. |
+
+## The local folder
+
+A repository's local folder is a folder the person points at. Gluono checks
+it with git and records it in `config.json` under `repositories`.
+
+| Check | Refusal code |
+| --- | --- |
+| The folder exists. | `folder_missing` |
+| It is the top folder of a git working tree. | `folder_not_repository` |
+| A remote's address is the repository: the HTTPS, `ssh://` or `git@host:` form, with or without `.git`, compared without case. | `folder_remote_mismatch` |
+
+## The cache
+
+The cache stores what each site answered, in `sites/<host>.json` under the
+cache root. It holds the repositories and the LFS state read from the site,
+and no token.
+
+| Rule | Reason |
+| --- | --- |
+| `gluono repo list` and the window's refresh fetch every site again, and a fetch that succeeds replaces the file. | Refresh fetches what lies outside this machine ([window.md](window.md), "Refresh"). |
+| A fetch that fails prints its error and the cached list with its age, or a line that nothing is cached. `gluono repo list` then exits 1. | A start with no network still shows the last list, and a script still sees the failure. |
+| A local folder's state is read again on every listing, cache or not. | It costs two small file reads and no request. |

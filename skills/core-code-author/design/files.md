@@ -55,7 +55,8 @@ storage's key, keyed as `config.json` keys the site or the storage:
 {
   "version": 1,
   "machine_key": "<64-hex-digits>",
-  "sites": [{ "host": "github.com", "account": "sample-account", "token": "<token>" }],
+  "sites": [{ "host": "github.com", "account": "sample-account", "token": "<token>",
+              "refresh_token": "<refresh-token>", "expires_at": 1798000000 }],
   "storages": [{ "name": "r2-main", "access_key_id": "<key-id>", "secret_access_key": "<secret>" }]
 }
 ```
@@ -68,6 +69,8 @@ storage's key, keyed as `config.json` keys the site or the storage:
 | When a file's `version` is greater than the one this Gluono writes, Gluono stops with an error that names the file. It does the same for a file with an unknown field or invalid JSON. None of these files is rewritten. | An older Gluono that rewrites a newer file drops every field it does not know. |
 | When a file is missing, as on a new machine, Gluono writes it before going on. The new document is empty. The new secrets hold a machine key of 32 random bytes from the system, in hex. | git signs in to the service with the machine key. Another account of the machine cannot read `secrets.json`, so it cannot use the service. |
 | A key or a token is the type `Secret`. Its `Debug` prints `Secret(***)`, and it has no `Display`. | A derived `Debug` of a document prints every field into a log line, a key among them. |
+| A site's `refresh_token` and `expires_at` are present for a token that expires, and absent for one that does not. Their life is in [sites.md](sites.md). | A site stores what its sign-in answered. |
+| A change to the sites or their tokens takes the lock `config.lock` of the configuration root. | Without it, a refresh in one process and a write in another lose a token ([sites.md](sites.md), "The lock"). |
 
 The configuration root also holds `gluono.gitconfig`, Gluono's own git
 configuration file ([git_setup.md](git_setup.md)). It holds no key and no
