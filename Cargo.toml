@@ -10,6 +10,8 @@ publish = false
 # Each crate named here is a row of skills/core-code-author/design/min_support.md.
 [workspace.dependencies]
 clap = { version = "4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
+tempfile = "3.27.0"
+thiserror = "2.0.23"
 
 [workspace.lints.rust]
 missing_docs = "deny"

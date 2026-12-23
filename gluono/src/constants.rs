@@ -1,6 +1,7 @@
 //! Every constant of the crate `gluono`.
 
 use std::net::Ipv4Addr;
+use std::time::Duration;
 
 // --- product ---
 
@@ -27,3 +28,29 @@ pub const SERVICE_DEV_PORT: u16 = 47322;
 /// The client id of the OAuth application Gluono signs in to GitHub with.
 /// It is no secret.
 pub const GITHUB_CLIENT_ID: &str = "Ov23liKdwbP389jYqFb4"; // gitleaks:allow
+
+// --- environment ---
+
+/// The file git reads as its global configuration in place of the person's.
+pub const ENV_GIT_CONFIG_GLOBAL: &str = "GIT_CONFIG_GLOBAL";
+
+// --- system ---
+
+/// The git program.
+pub const SYSTEM_GIT_PROGRAM: &str = "git";
+
+/// The exit code of `git config --get-all` for a key with no value.
+pub const SYSTEM_GIT_CONFIG_ABSENT_CODE: i32 = 1;
+
+/// The git-lfs program.
+pub const SYSTEM_GIT_LFS_PROGRAM: &str = "git-lfs";
+
+/// The program that sets a file's access list on Windows.
+pub const SYSTEM_ICACLS_PROGRAM: &str = "icacls";
+
+/// How long a short program runs before it is stopped: a version query, a
+/// setting's query, an access list's change.
+pub const SYSTEM_PROGRAM_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The longest pause between two checks of a running program.
+pub const SYSTEM_WAIT_STEP_MAX: Duration = Duration::from_millis(20);
