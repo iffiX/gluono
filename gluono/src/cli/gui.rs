@@ -1,9 +1,12 @@
-//! `gluono gui`: starts the window program `gluono_gui` beside this program
-//! and exits. Under `--dev` it passes the `--dev` root, the port
-//! repositories name and the spare ports on.
+//! `gluono gui`: starts the window program `gluono_gui` beside this program,
+//! a link to it resolved, and exits. Under `--dev` it passes the `--dev`
+//! root, the port repositories name and the spare ports on.
 
 use std::env::consts::EXE_SUFFIX;
 use std::ffi::OsStr;
+use std::fs;
+use std::io;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use crate::cli::entry::{Invocation, print_error, print_refusal, spare_ports_text};
@@ -17,7 +20,7 @@ use crate::words::Words;
 /// Starts the window program as a process that outlives this one.
 pub(super) fn run(invocation: &Invocation) -> ExitCode {
     let words = Words::new();
-    let program = match std::env::current_exe() {
+    let program = match std::env::current_exe().and_then(resolved_link) {
         Ok(program) => program.with_file_name(format!("{WINDOW_PROGRAM_NAME}{EXE_SUFFIX}")),
         Err(error) => {
             print_error(&words.word("failure.program_path", &[("error", &error.to_string())]));
@@ -55,5 +58,15 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
             ));
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Returns the file a link points at, and any other path as it is. On macOS
+/// `/usr/local/bin/gluono` links into `Gluono.app`, where `gluono_gui` lies.
+fn resolved_link(path: PathBuf) -> io::Result<PathBuf> {
+    if fs::symlink_metadata(&path)?.file_type().is_symlink() {
+        fs::canonicalize(&path)
+    } else {
+        Ok(path)
     }
 }

@@ -93,3 +93,27 @@ fn the_window_program_is_started_with_the_dev_root_and_the_port() {
         format!("--dev {} 23246", scratch.path().join("dev").display())
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn the_window_program_beside_the_target_of_a_link_is_found() {
+    let scratch = tempfile::tempdir().unwrap();
+    let program = copied_gluono(scratch.path());
+    let links = scratch.path().join("links");
+    fs::create_dir_all(&links).unwrap();
+    let link = links.join("gluono");
+    std::os::unix::fs::symlink(&program, &link).unwrap();
+    let output =
+        output_of_copied_program(scratch_command(&link, scratch.path()).args(["--dev", "gui"]));
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let window = fs::canonicalize(program.parent().unwrap())
+        .unwrap()
+        .join("gluono_gui");
+    assert_eq!(
+        String::from_utf8(output.stderr.clone()).unwrap().trim_end(),
+        format!(
+            "The window program is not at {}. Install Gluono again.",
+            window.display()
+        )
+    );
+}
