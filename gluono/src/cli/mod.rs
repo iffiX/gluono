@@ -5,6 +5,10 @@
 mod credential;
 mod entry;
 mod install;
+mod lfs;
+mod lfs_clean;
+mod lfs_restore;
+mod lfs_versions;
 mod repo;
 mod site;
 mod status;

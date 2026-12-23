@@ -92,6 +92,20 @@ refusal_codes! {
     StorageFieldInvalid => "storage_field_invalid",
     /// The secrets file has no key for an S3 storage. Parameter `name`.
     StorageKeyMissing => "storage_key_missing",
+    /// The `.lfsconfig` of a local clone names no storage of the service.
+    /// Parameter `folder`.
+    LfsStorageNone => "lfs_storage_none",
+    /// The prefix of a `.lfsconfig` address is no `<account>/<repository>`.
+    /// Parameter `prefix`.
+    LfsPrefixInvalid => "lfs_prefix_invalid",
+    /// A path lies outside the working tree of the local clone. Parameter
+    /// `path`.
+    LfsPathOutside => "lfs_path_outside",
+    /// A path in a commit is no pointer file. Parameters `path` and `commit`.
+    LfsVersionMissing => "lfs_version_missing",
+    /// A text named as an oid is no 64 lowercase hex digits. Parameter
+    /// `oid`.
+    LfsOidInvalid => "lfs_oid_invalid",
     /// `git fetch --all --tags` failed, and nothing is cleaned without it.
     /// Parameter `folder`.
     CleanFetchFailed => "clean_fetch_failed",
@@ -344,6 +358,43 @@ impl Refusal {
 }
 
 impl Refusal {
+    /// Refuses a local clone whose `.lfsconfig` names no storage of the
+    /// service.
+    pub fn lfs_storage_none(folder: &Path) -> Self {
+        Self::with_folder(RefusalCode::LfsStorageNone, folder)
+    }
+
+    /// Refuses a `.lfsconfig` prefix that is no `<account>/<repository>`.
+    pub fn lfs_prefix_invalid(prefix: &str) -> Self {
+        Self::with_parameters(RefusalCode::LfsPrefixInvalid, &[("prefix", prefix)])
+    }
+
+    /// Refuses a path outside the working tree.
+    pub fn lfs_path_outside(path: &Path) -> Self {
+        Self::with_parameters(
+            RefusalCode::LfsPathOutside,
+            &[("path", &path.display().to_string())],
+        )
+    }
+
+    /// Refuses a path that is no pointer file in a commit.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The path from the top folder.
+    /// * `commit` - The commit as the person named it.
+    pub fn lfs_version_missing(path: &str, commit: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::LfsVersionMissing,
+            &[("path", path), ("commit", commit)],
+        )
+    }
+
+    /// Refuses a text named as an oid that is no oid.
+    pub fn lfs_oid_invalid(oid: &str) -> Self {
+        Self::with_parameters(RefusalCode::LfsOidInvalid, &[("oid", oid)])
+    }
+
     /// Refuses a clean whose fetch failed.
     pub fn clean_fetch_failed(folder: &Path) -> Self {
         Self::with_folder(RefusalCode::CleanFetchFailed, folder)

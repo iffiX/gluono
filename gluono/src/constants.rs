@@ -168,6 +168,13 @@ pub const WORDS_ENGLISH_CATALOG: &str = include_str!("../data/words/en.json");
 /// The command line's Chinese catalog.
 pub const WORDS_CHINESE_CATALOG: &str = include_str!("../data/words/zh-CN.json");
 
+/// The units of a size the command line prints, each 1024 of the one
+/// before, after bytes.
+pub const WORDS_SIZE_UNITS: [&str; 5] = ["KiB", "MiB", "GiB", "TiB", "PiB"];
+
+/// The characters of a commit's id the command line prints.
+pub const WORDS_COMMIT_ID_LENGTH: usize = 10;
+
 // --- development ---
 
 /// The root a checkout runs against under `--dev`, at the top of the

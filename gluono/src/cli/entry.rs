@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+use crate::cli::lfs;
 use crate::cli::storage::{self, StorageCommand};
 use crate::cli::{credential, install, repo, site, status, uninstall, version};
 use crate::constants::{
@@ -65,6 +66,9 @@ pub fn entry() -> ExitCode {
         }),
         Command::Storage { command } => run_with_invocation(arguments.is_dev, |invocation| {
             storage::run(invocation, &command)
+        }),
+        Command::Lfs(lfs_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
+            lfs::run(invocation, &lfs_arguments)
         }),
     }
 }
@@ -335,4 +339,6 @@ enum Command {
         #[command(subcommand)]
         command: StorageCommand,
     },
+    /// Clean, list and restore the large files of the local clone you are in.
+    Lfs(lfs::LfsArguments),
 }
