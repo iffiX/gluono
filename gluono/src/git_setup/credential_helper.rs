@@ -17,6 +17,9 @@ pub struct GitCredentialRequest {
     pub host: Option<String>,
     /// `username`, when the address names one.
     pub username: Option<String>,
+    /// `password`, which git sends with `erase`: the credential it found
+    /// rejected.
+    pub password: Option<Secret>,
 }
 
 impl GitCredentialRequest {
@@ -36,6 +39,7 @@ impl GitCredentialRequest {
                 "protocol" => request.protocol = value,
                 "host" => request.host = value,
                 "username" => request.username = value,
+                "password" => request.password = value.map(Secret::new),
                 _ => {}
             }
         }
@@ -214,6 +218,7 @@ mod tests {
                 protocol: Some("http".to_owned()),
                 host: Some("127.0.0.1:23245".to_owned()),
                 username: None,
+                password: None,
             }
         );
         assert!(
@@ -230,7 +235,18 @@ mod tests {
                 "protocol=https\nhost=github.com\n",
             ))
             .unwrap();
-        let texts = [format!("{credential:?}"), format!("{:?}", helper())];
+        let erased = GitCredentialRequest::parse(
+            "protocol=https\nhost=github.com\npassword=token-sample-one\n",
+        );
+        assert_eq!(
+            erased.password.as_ref().map(Secret::expose),
+            Some("token-sample-one")
+        );
+        let texts = [
+            format!("{credential:?}"),
+            format!("{:?}", helper()),
+            format!("{erased:?}"),
+        ];
         for text in &texts {
             for value in ["machine-key-sample", "token-sample-one", "token-sample-two"] {
                 assert!(!text.contains(value), "{value} in {text}");

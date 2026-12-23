@@ -196,3 +196,89 @@ fn get_after_a_refused_refresh_prints_nothing_and_git_reports_no_credential() {
         "{stderr}"
     );
 }
+
+/// Runs `gluono --dev credential erase` for a token of github.com against
+/// the fake, and returns the exit code, the standard output and the
+/// standard error.
+fn erase_site(scratch: &Path, fake: &FakeGithub, token: &str) -> (Option<i32>, String, String) {
+    let output = run_with_input(
+        gluono_at(scratch, fake.address()).args(["--dev", "credential", "erase"]),
+        &format!("protocol=https\nhost=github.com\nusername=fake-account\npassword={token}\n\n"),
+    );
+    (
+        output.status.code(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn erase_of_a_token_the_site_takes_or_of_another_token_keeps_it() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    let dev_root = scratch.path().join("dev");
+    fake.state().is_expiring = false;
+    let (access, _) = fake.state().grant();
+    write_signed_in(&dev_root, &access, None, None);
+    let (code, stdout, stderr) = erase_site(scratch.path(), &fake, &access);
+    assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(0), "", ""));
+    assert_eq!(stored_token(&dev_root), Some(access));
+    assert_eq!(fake.state().count_of("GET /user"), 1);
+    let (code, stdout, stderr) = erase_site(scratch.path(), &fake, "another-token");
+    assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(0), "", ""));
+    assert_eq!(fake.state().requests.len(), 1);
+}
+
+#[test]
+fn a_token_git_and_the_site_reject_is_dropped_and_the_site_signed_out() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    let dev_root = scratch.path().join("dev");
+    fake.state().is_expiring = false;
+    let (access, _) = fake.state().grant();
+    write_signed_in(&dev_root, &access, None, None);
+    fake.state().access_tokens.clear();
+    let global_config = scratch.path().join("gitconfig");
+    let program = env!("CARGO_BIN_EXE_gluono").replace('\\', "/");
+    fs::write(
+        &global_config,
+        format!("[credential \"https://github.com\"]\n\thelper =\n\thelper = \"!'{program}' --dev credential\"\n"),
+    )
+    .unwrap();
+    let request =
+        format!("protocol=https\nhost=github.com\nusername=fake-account\npassword={access}\n\n");
+    if has_git() {
+        let output = run_with_input(
+            git(scratch.path(), &global_config)
+                .env("GLUONO_DEV_GITHUB_API_ADDRESS", fake.address())
+                .env("GLUONO_DEV_GITHUB_WEB_ADDRESS", fake.address())
+                .args(["credential", "reject"]),
+            &request,
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+        );
+    } else {
+        let (code, _, stderr) = erase_site(scratch.path(), &fake, &access);
+        assert_eq!(code, Some(0));
+        assert_eq!(
+            stderr,
+            "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+        );
+    }
+    assert_eq!(stored_token(&dev_root), None);
+    assert_eq!(fake.state().count_of("GET /user"), 1);
+    let listed = gluono_at(scratch.path(), fake.address())
+        .args(["--dev", "site", "list"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(listed.stdout).unwrap(),
+        "github.com · fake-account · sign-in expired\n"
+    );
+    let (code, stdout, stderr) = erase_site(scratch.path(), &fake, &access);
+    assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(0), "", ""));
+    assert_eq!(fake.state().requests.len(), 1);
+}

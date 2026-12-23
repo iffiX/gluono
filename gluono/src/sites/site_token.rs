@@ -79,6 +79,69 @@ pub fn site_token_for_host(
     }
 }
 
+/// Checks with the site's API a token git reported rejected for a host. A
+/// token the API rejects too goes through [`site_token_after_rejection`],
+/// which drops a token it cannot renew. A token that is no longer the
+/// stored one, or a host of no site, sends no request.
+///
+/// # Arguments
+///
+/// * `config_root` - The configuration root of the two files.
+/// * `platform` - Creates the secrets file owner-only.
+/// * `host` - The host of git's credential request, as `github.com`.
+/// * `rejected` - The password git reported rejected.
+/// * `addresses` - The base addresses of a test's fake, or `None` for the
+///   site's own.
+///
+/// # Errors
+///
+/// * [`SiteTokenError::Refused`] with the code `sign_in_expired` when the
+///   token was dropped.
+/// * The other errors of [`site_token_for_host`].
+pub fn check_rejected_token(
+    config_root: &Path,
+    platform: &dyn Platform,
+    host: &str,
+    rejected: &Secret,
+    addresses: Option<&SiteAddresses>,
+) -> Result<(), SiteTokenError> {
+    let reader = ConfigReader::new(config_root);
+    let Some(document) = reader.read_document()? else {
+        return Ok(());
+    };
+    let Some(site) = document
+        .sites
+        .into_iter()
+        .find(|site| site.host.eq_ignore_ascii_case(host))
+    else {
+        return Ok(());
+    };
+    let secrets = reader.read_secrets()?;
+    if stored_token(secrets.as_ref(), &site).is_none_or(|stored| stored.token != *rejected) {
+        return Ok(());
+    }
+    let implementation = site_of(site.kind, addresses)
+        .map_err(|error| SiteTokenError::from(SiteRequestError::from(error)))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(SiteTokenError::Runtime)?;
+    runtime.block_on(async {
+        match implementation.account(rejected).await {
+            Err(SiteRequestError::TokenRejected) => site_token_after_rejection(
+                config_root,
+                platform,
+                &site,
+                implementation.as_ref(),
+                rejected,
+            )
+            .await
+            .map(|_| ()),
+            _ => Ok(()),
+        }
+    })
+}
+
 /// Returns a site's token, refreshed first when it ends within the margin.
 ///
 /// # Arguments

@@ -25,4 +25,6 @@ pub use site::{
 };
 pub use site_cache::{CachedRepository, CachedSite, SiteCache};
 pub use site_registry::{SiteState, add_site, remove_site, site_of_repository, site_state};
-pub use site_token::{site_token_after_rejection, site_token_for_host, usable_site_token};
+pub use site_token::{
+    check_rejected_token, site_token_after_rejection, site_token_for_host, usable_site_token,
+};
