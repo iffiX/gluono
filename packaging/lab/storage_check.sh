@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# The storage suite: the S3 kind's tests of gluono/tests/backends_s3.rs, a
+# signed GET and PUT used by curl, and `gluono storage add`, `list` and
+# `forget` as a built program.
+#
+#   storage_check.sh lab <NNN>   against the MinIO of `lab.sh up <NNN> new`,
+#                                from inside m1, with curl on m2
+#   storage_check.sh env         against the storage the environment names,
+#                                from this machine
+#
+# `env` reads the storage from GLUONO_TEST_S3_ENDPOINT, _BUCKET, _REGION,
+# _PATH_STYLE (true or false), _ACCESS_KEY_ID and _SECRET_ACCESS_KEY, and
+# runs the large upload when GLUONO_TEST_S3_BIG_BYTES is set. A key is read
+# from the environment alone: set it from a file by shell substitution,
+#
+#   GLUONO_TEST_S3_SECRET_ACCESS_KEY="$(cat <key-file>)" storage_check.sh env
+#
+# Every object the suite writes is under a key starting with glu005-, and
+# the suite deletes each one it wrote. The signed PUT sends 200 MB.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+CHECKOUT="$(cd "$HERE/../.." && pwd)"
+SIGNED_PUT_BYTES=200000000
+LAB_BIG_BYTES=5500000000
+
+usage() {
+    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
+    exit 2
+}
+
+step() {
+    echo "== $*" >&2
+}
+
+# Prints the path of the built test program of gluono/tests/backends_s3.rs.
+build() {
+    (cd "$CHECKOUT" && cargo build -q -p gluono)
+    (cd "$CHECKOUT" && cargo test -q -p gluono --test backends_s3 --no-run --message-format=json) |
+        python3 -I -c 'import json,sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == "backends_s3":
+        print(m["executable"])'
+}
+
+gluono_program() {
+    echo "${CARGO_TARGET_DIR:-$CHECKOUT/target}/debug/gluono"
+}
+
+# The tests every run takes, in order.
+suite_names=(
+    every_operation_of_an_object
+    a_wrong_key_keeps_the_provider_code_and_no_secret
+    small_objects_go_in_parts_below_a_lowered_threshold
+    a_list_of_2500_objects_pages_through_them_all
+    an_expired_signed_address_is_refused
+)
+
+lab() {
+    local round="$1"
+    local p="glu${round}-new"
+    local m1="$p-m1" m2="$p-m2"
+    docker inspect "$m1" "$m2" "$p-minio" >/dev/null
+    step "build"
+    local suite
+    suite="$(build)"
+    docker cp "$suite" "$m1:/tmp/backends_s3"
+    docker cp "$(gluono_program)" "$m1:/tmp/gluono"
+    local shared=/srv/git/glu005-signed
+    docker exec "$m1" mkdir -p "$shared"
+    local style
+    for style in true false; do
+        local environment=(
+            -e GLUONO_TEST_S3_ENDPOINT=http://minio:9000 -e GLUONO_TEST_S3_BUCKET=gluono
+            -e GLUONO_TEST_S3_REGION=us-east-1 -e GLUONO_TEST_S3_PATH_STYLE="$style"
+            -e GLUONO_TEST_S3_ACCESS_KEY_ID=gluono -e GLUONO_TEST_S3_SECRET_ACCESS_KEY=12345678
+            -e GLUONO_TEST_S3_SIGNED_DIR="$shared" -e GLUONO_TEST_S3_BIG_BYTES="$LAB_BIG_BYTES"
+        )
+        local name
+        for name in "${suite_names[@]}"; do
+            step "path style $style: $name"
+            docker exec "${environment[@]}" "$m1" /tmp/backends_s3 --ignored --exact "$name" --nocapture --test-threads=1
+        done
+        step "path style $style: signed GET and a signed PUT of $SIGNED_PUT_BYTES bytes from m2"
+        docker exec "${environment[@]}" "$m1" /tmp/backends_s3 --ignored --exact signed_addresses_prepare --test-threads=1
+        docker exec "$m2" bash -c "set -e
+            curl -fsS -o /tmp/get \"\$(cat $shared/get_address)\"
+            test \"\$(sha256sum /tmp/get | cut -d' ' -f1)\" = \"\$(cat $shared/get_sha256)\"
+            echo 'signed get: sha256 matches'
+            head -c $SIGNED_PUT_BYTES /dev/urandom > /tmp/put
+            sha256sum /tmp/put | cut -d' ' -f1 > $shared/put_sha256
+            start=\$(date +%s%N)
+            curl -fsS -T /tmp/put \"\$(cat $shared/put_address)\"
+            echo \"signed put: $SIGNED_PUT_BYTES bytes in \$(( (\$(date +%s%N) - start) / 1000000 )) ms\"
+            rm -f /tmp/get /tmp/put"
+        docker exec "${environment[@]}" "$m1" /tmp/backends_s3 --ignored --exact signed_addresses_verify --nocapture --test-threads=1
+        if [[ "$style" == true ]]; then
+            step "path style $style: one object of $LAB_BIG_BYTES bytes"
+            docker exec "${environment[@]}" "$m1" /tmp/backends_s3 --ignored --exact one_object_over_the_put_limit --nocapture --test-threads=1
+        fi
+    done
+    step "gluono storage add, list and forget on m1"
+    docker exec -i "$m1" bash -s <<'SCRIPT'
+set -euo pipefail
+export GLUONO_DEV_ROOT=/tmp/glu005-dev LC_ALL=C
+rm -rf "$GLUONO_DEV_ROOT" /tmp/glu005-nas && mkdir -p /tmp/glu005-nas
+g=/tmp/gluono
+printf '12345678\n' | $g --dev storage add --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name glu005-minio
+printf 'wrong\n' | $g --dev storage add --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name glu005-wrong && exit 1
+$g --dev storage add --kind directory --path /tmp/glu005-nas --name glu005-nas
+$g --dev storage add --kind directory --path /tmp/glu005-missing --name glu005-missing && exit 1
+$g --dev storage list
+grep -c 12345678 "$GLUONO_DEV_ROOT/config.json" && exit 1
+grep -c 12345678 "$GLUONO_DEV_ROOT/secrets.json"
+stat -c '%a %n' "$GLUONO_DEV_ROOT/secrets.json"
+echo n | $g --dev storage forget glu005-minio && exit 1
+$g --dev storage forget --yes glu005-minio
+$g --dev storage forget --yes glu005-nas
+$g --dev storage list
+rm -rf "$GLUONO_DEV_ROOT" /tmp/glu005-nas
+SCRIPT
+    docker exec "$m1" rm -rf "$shared" /tmp/backends_s3 /tmp/gluono
+    step "lab: every case passed"
+}
+
+env_storage() {
+    local name
+    for name in ENDPOINT BUCKET REGION PATH_STYLE ACCESS_KEY_ID SECRET_ACCESS_KEY; do
+        [[ -n "$(printenv "GLUONO_TEST_S3_$name" || true)" ]] ||
+            { echo "GLUONO_TEST_S3_$name is not set" >&2; exit 2; }
+    done
+    step "build"
+    local suite scratch
+    suite="$(build)"
+    scratch="$(mktemp -d)"
+    trap 'rm -rf "$scratch"' EXIT
+    export GLUONO_TEST_S3_SIGNED_DIR="$scratch"
+    for name in "${suite_names[@]}"; do
+        step "$name"
+        "$suite" --ignored --exact "$name" --nocapture --test-threads=1
+    done
+    step "signed GET and a signed PUT of $SIGNED_PUT_BYTES bytes with curl"
+    "$suite" --ignored --exact signed_addresses_prepare --test-threads=1
+    curl -fsS -o "$scratch/get" "$(cat "$scratch/get_address")"
+    test "$(sha256sum "$scratch/get" | cut -d' ' -f1)" = "$(cat "$scratch/get_sha256")"
+    echo "signed get: sha256 matches"
+    head -c "$SIGNED_PUT_BYTES" /dev/urandom > "$scratch/put"
+    sha256sum "$scratch/put" | cut -d' ' -f1 > "$scratch/put_sha256"
+    local start=$SECONDS
+    curl -fsS -T "$scratch/put" "$(cat "$scratch/put_address")"
+    echo "signed put: $SIGNED_PUT_BYTES bytes in $((SECONDS - start)) s"
+    rm -f "$scratch/get" "$scratch/put"
+    "$suite" --ignored --exact signed_addresses_verify --nocapture --test-threads=1
+    if [[ -n "${GLUONO_TEST_S3_BIG_BYTES:-}" ]]; then
+        step "one object of $GLUONO_TEST_S3_BIG_BYTES bytes"
+        "$suite" --ignored --exact one_object_over_the_put_limit --nocapture --test-threads=1
+    fi
+    step "gluono storage add, list and forget"
+    local g style_flag=()
+    g="$(gluono_program)"
+    [[ "$GLUONO_TEST_S3_PATH_STYLE" == true ]] && style_flag=(--path-style)
+    export GLUONO_DEV_ROOT="$scratch/dev" LC_ALL=C
+    printf '%s\n' "$GLUONO_TEST_S3_SECRET_ACCESS_KEY" | "$g" --dev storage add --kind s3 --provider s3 \
+        --endpoint "$GLUONO_TEST_S3_ENDPOINT" --region "$GLUONO_TEST_S3_REGION" \
+        --bucket "$GLUONO_TEST_S3_BUCKET" "${style_flag[@]}" \
+        --access-key-id "$GLUONO_TEST_S3_ACCESS_KEY_ID" --name glu005-env
+    "$g" --dev storage list
+    "$g" --dev storage forget --yes glu005-env
+    step "env: every case passed"
+}
+
+[[ $# -ge 1 ]] || usage
+case "$1" in
+    lab)
+        [[ $# -eq 2 && "$2" =~ ^[0-9]{3}$ ]] || usage
+        lab "$2"
+        ;;
+    env)
+        [[ $# -eq 1 ]] || usage
+        env_storage
+        ;;
+    *)
+        usage
+        ;;
+esac
