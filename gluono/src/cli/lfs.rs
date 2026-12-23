@@ -201,10 +201,7 @@ pub(super) fn print_lfs_error(words: &Words, error: &RepositoryLfsError) {
 /// Prints a failed git command: its words, then git's output.
 pub(super) fn print_git_error(words: &Words, error: &GitCommandError) {
     match error {
-        GitCommandError::Run(error) => print_error(&words.word(
-            "failure.program",
-            &[("command", "git"), ("error", &error.to_string())],
-        )),
+        GitCommandError::Run(error) => print_error(&describe_program_error(words, error)),
         GitCommandError::Failed {
             command,
             code,

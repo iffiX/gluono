@@ -1,7 +1,9 @@
-//! Drives `gluono repo list` through the built program, against a scratch
-//! root and the fake GitHub: the LFS state from the site and from a local
-//! folder, the cache, the refresh across processes, an expired sign-in, the
-//! rate limit, and no token in anything the program wrote.
+//! Drives `gluono repo list`, `clone` and `folder` through the built
+//! program, against a scratch root and the fake GitHub: the LFS state from
+//! the site and from a local folder, the cache, the refresh across
+//! processes, an expired sign-in, the rate limit, no token in anything the
+//! program wrote, a clone through `insteadOf` remotes, a local folder, and
+//! each refusal of the two.
 
 // A test fails by panicking.
 #![allow(
@@ -21,7 +23,7 @@ use std::process::{Child, Output, Stdio};
 use std::time::Duration;
 
 use fakes::{
-    DeviceAnswer, FakeGithub, RateLimit, files_except_secrets, gluono_at, stored_token,
+    DeviceAnswer, FakeGithub, LfsScratch, RateLimit, files_except_secrets, gluono_at, stored_token,
     write_signed_in,
 };
 
@@ -370,4 +372,298 @@ fn no_token_is_in_any_output_log_cache_or_document() {
             );
         }
     }
+}
+
+/// Returns a scratch machine signed in to the fake account, with the
+/// repository `fake-account/atlas` and one commit on its remote, or `None`
+/// when git is not on the `PATH`.
+fn clone_scratch() -> Option<LfsScratch> {
+    let scratch = LfsScratch::new()?;
+    write_signed_in(&scratch.path().join("dev"), "some-token", None, None);
+    scratch.new_remote("fake-account/atlas");
+    let work = scratch.path().join("seed");
+    fs::create_dir_all(&work).unwrap();
+    scratch.git(&work, &["init", "-q"]);
+    fs::write(work.join("README.md"), "atlas\n").unwrap();
+    scratch.commit(&work, "first");
+    scratch.git(
+        &work,
+        &[
+            "push",
+            "-q",
+            "https://github.com/fake-account/atlas.git",
+            "main",
+        ],
+    );
+    Some(scratch)
+}
+
+/// Returns the repositories and the last parent `config.json` records.
+fn recorded(scratch: &LfsScratch) -> (Vec<serde_json::Value>, serde_json::Value) {
+    let text = fs::read_to_string(scratch.path().join("dev").join("config.json")).unwrap();
+    let config: serde_json::Value = serde_json::from_str(&text).unwrap();
+    (
+        config["repositories"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
+        config["clone_parent"].clone(),
+    )
+}
+
+#[test]
+fn clone_clones_records_the_folder_and_refuses_an_existing_folder() {
+    let Some(scratch) = clone_scratch() else {
+        return;
+    };
+    let parent = scratch.path().join("clones");
+    fs::create_dir_all(&parent).unwrap();
+    let parent_text = parent.to_str().unwrap();
+    let output = scratch.gluono(
+        scratch.path(),
+        &[
+            "repo",
+            "clone",
+            "fake-account/atlas",
+            "--into",
+            parent_text,
+            "--yes",
+        ],
+        "",
+    );
+    assert!(output.status.success(), "{output:?}");
+    let folder = parent.join("atlas");
+    assert_eq!(
+        stdout_of(&output),
+        format!("Cloned fake-account/atlas into {}.\n", folder.display())
+    );
+    assert_eq!(stderr_of(&output), "");
+    assert_eq!(
+        fs::read_to_string(folder.join("README.md")).unwrap(),
+        "atlas\n"
+    );
+    let (repositories, clone_parent) = recorded(&scratch);
+    assert_eq!(repositories.len(), 1, "{repositories:?}");
+    assert_eq!(repositories[0]["name"], "fake-account/atlas");
+    assert_eq!(repositories[0]["folder"], folder.to_str().unwrap());
+    assert_eq!(clone_parent, parent_text);
+
+    let again = scratch.gluono(
+        scratch.path(),
+        &[
+            "repo",
+            "clone",
+            "fake-account/atlas",
+            "--into",
+            parent_text,
+            "--yes",
+        ],
+        "",
+    );
+    assert_eq!(again.status.code(), Some(1), "{again:?}");
+    assert_eq!(
+        stderr_of(&again),
+        format!(
+            "The folder {} exists already. Choose another parent folder.\n",
+            folder.display()
+        )
+    );
+}
+
+#[test]
+fn clone_goes_into_the_folder_you_are_in_and_asks_first() {
+    let Some(scratch) = clone_scratch() else {
+        return;
+    };
+    let parent = scratch.path().join("here");
+    fs::create_dir_all(&parent).unwrap();
+    let declined = scratch.gluono(&parent, &["repo", "clone", "fake-account/atlas"], "n\n");
+    assert_eq!(declined.status.code(), Some(1), "{declined:?}");
+    let question = |folder: &Path| {
+        format!(
+            "Clone https://github.com/fake-account/atlas.git into {}? [y/N] Nothing was changed.\n",
+            folder.join("atlas").display()
+        )
+    };
+    // The system names the folder you are in through its links.
+    let canonical = fs::canonicalize(&parent).unwrap();
+    let stdout = stdout_of(&declined);
+    assert!(
+        stdout == question(&parent) || stdout == question(&canonical),
+        "{stdout}"
+    );
+    assert!(!parent.join("atlas").exists());
+    let accepted = scratch.gluono(&parent, &["repo", "clone", "fake-account/atlas"], "y\n");
+    assert!(accepted.status.success(), "{accepted:?}");
+    assert!(parent.join("atlas").join("README.md").is_file());
+}
+
+#[test]
+fn clone_refuses_a_missing_parent_a_name_that_is_no_repository_and_no_site() {
+    let Some(scratch) = clone_scratch() else {
+        return;
+    };
+    let missing = scratch.path().join("missing");
+    let output = scratch.gluono(
+        scratch.path(),
+        &[
+            "repo",
+            "clone",
+            "fake-account/atlas",
+            "--into",
+            missing.to_str().unwrap(),
+            "--yes",
+        ],
+        "",
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr_of(&output),
+        format!("The folder {} does not exist.\n", missing.display())
+    );
+    let output = scratch.gluono(scratch.path(), &["repo", "clone", "atlas", "--yes"], "");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr_of(&output),
+        "atlas is no prefix. An account and a repository use ASCII letters, digits, -, _ and . \
+         alone.\n"
+    );
+    let output = scratch.gluono(
+        scratch.path(),
+        &["repo", "clone", "fake-account/no-such", "--yes"],
+        "",
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stderr_of(&output).starts_with("git clone failed with status 128:"),
+        "{output:?}"
+    );
+    assert!(!scratch.path().join("no-such").exists());
+    let config = scratch.path().join("dev").join("config.json");
+    let mut document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
+    document["sites"] = serde_json::json!([]);
+    fs::write(&config, document.to_string()).unwrap();
+    let output = scratch.gluono(
+        scratch.path(),
+        &["repo", "clone", "fake-account/atlas", "--yes"],
+        "",
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr_of(&output),
+        "No site. Sign in to one with gluono site add github.\n"
+    );
+}
+
+#[test]
+fn folder_records_a_clone_of_the_repository() {
+    let Some(scratch) = clone_scratch() else {
+        return;
+    };
+    let folder = scratch.path().join("mine");
+    scratch.git(
+        scratch.path(),
+        &[
+            "clone",
+            "-q",
+            "https://github.com/fake-account/atlas.git",
+            folder.to_str().unwrap(),
+        ],
+    );
+    let declined = scratch.gluono(
+        scratch.path(),
+        &[
+            "repo",
+            "folder",
+            "fake-account/atlas",
+            folder.to_str().unwrap(),
+        ],
+        "n\n",
+    );
+    assert_eq!(declined.status.code(), Some(1), "{declined:?}");
+    assert_eq!(
+        stdout_of(&declined),
+        format!(
+            "Record {} as the local folder of fake-account/atlas? [y/N] Nothing was changed.\n",
+            folder.display()
+        )
+    );
+    assert!(recorded(&scratch).0.is_empty());
+    let output = scratch.gluono(
+        scratch.path(),
+        &[
+            "repo",
+            "folder",
+            "fake-account/atlas",
+            folder.to_str().unwrap(),
+            "--yes",
+        ],
+        "",
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        stdout_of(&output),
+        format!(
+            "{} is the local folder of fake-account/atlas.\n",
+            folder.display()
+        )
+    );
+    let (repositories, _) = recorded(&scratch);
+    assert_eq!(repositories[0]["folder"], folder.to_str().unwrap());
+}
+
+#[test]
+fn folder_refuses_a_missing_folder_one_below_the_top_and_another_repository() {
+    let Some(scratch) = clone_scratch() else {
+        return;
+    };
+    let folder = scratch.path().join("mine");
+    scratch.git(
+        scratch.path(),
+        &[
+            "clone",
+            "-q",
+            "https://github.com/fake-account/atlas.git",
+            folder.to_str().unwrap(),
+        ],
+    );
+    let below = folder.join("docs");
+    fs::create_dir_all(&below).unwrap();
+    let missing = scratch.path().join("missing");
+    for (repository, path, text) in [
+        (
+            "fake-account/atlas",
+            &missing,
+            format!("The folder {} does not exist.", missing.display()),
+        ),
+        (
+            "fake-account/atlas",
+            &below,
+            format!(
+                "{} is not the top folder of a git repository.",
+                below.display()
+            ),
+        ),
+        (
+            "fake-account/lantern",
+            &folder,
+            format!("No remote of {} is fake-account/lantern.", folder.display()),
+        ),
+    ] {
+        let output = scratch.gluono(
+            scratch.path(),
+            &[
+                "repo",
+                "folder",
+                repository,
+                path.to_str().unwrap(),
+                "--yes",
+            ],
+            "",
+        );
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert_eq!(stderr_of(&output), format!("{text}\n"));
+    }
+    assert!(recorded(&scratch).0.is_empty());
 }

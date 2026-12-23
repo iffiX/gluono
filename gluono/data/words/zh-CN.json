@@ -225,5 +225,12 @@
   "answer.question": "{question}[y/N] ",
   "install.question": "做这些改动？",
   "storage.add_question": "检查存储 {name}（{address}）并添加？",
-  "restore.question": "把 {oid} 恢复到存储 {name}？"
+  "restore.question": "把 {oid} 恢复到存储 {name}？",
+  "repo.clone_question": "把 {address} 克隆到 {folder}？",
+  "repo.clone_progress": "正在克隆 {repository}：{percent}%",
+  "repo.cloned": "已把 {repository} 克隆到 {folder}。",
+  "repo.clone_stopped": "克隆已停止，它的目录已删除。",
+  "repo.folder_question": "把 {folder} 记为 {repository} 的本地仓库？",
+  "repo.folder_chosen": "{folder} 是 {repository} 的本地仓库。",
+  "failure.remove": "无法删除 {file}：{error}"
 }

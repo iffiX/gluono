@@ -14,10 +14,10 @@ use crate::backends::RepositoryPrefix;
 use crate::cli::entry::{
     Invocation, confirm, is_progress_shown, open_machine, print_error, print_lines,
 };
-use crate::cli::lfs::{current_folder, print_git_error, print_lfs_error, table_lines};
-use crate::cli::status::describe_config_error;
+use crate::cli::lfs::{current_folder, print_lfs_error, table_lines};
+use crate::cli::repo::describe_local_folder_error;
 use crate::constants::LFS_ATTRIBUTES_FILE_NAME;
-use crate::errors::{GitCommandError, LocalFolderError, RepositoryLfsError};
+use crate::errors::{GitCommandError, RepositoryLfsError};
 use crate::lfs::{
     LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice, LfsSuggestion,
     parse_tracked_patterns, scan_suggestions, tracking_line,
@@ -205,25 +205,10 @@ fn record_folder(
         &repository.name,
         folder,
     );
-    match chosen {
-        Ok(()) => Ok(()),
-        Err(LocalFolderError::Refused(refusal)) => {
-            print_error(&words.refusal(&refusal));
-            Err(ExitCode::FAILURE)
-        }
-        Err(LocalFolderError::Git(error)) => {
-            print_git_error(words, &error.into());
-            Err(ExitCode::FAILURE)
-        }
-        Err(LocalFolderError::Config(error)) => {
-            print_error(&describe_config_error(words, &error));
-            Err(ExitCode::FAILURE)
-        }
-        Err(LocalFolderError::Lock(error)) => {
-            print_error(&words.word("failure.lock", &[("error", &error.to_string())]));
-            Err(ExitCode::FAILURE)
-        }
-    }
+    chosen.map_err(|error| {
+        print_error(&describe_local_folder_error(words, &error));
+        ExitCode::FAILURE
+    })
 }
 
 /// Prints a failure and returns the failure's exit code.

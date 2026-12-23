@@ -10,9 +10,10 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 
 use crate::cli::lfs::{self, LfsCommand};
+use crate::cli::repo::{self, RepoCommand};
 use crate::cli::status::describe_config_error;
 use crate::cli::storage::{self, StorageCommand};
-use crate::cli::{credential, gui, install, repo, serve, site, status, uninstall, version};
+use crate::cli::{credential, gui, install, serve, site, status, uninstall, version};
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
 use crate::constants::ENV_DEV_SERVICE_PORT;
 use crate::constants::{
@@ -65,8 +66,8 @@ pub fn entry() -> ExitCode {
         Command::Site(site_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
             site::run(invocation, &site_arguments)
         }),
-        Command::Repo(repo_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
-            repo::run(invocation, &repo_arguments)
+        Command::Repo { command } => run_with_invocation(arguments.is_dev, |invocation| {
+            repo::run(invocation, &command)
         }),
         Command::Storage { command } => run_with_invocation(arguments.is_dev, |invocation| {
             storage::run(invocation, &command)
@@ -430,8 +431,11 @@ struct Arguments {
 /// The subcommands, one file of `cli/` each.
 #[derive(Subcommand)]
 enum Command {
-    /// List each site's repositories with their LFS state.
-    Repo(repo::RepoArguments),
+    /// List, clone and choose the local folders of each site's repositories.
+    Repo {
+        #[command(subcommand)]
+        command: RepoCommand,
+    },
     /// Sign in to sites, list them and remove them.
     Site(site::SiteArguments),
     /// Print Gluono's version, the service, the configuration directory and git's setup.
