@@ -29,6 +29,21 @@ pub const SERVICE_DEV_PORT: u16 = 47322;
 /// It is no secret.
 pub const GITHUB_CLIENT_ID: &str = "Ov23liKdwbP389jYqFb4"; // gitleaks:allow
 
+// --- config ---
+
+/// The configuration document's file name.
+pub const CONFIG_FILE_NAME: &str = "config.json";
+
+/// The secrets file's name.
+pub const SECRETS_FILE_NAME: &str = "secrets.json";
+
+/// The shape of `config.json` and `secrets.json` this Gluono reads and
+/// writes. A file with a greater number is refused.
+pub const CONFIG_FORMAT_VERSION: u32 = 1;
+
+/// The number of random bytes in the machine key.
+pub const CONFIG_MACHINE_KEY_BYTES: usize = 32;
+
 // --- platforms ---
 
 /// The directory name of each root on Linux.

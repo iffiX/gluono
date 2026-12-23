@@ -1,6 +1,7 @@
 //! Every error kind of the crate `gluono`.
 
 use std::io;
+use std::path::{Path, PathBuf};
 
 /// Declares `RefusalCode` with its word and its list of every code.
 macro_rules! refusal_codes {
@@ -26,6 +27,11 @@ macro_rules! refusal_codes {
 }
 
 refusal_codes! {
+    /// A configuration file was written by a newer Gluono. Parameter `file`.
+    ConfigFileNewer => "config_file_newer",
+    /// A configuration file does not parse into its known shape. Parameters
+    /// `file` and `line`.
+    ConfigFileInvalid => "config_file_invalid",
     /// The environment variable that places the home directory is not set.
     /// Parameter `variable`.
     HomeUnknown => "home_unknown",
@@ -40,6 +46,22 @@ pub struct Refusal {
 }
 
 impl Refusal {
+    /// Refuses a configuration file written by a newer Gluono.
+    pub fn config_file_newer(file: &Path) -> Self {
+        Self::with_file(RefusalCode::ConfigFileNewer, file)
+    }
+
+    /// Refuses a configuration file that does not parse into its known shape.
+    ///
+    /// # Arguments
+    ///
+    /// * `line` - The line of the first fault, counted from 1.
+    pub fn config_file_invalid(file: &Path, line: usize) -> Self {
+        let mut refusal = Self::with_file(RefusalCode::ConfigFileInvalid, file);
+        refusal.parameters.push(("line", line.to_string()));
+        refusal
+    }
+
     /// Refuses to place the roots without a home directory.
     ///
     /// # Arguments
@@ -61,6 +83,42 @@ impl Refusal {
     pub fn parameters(&self) -> &[(&'static str, String)] {
         &self.parameters
     }
+
+    fn with_file(code: RefusalCode, file: &Path) -> Self {
+        Self {
+            code,
+            parameters: vec![("file", file.display().to_string())],
+        }
+    }
+}
+
+/// A failure to read or write `config.json` or `secrets.json`.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigFileError {
+    /// The file is of a shape this Gluono refuses.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// The file could not be read.
+    #[error("cannot read {}", .path.display())]
+    Read {
+        /// The file.
+        path: PathBuf,
+        /// The cause.
+        #[source]
+        source: io::Error,
+    },
+    /// The file could not be written.
+    #[error("cannot write {}", .path.display())]
+    Write {
+        /// The file.
+        path: PathBuf,
+        /// The cause.
+        #[source]
+        source: io::Error,
+    },
+    /// The system gave no random bytes for a new machine key.
+    #[error("cannot generate the machine key")]
+    MachineKey(#[from] getrandom::Error),
 }
 
 /// A failure of a program that `system/` started.
@@ -137,5 +195,16 @@ mod tests {
             assert!(!seen.contains(&word), "{word} listed twice");
             seen.push(word);
         }
+    }
+
+    #[test]
+    fn a_refusal_names_its_file() {
+        let refusal = Refusal::config_file_newer(Path::new("/scratch/config.json"));
+        assert_eq!(refusal.code(), RefusalCode::ConfigFileNewer);
+        assert_eq!(
+            refusal.parameters(),
+            &[("file", "/scratch/config.json".to_owned())]
+        );
+        assert_eq!(refusal.to_string(), "refused: config_file_newer");
     }
 }
