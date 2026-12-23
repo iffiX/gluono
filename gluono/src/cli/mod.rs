@@ -26,6 +26,7 @@ mod storage_clean;
 mod storage_forget;
 mod storage_list;
 mod uninstall;
+mod update;
 mod version;
 
 pub use entry::{WindowInvocation, entry, read_window_invocation};

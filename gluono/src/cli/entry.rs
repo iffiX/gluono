@@ -14,7 +14,7 @@ use crate::cli::repo::{self, RepoCommand};
 use crate::cli::settings::{self, SettingsCommand};
 use crate::cli::status::describe_config_error;
 use crate::cli::storage::{self, StorageCommand};
-use crate::cli::{credential, gui, install, serve, site, status, uninstall, version};
+use crate::cli::{credential, gui, install, serve, site, status, uninstall, update, version};
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
 use crate::constants::ENV_DEV_SERVICE_PORT;
 use crate::constants::{
@@ -79,6 +79,7 @@ pub fn entry() -> ExitCode {
         Command::Settings { command } => run_with_invocation(arguments.is_dev, |invocation| {
             settings::run(invocation, &command)
         }),
+        Command::Update => run_with_invocation(arguments.is_dev, update::run),
         Command::Serve => run_with_invocation(arguments.is_dev, serve::run),
         Command::Gui => run_with_invocation(arguments.is_dev, gui::run),
     }
@@ -449,6 +450,8 @@ enum Command {
     },
     /// Print Gluono's version, the service, the configuration directory and git's setup.
     Status,
+    /// Print this machine's version and the latest release of Gluono on GitHub.
+    Update,
     /// Print Gluono's version.
     Version,
     /// Install git and git-lfs when missing, and set git up to use Gluono.
