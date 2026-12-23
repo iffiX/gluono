@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+use crate::cli::storage::{self, StorageCommand};
 use crate::cli::{credential, install, repo, site, status, uninstall, version};
 use crate::constants::{
     DEV_GIT_CONFIG_FILE_NAME, DEV_ROOT_DIR_NAME, ENV_APPDATA, ENV_CARGO_MANIFEST_DIR, ENV_DEV_ROOT,
@@ -61,6 +62,9 @@ pub fn entry() -> ExitCode {
         }),
         Command::Repo(repo_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
             repo::run(invocation, &repo_arguments)
+        }),
+        Command::Storage { command } => run_with_invocation(arguments.is_dev, |invocation| {
+            storage::run(invocation, &command)
         }),
     }
 }
@@ -325,5 +329,10 @@ enum Command {
     Credential {
         /// The operation git asks for: get, store or erase.
         operation: String,
+    },
+    /// Add, list and forget the storages of this machine.
+    Storage {
+        #[command(subcommand)]
+        command: StorageCommand,
     },
 }

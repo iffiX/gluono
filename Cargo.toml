@@ -16,6 +16,7 @@ getrandom = "0.4.4"
 hmac = "0.13.0"
 quick-xml = "0.43.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["form", "rustls", "stream"] }
+rpassword = "7.5.5"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"

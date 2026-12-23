@@ -8,6 +8,10 @@ mod install;
 mod repo;
 mod site;
 mod status;
+mod storage;
+mod storage_add;
+mod storage_forget;
+mod storage_list;
 mod uninstall;
 mod version;
 

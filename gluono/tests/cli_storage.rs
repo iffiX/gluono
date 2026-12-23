@@ -1,0 +1,312 @@
+//! Drives `gluono storage add`, `list` and `forget` through the built
+//! program, against a scratch root and a scratch directory storage.
+
+// A test fails by panicking.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+
+mod fakes;
+
+use std::fs;
+use std::path::Path;
+use std::process::Output;
+
+use fakes::{gluono, run_with_input};
+
+/// Runs `gluono --dev` with the arguments and the text on its standard
+/// input, in the scratch environment.
+fn run(scratch: &Path, arguments: &[&str], input: &str) -> Output {
+    run_with_input(gluono(scratch).arg("--dev").args(arguments), input)
+}
+
+fn stdout_of(output: &Output) -> String {
+    String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+fn stderr_of(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).unwrap()
+}
+
+fn add_directory(scratch: &Path, name: &str, path: &Path) -> Output {
+    run(
+        scratch,
+        &[
+            "storage",
+            "add",
+            "--kind",
+            "directory",
+            "--path",
+            path.to_str().unwrap(),
+            "--name",
+            name,
+        ],
+        "",
+    )
+}
+
+#[test]
+fn a_directory_storage_is_checked_added_and_listed() {
+    let scratch = tempfile::tempdir().unwrap();
+    let storage = scratch.path().join("nas");
+    fs::create_dir_all(&storage).unwrap();
+    let added = add_directory(scratch.path(), "lab-nas", &storage);
+    assert!(added.status.success(), "{added:?}");
+    assert!(
+        stdout_of(&added).contains("Added storage lab-nas"),
+        "{added:?}"
+    );
+    let config = fs::read_to_string(scratch.path().join("dev/config.json")).unwrap();
+    assert!(config.contains("\"name\": \"lab-nas\""), "{config}");
+    assert!(config.contains("\"kind\": \"directory\""), "{config}");
+    let listed = run(scratch.path(), &["storage", "list"], "");
+    assert!(listed.status.success(), "{listed:?}");
+    assert_eq!(
+        stdout_of(&listed),
+        format!("lab-nas · directory · {} · reachable\n", storage.display())
+    );
+    let mut left: Vec<_> = walk(&storage);
+    left.retain(|path| path.is_file());
+    assert_eq!(left, Vec::<std::path::PathBuf>::new());
+}
+
+#[test]
+fn a_missing_directory_fails_the_check_and_adds_nothing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let storage = scratch.path().join("not-mounted");
+    let added = add_directory(scratch.path(), "lab-nas", &storage);
+    assert_eq!(added.status.code(), Some(1), "{added:?}");
+    let stderr = stderr_of(&added);
+    assert!(
+        stderr.contains("The check of lab-nas failed at put: the directory"),
+        "{stderr}"
+    );
+    assert!(!storage.exists());
+    let listed = run(scratch.path(), &["storage", "list"], "");
+    assert_eq!(stdout_of(&listed), "No storage on this machine.\n");
+}
+
+#[test]
+fn a_taken_or_invalid_name_is_refused() {
+    let scratch = tempfile::tempdir().unwrap();
+    let storage = scratch.path().join("nas");
+    fs::create_dir_all(&storage).unwrap();
+    assert!(
+        add_directory(scratch.path(), "lab-nas", &storage)
+            .status
+            .success()
+    );
+    let taken = add_directory(scratch.path(), "lab-nas", &storage);
+    assert_eq!(taken.status.code(), Some(1));
+    assert!(stderr_of(&taken).contains("A storage named lab-nas exists already"));
+    let invalid = add_directory(scratch.path(), "Lab_NAS", &storage);
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(stderr_of(&invalid).contains("Lab_NAS is no storage name"));
+}
+
+#[test]
+fn a_relative_path_or_an_s3_flag_on_a_directory_is_refused() {
+    let scratch = tempfile::tempdir().unwrap();
+    let relative = run(
+        scratch.path(),
+        &["storage", "add", "--kind", "directory", "--path", "nas"],
+        "",
+    );
+    assert_eq!(relative.status.code(), Some(1));
+    assert!(
+        stderr_of(&relative).contains("path is not valid"),
+        "{relative:?}"
+    );
+    let with_bucket = run(
+        scratch.path(),
+        &[
+            "storage",
+            "add",
+            "--kind",
+            "directory",
+            "--path",
+            "/x",
+            "--bucket",
+            "b",
+        ],
+        "",
+    );
+    assert!(
+        stderr_of(&with_bucket).contains("bucket is not valid"),
+        "{with_bucket:?}"
+    );
+}
+
+#[test]
+fn an_unreachable_s3_storage_adds_nothing_and_shows_no_secret() {
+    let scratch = tempfile::tempdir().unwrap();
+    let secret = "storage-key-sample-value";
+    let added = run(
+        scratch.path(),
+        &[
+            "storage",
+            "add",
+            "--kind",
+            "s3",
+            "--provider",
+            "minio",
+            "--endpoint",
+            "http://127.0.0.1:9",
+            "--bucket",
+            "gluono",
+            "--access-key-id",
+            "gluono",
+        ],
+        &format!("{secret}\n"),
+    );
+    assert_eq!(added.status.code(), Some(1), "{added:?}");
+    let stderr = stderr_of(&added);
+    assert!(
+        stderr.contains("The check of minio-gluono failed at put"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains(secret) && !stdout_of(&added).contains(secret));
+    let secrets = fs::read_to_string(scratch.path().join("dev/secrets.json")).unwrap();
+    assert!(!secrets.contains(secret));
+}
+
+#[test]
+fn an_s3_storage_without_its_secret_or_key_id_is_refused() {
+    let scratch = tempfile::tempdir().unwrap();
+    let base = [
+        "storage",
+        "add",
+        "--kind",
+        "s3",
+        "--provider",
+        "r2",
+        "--account",
+        "4f2a9c1e0b7d4e3f8a6b5c4d3e2f1a0b",
+        "--bucket",
+        "gluono-main",
+    ];
+    let no_key_id = run(scratch.path(), &base, "secret\n");
+    assert!(
+        stderr_of(&no_key_id).contains("needs access-key-id"),
+        "{no_key_id:?}"
+    );
+    let mut with_key_id = base.to_vec();
+    with_key_id.extend(["--access-key-id", "id"]);
+    let no_secret = run(scratch.path(), &with_key_id, "");
+    assert!(
+        stderr_of(&no_secret).contains("needs secret"),
+        "{no_secret:?}"
+    );
+    let no_account = run(
+        scratch.path(),
+        &[
+            "storage",
+            "add",
+            "--kind",
+            "s3",
+            "--provider",
+            "r2",
+            "--bucket",
+            "b-1",
+        ],
+        "",
+    );
+    assert!(
+        stderr_of(&no_account).contains("needs account"),
+        "{no_account:?}"
+    );
+}
+
+#[test]
+fn forget_asks_and_removes_the_storage_alone() {
+    let scratch = tempfile::tempdir().unwrap();
+    let storage = scratch.path().join("nas");
+    fs::create_dir_all(&storage).unwrap();
+    fs::write(storage.join("kept"), b"object").unwrap();
+    assert!(
+        add_directory(scratch.path(), "lab-nas", &storage)
+            .status
+            .success()
+    );
+    let declined = run(scratch.path(), &["storage", "forget", "lab-nas"], "n\n");
+    assert_eq!(declined.status.code(), Some(1));
+    assert!(
+        stdout_of(&declined).contains("[y/N] Nothing changed."),
+        "{declined:?}"
+    );
+    let confirmed = run(scratch.path(), &["storage", "forget", "lab-nas"], "y\n");
+    assert!(confirmed.status.success(), "{confirmed:?}");
+    assert!(stdout_of(&confirmed).contains("Forgot storage lab-nas"));
+    assert_eq!(fs::read(storage.join("kept")).unwrap(), b"object");
+    let again = run(
+        scratch.path(),
+        &["storage", "forget", "--yes", "lab-nas"],
+        "",
+    );
+    assert_eq!(again.status.code(), Some(1));
+    assert!(
+        stderr_of(&again).contains("no storage named lab-nas"),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn forget_is_refused_while_a_local_folder_uses_the_storage() {
+    let scratch = tempfile::tempdir().unwrap();
+    let storage = scratch.path().join("nas");
+    fs::create_dir_all(&storage).unwrap();
+    assert!(
+        add_directory(scratch.path(), "lab-nas", &storage)
+            .status
+            .success()
+    );
+    let folder = scratch.path().join("atlas-assets");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join(".lfsconfig"),
+        "[lfs]\n\turl = http://127.0.0.1:47322/s/lab-nas/sample-account/atlas-assets\n",
+    )
+    .unwrap();
+    let config_path = scratch.path().join("dev/config.json");
+    let mut config: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+    config["repositories"] = serde_json::json!([{
+        "host": "github.com",
+        "name": "sample-account/atlas-assets",
+        "folder": folder,
+    }]);
+    fs::write(&config_path, serde_json::to_string_pretty(&config).unwrap()).unwrap();
+    let refused = run(
+        scratch.path(),
+        &["storage", "forget", "--yes", "lab-nas"],
+        "",
+    );
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(
+        stderr_of(&refused).contains("sample-account/atlas-assets uses storage lab-nas"),
+        "{refused:?}"
+    );
+    assert!(
+        fs::read_to_string(&config_path)
+            .unwrap()
+            .contains("lab-nas")
+    );
+}
+
+/// Returns every path under a directory.
+fn walk(directory: &Path) -> Vec<std::path::PathBuf> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            paths.extend(walk(&path));
+        }
+        paths.push(path);
+    }
+    paths
+}
