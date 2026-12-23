@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# install.sh on a machine of its own, for real, from a directory of a
+# release's files: a package with a changed byte refused, an install, an
+# upgrade over itself, an uninstall, and the files each one leaves.
+#
+#   install_check.sh <directory of the release's files> [--push-clone] [<install.sh option>...]
+#
+# The options, such as --headless, go to install.sh beside --yes. With
+# --push-clone, the lab's client scripts at /lab push 1 MB and 20 MB through
+# the installed gluono to a directory storage, and clone them back, before
+# the upgrade. Each step prints its time. The service is waited for when a
+# service manager registered it, and started as `gluono serve` for the push
+# when none did. The check changes the machine's programs, its git
+# configuration and its service manager, and runs on a CI runner or in a lab
+# container alone.
+set -euo pipefail
+
+[[ $# -ge 1 && -f "$1/SHA256SUMS" ]] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+release="$(cd "$1" && pwd)"
+shift
+push_clone=""
+if [[ "${1:-}" == --push-clone ]]; then
+    push_clone=1
+    shift
+fi
+options=("$@")
+SERVICE_WAIT=30
+
+step() {
+    echo
+    echo "== $*"
+    started=$SECONDS
+}
+
+took() {
+    echo "== took $((SECONDS - started)) s"
+}
+
+# Polls `gluono status` until a line matches, up to SERVICE_WAIT seconds.
+wait_for_status() {
+    local pattern="$1" deadline=$((SECONDS + SERVICE_WAIT))
+    until "$program" status | grep -Eq "$pattern"; do
+        if ((SECONDS >= deadline)); then
+            echo "no status line matches '$pattern' after ${SERVICE_WAIT}s" >&2
+            "$program" status >&2
+            return 1
+        fi
+        sleep 2
+    done
+}
+
+# The configuration root of this system, as files.md places it.
+config_root() {
+    if [[ "$(uname -s)" == Darwin ]]; then
+        echo "$HOME/Library/Application Support/Gluono"
+    else
+        echo "${XDG_CONFIG_HOME:-$HOME/.config}/gluono"
+    fi
+}
+
+# The sha256 of config.json and secrets.json.
+kept_files() {
+    (cd "$(config_root)" && shasum -a 256 config.json secrets.json 2>/dev/null ||
+        sha256sum config.json secrets.json)
+}
+
+# The service's address, as `gluono status` prints it.
+service_address() {
+    "$program" status | sed -n 's/^Service: \([^ ]*\) .*/\1/p'
+}
+
+registered() {
+    "$program" status | grep -E '^(Registration|Service):' || true
+}
+
+marker="$(mktemp)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work" "$marker"' EXIT
+
+step "refused: every package with one bit of its last byte flipped"
+cp -R "$release" "$work/changed"
+for package in "$work"/changed/gluono_*; do
+    size=$(wc -c < "$package")
+    byte=$(tail -c 1 "$package" | od -An -tu1 | tr -d ' ')
+    # shellcheck disable=SC2059
+    printf "\\$(printf '%03o' $((byte ^ 1)))" | dd of="$package" bs=1 seek=$((size - 1)) conv=notrunc 2>/dev/null
+    if [[ "$(tail -c 1 "$package" | od -An -tu1 | tr -d ' ')" == "$byte" ]]; then
+        echo "$package did not change" >&2
+        exit 1
+    fi
+done
+code=0
+GLUONO_ASSET_DIR="$work/changed" sh "$release/install.sh" --yes ${options[@]+"${options[@]}"} > "$work/refused" 2>&1 || code=$?
+cat "$work/refused"
+echo "exit $code"
+[[ "$code" != 0 ]] && grep -q 'does not match its line in SHA256SUMS' "$work/refused"
+if command -v gluono >/dev/null 2>&1; then
+    echo "a gluono is installed after the refusal: $(command -v gluono)" >&2
+    exit 1
+fi
+took
+
+step "install"
+GLUONO_ASSET_DIR="$release" sh "$release/install.sh" --yes ${options[@]+"${options[@]}"} | tee "$work/install"
+program="$(sed -n 's/^Installed //p' "$work/install" | tail -n 1)"
+[[ -x "$program" ]] || { echo "no program at '$program'" >&2; exit 1; }
+"$program" version
+took
+
+step "status"
+if "$program" status | grep -q '^Registration: none$'; then
+    echo "no service manager registered the service"
+    has_service=""
+else
+    has_service=1
+    wait_for_status '^Service: .* Gluono '
+fi
+"$program" status
+took
+
+if [[ -n "$push_clone" ]]; then
+    step "push and clone through the installed gluono"
+    serve_pid=""
+    if [[ -z "$has_service" ]]; then
+        "$program" serve > "$work/serve.out" 2>&1 &
+        serve_pid=$!
+        wait_for_status '^Service: .* Gluono '
+    fi
+    git config --global user.name "Lab User"
+    git config --global user.email "user@lab.invalid"
+    git config --global init.defaultBranch main
+    mkdir -p /srv/git/nas
+    "$program" storage add --yes --kind directory --path /srv/git/nas --name lab-nas
+    /lab/push_repo.sh "http://$(service_address)" lab-nas r-package 1 20 2>&1 | grep -v '^To \|^ \* \|^branch' || true
+    /lab/clone_check.sh r-package
+    echo "objects in /srv/git/nas/lab/r-package: $(find /srv/git/nas/lab/r-package -type f | wc -l)"
+    if [[ -n "$serve_pid" ]]; then
+        kill "$serve_pid"
+        wait "$serve_pid" || true
+    fi
+    took
+fi
+
+step "upgrade over itself"
+before="$(kept_files)"
+GLUONO_ASSET_DIR="$release" sh "$release/install.sh" --yes ${options[@]+"${options[@]}"} > "$work/upgrade"
+tail -n 3 "$work/upgrade"
+[[ -z "$has_service" ]] || wait_for_status '^Service: .* Gluono '
+after="$(kept_files)"
+echo "$after"
+[[ "$before" == "$after" ]] || { echo "config.json or secrets.json changed" >&2; exit 1; }
+registered
+took
+
+step "uninstall"
+address="$(service_address)"
+GLUONO_ASSET_DIR="$release" sh "$release/install.sh" --uninstall --yes
+if [[ -e "$program" ]]; then
+    echo "$program is still there" >&2
+    exit 1
+fi
+if command -v curl >/dev/null 2>&1 && curl -fsS -o /dev/null "http://$address/" 2>/dev/null; then
+    echo "something still answers on $address" >&2
+    exit 1
+fi
+took
+
+step "left behind: the files under HOME changed since the check started"
+find "$HOME" -newer "$marker" \( -type f -o -type l \) 2>/dev/null |
+    grep -Ev '/(\.cargo|\.rustup|\.npm|\.cache/(pip|node)|work|clones|runners?)/' | sort || true
+echo "git: $(git --version 2>&1)"
+echo "the global git configuration's include.path: $(git config --global --get-all include.path || echo none)"
