@@ -112,6 +112,17 @@ button.tab.on::before { content: ""; position: absolute; top: -7px; left: 50%;
         box-shadow: 0 0 10px -1px var(--color-warn); }
 .bad { background: var(--color-signal-error);
        box-shadow: 0 0 10px -1px var(--color-error); }
+/* A dot of a thing a job runs on, and the spinner a button that is its
+   job's indicator carries before its word, as the Neutrino client's. */
+.dot.pulse { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+.spin { display: inline-block; width: 10px; height: 10px; flex: none;
+        box-sizing: border-box; border-radius: 50%;
+        border: 2px solid var(--color-border);
+        border-top-color: var(--color-accent);
+        animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+button:has(> .spin) { display: inline-flex; gap: 8px; align-items: center; }
 input { box-sizing: border-box; width: 100%; padding: 9px 12px;
         border: 1px solid var(--color-border); border-radius: 8px;
         background: var(--color-bg); color: var(--color-text);
@@ -315,6 +326,7 @@ button.picker_field:disabled { opacity: .4; }
    it, Check for updates at the bottom right. */
 .update_line { color: var(--color-text-muted); font-size: 13px; }
 .card .about_value { font-weight: 600; }
+.about_value a { color: var(--color-accent); }
 /* A switch among a form's fields: its name in the fields' grey label. */
 .field_switch button.switch > span:first-child { color: var(--color-text-muted);
                                                  font-size: 12px; }
