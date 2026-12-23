@@ -1,8 +1,8 @@
 //! This machine's configuration document and secrets, read together.
 
 use crate::config::{
-    Appearance, ConfigDocument, ConfigLock, ConfigReader, ConfigWriter, SecretsDocument, Storage,
-    StorageKey, is_storage_name,
+    Appearance, ConfigDocument, ConfigExport, ConfigImport, ConfigLock, ConfigReader, ConfigWriter,
+    SecretsDocument, Storage, StorageKey, is_storage_name,
 };
 use crate::constants::CONFIG_LOCK_FILE_NAME;
 use crate::errors::{ConfigFileError, Refusal};
@@ -124,6 +124,42 @@ impl MachineConfig {
         writer.write_secrets(&self.secrets)?;
         self.document.storages.push(storage);
         writer.write_document(&self.document)
+    }
+
+    /// Imports an export's sites and storages with their tokens and keys,
+    /// and returns what it added, replaced and skipped. Inside the
+    /// configuration lock, it reads both files again into `self`, plans the
+    /// import, then writes the secrets file and the document. An import
+    /// that changes nothing writes nothing.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_replace` - Whether a site or a storage this machine has already
+    ///   is replaced by the export's.
+    ///
+    /// # Errors
+    ///
+    /// * [`ConfigFileError::Refused`] or [`ConfigFileError::Read`] when a file
+    ///   cannot be read again.
+    /// * [`ConfigFileError::Write`] when the lock cannot be taken or a file
+    ///   cannot be written.
+    pub fn import(
+        &mut self,
+        export: &ConfigExport,
+        is_replace: bool,
+        reader: &ConfigReader,
+        writer: &ConfigWriter<'_>,
+    ) -> Result<ConfigImport, ConfigFileError> {
+        let lock = lock_of(reader)?;
+        *self = Self::open_in_lock(reader, writer, &lock)?;
+        let import = ConfigImport::plan(self, export, is_replace);
+        if import.is_unchanged() {
+            return Ok(import);
+        }
+        import.apply(self, export);
+        writer.write_secrets(&self.secrets)?;
+        writer.write_document(&self.document)?;
+        Ok(import)
     }
 
     /// Changes the language and the theme. Inside the configuration lock, it

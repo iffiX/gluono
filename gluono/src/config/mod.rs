@@ -3,6 +3,7 @@
 //! the export and import of their sites and storages.
 
 mod config_export;
+mod config_import;
 mod config_lock;
 mod document;
 mod export_passphrase;
@@ -12,6 +13,7 @@ mod secrets;
 mod writer;
 
 pub use config_export::ConfigExport;
+pub use config_import::ConfigImport;
 pub use config_lock::ConfigLock;
 pub use document::{
     Appearance, ConfigDocument, DirectoryAddress, LanguageSetting, Repository, S3Address, Site,
