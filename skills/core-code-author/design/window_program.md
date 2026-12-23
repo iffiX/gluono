@@ -14,7 +14,7 @@ the system's service manager starts at login. The page itself is
 | `gluono gui` starts `gluono_gui` from the directory of its own program, as a process that outlives it. A missing program is refused with `window_program_missing`. Under `--dev` it passes `--dev`, `GLUONO_DEV_ROOT` and `GLUONO_DEV_SERVICE_PORT`. | The two programs are installed side by side, and a checkout's window shows the checkout's service. |
 | `gluono_gui` starts `gluono` from its own directory too, and reads the configuration through the library, with the roots of `cli::read_window_invocation`. | One set of roots and one port for both programs. |
 | One copy runs per account: a second start shows the first copy's window and exits (`tauri-plugin-single-instance`). Under `--dev` the program's identifier ends in `.dev`. | A checkout's window and an installed one then run side by side. |
-| Closing the window hides it. The tray's **Quit** ends the window program, and the service keeps running. | git needs the service whether a window is open or not. |
+| Closing the window hides it while the tray is up, and ends the window program without a tray. The tray's **Quit** ends the window program, and the service keeps running. | git needs the service whether a window is open or not. |
 | The window program does not start at login. | The service is the part a login needs: git reaches it with no window open. |
 
 ## The window
@@ -92,8 +92,8 @@ comment at least every 15 s.
 The tray icon has a menu of **Open** and **Quit**, in the window's
 language. A press of the icon's left button shows the window, on the
 systems that report one. On Linux the tray needs the AppIndicator library.
-Without it the program runs with no tray, and a second start shows the
-window.
+Without it the program runs with no tray, and closing the window ends the
+program.
 
 ## The service's registration
 

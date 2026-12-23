@@ -5,6 +5,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gluono::config::Theme;
@@ -72,6 +73,7 @@ pub fn run(options: WindowOptions) -> Result<i32, WindowStartError> {
         language: options.language,
         latest_document: Mutex::new(None),
         tasks: Mutex::new(Vec::new()),
+        has_tray: AtomicBool::new(false),
     });
     let mut context = tauri::generate_context!();
     if options.dev_root.is_some() {
@@ -106,9 +108,12 @@ pub fn run(options: WindowOptions) -> Result<i32, WindowStartError> {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                // A window the system refuses to hide stays open.
-                let _ = window.hide();
+                let state = window.state::<Arc<WindowState>>();
+                if state.has_tray.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    // A window the system refuses to hide stays open.
+                    let _ = window.hide();
+                }
             }
         })
         .setup(move |app| {
@@ -158,6 +163,9 @@ struct WindowState {
     latest_document: Mutex<Option<String>>,
     /// The running tasks, aborted when the program ends.
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    /// Whether the tray is up. Without it, closing the window ends the
+    /// program.
+    has_tray: AtomicBool,
 }
 
 impl WindowState {
@@ -228,8 +236,11 @@ fn setup(app: &AppHandle, state: &Arc<WindowState>) -> tauri::Result<()> {
         .build()?;
     let words = WindowWords::new(state.language);
     // tray-icon panics where Linux has no AppIndicator library. The window
-    // then runs without a tray, and a second start shows it.
-    let _ = catch_unwind(AssertUnwindSafe(|| add_tray(app, &words)));
+    // then runs without a tray, and closing it ends the program.
+    let tray = catch_unwind(AssertUnwindSafe(|| add_tray(app, &words)));
+    state
+        .has_tray
+        .store(matches!(tray, Ok(Ok(()))), Ordering::SeqCst);
     let events = ServiceEvents::new(
         Arc::clone(&state.client),
         HOST_EVENTS_SILENCE_MAX,
