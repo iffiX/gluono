@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# The container lab: two machines and one MinIO on a network of their own.
+#
+#   lab.sh up    <NNN> <old|new>     build what is missing, start the lab
+#   lab.sh down  <NNN> [old|new]     remove the lab's containers, network, volumes
+#   lab.sh clean <NNN>               down, and remove the round's images
+#   lab.sh exec  <NNN> <old|new> <m1|m2> <command...>
+#
+# NNN is the round number; every object is named glu<NNN>-<variant>-*, and
+# carries the label gluono.lab=glu<NNN> so `down` finds it. The two variants
+# of one round can run side by side.
+#
+# What `up` starts, for prefix P = glu<NNN>-<variant>:
+#
+#   P-net    a bridge network of the lab's own. Containers reach each other
+#            by alias and reach the internet; nothing is published on the host.
+#   P-minio  MinIO (alias `minio`, port 9000), root key gluono / 12345678,
+#            one bucket `gluono`.
+#   P-m1     a machine (alias `m1`): machine.Dockerfile, user `user`, the
+#   P-m2     client scripts read-only at /lab, and the volume P-repos at
+#            /srv/git, which both machines share as the git remote
+#            (file:///srv/git/<name>.git).
+#
+# A service under test runs inside a machine's network namespace, so it binds
+# that machine's 127.0.0.1: `docker run --network container:P-m1 ...`, or a
+# binary copied into the machine. A container added by hand carries a name
+# starting with P- and the label, so `down` removes it too.
+#
+# The scripts under client/ run inside a machine as /lab/<script>, each one
+# described in its own header: configure_git.sh writes Gluono's git lines,
+# credential_helper.sh stands in for `gluono credential`, push_repo.sh and
+# clone_check.sh make, push, clone and compare a repository, and
+# e2_credential.sh to e8_sets.sh are the client halves of the experiments.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+LAB_KEY_ID="gluono"
+LAB_KEY_SECRET="12345678"
+BUCKET="gluono"
+READY_TIMEOUT=60
+
+usage() {
+    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
+    exit 2
+}
+
+check_round() {
+    [[ "$1" =~ ^[0-9]{3}$ ]] || { echo "round number must be three digits: $1" >&2; exit 2; }
+}
+
+check_variant() {
+    [[ "$1" == old || "$1" == new ]] || { echo "variant must be old or new: $1" >&2; exit 2; }
+}
+
+image_missing() {
+    ! docker image inspect "$1" >/dev/null 2>&1
+}
+
+build_images() {
+    local round="$1" variant="$2"
+    if image_missing "glu${round}-machine:${variant}"; then
+        echo "building glu${round}-machine:${variant}" >&2
+        docker build -q -f "$HERE/machine.Dockerfile" --build-arg "VARIANT=${variant}" \
+            -t "glu${round}-machine:${variant}" "$HERE" >/dev/null
+    fi
+    if image_missing "glu${round}-minio:lab"; then
+        echo "building glu${round}-minio:lab (MinIO from source, minutes on a cold cache)" >&2
+        docker build -q -f "$HERE/minio.Dockerfile" -t "glu${round}-minio:lab" "$HERE" >/dev/null
+    fi
+}
+
+# Polls a command every 2 seconds until it succeeds or READY_TIMEOUT passes.
+wait_for() {
+    local what="$1"
+    shift
+    local deadline=$((SECONDS + READY_TIMEOUT))
+    until "$@" >/dev/null 2>&1; do
+        if ((SECONDS >= deadline)); then
+            echo "$what: not ready after ${READY_TIMEOUT}s" >&2
+            return 1
+        fi
+        sleep 2
+    done
+}
+
+up() {
+    local round="$1" variant="$2"
+    local p="glu${round}-${variant}" label="gluono.lab=glu${round}"
+    build_images "$round" "$variant"
+    docker network create --label "$label" "$p-net" >/dev/null
+    docker volume create --label "$label" "$p-repos" >/dev/null
+    docker run -d --name "$p-minio" --label "$label" --network "$p-net" \
+        --network-alias minio \
+        -e "MINIO_ROOT_USER=$LAB_KEY_ID" -e "MINIO_ROOT_PASSWORD=$LAB_KEY_SECRET" \
+        "glu${round}-minio:lab" >/dev/null
+    local m
+    for m in m1 m2; do
+        docker run -d --init --name "$p-$m" --hostname "$m" --label "$label" \
+            --network "$p-net" --network-alias "$m" \
+            -v "$HERE/client:/lab:ro" -v "$p-repos:/srv/git" \
+            "glu${round}-machine:${variant}" >/dev/null
+    done
+    wait_for "MinIO" docker exec "$p-minio" curl -fsS http://127.0.0.1:9000/minio/health/ready
+    docker exec "$p-minio" curl -fsS -X PUT \
+        --aws-sigv4 "aws:amz:us-east-1:s3" --user "$LAB_KEY_ID:$LAB_KEY_SECRET" \
+        -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
+        "http://127.0.0.1:9000/$BUCKET" >/dev/null
+    echo "$p: m1, m2 and minio up, bucket $BUCKET"
+}
+
+down() {
+    local round="$1" variant="${2:-}"
+    local filter="label=gluono.lab=glu${round}"
+    local containers
+    containers="$(docker ps -aq --filter "$filter" --filter "name=glu${round}-${variant}")"
+    if [[ -n "$containers" ]]; then
+        # shellcheck disable=SC2086
+        docker rm -f $containers >/dev/null
+    fi
+    local net vol
+    for net in $(docker network ls -q --filter "$filter" --filter "name=glu${round}-${variant}"); do
+        docker network rm "$net" >/dev/null
+    done
+    for vol in $(docker volume ls -q --filter "$filter" --filter "name=glu${round}-${variant}"); do
+        docker volume rm "$vol" >/dev/null
+    done
+    echo "glu${round}-${variant:-*}: down"
+}
+
+clean() {
+    local round="$1"
+    down "$round"
+    local image
+    for image in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep "^glu${round}-" || true); do
+        docker rmi "$image" >/dev/null
+    done
+    echo "glu${round}: images removed"
+}
+
+[[ $# -ge 2 ]] || usage
+action="$1"
+round="$2"
+check_round "$round"
+case "$action" in
+    up)
+        [[ $# -eq 3 ]] || usage
+        check_variant "$3"
+        up "$round" "$3"
+        ;;
+    down)
+        [[ $# -le 3 ]] || usage
+        [[ $# -lt 3 ]] || check_variant "$3"
+        down "$round" "${3:-}"
+        ;;
+    clean)
+        clean "$round"
+        ;;
+    exec)
+        [[ $# -ge 5 ]] || usage
+        check_variant "$3"
+        [[ "$4" == m1 || "$4" == m2 ]] || usage
+        container="glu${round}-$3-$4"
+        shift 4
+        exec docker exec -i "$container" "$@"
+        ;;
+    *)
+        usage
+        ;;
+esac
