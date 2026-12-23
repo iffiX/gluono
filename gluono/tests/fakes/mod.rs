@@ -191,6 +191,9 @@ pub struct FakeState {
     pub refresh_count: usize,
     /// The token requests of device sign-ins.
     pub poll_count: usize,
+    /// The version of Gluono's latest release, as `0.2.0`, or `None` for no
+    /// release.
+    pub latest_release: Option<String>,
     counter: usize,
 }
 
@@ -266,6 +269,7 @@ impl FakeGithub {
             requests: Vec::new(),
             refresh_count: 0,
             poll_count: 0,
+            latest_release: None,
             counter: 0,
         }));
         let is_stopping = Arc::new(AtomicBool::new(false));
@@ -599,6 +603,21 @@ fn api_answer(
     address: &str,
 ) -> Answer {
     let mut state = state.lock().unwrap();
+    if path == "/repos/iffiX/gluono/releases/latest" {
+        return match &state.latest_release {
+            Some(version) => Answer::json(
+                "200 OK",
+                serde_json::json!({
+                    "tag_name": format!("v{version}"),
+                    "html_url": format!("{address}/iffiX/gluono/releases/tag/v{version}"),
+                }),
+            ),
+            None => Answer::json(
+                "404 Not Found",
+                serde_json::json!({ "message": "Not Found" }),
+            ),
+        };
+    }
     let token = headers
         .get("authorization")
         .and_then(|value| value.strip_prefix("Bearer "))

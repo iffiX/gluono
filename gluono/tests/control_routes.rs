@@ -864,3 +864,33 @@ async fn a_repository_is_cloned_configured_and_its_storage_cleaned() {
     assert!(storage(&answer, "dir-main").is_null());
     service.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_update_check_writes_the_latest_release() {
+    let fake = FakeGithub::start();
+    let service = Service::start(&fake, Machine::default()).await;
+    let answer = service.ask_ok("check_update", json!({})).await;
+    assert_eq!(answer["machine"]["update"]["job"]["kind"], "check_update");
+    let checked = service
+        .wait_for(|document| {
+            let update = &document["machine"]["update"];
+            update["job"].is_null() && !update["checked_at"].is_null()
+        })
+        .await;
+    let update = &checked["machine"]["update"];
+    assert_eq!(update["latest"], Value::Null);
+    assert_eq!(update["is_newer"], false);
+    fake.state().latest_release = Some("99.0.0".to_owned());
+    service.ask_ok("check_update", json!({})).await;
+    let checked = service
+        .wait_for(|document| document["machine"]["update"]["latest"] == "99.0.0")
+        .await;
+    let update = &checked["machine"]["update"];
+    assert_eq!(update["is_newer"], true);
+    assert_eq!(
+        update["address"],
+        format!("{}/iffiX/gluono/releases/tag/v99.0.0", fake.address())
+    );
+    assert_eq!(update["failure"], Value::Null);
+    service.stop().await;
+}
