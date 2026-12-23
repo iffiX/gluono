@@ -6,6 +6,7 @@ members = ["gluono", "gui"]
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "MIT"
 
 # Each crate named here is a row of skills/core-code-author/design/min_support.md.
 [workspace.dependencies]
