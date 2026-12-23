@@ -169,6 +169,24 @@ refusal_codes! {
     HashAlgoUnsupported => "hash_algo_unsupported",
     /// The service cannot read `config.json` or `secrets.json`.
     ServiceConfigUnreadable => "service_config_unreadable",
+    /// `.gitattributes` or `.lfsconfig` has changes nobody committed.
+    /// Parameter `file`.
+    LfsFileUncommitted => "lfs_file_uncommitted",
+    /// The repository's storage is set, and another one was chosen.
+    /// Parameter `storage`.
+    StorageFixed => "storage_fixed",
+    /// The repository uses its site's LFS, and a storage was chosen.
+    SiteLfsFixed => "site_lfs_fixed",
+    /// A repository with no LFS was configured without a storage or site LFS.
+    StorageNotChosen => "storage_not_chosen",
+    /// The folder is no clone of a repository of this machine's sites.
+    RepositoryUnknown => "repository_unknown",
+    /// `.lfsconfig` names an LFS server other than Gluono's service.
+    /// Parameter `address`.
+    LfsServerOther => "lfs_server_other",
+    /// A tracked pattern that `.gitattributes` cannot hold. Parameter
+    /// `pattern`.
+    PatternInvalid => "pattern_invalid",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -497,6 +515,54 @@ impl Refusal {
 
     fn with_folder(code: RefusalCode, folder: &Path) -> Self {
         Self::with_parameters(code, &[("folder", &folder.display().to_string())])
+    }
+
+    /// Refuses to configure LFS over a file with changes nobody committed.
+    ///
+    /// # Arguments
+    ///
+    /// * `file` - The file's name, as `.gitattributes`.
+    pub fn lfs_file_uncommitted(file: &str) -> Self {
+        Self::with_parameters(RefusalCode::LfsFileUncommitted, &[("file", file)])
+    }
+
+    /// Refuses another storage for a repository whose storage is set.
+    ///
+    /// # Arguments
+    ///
+    /// * `storage` - The storage the repository uses.
+    pub fn storage_fixed(storage: &str) -> Self {
+        Self::with_parameters(RefusalCode::StorageFixed, &[("storage", storage)])
+    }
+
+    /// Refuses a storage for a repository that uses its site's LFS.
+    pub fn site_lfs_fixed() -> Self {
+        Self::with_parameters(RefusalCode::SiteLfsFixed, &[])
+    }
+
+    /// Refuses to configure a repository with no LFS without a storage.
+    pub fn storage_not_chosen() -> Self {
+        Self::with_parameters(RefusalCode::StorageNotChosen, &[])
+    }
+
+    /// Refuses a folder that is no clone of a repository of a site.
+    pub fn repository_unknown() -> Self {
+        Self::with_parameters(RefusalCode::RepositoryUnknown, &[])
+    }
+
+    /// Refuses a storage for a repository whose `.lfsconfig` names another
+    /// LFS server.
+    ///
+    /// # Arguments
+    ///
+    /// * `address` - The address `.lfsconfig` names.
+    pub fn lfs_server_other(address: &str) -> Self {
+        Self::with_parameters(RefusalCode::LfsServerOther, &[("address", address)])
+    }
+
+    /// Refuses a tracked pattern that `.gitattributes` cannot hold.
+    pub fn pattern_invalid(pattern: &str) -> Self {
+        Self::with_parameters(RefusalCode::PatternInvalid, &[("pattern", pattern)])
     }
 }
 

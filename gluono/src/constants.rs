@@ -176,6 +176,9 @@ pub const LFS_TRACKED_ATTRIBUTES: &str = "filter=lfs diff=lfs merge=lfs -text";
 /// The smallest file of the working tree the suggestion lists, in bytes.
 pub const LFS_SUGGESTION_SIZE_MIN: u64 = 10_000_000;
 
+/// The words of a commit message's default that name site LFS.
+pub const LFS_SITE_LFS_WORDS: &str = "site LFS";
+
 // --- cleaning ---
 
 /// Objects uploaded within this many days are never cleaned. The commit of

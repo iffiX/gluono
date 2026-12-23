@@ -164,5 +164,12 @@
   "versions.not_stored": "不在存储里",
   "versions.none": "这个仓库的历史里没有 {path} 的 LFS 版本。",
   "restore.done": "已把 {oid} 恢复到存储 {name}。",
-  "restore.in_place": "{oid} 已经在存储 {name} 里。"
+  "restore.in_place": "{oid} 已经在存储 {name} 里。",
+  "code.lfs_file_uncommitted": "{file} 有未提交的改动。先提交或丢弃这些改动，再试一次。",
+  "code.storage_fixed": "这个仓库的大文件放在存储 {storage}，存储不能更改。",
+  "code.site_lfs_fixed": "这个仓库的大文件放在平台 LFS，存储不能更改。",
+  "code.storage_not_chosen": "选择大文件放在哪里：--storage 加存储名，或者 --site-lfs。",
+  "code.repository_unknown": "这个目录不是这台机器上任何托管平台的仓库的克隆。用 gluono site add github 登录它的托管平台。",
+  "code.lfs_server_other": ".lfsconfig 指向 LFS 服务器 {address}。删掉这个地址才能用存储。",
+  "code.pattern_invalid": "{pattern} 不能当跟踪规则。写成匹配文件的形式，比如 *.psd 或 assets/**。"
 }
