@@ -224,3 +224,50 @@ test("the filter narrows the greyed rows of a site whose sign-in expired", () =>
   assert.deepStrictEqual(block.children.map((row) => row.descendants()
     .find((node) => node.classList.contains("title")).children[0].text), ["lantern"]);
 });
+
+test("a passphrase's strength is the one gluono judges by", () => {
+  const rule = fs.readFileSync(path.join(ROOT, "gluono", "src", "config", "export_passphrase.rs"),
+    "utf8");
+  const constants = APP.slice(APP.indexOf("const PASSPHRASE_LENGTH_MIN"),
+    APP.indexOf("const PASSPHRASE_METERS"));
+  const start = APP.indexOf("function passphrase_strength(text) {");
+  const strength = new Function(constants + APP.slice(start, APP.indexOf("\n}\n", start) + 2)
+    + "return passphrase_strength;")();
+  const table = rule.slice(rule.indexOf("const PASSPHRASE_CASES"),
+    rule.indexOf("];", rule.indexOf("const PASSPHRASE_CASES")));
+  const rows = [...table.matchAll(/\(\s*"([^"]*)",\s*(\d+),\s*PassphraseGrade::(\w+),\s*(?:None|Some\(PassphraseShortfall::(\w+)\)),?\s*\)/g)];
+  assert.ok(rows.length > 20, "found " + rows.length);
+  for (const [, text, bits, grade, shortfall] of rows) {
+    assert.deepStrictEqual(strength(text), { bits: Number(bits), grade: snake(grade),
+      shortfall: shortfall ? "passphrase_" + snake(shortfall) : null }, text);
+  }
+});
+
+// The text of a drawn element and everything under it.
+function text_of(node) {
+  return node.textContent;
+}
+
+test("the passphrase fields show the strength and what the passphrase lacks", () => {
+  const page = load_page();
+  const cases = [
+    ["Abc12", "", "passphrase.grade_too_short", "code.passphrase_too_short", null],
+    ["abcdefgh", "", "passphrase.grade_too_plain", "code.passphrase_uppercase_missing", null],
+    ["Abcdefgh1234!", "Abcdefgh1234", "passphrase.grade_good", "export.passphrase_hint",
+      "export.mismatch"],
+    ["Sample-Pass-2026", "Sample-Pass-2026", "passphrase.grade_strong", "export.passphrase_hint",
+      null],
+  ];
+  for (const [passphrase, repeated, grade, line, mismatch] of cases) {
+    const [first, second] = page.passphrase_fields({ passphrase, repeated }, () => {});
+    const meter = first.descendants().find((node) => node.classList.contains("meter_label"));
+    assert.strictEqual(text_of(meter), grade, passphrase);
+    const lines = first.descendants().filter((node) => node.classList.contains("err")
+      || node.classList.contains("hint"));
+    assert.deepStrictEqual(lines.map(text_of), [line], passphrase);
+    const errors = second.descendants().filter((node) => node.classList.contains("err"));
+    assert.deepStrictEqual(errors.map(text_of), mismatch ? [mismatch] : [], passphrase);
+  }
+  const [empty] = page.passphrase_fields({ passphrase: "", repeated: "" }, () => {});
+  assert.ok(!empty.descendants().some((node) => node.classList.contains("meter")));
+});

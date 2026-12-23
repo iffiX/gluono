@@ -33,6 +33,23 @@ const ICONS = {
 const PICKER_GAP_PX = 4;
 const PICKER_EDGE_PX = 12;
 const ARM_MS = 5000;
+// The rule of an export's passphrase and its estimate, as
+// gluono/src/config/export_passphrase.rs judges it: the fewest characters,
+// each class's pool, and the bits from which a passphrase is fair, good and
+// strong.
+const PASSPHRASE_LENGTH_MIN = 8;
+const PASSPHRASE_POOLS = { lowercase: 26, uppercase: 26, digit: 10, symbol: 33 };
+const PASSPHRASE_GRADE_BITS = [["strong", 100], ["good", 80], ["fair", 60]];
+// The meter of each grade: its word, its tone and how full it is. A grade
+// that meets the rule fills by its bits.
+const PASSPHRASE_METERS = {
+  too_short: ["passphrase.grade_too_short", "meter_bad", 10],
+  too_plain: ["passphrase.grade_too_plain", "meter_bad", 25],
+  weak: ["passphrase.grade_weak", "meter_bad", null],
+  fair: ["passphrase.grade_fair", "meter_warn", null],
+  good: ["passphrase.grade_good", "meter_accent", null],
+  strong: ["passphrase.grade_strong", "meter_ok", null],
+};
 // The word of whose credential helper git runs for the service.
 const HELPER_WORDS = { gluono: "settings.helper_gluono", other: "settings.helper_other",
   unset: "settings.helper_unset" };
@@ -148,6 +165,26 @@ function size(bytes) {
   }
   const text = value.toFixed(value >= 100 || unit === 0 ? 0 : 1).replace(/\.0$/, "");
   return text + " " + units[unit];
+}
+
+// The strength of a passphrase: the characters times the bits of the pool
+// of the classes present, its grade, and the code of the first part of the
+// rule it misses, or null.
+function passphrase_strength(text) {
+  const characters = Array.from(text);
+  const has = { lowercase: /[a-z]/.test(text), uppercase: /[A-Z]/.test(text),
+    digit: /[0-9]/.test(text), symbol: characters.some((c) => !/^[A-Za-z0-9]$/.test(c)) };
+  const pool = Object.keys(PASSPHRASE_POOLS)
+    .reduce((sum, name) => sum + (has[name] ? PASSPHRASE_POOLS[name] : 0), 0);
+  const bits = pool ? Math.floor(characters.length * Math.log2(pool)) : 0;
+  const shortfall = characters.length < PASSPHRASE_LENGTH_MIN ? "passphrase_too_short"
+    : !has.lowercase ? "passphrase_lowercase_missing"
+      : !has.uppercase ? "passphrase_uppercase_missing"
+        : !has.digit ? "passphrase_digit_missing" : null;
+  const reached = PASSPHRASE_GRADE_BITS.find(([, least]) => bits >= least);
+  const grade = shortfall === "passphrase_too_short" ? "too_short"
+    : shortfall ? "too_plain" : reached ? reached[0] : "weak";
+  return { bits, grade, shortfall };
 }
 
 // A moment in seconds since the epoch, as the local date and time.
@@ -1094,8 +1131,108 @@ function settings_page() {
           machine.failure ? h(".err", null, failure_word(machine.failure)) : null),
         h(".field", null, h("label", null, word("settings.transfer")),
           h(".row", null, h("span.reason", { style: "flex:1" }, word("settings.transfer_note")),
-            button("bordered", "button.export"), button("bordered", "button.import"))))),
+            button("bordered", "button.export", export_dialog),
+            button("bordered", "button.import"))))),
   ];
+}
+
+// Asks the service for an action whose answer is no document: the answer,
+// or a code.
+async function ask_answer(action, parameters) {
+  return window.gluono_bridge.ask(action, parameters || {});
+}
+
+// A passphrase being chosen: the field with its strength beside its name,
+// the line of what it still lacks in place of the hint, then its repeat and
+// the line that they differ.
+function passphrase_fields(draft, on_input) {
+  const strength = passphrase_strength(draft.passphrase);
+  const [grade_key, tone, fixed] = PASSPHRASE_METERS[strength.grade];
+  const percent = fixed != null ? fixed : Math.min(100, strength.bits);
+  const meter = draft.passphrase ? h("span.meter." + tone, null,
+    h("span.meter_label", null, word(grade_key)),
+    h("span.meter_track", null, h("span.meter_fill", { style: "width:" + percent + "%" })))
+    : null;
+  const line = draft.passphrase && strength.shortfall
+    ? h(".err", null, word("code." + strength.shortfall, { count: PASSPHRASE_LENGTH_MIN }))
+    : h(".hint", null, word("export.passphrase_hint", { count: PASSPHRASE_LENGTH_MIN }));
+  const mismatch = draft.repeated && draft.repeated !== draft.passphrase
+    ? h(".err", null, word("export.mismatch")) : null;
+  const input = (key) => h("input", { type: "password", value: draft[key], autocomplete: "off",
+    oninput: (event) => { draft[key] = event.target.value; on_input(); } });
+  return [
+    h(".field", null, h(".field_head", null, h("label", null, word("export.passphrase")), meter),
+      input("passphrase"), line),
+    h(".field", null, h("label", null, word("export.repeat")), input("repeated"), mismatch),
+  ];
+}
+
+// Export, top to bottom: the passphrase typed twice, then the text with
+// Copy and the line of what it holds.
+function export_dialog() {
+  const draft = { passphrase: "", repeated: "", is_sending: false, answer: null,
+    result: null, is_copied: false };
+  dialog(word("export.title"), "", (close, redraw) => {
+    if (draft.result) {
+      const text = h("textarea.armor", { readonly: true, rows: 8 }, draft.result.text);
+      async function copy() {
+        text.select();
+        try {
+          await navigator.clipboard.writeText(draft.result.text);
+        } catch {
+          document.execCommand("copy");
+        }
+        draft.is_copied = true;
+        redraw();
+      }
+      return {
+        body: [block(word("export.text"), text,
+          h(".row", null, h("span.reason", { style: "flex:1" }, word("export.holds",
+            { sites: draft.result.sites, storages: draft.result.storages })),
+          button("bordered", draft.is_copied ? "button.copied" : "button.copy", copy)))],
+        actions: [button("ghost", "button.close", close)],
+      };
+    }
+    // The fields keep their focus while the person types: the strength and
+    // the lines under them are drawn again in place.
+    const fields = h("div", { style: "display:contents" });
+    const commit = h("span", { style: "display:contents" });
+    const is_ready = () => !passphrase_strength(draft.passphrase).shortfall
+      && draft.passphrase === draft.repeated;
+    function draw_lines() {
+      const focused = document.activeElement;
+      const at = [...fields.querySelectorAll("input")].indexOf(focused);
+      fields.replaceChildren(...passphrase_fields(draft, draw_lines));
+      if (at >= 0) {
+        const input = fields.querySelectorAll("input")[at];
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+      commit.replaceChildren(draft.is_sending
+        ? job_button("commit", "button.export", { kind: "export" })
+        : button("commit", "button.export", send, { disabled: !is_ready() }));
+      const frame = fields.closest(".card.modal");
+      if (frame) frame.classList.toggle("dirty", Boolean(draft.passphrase));
+    }
+    async function send() {
+      draft.is_sending = true;
+      draft.answer = null;
+      redraw();
+      const answer = await ask_answer("export", { passphrase: draft.passphrase });
+      draft.is_sending = false;
+      if (answer && answer.code) draft.answer = answer;
+      else draft.result = answer;
+      draft.passphrase = "";
+      draft.repeated = "";
+      redraw();
+    }
+    draw_lines();
+    return {
+      body: [h(".block", null, fields), answer_line(draft.answer)],
+      actions: [button("ghost", "button.cancel", close), commit],
+      is_dirty: Boolean(draft.passphrase),
+    };
+  });
 }
 
 function find_repository() {

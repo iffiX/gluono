@@ -333,3 +333,23 @@ button.picker_field:disabled { opacity: .4; }
 .field_switch button.switch > span:first-child { color: var(--color-text-muted);
                                                  font-size: 12px; }
 button.refresh[hidden] { display: none; }
+/* The export and import dialogs: a passphrase's strength meter on its
+   field's label line, and the armored text. */
+.field_head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.field_head > label { color: var(--color-text-muted); font-size: 12px; }
+.meter { display: inline-flex; align-items: center; gap: 8px; }
+.meter_label { color: var(--meter-color); font-family: var(--font-mono); font-size: 10px;
+               letter-spacing: .08em; text-transform: uppercase; }
+.meter_track { display: block; width: 64px; height: 3px; overflow: hidden;
+               border-radius: 999px; background: var(--color-border); }
+.meter_fill { display: block; height: 100%; border-radius: 999px;
+              background: var(--meter-color); }
+.meter.meter_bad { --meter-color: var(--color-error); }
+.meter.meter_warn { --meter-color: var(--color-warn); }
+.meter.meter_accent { --meter-color: var(--color-accent); }
+.meter.meter_ok { --meter-color: var(--color-ok); }
+textarea.armor { box-sizing: border-box; width: 100%; padding: 9px 12px; resize: none;
+                 border: 1px solid var(--color-border); border-radius: 8px;
+                 background: var(--color-bg); color: var(--color-text);
+                 font-family: var(--font-mono); font-size: 11px; line-height: 1.5;
+                 white-space: pre; overflow: auto; }

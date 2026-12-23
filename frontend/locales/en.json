@@ -242,5 +242,22 @@
   "code.export_passphrase_wrong": "The passphrase does not open this text",
   "code.export_damaged": "The text is damaged",
   "code.export_invalid": "The text is no export of Gluono's",
-  "code.export_newer": "A newer Gluono exported this text"
+  "code.export_newer": "A newer Gluono exported this text",
+  "button.close": "Close",
+  "button.copied": "Copied",
+  "button.copy": "Copy",
+  "export.holds": "{sites} sites and {storages} storages, with their tokens and keys",
+  "export.mismatch": "The two differ",
+  "export.passphrase": "Passphrase",
+  "export.passphrase_hint": "At least {count} characters, with a lowercase letter, an uppercase letter and a digit",
+  "export.repeat": "Again",
+  "export.text": "Exported text",
+  "export.title": "Export",
+  "job.export": "Exporting",
+  "passphrase.grade_fair": "Fair",
+  "passphrase.grade_good": "Good",
+  "passphrase.grade_strong": "Strong",
+  "passphrase.grade_too_plain": "Too plain",
+  "passphrase.grade_too_short": "Too short",
+  "passphrase.grade_weak": "Weak"
 }
