@@ -1,3 +1,5 @@
+<img src="images/icons/gluono.png" width="96" alt="The Gluono icon">
+
 # Gluono
 
 Gluono sets up the git already installed on your machine, so that a
@@ -7,6 +9,26 @@ through standard Git LFS, and `git add`, `git commit` and `git push` stay
 the commands you run.
 
 ![The Repositories page of the Gluono window](images/window.png)
+
+## What it is
+
+Gluono runs on each of your machines as these programs:
+
+- `gluono` is the service on `127.0.0.1`, the command line, and git's credential helper. The service starts when you log in.
+- `gluono_gui` is the window and the tray icon. It shows the service's page and does what the command line does.
+
+Configuring a repository commits `.lfsconfig` and `.gitattributes` alone.
+git-lfs then sends each large file to the service on the same machine. The
+service puts it in the storage you added. A site such as GitHub keeps the
+commits, and your storage keeps the large files, outside the site's LFS
+quota.
+
+| | Gluono | A site's own LFS | git-annex | DVC |
+| --- | --- | --- | --- | --- |
+| Commands between an edit and a push | git's own | git's own | `git annex add`, then a sync | `dvc add`, then `dvc push` |
+| Where the large files are stored | a storage you add: S3-kind or a directory | the site's storage | the remotes you configure | the remotes you configure |
+| Old versions of a large file | moved to a trash on request, deleted after 30 days | deleted only through the site's support | `git annex unused` and `drop` | `dvc gc` |
+| A clone with the large files needs | Gluono with the storage | git-lfs | git-annex | DVC |
 
 ## Install
 
