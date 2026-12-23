@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# The packages of a release on fresh Linux systems in containers, through
+# install.sh and packaging/ci/install_check.sh: a package with a changed byte
+# refused, an install, a push and a clone through the installed gluono, an
+# upgrade over itself, an uninstall, and the files left behind.
+#
+#   package_check.sh <NNN> <system> <release directory>
+#
+# The systems, each with the package install.sh picks there:
+#
+#   ubuntu2204-deb       Ubuntu 22.04 with a desktop: the deb
+#   ubuntu2604-deb       Ubuntu 26.04 with a desktop: the deb
+#   debian12-deb         Debian 12 with a desktop: the deb
+#   fedora-rpm           Fedora 45 with a desktop: the rpm
+#   ubuntu2204-tar       Ubuntu 22.04 with no desktop: the headless tar
+#   ubuntu2204-systemd   the same, booted with systemd and a user manager
+#   alpine-tar           Alpine 3.25: the headless tar
+#
+# A desktop is the variable XDG_CURRENT_DESKTOP. The image is
+# glu<NNN>-package:<system> (package_machine.Dockerfile, and
+# machine_systemd.Dockerfile over it for the systemd system), built when
+# missing; the container glu<NNN>-package-<system> runs as `user`, and is
+# removed when the check ends. Only ubuntu2204-systemd has a service
+# manager. $GLUONO_LAB_CPUSET,
+# when set, is the CPUs the image's build and the container run on.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+CHECKOUT="$(cd "$HERE/../.." && pwd)"
+
+usage() {
+    sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//' >&2
+    exit 2
+}
+
+[[ $# -eq 3 && "$1" =~ ^[0-9]{3}$ && -f "$3/SHA256SUMS" ]] || usage
+round="$1"
+system="$2"
+release="$(cd "$3" && pwd)"
+desktop=(-e XDG_CURRENT_DESKTOP=lab)
+case "$system" in
+    ubuntu2204-deb) base=ubuntu:22.04 ;;
+    ubuntu2604-deb) base=ubuntu:26.04 ;;
+    debian12-deb) base=debian:12 ;;
+    fedora-rpm) base=fedora:45 ;;
+    ubuntu2204-tar | ubuntu2204-systemd) base=ubuntu:22.04 desktop=() ;;
+    alpine-tar) base=alpine:3.25 desktop=() ;;
+    *) usage ;;
+esac
+image="glu${round}-package:$system"
+cpus=()
+[[ -z "${GLUONO_LAB_CPUSET:-}" ]] || cpus=(--cpuset-cpus "$GLUONO_LAB_CPUSET")
+container="glu${round}-package-$system"
+
+build_image() {
+    local tag="$1"
+    shift
+    if ! docker image inspect "$tag" >/dev/null 2>&1; then
+        echo "building $tag" >&2
+        docker build -q "${cpus[@]}" "$@" -t "$tag" "$HERE" >/dev/null
+    fi
+}
+
+mounts=(-v "$release:/release:ro" -v "$HERE/client:/lab:ro"
+    -v "$CHECKOUT/packaging/ci/install_check.sh:/check/install_check.sh:ro")
+user_session=()
+docker rm -f "$container" >/dev/null 2>&1 || true
+trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+if [[ "$system" == ubuntu2204-systemd ]]; then
+    build_image "glu${round}-package:ubuntu2204-tar" -f "$HERE/package_machine.Dockerfile" \
+        --build-arg "BASE=$base"
+    build_image "$image" -f "$HERE/machine_systemd.Dockerfile" \
+        --build-arg "BASE=glu${round}-package:ubuntu2204-tar"
+    docker run -d "${cpus[@]}" --name "$container" --label "gluono.lab=glu${round}" \
+        --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock "${mounts[@]}" \
+        "$image" >/dev/null
+    user_session=(-u user -e XDG_RUNTIME_DIR=/run/user/1000)
+    deadline=$((SECONDS + 60))
+    until docker exec "${user_session[@]}" "$container" systemctl --user is-system-running \
+        >/dev/null 2>&1; do
+        ((SECONDS < deadline)) || { echo "no user manager after 60 s" >&2; exit 1; }
+        sleep 2
+    done
+else
+    build_image "$image" -f "$HERE/package_machine.Dockerfile" --build-arg "BASE=$base"
+    docker run -d --init "${cpus[@]}" --name "$container" --label "gluono.lab=glu${round}" \
+        "${mounts[@]}" "$image" >/dev/null
+fi
+echo "== $system: $(docker exec "$container" sh -c '. /etc/os-release && echo "$PRETTY_NAME"')"
+docker exec ${user_session[@]+"${user_session[@]}"} ${desktop[@]+"${desktop[@]}"} -e PATH=/home/user/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    "$container" bash /check/install_check.sh /release --push-clone
