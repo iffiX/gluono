@@ -5,8 +5,10 @@
 use std::fs;
 use std::path::Path;
 
-use crate::config::{ConfigLock, ConfigReader, ConfigWriter, MachineConfig, Repository};
-use crate::errors::{LocalFolderError, Refusal};
+use crate::config::{
+    ConfigDocument, ConfigLock, ConfigReader, ConfigWriter, MachineConfig, Repository,
+};
+use crate::errors::{LocalFolderError, ProgramRunError, Refusal};
 use crate::platforms::Platform;
 use crate::system::GitOperator;
 
@@ -41,6 +43,24 @@ pub fn remote_repository_of(address: &str) -> Option<String> {
         .unwrap_or(path)
         .trim_end_matches('/');
     (!path.is_empty()).then(|| path.to_owned())
+}
+
+/// Returns the repository, as `owner/name`, that a remote's address names
+/// on a host, or `None` for an address of another host or of no repository.
+///
+/// # Arguments
+///
+/// * `address` - The remote's address, as `git@github.com:owner/name.git`.
+/// * `host` - The site's host, as `github.com`.
+pub fn repository_of_remote(address: &str, host: &str) -> Option<String> {
+    let (remote_host, _) = split_remote(address.trim())?;
+    if !remote_host.eq_ignore_ascii_case(host) {
+        return None;
+    }
+    let path = remote_repository_of(address)?;
+    let (owner, name) = path.split_once('/')?;
+    let is_name = |part: &str| !part.is_empty() && !part.contains('/');
+    (is_name(owner) && is_name(name)).then_some(path)
 }
 
 /// Checks that a folder is a clone of a repository, and records it as the
@@ -106,6 +126,51 @@ pub fn choose_local_folder(
     Ok(())
 }
 
+/// Returns the repository of a site a folder is the local clone of: the
+/// repository whose recorded local folder it is, else the first remote that
+/// names a repository on a site's host. It returns `None` for neither.
+///
+/// # Arguments
+///
+/// * `document` - The configuration document, with the sites and the
+///   recorded folders.
+/// * `git` - The git that reads the folder's remotes.
+/// * `folder` - The top folder of a working tree.
+///
+/// # Errors
+///
+/// Returns a [`ProgramRunError`] when git failed to read the remotes.
+pub fn repository_of_folder(
+    document: &ConfigDocument,
+    git: &GitOperator,
+    folder: &Path,
+) -> Result<Option<FolderRepository>, ProgramRunError> {
+    let canonical = fs::canonicalize(folder).ok();
+    let recorded = document
+        .repositories
+        .iter()
+        .find(|record| canonical.is_some() && fs::canonicalize(&record.folder).ok() == canonical);
+    if let Some(record) = recorded {
+        return Ok(Some(FolderRepository {
+            host: record.host.clone(),
+            name: record.name.clone(),
+            is_recorded: true,
+        }));
+    }
+    for address in git.remote_addresses(folder)? {
+        for site in &document.sites {
+            if let Some(name) = repository_of_remote(&address, &site.host) {
+                return Ok(Some(FolderRepository {
+                    host: site.host.clone(),
+                    name,
+                    is_recorded: false,
+                }));
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Returns the host and the path of a remote's address, or `None` for a
 /// local path.
 fn split_remote(address: &str) -> Option<(&str, &str)> {
@@ -124,6 +189,17 @@ fn split_remote(address: &str) -> Option<(&str, &str)> {
         .map_or(authority, |(_, host)| host);
     let host = host_and_port.split(':').next()?;
     (!host.is_empty()).then_some((host, path))
+}
+
+/// The repository of a site a local folder is a clone of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderRepository {
+    /// The site's host.
+    pub host: String,
+    /// The repository, as `owner/name`.
+    pub name: String,
+    /// Whether `config.json` records the folder as its local folder.
+    pub is_recorded: bool,
 }
 
 #[cfg(test)]
@@ -195,6 +271,33 @@ mod tests {
         ] {
             assert!(
                 !is_remote_of(address, "github.com", "acme/atlas"),
+                "{address}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_remote_names_its_repository_on_its_host() {
+        for address in [
+            "https://github.com/acme/atlas.git",
+            "git@github.com:acme/atlas",
+            "ssh://git@GitHub.com:22/acme/atlas.git/",
+        ] {
+            assert_eq!(
+                repository_of_remote(address, "github.com").as_deref(),
+                Some("acme/atlas"),
+                "{address}"
+            );
+        }
+        for address in [
+            "https://gitlab.com/acme/atlas.git",
+            "https://github.com/acme",
+            "https://github.com/acme/atlas/tree/main",
+            "/srv/git/acme/atlas.git",
+        ] {
+            assert_eq!(
+                repository_of_remote(address, "github.com"),
+                None,
                 "{address}"
             );
         }
