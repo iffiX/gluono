@@ -1168,3 +1168,50 @@ fn show_prints_what_the_repository_holds_in_its_storage() {
         "{stdout}"
     );
 }
+
+#[test]
+fn a_push_to_a_site_whose_sign_in_expired_is_refused_and_the_folder_still_works() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.repository("signed-out");
+    let secrets = lab.path().join("dev").join("secrets.json");
+    let mut document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&secrets).unwrap()).unwrap();
+    document["sites"] = serde_json::json!([]);
+    fs::write(&secrets, document.to_string()).unwrap();
+    let pushed = lab.gluono(
+        &repository,
+        &[
+            "lfs",
+            "set",
+            "--site-lfs",
+            "--track",
+            "*.bin",
+            "--push",
+            "--yes",
+        ],
+    );
+    assert_eq!(pushed.status.code(), Some(1), "{pushed:?}");
+    assert_eq!(
+        stderr_of(&pushed),
+        "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+    );
+    assert_eq!(stdout_of(&pushed), "");
+    assert_eq!(
+        lab.git(&repository, &["log", "-1", "--format=%s"]),
+        "Start.\n"
+    );
+    let set = lab.gluono(
+        &repository,
+        &["lfs", "set", "--site-lfs", "--track", "*.iso", "--yes"],
+    );
+    assert!(set.status.success(), "{set:?}");
+    assert_eq!(
+        lab.git(&repository, &["log", "-1", "--format=%s"]),
+        "LFS: track *.iso in site LFS\n"
+    );
+    let shown = lab.gluono(&repository, &["lfs", "show"]);
+    assert!(shown.status.success(), "{shown:?}");
+    assert!(stdout_of(&shown).contains("*.iso"), "{shown:?}");
+}

@@ -20,11 +20,12 @@ use crate::cli::status::describe_config_error;
 use crate::cli::storage::block_on;
 use crate::errors::RepositoryCloneError;
 use crate::platforms::StopSignal;
-use crate::sites::{clone_repository, https_clone_address};
+use crate::sites::{check_signed_in, clone_repository, https_clone_address};
 use crate::system::GitOperator;
 use crate::words::Words;
 
-/// Asks, then clones the repository and records its folder.
+/// Asks, then clones the repository and records its folder. A site whose
+/// sign-in expired is refused first.
 pub(super) fn run(invocation: &Invocation, arguments: &RepoCloneArguments) -> ExitCode {
     let (machine, _, _, words) = match open_machine(invocation) {
         Ok(opened) => opened,
@@ -35,6 +36,10 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoCloneArguments) -> Ex
         Ok(site) => site.clone(),
         Err(code) => return code,
     };
+    if let Err(refusal) = check_signed_in(&machine.document, &machine.secrets, &site.host) {
+        print_error(&words.refusal(&refusal));
+        return ExitCode::FAILURE;
+    }
     let parent = match &arguments.parent {
         Some(parent) => parent.clone(),
         None => match current_folder(&words) {

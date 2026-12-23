@@ -1,9 +1,10 @@
 //! Drives `gluono repo list`, `clone` and `folder` through the built
 //! program, against a scratch root and the fake GitHub: the LFS state from
 //! the site and from a local folder, the cache, the refresh across
-//! processes, an expired sign-in, the rate limit, no token in anything the
-//! program wrote, a clone through `insteadOf` remotes, a local folder, and
-//! each refusal of the two.
+//! processes, an expired sign-in and its list with no request, an
+//! unreachable site that stays signed in, the rate limit, no token in
+//! anything the program wrote, a clone through `insteadOf` remotes, a local
+//! folder, and each refusal of the two.
 
 // A test fails by panicking.
 #![allow(
@@ -290,6 +291,73 @@ fn a_refused_refresh_expires_the_sign_in_and_nothing_retries() {
 }
 
 #[test]
+fn a_token_the_site_rejects_signs_out_and_the_last_list_is_printed_with_no_request() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    add_site_files(&fake);
+    let dev_root = sign_in(scratch.path(), &fake, 8 * 3600);
+    let online = run(scratch.path(), fake.address(), &["repo", "list"]);
+    assert!(online.status.success(), "{online:?}");
+    {
+        let mut state = fake.state();
+        state.access_tokens.clear();
+        state.is_refresh_refused = true;
+    }
+    let before = fake.state().requests.len();
+    let rejected = run(scratch.path(), fake.address(), &["repo", "list"]);
+    assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
+    assert_eq!(stored_token(&dev_root), None);
+    assert_eq!(fake.state().requests.len(), before + 2);
+    let requests = fake.state().requests.len();
+    for output in [
+        rejected,
+        run(scratch.path(), fake.address(), &["repo", "list"]),
+    ] {
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert_eq!(
+            stderr_of(&output),
+            "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+        );
+        let text = stdout_of(&output);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            lines[..2],
+            [
+                "github.com · fake-account · sign-in expired",
+                "  The list from 0 minutes ago."
+            ],
+            "{text}"
+        );
+        assert_eq!(lines.len(), 7, "{text}");
+        assert_eq!(
+            row_of(&output, "fake-account/atlas"),
+            words("fake-account/atlas private storage r2-main no local folder")
+        );
+    }
+    assert_eq!(fake.state().requests.len(), requests);
+    let list = run(scratch.path(), fake.address(), &["site", "list"]);
+    assert_eq!(
+        stdout_of(&list),
+        "github.com · fake-account · sign-in expired\n"
+    );
+}
+
+#[test]
+fn an_unreachable_site_stays_signed_in() {
+    let scratch = tempfile::tempdir().unwrap();
+    let gone = {
+        let fake = FakeGithub::start();
+        sign_in(scratch.path(), &fake, 8 * 3600);
+        fake.address().to_owned()
+    };
+    let output = run(scratch.path(), &gone, &["repo", "list"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(stored_token(&scratch.path().join("dev")).is_some());
+    let list = run(scratch.path(), &gone, &["site", "list"]);
+    assert_eq!(stdout_of(&list), "github.com · fake-account · signed in\n");
+}
+
+#[test]
 fn a_rate_limit_is_reported_and_the_cache_is_printed() {
     let scratch = tempfile::tempdir().unwrap();
     let fake = FakeGithub::start();
@@ -553,6 +621,44 @@ fn clone_refuses_a_missing_parent_a_name_that_is_no_repository_and_no_site() {
     assert_eq!(
         stderr_of(&output),
         "No site. Sign in to one with gluono site add github.\n"
+    );
+}
+
+#[test]
+fn clone_of_a_site_whose_sign_in_expired_is_refused_before_anything_changes() {
+    let Some(scratch) = clone_scratch() else {
+        return;
+    };
+    let secrets = scratch.path().join("dev").join("secrets.json");
+    let mut document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&secrets).unwrap()).unwrap();
+    document["sites"] = serde_json::json!([]);
+    fs::write(&secrets, document.to_string()).unwrap();
+    let parent = scratch.path().join("clones");
+    fs::create_dir_all(&parent).unwrap();
+    let config = fs::read(scratch.path().join("dev").join("config.json")).unwrap();
+    let output = scratch.gluono(
+        scratch.path(),
+        &[
+            "repo",
+            "clone",
+            "fake-account/atlas",
+            "--into",
+            parent.to_str().unwrap(),
+            "--yes",
+        ],
+        "",
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr_of(&output),
+        "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+    );
+    assert_eq!(stdout_of(&output), "");
+    assert!(!parent.join("atlas").exists());
+    assert_eq!(
+        fs::read(scratch.path().join("dev").join("config.json")).unwrap(),
+        config
     );
 }
 

@@ -22,11 +22,12 @@ use crate::lfs::{
     LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice, LfsSuggestion,
     parse_tracked_patterns, scan_suggestions, tracking_line,
 };
-use crate::sites::{FolderRepository, choose_local_folder, repository_of_folder};
+use crate::sites::{FolderRepository, check_signed_in, choose_local_folder, repository_of_folder};
 use crate::system::GitOperator;
 use crate::words::{Words, size_text};
 
-/// Plans the change, asks, and makes the commits and the push.
+/// Plans the change, asks, and makes the commits and the push. A push to a
+/// site whose sign-in expired is refused first.
 pub(super) fn run(invocation: &Invocation, arguments: &LfsSetArguments) -> ExitCode {
     let (machine, _, _, words) = match open_machine(invocation) {
         Ok(opened) => opened,
@@ -50,6 +51,13 @@ pub(super) fn run(invocation: &Invocation, arguments: &LfsSetArguments) -> ExitC
         Ok(repository) => repository,
         Err(error) => return fail(&words, &GitCommandError::from(error).into()),
     };
+    if arguments.is_push
+        && let Some(repository) = &repository
+        && let Err(refusal) = check_signed_in(&machine.document, &machine.secrets, &repository.host)
+    {
+        print_error(&words.refusal(&refusal));
+        return ExitCode::FAILURE;
+    }
     let current = committed
         .git_attributes
         .as_deref()
