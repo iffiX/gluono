@@ -18,6 +18,9 @@
 #   wrong key     a push whose credential helper returns a wrong key, timed
 #   two addresses .lfsconfig with url (lab-nas-down) and pushurl (lab-nas),
 #                 and the batch requests each machine's service logged
+#   sub-folder    a repository whose only tracked pattern is in
+#                 assets/.gitattributes: push on m1, `gluono lfs show`, the
+#                 objects stored, and clone_check.sh on m2
 #   stopped       a clone on m2 while its service is stopped, word for word
 #   unknown       a push to a storage m1 lacks, in English and in Chinese
 #   300 objects   a push of 300 objects of 1 MB to MinIO, timed, with the
@@ -222,6 +225,38 @@ on "$m2" <<'SCRIPT'
 set -euo pipefail
 /lab/clone_check.sh r-two
 echo "m2 service: $(grep -o 'POST /s/[^ ]*/r-two/objects/batch [0-9]*' /tmp/serve.out | sort | uniq -c | tr -s ' ')"
+SCRIPT
+
+step "sub-folder: the only tracked pattern is in assets/.gitattributes"
+on "$m1" <<SCRIPT
+set -euo pipefail
+work="\$HOME/work/r-sub"
+rm -rf "\$work" /srv/git/r-sub.git $NAS/lab/r-sub
+git init -q --bare /srv/git/r-sub.git
+git init -q "\$work"
+cd "\$work"
+printf '[lfs]\n\turl = %s/s/lab-nas/lab/r-sub\n' $SERVICE > .lfsconfig
+mkdir assets
+echo '*.bin filter=lfs diff=lfs merge=lfs -text' > assets/.gitattributes
+head -c 2000000 /dev/urandom > assets/texture.bin
+head -c 3000 /dev/urandom > top.bin
+sha256sum assets/texture.bin top.bin > SHA256SUMS
+git add .
+git commit -q -m "Add a texture."
+git remote add origin file:///srv/git/r-sub.git
+git push -q -u origin main 2>&1 | grep -v '^branch' || true
+gluono lfs show | sed -n '3p;\$p'
+echo "objects in $NAS/lab/r-sub: \$(find $NAS/lab/r-sub -type f | wc -l)"
+echo "texture.bin in the remote: \$(git -C /srv/git/r-sub.git cat-file -s HEAD:assets/texture.bin) bytes"
+SCRIPT
+on "$m2" <<'SCRIPT'
+set -euo pipefail
+dest="$HOME/clones/r-sub"
+rm -rf "$dest"
+git clone -q file:///srv/git/r-sub.git "$dest"
+cd "$dest"
+sha256sum -c --quiet SHA256SUMS
+echo "clone: $(wc -l < SHA256SUMS) files match, texture.bin $(wc -c < assets/texture.bin) bytes"
 SCRIPT
 
 step "stopped: a clone on m2 while its service is stopped"
