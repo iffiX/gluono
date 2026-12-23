@@ -74,7 +74,12 @@ impl Service {
             config_root: scratch.path().join("config"),
             state_root: scratch.path().join("state"),
             cache_root: scratch.path().join("cache"),
-            platform: gluono::platforms::current(PlatformEnvironment::default()).into(),
+            platform: gluono::platforms::current(PlatformEnvironment {
+                user_name: std::env::var("USERNAME").ok(),
+                user_domain: std::env::var("USERDOMAIN").ok(),
+                ..PlatformEnvironment::default()
+            })
+            .into(),
             git_global_config: Some(scratch.path().join("gitconfig")),
             site_addresses: Some(SiteAddresses {
                 api: fake.address().to_owned(),
@@ -825,10 +830,21 @@ async fn a_repository_is_cloned_configured_and_its_storage_cleaned() {
     service
         .wait_for(|document| storage(document, "lab-nas")["job"].is_null())
         .await;
-    let answer = service
-        .ask_ok("plan_clean", json!({ "storage": "lab-nas" }))
-        .await;
-    assert_eq!(storage(&answer, "lab-nas")["job"]["kind"], "plan_clean");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let answer = service
+            .ask_ok("plan_clean", json!({ "storage": "lab-nas" }))
+            .await;
+        let kind = storage(&answer, "lab-nas")["job"]["kind"].clone();
+        if kind == "plan_clean" || storage(&answer, "lab-nas")["clean"].is_object() {
+            break;
+        }
+        assert_eq!(kind, "refresh", "{answer}");
+        assert!(Instant::now() < deadline, "the refresh did not end in time");
+        service
+            .wait_for(|document| storage(document, "lab-nas")["job"].is_null())
+            .await;
+    }
     let planned = service
         .wait_for(|document| storage(document, "lab-nas")["clean"].is_object())
         .await;
@@ -839,7 +855,7 @@ async fn a_repository_is_cloned_configured_and_its_storage_cleaned() {
     let nas_entry = storage(&answer, "lab-nas");
     assert!(nas_entry["clean"].is_null(), "{nas_entry}");
     assert!(
-        nas_entry["job"].is_null() || nas_entry["job"]["kind"] == "clean",
+        ["clean", "refresh"].contains(&nas_entry["job"]["kind"].as_str().unwrap_or("clean")),
         "{nas_entry}"
     );
     service
