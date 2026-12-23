@@ -50,7 +50,7 @@ The button reaches the service again.
 The program gives the page this object before the page's own scripts run:
 
 ```js
-window.gluono_host = { request(method, path, body), pick_folder(), open_url(url) };
+window.gluono_host = { request(method, path, body), pick_folder(start), open_url(url) };
 window.gluono_state = function (document) {};
 ```
 
@@ -58,7 +58,9 @@ window.gluono_state = function (document) {};
   An unreachable service resolves `{status: 0, body: {code:
   "service_unreachable", parameters: {}}}`.
 - `pick_folder` opens the system's folder dialog over the window and resolves
-  a path, or `null`.
+  a path, or `null`. The dialog opens at `start`, a folder path, when it is
+  an existing absolute folder, and at the system's default place for any
+  other value.
 - `open_url` opens an http or https address in the system's browser and
   resolves `null`. Any other address resolves the body of `host_url_refused`.
 - The page sets `gluono_state`. The program calls it with each state

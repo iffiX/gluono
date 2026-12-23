@@ -341,10 +341,21 @@ async fn host_request(
     }
 }
 
-/// Opens the system's folder dialog over the window, and returns the folder
-/// picked, or `None`.
+/// Returns the folder a folder dialog opens at: the start the page gave
+/// when it is an existing absolute folder, else `None`.
+fn dialog_start(start: Option<String>) -> Option<PathBuf> {
+    let path = PathBuf::from(start?);
+    (path.is_absolute() && path.is_dir()).then_some(path)
+}
+
+/// Opens the system's folder dialog over the window, at the start folder
+/// when [`dialog_start`] keeps it, and returns the folder picked, or `None`.
 #[tauri::command]
-async fn host_pick_folder(app: AppHandle, webview: Webview) -> Option<String> {
+async fn host_pick_folder(
+    app: AppHandle,
+    webview: Webview,
+    start: Option<String>,
+) -> Option<String> {
     let state = Arc::clone(app.state::<Arc<WindowState>>().inner());
     if !state.is_service_page(&webview) {
         return None;
@@ -352,6 +363,9 @@ async fn host_pick_folder(app: AppHandle, webview: Webview) -> Option<String> {
     let mut dialog = app.dialog().file();
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         dialog = dialog.set_parent(&window);
+    }
+    if let Some(start) = dialog_start(start) {
+        dialog = dialog.set_directory(start);
     }
     let picked = async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
         .await
@@ -373,4 +387,34 @@ async fn host_open_url(app: AppHandle, webview: Webview, url: String) -> Option<
     // A system with no browser opens nothing, and the page has no other way.
     let _ = app.opener().open_url(url, None::<&str>);
     None
+}
+
+#[cfg(test)]
+// A test fails by panicking.
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_that_is_no_existing_absolute_folder_is_ignored() {
+        let scratch = tempfile::tempdir().unwrap();
+        let folder = scratch.path().to_path_buf();
+        let file = folder.join("file.txt");
+        std::fs::write(&file, "x").unwrap();
+        let text = |path: &std::path::Path| Some(path.to_str().unwrap().to_owned());
+        assert_eq!(dialog_start(text(&folder)), Some(folder.clone()));
+        assert_eq!(dialog_start(None), None);
+        assert_eq!(dialog_start(Some(String::new())), None);
+        assert_eq!(dialog_start(text(&file)), None);
+        assert_eq!(dialog_start(text(&folder.join("missing"))), None);
+        assert_eq!(dialog_start(Some("relative/folder".to_owned())), None);
+        assert_eq!(dialog_start(Some(".".to_owned())), None);
+    }
 }

@@ -17,9 +17,12 @@
         body: body === undefined ? null : body,
       });
     },
-    // Opens the system's folder dialog. Resolves to a path, or null.
-    pick_folder() {
-      return invoke("host_pick_folder", {});
+    // Opens the system's folder dialog at a start folder, or at the
+    // system's default place. Resolves to a path, or null.
+    pick_folder(start) {
+      return invoke("host_pick_folder", {
+        start: typeof start === "string" ? start : null,
+      });
     },
     // Opens an http or https address in the system's browser. Resolves to
     // null, or to the refusal of another address.
