@@ -135,6 +135,25 @@ const DEMO_STATE = {
   sign_in: null,
 };
 
+// A site whose sign-in expired, with the list the machine last read.
+// demo_scene.js adds it for ?signed_out.
+const DEMO_SIGNED_OUT_SITE = {
+  kind: "gitlab",
+  label: "GitLab",
+  host: "gitlab.com",
+  account: "iffiX",
+  state: "sign_in_expired",
+  repositories: [
+    { name: "kiln-textures", full_name: "iffiX/kiln-textures", is_public: false,
+      lfs: "storage", storage: "lab-nas", prefix: "iffiX/kiln-textures",
+      folder: "~/Projects/kiln-textures", patterns: ["*.exr"] },
+    { name: "glaze-notes", full_name: "iffiX/glaze-notes", is_public: false, lfs: "none",
+      folder: null },
+    { name: "pottery-scans", full_name: "iffiX/pottery-scans", is_public: true, lfs: "site",
+      folder: null, patterns: ["*.ply"] },
+  ],
+};
+
 // The clean a storage's sample prefixes plan: every obsolete version.
 function demo_clean(storage) {
   const repositories = storage.prefixes.filter((prefix) => prefix.obsolete > 0)

@@ -1,5 +1,6 @@
 // A scene from the address: ?page=storages opens a page, and &press=详情
 // presses the first button with that word, so a screenshot shows a dialog.
+// ?signed_out adds a site whose sign-in expired.
 // The scene waits for the page's first document.
 function when_drawn(then) {
   if (state) then();
@@ -9,6 +10,10 @@ function when_drawn(then) {
 window.addEventListener("load", () => {
   const query = new URLSearchParams(location.search);
   when_drawn(() => {
+    if (query.has("signed_out")) {
+      DEMO_STATE.sites.push(DEMO_SIGNED_OUT_SITE);
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
     if (query.get("theme")) {
       DEMO_STATE.machine.theme = query.get("theme");
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
