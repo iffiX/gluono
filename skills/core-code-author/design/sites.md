@@ -21,7 +21,8 @@ A site kind is one file of `gluono/src/sites/` that implements the trait
 | `refresh` | A new token for a refresh token. |
 | `account` | The account's name. |
 | `repositories` | The account's repositories, each with its name and whether it is public. |
-| `file` | One file of a repository at its default branch, or none. |
+| `tree` | The files of a repository's default branch, every folder's, each with its blob's id, and whether the site cut the listing short. |
+| `blob` | The text of one blob of a repository, by its id. |
 
 | Rule | Reason |
 | --- | --- |
@@ -114,22 +115,48 @@ keeps its token and stays `ok`, and its failure is `site_unreachable`.
 
 ## The LFS state
 
-A repository's LFS state follows from its `.lfsconfig` and `.gitattributes`,
-as [product.md](product.md) settles. The parsers are in `gluono/src/lfs/`:
-`lfs_config.rs` reads git's configuration format, and `git_attributes.rs`
-the tracked patterns.
+A repository's LFS state follows from its `.lfsconfig` and the tracked
+patterns of its attributes files, as [product.md](product.md) settles. The
+parsers are in `gluono/src/lfs/`. `lfs_config.rs` reads git's configuration
+format and `git_attributes.rs` the lines of one attributes file.
+`attribute_files.rs` joins the tracked patterns of every file.
 
 | State | When |
 | --- | --- |
 | no LFS | No tracked pattern, and no `.lfsconfig` address of Gluono's service on `127.0.0.1`. An address of any other LFS server counts as none. |
 | site LFS | Tracked patterns, and no `.lfsconfig` address of Gluono's service. |
 | a storage | `lfs.pushurl`, else `lfs.url`, is `http://127.0.0.1:<port>/s/<storage>/<prefix>`. The storage's name and the prefix come from it. |
+| unknown | The site's files could not be read whole, and no local folder gives the state. |
 
 | Rule | Reason |
 | --- | --- |
-| The state of a repository with a local folder on this machine is read from the folder's working tree. Any other repository's state is read from the site, at its default branch. | The local clone is what the person changes, and the site is the only copy of a repository with no clone. |
+| A repository with a local folder on this machine takes its state from the folder. Its working tree gives `.lfsconfig`, and git names the attributes files. Any other repository's state is read from the site, at its default branch. | The local clone is what the person changes, and the site is the only copy of a repository with no clone. |
+| A local folder's attributes files are each `.gitattributes` that `git ls-files --cached --others --exclude-standard` lists, read from the working tree, and `.git/info/attributes`. | git applies each of them. An untracked `.gitattributes` acts on the next `git add`. The listing takes 0.05 s on 100,000 files. |
+| A site's attributes files are each `.gitattributes` of one listing of the default branch's whole tree. Each is read by its blob's id. `.lfsconfig` is the top folder's. | One request lists every folder. A read by blob id gets the version the listing named, and git-lfs reads `.lfsconfig` of the top folder alone. |
+| A repository with no local folder is read at its default branch, never at another branch. A clone's state is its checked-out branch's. | Reading every branch of every repository has no bound on its requests. A person who uses LFS on another branch alone sees the state once the clone has that branch checked out. |
+| A site that cuts the tree's listing short, or a tree with more than 20 `.gitattributes`, `SITES_ATTRIBUTE_FILES_MAX`, gives the state unknown, never no LFS. | The state of a tree read in part is a guess. The bound caps one repository at 22 requests. |
+| A tracked pattern is a line of an attributes file whose last filter is `filter=lfs`, set directly or through a macro. A later line of the same file and pattern that unsets the filter drops it. | git applies the last line that names an attribute. |
+| A macro counts when the top folder's `.gitattributes` or `.git/info/attributes` defines it. A definition in a sub-folder's file counts for nothing. | git takes macro definitions from those files alone, and warns of any other. |
+| A pattern of a sub-folder's file applies under that folder. A file then counts under the deepest file's last line that names its filter, and a line of `.git/info/attributes` wins over all. | git's order of precedence. A line that unsets a parent's pattern under a sub-folder takes that folder's files out of the parent's pattern, and the parent's pattern stays tracked. |
+| A pattern of the top folder's `.gitattributes` is shown as it is. Any other is shown with its folder, as `*.bin (assets/)`, or with `.git/info/attributes`. | Two files' `*.bin` are two lines the person tells apart. |
+| `lfs/attribute_files.rs` is the one reader of a clone's tracked patterns. The state, the window's patterns, `gluono lfs show`, `gluono lfs set`, the plan and the figures all take them from it. | One reader keeps the window and the command line in agreement. |
 | The port in the address is the port this Gluono serves, 23246 under `--dev`. An installed Gluono reads a repository configured from a checkout as site LFS or no LFS. | A repository configured from a checkout names the checkout's port, and is a draft. |
-| A tracked pattern is a `.gitattributes` line whose last filter is `filter=lfs`, set directly or through a macro. A later line of the same pattern that unsets the filter drops it. | git applies the last line that names an attribute. |
+
+### What a refresh costs
+
+On GitHub, a refresh of a site costs one request per 100 repositories for
+the listing. A repository with no local folder that changed since the last
+read costs one request for its tree and one per `.gitattributes`. A top
+`.lfsconfig` costs one more. GitHub answers a cut listing when
+the tree passes 100,000 entries or 7 MB.
+
+| Refresh of 100 repositories, each with a top `.gitattributes`, 10 with `.lfsconfig` | Requests |
+| --- | --- |
+| The first refresh | 211 |
+| A refresh with no repository changed | 1 |
+
+GitHub allows a signed-in account 5,000 requests an hour, and 900 points a
+minute, one point a `GET`.
 
 ## The local folder
 
@@ -145,6 +172,13 @@ repository's account, else the first site.
 | It is the top folder of a git working tree. | `folder_not_repository` |
 | A remote's address is the repository: the HTTPS, `ssh://` or `git@host:` form, with or without `.git`, compared without case. | `folder_remote_mismatch` |
 
+A recorded folder that is gone from disk keeps its record in `config.json`.
+
+| Rule | Reason |
+| --- | --- |
+| While the folder is missing, the repository's state is read from the site, as for a repository with no folder. `gluono repo list` prints `folder_missing` in place of the folder, and the window's row shows it on the row's failure line. | A folder on a drive that is not mounted comes back with its record. |
+| An action that needs the folder, as **配置 LFS**, is refused with `folder_missing` before anything changes. | Nothing of the person's is written to a path that is not there. |
+
 ## The cache
 
 The cache stores what each site answered, in `sites/<host>.json` under the
@@ -156,4 +190,6 @@ and no token.
 | `gluono repo list` and the window's refresh fetch every site again, and a fetch that succeeds replaces the file. A site whose sign-in ended is skipped. | Refresh fetches what lies outside this machine ([window.md](window.md), "Refresh"). |
 | `gluono repo list` prints a site whose sign-in ended on the line of `gluono site list`, then its cached list with its age, and exits 1. Its error line names `gluono site add`. | The person sees the last list and the command that brings the site back, and a script sees the state. |
 | A fetch that fails prints its error and the cached list with its age, or a line that nothing is cached. `gluono repo list` then exits 1. | A start with no network still shows the last list, and a script still sees the failure. |
-| A local folder's state is read again on every listing, cache or not. | It costs two small file reads and no request. |
+| A local folder's state is read again on every listing, cache or not. | It costs one git process and the attributes files, and no request. |
+| A repository's revision is the moment of its last push and its default branch, both from the listing. A revision equal to the one its cached state was read at keeps that state, unknown among them, at no request. A repository read from its local folder has no revision in the cache. | A push to any branch moves the moment, so an equal pair means the default branch did not change. |
+| The cache's shape is `SITES_CACHE_FORMAT_VERSION`, and a file of another shape is fetched again. | A cache from an older Gluono holds no revision. |

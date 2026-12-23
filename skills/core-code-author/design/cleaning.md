@@ -39,7 +39,7 @@ digits. The size an object has in the sets is its pointer's.
 | A worktree's checked-out commit counts as a branch tip. | A detached commit is the person's working state, and its objects stay in the storage. |
 | Stashes, notes and the reflog make no object in use. A stash's objects count as obsolete, and an object only the reflog holds is in neither set. | [product.md](product.md) names branch tips and tags alone. `git rev-list --all` walks `refs/stash` and leaves the reflog out. |
 | A pointer file with `\r\n` line ends or with no size line counts as a pointer. | Two pointer files of one object can differ in their line ends. A tip's pointer that the parser skipped leaves the object obsolete through the other one. |
-| Each object keeps the paths git listed it at. The plan prints it, and the figures count it, under the first of them in byte order. That path's tracked pattern is the last pattern of `.gitattributes` that matches it. | The window's storage details group by file and by pattern, and git applies the last line that names an attribute. |
+| Each object keeps the paths git listed it at. The plan prints it, and the figures count it, under the first of them in byte order. | The window's storage details group by file and by pattern. |
 
 ## What a clean moves
 
@@ -149,6 +149,7 @@ for the service and for the command line alike:
 | Rule | Reason |
 | --- | --- |
 | An object counts under the first path git listed it at. | The bars of the files then add up to the prefix's figures. |
+| A path's tracked pattern is the one `git check-attr` names in the clone, with its folder for a sub-folder's file. `gluono lfs show` counts the same way ([configure.md](configure.md), "What each pattern matches"). A path git gives no LFS filter now counts under no pattern. | The figures and `gluono lfs show` then group one file under one pattern, a sub-folder's pattern among them. A path of an older commit has no file, and git matches its name alone. |
 | An object in neither set counts in its prefix's size and objects and in its storage's, and in no other figure. | Neither name fits an object this history does not hold. |
 | Two local clones of one prefix are joined. An object in use in either is in use, and one obsolete in either and in use in neither is obsolete. | The in-use figure follows the same side as the plan. |
 

@@ -29,7 +29,8 @@ yet, grouped into patterns, as the window's **跟踪规则** block shows them.
 ## The plan
 
 The plan is a pure function in `configure_plan.rs`. It takes the two files of
-the commit at HEAD, what the person chose, the repository's prefix and this
+the commit at HEAD and the tracked patterns of the clone's other attributes
+files. It also takes what the person chose, the repository's prefix and this
 machine's storages. It returns the files to write with their bytes and the
 two commit messages. The dry run, the command and the window's dialog all
 show one plan, and the dialog's **文件** list is the plan's files.
@@ -52,6 +53,9 @@ person's to the two files is caught by the first commit's check.
 
 | Rule | Reason |
 | --- | --- |
+| The plan writes the top folder's `.gitattributes` alone. A pattern of a sub-folder's `.gitattributes` or of `.git/info/attributes` is shown as tracked, with its folder, and its file stays as it is. | Each file is the person's own, and the top file is the one a commit of Gluono's holds. |
+| A pattern of another attributes file counts toward the repository's state. With no `.lfsconfig` of Gluono's it makes site LFS, and a storage is then refused with `site_lfs_fixed`. | Its files are already in the site's LFS. |
+| `gluono lfs set --untrack` of a pattern that only another attributes file tracks is refused with `pattern_fixed`, naming that file. The window's dialog shows such a pattern as a chip with no × ([window.md](window.md)). | Only that file's own line untracks it. |
 | `.lfsconfig` names the storage as `[lfs]`, then `url = http://127.0.0.1:<port>/s/<storage>/<account>/<repository>`. | The address shape is settled in [product.md](product.md). The port is 23246 under `--dev`. |
 | The prefix is the owner and the name of the repository on its site. It comes from the folder recorded in `config.json`, else from the first remote that names a repository on a site's host. | A repository's prefix is fixed by its site ([storage.md](storage.md)). A clone the person never pointed at still has its remote. |
 | A storage is refused with `repository_unknown` when there is no prefix. Site LFS is chosen with or without one. | Only `.lfsconfig` holds the prefix. |
@@ -146,13 +150,15 @@ limit, since a hook or a conversion of a large file runs for minutes.
 ## What each pattern matches
 
 `gluono lfs show` prints the repository, its folder and its LFS state from
-the working tree. For each tracked pattern, it prints the number of files of
-the index the pattern matches and their total size.
+the working tree. For each tracked pattern of every attributes file, it
+prints the number of files of the index the pattern matches and their total
+size.
 
 | Rule | Reason |
 | --- | --- |
-| git matches the paths: `git check-attr` reads a temporary attributes file in the git directory that sets each pattern's number. | git's matching, case rules included, then decides. |
-| A file counts under the last pattern that matches it. | git applies the last line. |
+| A file counts when `git check-attr filter` says `lfs` for it. | git decides what LFS takes, every attributes file and macro included. |
+| git names the pattern too: `git check-attr` reads a temporary attributes file in the git directory that sets each pattern's number. Each line is the pattern scoped to its folder, as `assets/**/*.bin` for `*.bin` of `assets/.gitattributes`, in git's order of the files. | git's matching, case rules included, then decides, and the deepest file's last line wins as it does for the filter. |
+| A file LFS takes with no tracked pattern of the repository, as one the person's global attributes file names, counts under no pattern. | Only the repository's own files are its tracked patterns. |
 | A working tree file that `lfs/pointer.rs` reads as an LFS pointer counts at its object's size. | A clone made without smudging holds pointers, and the cleaning code reads pointers with the same parser. |
 | A size is printed as the window prints it, in units of 1024: `KB`, `MB` and `GB`. It has one decimal under 100 and none from 100 up, as `64 KB` and `2.6 GB`. | One size reads the same in the window and on the command line ([ui_text.md](ui_text.md)). |
 
