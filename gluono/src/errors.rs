@@ -1079,6 +1079,27 @@ pub enum GitCommandError {
     },
 }
 
+/// A failure to read or configure a repository's LFS.
+#[derive(Debug, thiserror::Error)]
+pub enum RepositoryLfsError {
+    /// The repository or the choice is refused.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// A git command failed.
+    #[error(transparent)]
+    Git(#[from] GitCommandError),
+    /// A file of the repository or of its git directory could not be
+    /// written or read.
+    #[error("cannot write or read {}", .path.display())]
+    File {
+        /// The file.
+        path: PathBuf,
+        /// The cause.
+        #[source]
+        source: io::Error,
+    },
+}
+
 #[cfg(test)]
 // A test fails by panicking.
 #[allow(

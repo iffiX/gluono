@@ -179,6 +179,14 @@ pub const LFS_SUGGESTION_SIZE_MIN: u64 = 10_000_000;
 /// The words of a commit message's default that name site LFS.
 pub const LFS_SITE_LFS_WORDS: &str = "site LFS";
 
+/// The start of the temporary attributes file that numbers the tracked
+/// patterns for `lfs show`, inside the git directory. The process id ends
+/// its name.
+pub const LFS_PATTERN_ATTRIBUTES_FILE_NAME: &str = "gluono-patterns-";
+
+/// The attribute the temporary attributes file sets to a pattern's number.
+pub const LFS_PATTERN_ATTRIBUTE: &str = "gluono-pattern";
+
 // --- cleaning ---
 
 /// Objects uploaded within this many days are never cleaned. The commit of
