@@ -49,6 +49,7 @@
   "button.test_and_add": "Test and add",
   "clean.note": "Objects of tags and branch tips are not in it. The trash deletes them after 30 days.",
   "clean.title": "Clean obsolete objects",
+  "clean.too_recent": "Obsolete objects were stored less than 7 days ago",
   "clean.total": "Total",
   "code.action_invalid": "The service refused the parameters of {action}",
   "code.action_unknown": "The service has no action {action}",

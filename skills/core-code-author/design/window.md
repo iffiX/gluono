@@ -281,4 +281,7 @@ are **取消** and **测试并添加**.
 block per repository holding obsolete objects, titled `{account}/{name}`,
 each file with its obsolete versions' count and size. **合计** and the total
 follow, then the line **标签和分支最新提交用到的对象不在其中。30 天后从回收站删除。**
-Its buttons are **取消** and **移入回收站**, which is red.
+Its buttons are **取消** and **移入回收站**, which is red. When nothing
+can move, as when every obsolete object was stored less than 7 days ago,
+the line **过时对象存入未满 7 天** stands where the list would be, and
+**移入回收站** is disabled.

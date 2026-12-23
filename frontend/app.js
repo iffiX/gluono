@@ -768,6 +768,8 @@ function clean_dialog(name) {
     const body = is_planning
       ? [h(".row", null, h("span.spin"), h("span.muted", null, word("job.plan_clean")))]
       : clean ? [
+        clean.repositories.length || clean.refused.length ? null
+          : h(".reason", null, word("clean.too_recent")),
         ...clean.repositories.map((repository) =>
           block(repository.prefix, h(".figures", null,
             ...repository.files.flatMap((file) => [
