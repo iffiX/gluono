@@ -1,5 +1,7 @@
 //! `gluono status`: prints one fact per line, in the order of the window's
-//! About card. It exits 0 whenever it could read the configuration.
+//! About card, then git's setup: Gluono's include, the helper git uses for
+//! each of Gluono's addresses, and a generic helper read after the include.
+//! It exits 0 whenever it could read the configuration.
 
 use std::net::SocketAddrV4;
 use std::process::ExitCode;
@@ -9,7 +11,10 @@ use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
 use crate::constants::{GLUONO_VERSION, SERVICE_HOST, SERVICE_PROBE_TIMEOUT};
 use crate::control::is_service_listening;
 use crate::errors::{ConfigFileError, GitConfigFileError, ProgramRunError};
-use crate::system::{GitLfsOperator, GitOperator};
+use crate::git_setup::{
+    GitConfigApplier, IncludeState, credential_helpers_for, credential_urls, generic_helpers_after,
+};
+use crate::system::{GitConfigEntry, GitLfsOperator, GitOperator};
 use crate::words::{Language, Words};
 
 /// Prints the facts, after creating the configuration files a new machine
@@ -39,6 +44,11 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
     let git = GitOperator::new(invocation.git_global_config.clone());
     let git_lfs = GitLfsOperator::new(invocation.git_global_config.clone());
     let helpers = git.credential_helpers(&format!("http://{address}"));
+    let urls = credential_urls(&machine.document.sites, invocation.service_port);
+    let setup_lines = match invocation.git_config_applier(&git) {
+        Ok(applier) => describe_setup(&words, &git, &applier, &urls),
+        Err(refusal) => vec![words.refusal(&refusal)],
+    };
     print_lines(&[
         words.word("status.version", &[("version", GLUONO_VERSION)]),
         words.word(service_key, &[("address", &address)]),
@@ -54,6 +64,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
             Err(_) => words.word("status.helper_unknown", &[]),
         },
     ]);
+    print_lines(&setup_lines);
     ExitCode::SUCCESS
 }
 
@@ -95,6 +106,69 @@ pub(super) fn describe_config_error(words: &Words, error: &ConfigFileError) -> S
             words.word("failure.machine_key", &[("error", &source.to_string())])
         }
     }
+}
+
+/// Describes git's setup: where Gluono's include is, the helpers git
+/// uses for each address, and each generic helper read after the include.
+fn describe_setup(
+    words: &Words,
+    git: &GitOperator,
+    applier: &GitConfigApplier,
+    urls: &[String],
+) -> Vec<String> {
+    let path = applier.person_config().display().to_string();
+    let include_line = match applier.include_state() {
+        Ok(IncludeState::Last) => words.word("status.include_in_place", &[("path", &path)]),
+        Ok(IncludeState::NotLast) => words.word("status.include_not_last", &[("path", &path)]),
+        Ok(IncludeState::Missing) => words.word("status.include_missing", &[("path", &path)]),
+        Err(_) => words.word("status.include_unknown", &[("path", &path)]),
+    };
+    let entries: Result<Vec<GitConfigEntry>, ProgramRunError> = if applier.person_config().is_file()
+    {
+        git.global_config_entries()
+    } else {
+        Ok(Vec::new())
+    };
+    let mut lines = vec![include_line];
+    let Ok(entries) = entries else {
+        lines.extend(
+            urls.iter()
+                .map(|url| words.word("status.credentials_unknown", &[("url", url)])),
+        );
+        return lines;
+    };
+    let gluono_origin = applier.gluono_origin();
+    for url in urls {
+        let helpers = credential_helpers_for(&entries, url);
+        let line = match helpers.as_slice() {
+            [] => words.word("status.credentials_unset", &[("url", url)]),
+            [helper] if helper.origin == gluono_origin => {
+                words.word("status.credentials_gluono", &[("url", url)])
+            }
+            _ => words.word(
+                "status.credentials_other",
+                &[("url", url), ("helpers", &helper_values(&helpers))],
+            ),
+        };
+        lines.push(line);
+    }
+    let generic = generic_helpers_after(&entries, &gluono_origin);
+    if !generic.is_empty() {
+        lines.push(words.word(
+            "status.generic_helper_after",
+            &[("helpers", &helper_values(&generic))],
+        ));
+    }
+    lines
+}
+
+/// Returns the values of helper entries, joined with commas.
+fn helper_values(helpers: &[&GitConfigEntry]) -> String {
+    helpers
+        .iter()
+        .filter_map(|helper| helper.value.as_deref())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Describes a program's version, or that it is missing or failed.
