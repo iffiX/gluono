@@ -55,7 +55,7 @@ gluono/                The crate `gluono`.
                        page's API, lfs_routes.rs, page.rs, state.rs the
                        state document, state_model.rs, state_store.rs,
                        jobs.rs, actions.rs, failure_codes.rs,
-                       update_check.rs.
+                       start_at_login.rs, update_check.rs.
     public/            The public download: deploying the Worker and keeping
                        its list of public prefixes.
     constants.rs       Every constant of the crate.

@@ -127,7 +127,7 @@ The push is off by default and turned on with `--push`. After the commits, it
 runs `git push --progress` in the folder, with the person's settings for the
 remote and the branch. Each piece of git's progress goes to the caller as it
 arrives, and a failure returns git's output. A run that made no commit pushes
-nothing.
+nothing. `gluono lfs set` prints the progress on a terminal alone.
 
 ## What a failure leaves
 
@@ -154,12 +154,15 @@ the index the pattern matches and their total size.
 | git matches the paths: `git check-attr` reads a temporary attributes file in the git directory that sets each pattern's number. | git's matching, case rules included, then decides. |
 | A file counts under the last pattern that matches it. | git applies the last line. |
 | A working tree file that `lfs/pointer.rs` reads as an LFS pointer counts at its object's size. | A clone made without smudging holds pointers, and the cleaning code reads pointers with the same parser. |
-| A size is printed in units of 1024, as `64.0 KiB`. | `gluono lfs clean` prints its sizes so. |
+| A size is printed as the window prints it, in units of 1024: `KB`, `MB` and `GB`. It has one decimal under 100 and none from 100 up, as `64 KB` and `2.6 GB`. | One size reads the same in the window and on the command line ([ui_text.md](ui_text.md)). |
 
 ## Cloning
 
 Cloning puts a repository of a site into a new folder under a parent the
-person picks. The window's **克隆** runs it.
+person picks. The window's **克隆** runs it, and so does
+`gluono repo clone <account>/<name> [--into <parent>]`, whose parent is the
+current folder when `--into` is not given. The command prints the percentage
+on a terminal alone.
 
 | Rule | Reason |
 | --- | --- |

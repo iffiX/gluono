@@ -131,12 +131,12 @@ refusal on standard error and exit code 1.
 
 ## Install and uninstall
 
-`gluono install` checks for git and git-lfs, prints what it changes, then
-changes it. `--dry-run` prints and stops.
+`gluono install` checks for git and git-lfs, prints what it changes, asks
+one `[y/N]` question, then changes it. `--yes` changes without asking, and
+`--dry-run` prints and stops.
 
 1. A program that is missing is named with the one command of the system's
-   package manager that installs it. The command runs on a `y`, or at once
-   with `--yes`.
+   package manager that installs it, and the command runs first.
 1. `config.json` and `secrets.json` are created when missing, with a new
    machine key.
 1. Gluono's file is written whole, and the include is appended when it is
@@ -163,8 +163,8 @@ changes it. `--dry-run` prints and stops.
 
 `gluono uninstall` prints the section it removes, the file it deletes and
 the service's registration it removes. It reads a `y` before it changes
-anything, or none with `--yes`. It then stops the service and removes its
-registration. It leaves `config.json` and `secrets.json` in place, and git
+anything, or none with `--yes`, and `--dry-run` prints and stops. It then
+stops the service and removes its registration. It leaves `config.json` and `secrets.json` in place, and git
 and git-lfs installed.
 
 Every git that Gluono starts runs with `GIT_TERMINAL_PROMPT=0`. A git that

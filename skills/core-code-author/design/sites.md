@@ -116,8 +116,11 @@ the tracked patterns.
 
 ## The local folder
 
-A repository's local folder is a folder the person points at. Gluono checks
-it with git and records it in `config.json` under `repositories`.
+A repository's local folder is a folder the person points at, with the
+window's **选择本地仓库** or `gluono repo folder <account>/<name> <folder>`.
+Gluono checks it with git and records it in `config.json` under
+`repositories`. The command line takes the site whose account is the
+repository's account, else the first site.
 
 | Check | Refusal code |
 | --- | --- |

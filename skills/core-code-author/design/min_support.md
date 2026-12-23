@@ -40,7 +40,7 @@ a `Cargo.toml` names directly is a row of this table, with its job.
 | `tauri-plugin-single-instance`, in `gluono_gui` alone | One running copy of the window program per account. |
 | `tauri-plugin-dialog`, in `gluono_gui` alone | The system's folder dialog. |
 | `tauri-plugin-opener`, in `gluono_gui` alone | An address opened in the system's browser. |
-| `sys-locale`, in `gluono_gui` alone | The system's language for the window's own words, on systems with no `LANG`. |
+| `sys-locale`, in `gluono_gui` and `gluono` | The system's language for the window's words and the command line's, on systems with no `LANG`. `gluono` reads it only for a command that prints words, never for git's credential helper. |
 | `tempfile`, tests alone | Scratch directories. |
 
 | Rule | Reason |

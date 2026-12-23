@@ -156,5 +156,5 @@ listing and from the sets of each local clone that uses it:
 | --- | --- |
 | `gluono lfs clean` | In a local clone: fetches, prints the plan by file with sizes and the total, asks `[y/N]`, moves. `--yes` moves without asking, `--dry-run` moves nothing. |
 | `gluono lfs versions <path>` | In a local clone: each version of a file with its commit, date and size. Each is in use, obsolete, in the trash or not in the storage. |
-| `gluono lfs restore <oid>` | In a local clone: moves an object out of the trash. A path and a commit in place of the oid name the version of that file in that commit. |
+| `gluono lfs restore <oid>` | In a local clone: asks `[y/N]`, then moves an object out of the trash. A path and a commit in place of the oid name the version of that file in that commit. `--yes` moves without asking. |
 | `gluono storage clean <name>` | Plans every repository of the storage with a local folder here, asks once, moves. It takes `--yes` and `--dry-run` too. |
