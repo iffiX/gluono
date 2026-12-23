@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, SystemTime};
 
 use crate::backends::{ObjectInfo, ObjectKey, Oid, RepositoryPrefix, object_key, oid_of_key};
-use crate::constants::{CLEAN_MIN_AGE_DAYS, S3_DAY_SECONDS};
+use crate::constants::{CLEAN_MIN_AGE_DAYS, TIME_DAY_SECONDS};
 use crate::lfs::LfsUsage;
 
 /// Returns the oid of a listed object when every rule of a clean lets it
@@ -25,7 +25,7 @@ fn movable_oid(
         && !usage.tag_reached.contains(&oid);
     // A moment after the clock is no age at all.
     let age = now.duration_since(object.stored_at).ok()?;
-    let is_old = age >= Duration::from_secs(CLEAN_MIN_AGE_DAYS * S3_DAY_SECONDS);
+    let is_old = age >= Duration::from_secs(CLEAN_MIN_AGE_DAYS * TIME_DAY_SECONDS);
     (is_at_its_key && is_obsolete && is_old).then_some(oid)
 }
 

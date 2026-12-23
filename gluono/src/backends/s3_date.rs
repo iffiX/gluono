@@ -3,7 +3,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::constants::{S3_DAY_SECONDS, S3_MONTH_NAMES};
+use crate::constants::{S3_MONTH_NAMES, TIME_DAY_SECONDS};
 
 /// Returns SigV4's stamps of a moment: the date `20130524` and the time
 /// `20130524T000000Z`.
@@ -11,8 +11,8 @@ pub(crate) fn amz_stamps(time: SystemTime) -> (String, String) {
     let seconds = time
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs());
-    let (year, month, day) = civil_from_days(seconds / S3_DAY_SECONDS);
-    let of_day = seconds % S3_DAY_SECONDS;
+    let (year, month, day) = civil_from_days(seconds / TIME_DAY_SECONDS);
+    let of_day = seconds % TIME_DAY_SECONDS;
     let date = format!("{year:04}{month:02}{day:02}");
     let stamp = format!(
         "{date}T{:02}{:02}{:02}Z",
@@ -75,7 +75,7 @@ fn moment(year: u64, month: u64, day: u64, seconds: u64) -> Option<SystemTime> {
         return None;
     }
     let days = days_from_civil(year, month, day);
-    UNIX_EPOCH.checked_add(Duration::from_secs(days * S3_DAY_SECONDS + seconds))
+    UNIX_EPOCH.checked_add(Duration::from_secs(days * TIME_DAY_SECONDS + seconds))
 }
 
 /// Returns the days since 1970-01-01 of a date of 1970 or later. Howard

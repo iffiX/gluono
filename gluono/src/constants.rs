@@ -11,6 +11,11 @@ pub const GLUONO_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The command's name.
 pub const GLUONO_COMMAND: &str = "gluono";
 
+// --- time ---
+
+/// The seconds of a day of UTC.
+pub const TIME_DAY_SECONDS: u64 = 86_400;
+
 // --- service ---
 
 /// The address the service listens on.
@@ -531,9 +536,6 @@ pub const S3_EMPTY_PAYLOAD_SHA256: &str =
 
 /// The signing region of MinIO and of an S3 storage that names none.
 pub const S3_DEFAULT_REGION: &str = "us-east-1";
-
-/// The seconds of a day of UTC.
-pub const S3_DAY_SECONDS: u64 = 86_400;
 
 /// The months as an HTTP date names them.
 pub const S3_MONTH_NAMES: [&str; 12] = [

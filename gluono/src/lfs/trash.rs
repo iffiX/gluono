@@ -10,14 +10,14 @@ use crate::backends::{
     Backend, ObjectInfo, ObjectKey, Oid, RepositoryPrefix, list_every_object, object_key,
     trash_key, trash_list_prefix, trash_root_list_prefix,
 };
-use crate::constants::{S3_DAY_SECONDS, STORAGE_TRASH_DIR_NAME, TRASH_DAYS};
+use crate::constants::{STORAGE_TRASH_DIR_NAME, TIME_DAY_SECONDS, TRASH_DAYS};
 use crate::errors::{ObjectMoveError, Refusal, StorageRequestError};
 use crate::lfs::LfsRepositoryCleanup;
 
 /// Returns the moment an object that entered the trash at a moment is
 /// deleted for good.
 fn purge_moment(entered_at: SystemTime) -> SystemTime {
-    entered_at + Duration::from_secs(TRASH_DAYS * S3_DAY_SECONDS)
+    entered_at + Duration::from_secs(TRASH_DAYS * TIME_DAY_SECONDS)
 }
 
 /// Returns the trash entry of a listed object, or `None` for a key that is
