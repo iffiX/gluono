@@ -84,6 +84,56 @@ fn site_add_prints_the_code_waits_and_names_the_account() {
 }
 
 #[test]
+fn a_token_that_does_not_expire_is_used_until_the_site_rejects_it() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    {
+        let mut state = fake.state();
+        state.is_expiring = false;
+        state.device_answers.push_back(DeviceAnswer::Grant);
+    }
+    let added = run(scratch.path(), &fake, &["site", "add", "github"]);
+    assert!(added.status.success(), "{added:?}");
+    let dev_root = scratch.path().join("dev");
+    let text = fs::read_to_string(dev_root.join("secrets.json")).unwrap();
+    let secrets: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let stored = &secrets["sites"][0];
+    let access = fake.state().issued[1].clone();
+    assert_eq!(stored["token"], access.as_str());
+    assert!(stored.get("refresh_token").is_none(), "{stored}");
+    assert!(stored.get("expires_at").is_none(), "{stored}");
+    let requests = fake.state().requests.len();
+    let helper = run_with_input(
+        gluono_at(scratch.path(), fake.address()).args(["--dev", "credential", "get"]),
+        "protocol=https\nhost=github.com\n\n",
+    );
+    assert_eq!(
+        stdout_of(&helper),
+        format!("username=fake-account\npassword={access}\n")
+    );
+    let listed = run(scratch.path(), &fake, &["site", "list"]);
+    assert_eq!(
+        stdout_of(&listed),
+        "github.com · fake-account · signed in\n"
+    );
+    assert_eq!(fake.state().requests.len(), requests);
+    fake.state().access_tokens.clear();
+    let rejected = run(scratch.path(), &fake, &["repo", "list"]);
+    assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
+    assert_eq!(
+        stderr_of(&rejected),
+        "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+    );
+    assert_eq!(stored_token(&dev_root), None);
+    assert_eq!(fake.state().refresh_count, 0);
+    let expired = run(scratch.path(), &fake, &["site", "list"]);
+    assert_eq!(
+        stdout_of(&expired),
+        "github.com · fake-account · sign-in expired\n"
+    );
+}
+
+#[test]
 fn site_add_refused_by_the_person_records_nothing() {
     let scratch = tempfile::tempdir().unwrap();
     let fake = FakeGithub::start();

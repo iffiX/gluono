@@ -53,9 +53,11 @@ pushes a private repository.
 ## The token's life
 
 GitHub answers a sign-in in one of two shapes, and Gluono stores what the
-answer holds. With expiring tokens, the app's setting today, the access
-token lasts 8 hours and comes with a refresh token of about 182 days. With
-tokens that do not expire, the answer has no refresh token and no lifetime.
+answer holds. With expiring tokens, the app's setting before 2026-12-24,
+the access token lasts 8 hours and comes with a refresh token of about 182
+days. With tokens that do not expire, the app's setting since, the answer
+has no refresh token and no lifetime. Such a token is used until the site
+rejects it.
 
 | Field of `secrets.json` | Holds |
 | --- | --- |
