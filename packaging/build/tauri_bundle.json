@@ -1,0 +1,39 @@
+{
+  "bundle": {
+    "active": true,
+    "externalBin": ["binaries/gluono"],
+    "category": "DeveloperTool",
+    "shortDescription": "Large files of git repositories in a storage of your choice",
+    "longDescription": "Gluono sets up the git already installed on this machine, so that a repository's large files live in a storage the person chose through standard Git LFS.",
+    "homepage": "https://github.com/iffiX/gluono",
+    "linux": {
+      "deb": {
+        "depends": ["git", "git-lfs", "libayatana-appindicator3-1"],
+        "section": "vcs",
+        "files": {
+          "/usr/share/doc/gluono/copyright": "../LICENSE"
+        }
+      },
+      "rpm": {
+        "depends": ["git", "git-lfs", "libayatana-appindicator-gtk3"],
+        "files": {
+          "/usr/share/licenses/gluono/LICENSE": "../LICENSE"
+        }
+      }
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "files": {
+        "Resources/LICENSE": "../LICENSE"
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "../packaging/build/windows_hooks.nsh",
+        "languages": ["English", "SimpChinese"],
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

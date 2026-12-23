@@ -17,3 +17,6 @@ target/
 # What tauri-build writes into the window program's crate at each build.
 gui/gen/
 gui/permissions/
+
+# The gluono program a package build places beside the window program.
+gui/binaries/
