@@ -85,22 +85,22 @@ silence it.
 Cargo.toml  rust-toolchain.toml
 gluono/        The crate `gluono`: src/ with main.rs, lib.rs, cli/,
                config/, sites/, backends/, lfs/, git_setup/, system/,
-               platforms/, control/, public/, constants.rs, errors.rs,
-               words.rs; data/ the embedded unit templates and catalogs;
-               tests/ the tests of the public API and the built program.
+               platforms/, control/, constants.rs, errors.rs, words.rs;
+               data/ the embedded unit templates and catalogs; tests/ the
+               tests of the public API and the built program.
 gui/           The crate `gluono_gui`: the window and the tray on Tauri 2.
-frontend/      The window's page: index.html, style.css, app.js.
-worker/        The public download Worker.
+frontend/      The window's page: index.html, style.css, app.js, bridge.js.
 demo/          The page over sample data: open demo/index.html.
-tests/         frontend/ and worker/, the JavaScript tests.
+tests/         frontend/, the JavaScript tests.
 packaging/     build/, install/, ci/, lab/.
 skills/        This standard, and doc-author/.
 tmp-docs/      The work file. Gitignored.
 ```
 
-`gui/`, `worker/` and `tests/` do not exist yet. The interface design was
-approved by iffi on 2026-12-23: `demo/index.html` is the reference, and a change
-to it is asked first. Full tree:
+The public download, `worker/` and `gluono/src/public/`, is planned for
+0.2.0 and does not exist yet. The interface design was approved by iffi on
+2026-12-23: `demo/index.html` is the reference, and a change to it is asked
+first. Full tree:
 [design/repository_tree.md](skills/core-code-author/design/repository_tree.md).
 
 ## Conventions that bite

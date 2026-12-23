@@ -27,37 +27,55 @@ gluono/                The crate `gluono`.
     lib.rs             Declares the modules.
     cli/               entry.rs, and one file per subcommand.
     config/            The configuration document and the secrets file:
-                       their types, the reader and the writer.
-    sites/             One module per site kind (github.rs, gitlab.rs,
-                       gitea.rs, cnb.rs) behind the trait of site.rs.
-    backends/          One module per storage kind (s3.rs, directory.rs,
-                       sftp.rs) behind the trait of backend.rs;
-                       object_body.rs an object's stream, object_layout.rs
-                       the keys; s3_signature.rs the SigV4 signer,
-                       s3_provider.rs the providers, s3_xml.rs and
-                       s3_date.rs what S3 writes and reads.
+                       document.rs and secrets.rs their types, reader.rs,
+                       writer.rs, machine_config.rs the two read together,
+                       config_lock.rs the lock between processes.
+    sites/             The site kinds behind the trait of site.rs, github.rs
+                       the one kind; site_registry.rs the sites of this
+                       machine, site_token.rs a token kept usable,
+                       site_cache.rs what each site returned,
+                       repository_listing.rs a site's repositories,
+                       repository_clone.rs a clone, local_folder.rs a
+                       repository's local folder.
+    backends/          One module per storage kind (s3.rs, directory.rs)
+                       behind the trait of backend.rs; object_body.rs an
+                       object's stream, object_layout.rs the keys;
+                       s3_signature.rs the SigV4 signer, s3_provider.rs the
+                       providers, s3_xml.rs and s3_date.rs what S3 writes
+                       and reads.
     lfs/               The LFS side: batch.rs the Batch API, pointer.rs the
                        pointer file, relay.rs the transfers that pass
-                       through the service, usage.rs what each ref uses,
-                       cleanup_plan.rs what a clean moves, trash.rs;
-                       configure_plan.rs what configuring writes and
-                       commits, configure_applier.rs the commits.
+                       through the service; lfs_config.rs `.lfsconfig`,
+                       git_attributes.rs the LFS lines of `.gitattributes`,
+                       lfs_state.rs a repository's LFS state,
+                       lfs_suggestion.rs the suggested patterns,
+                       pattern_matches.rs what each pattern matches;
+                       usage.rs what each ref uses, cleanup_plan.rs what a
+                       clean moves, trash.rs, storage_clean.rs the clones of
+                       a storage and its clean, storage_figures.rs the
+                       figures of a storage; configure_plan.rs what
+                       configuring writes and commits, configure_applier.rs
+                       the commits.
     git_setup/         What Gluono writes into the person's git: renderer.rs
                        the lines of the global configuration, applier.rs,
                        and credential_helper.rs, git's credential protocol.
-    system/            Wrappers around the programs Gluono starts: git.rs,
-                       git_lfs.rs, package_manager.rs, systemctl.rs,
-                       launchctl.rs, schtasks.rs, powershell.rs.
-    platforms/         What differs between Linux, macOS and Windows: the
-                       roots, the service registration, the opener;
+    system/            Wrappers around the programs Gluono starts:
+                       program.rs a run with a timeout, git.rs, git_lfs.rs,
+                       package_manager.rs, systemctl.rs, launchctl.rs,
+                       schtasks.rs, powershell.rs, icacls.rs.
+    platforms/         What differs between Linux, macOS and Windows:
+                       platform.rs the interface, linux.rs, macos.rs,
+                       windows.rs, unix.rs what Linux and macOS share;
+                       roots.rs and environment.rs the roots,
                        service_unit.rs the rendered unit of each system.
     control/           The local HTTP server: server.rs, routes.rs the
-                       page's API, lfs_routes.rs, page.rs, state.rs the
-                       state document, state_model.rs, state_store.rs,
-                       jobs.rs, actions.rs, failure_codes.rs,
-                       start_at_login.rs, update_check.rs.
-    public/            The public download: deploying the Worker and keeping
-                       its list of public prefixes.
+                       page's API, lfs_routes.rs, basic_auth.rs, page.rs,
+                       state.rs the state document, state_model.rs,
+                       state_store.rs, jobs.rs, actions.rs, failure_codes.rs,
+                       service_config.rs what the service serves,
+                       service_log.rs, service_probe.rs what listens on the
+                       port, trash_purge.rs, start_at_login.rs,
+                       update_check.rs.
     constants.rs       Every constant of the crate.
     errors.rs          Every error kind of the crate.
     words.rs           The catalog reader of the command line.
@@ -66,17 +84,18 @@ gluono/                The crate `gluono`.
   tests/               Tests that drive the library's public API or the
                        built program.
 gui/                   The crate `gluono_gui`: the window and the tray on
-                       Tauri 2. src/ with window.rs, host_request.rs the
-                       page's requests, service_events.rs the stream,
-                       service_start.rs, screen.rs, tray.rs, platforms/;
-                       data/ host.js and the screens' template; tests/ the
-                       window against a fake service.
+                       Tauri 2. src/ with main.rs, entry.rs the arguments,
+                       window.rs, host_request.rs the page's requests,
+                       service_events.rs the stream, service_start.rs,
+                       screen.rs, tray.rs, platforms/, constants.rs,
+                       errors.rs; data/ host.js and the screens' template;
+                       tests/ the window against a fake service.
 frontend/              The window's page: index.html, style.css, app.js,
-                       locales/en.json and locales/zh-CN.json.
-worker/                The public download Worker: one JavaScript file and
-                       its wrangler.toml.
-demo/                  The page over sample data, opened in a browser.
-tests/                 frontend/ and worker/: the JavaScript tests, run with
+                       bridge.js, locales/en.json and locales/zh-CN.json.
+demo/                  The page over sample data, opened in a browser:
+                       index.html, demo_bridge.js, demo_scene.js,
+                       demo_words.js.
+tests/                 frontend/: the JavaScript tests, run with
                        `node --test`.
 packaging/             build/ one script per release target, install/ the
                        one-command install scripts, ci/ the post-install
@@ -85,11 +104,20 @@ packaging/             build/ one script per release target, install/ the
                        and the container that builds and checks the window.
 skills/                core-code-author/ this standard, doc-author/ how
                        every .md is written.
-images/                Source artwork and README screenshots; packaging
-                       copies images/icons in at build time.
+images/                icons/ the program's icons, which gui/ reads at
+                       build time.
 tmp-docs/              The work file of the version in flight, and notes
                        about this machine. Gitignored.
 ```
+
+Planned for 0.2.0, and absent from the tree:
+
+- `gluono/src/public/`, the public download: deploying the Worker and keeping
+  its list of public prefixes.
+- `worker/`, the public download Worker: one JavaScript file and its
+  `wrangler.toml`, with its tests in `tests/worker/`.
+- The site kinds `sites/gitlab.rs`, `gitea.rs` and `cnb.rs`, and the storage
+  kind `backends/sftp.rs`.
 
 ## Why each directory is its kind
 
