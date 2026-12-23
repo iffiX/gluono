@@ -1,7 +1,9 @@
 // A scene from the address: ?page=storages opens a page, and &press=详情
 // presses the first button with that word, so a screenshot shows a dialog.
-// ?signed_out adds a site whose sign-in expired.
-// The scene waits for the page's first document.
+// ?signed_out adds a site whose sign-in expired. A press looks in the top
+// dialog first, and a switch is pressed by its name. &fill=1:text types into
+// the top dialog's first field, counted from 1. The scene waits for the
+// page's first document.
 function when_drawn(then) {
   if (state) then();
   else setTimeout(() => when_drawn(then), 20);
@@ -36,10 +38,26 @@ window.addEventListener("load", () => {
       const content = document.getElementById("content");
       content.scrollTop = content.scrollHeight;
     }
-    for (const label of query.getAll("press")) {
-      const target = [...document.querySelectorAll("button")]
-        .find((node) => node.textContent.trim() === label);
-      if (target) target.click();
+    // The parameters press and fill act in their order in the address.
+    for (const [name, value] of query) {
+      const layers = document.querySelectorAll(".overlay");
+      const top = layers.length ? layers[layers.length - 1] : document;
+      if (name === "press") {
+        const target = [...top.querySelectorAll("button"), ...document.querySelectorAll("button")]
+          .find((node) => node.textContent.trim() === value
+            || (node.classList.contains("switch")
+              && node.firstChild.firstChild.textContent === value));
+        if (target) target.click();
+      }
+      if (name === "fill") {
+        const [index, ...text] = value.split(":");
+        const target = top.querySelectorAll("input, textarea")[Number(index) - 1];
+        if (target) {
+          target.focus();
+          target.value = text.join(":");
+          target.dispatchEvent(new Event("input"));
+        }
+      }
     }
   });
 });
