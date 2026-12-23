@@ -1,4 +1,4 @@
-name: Release
+name: release
 
 # A manual run builds every file of a release, checks the install scripts on
 # Windows and macOS, and keeps the files as the run's artifacts. A pushed tag
@@ -108,7 +108,7 @@ jobs:
           retention-days: 7
 
   release_files:
-    name: Release files and SHA256SUMS
+    name: release files and SHA256SUMS
     needs: [linux_desktop, linux_static, macos, windows]
     runs-on: ubuntu-latest
     steps:
@@ -130,7 +130,7 @@ jobs:
           retention-days: 7
 
   install_check:
-    name: Install scripts on ${{ matrix.os }}
+    name: install scripts on ${{ matrix.os }}
     needs: release_files
     strategy:
       fail-fast: false
@@ -154,7 +154,7 @@ jobs:
         run: packaging/ci/install_check.ps1 release
 
   publish:
-    name: Publish the GitHub Release
+    name: publish the GitHub release
     needs: [release_files, install_check]
     # The one path that publishes: a pushed tag v<version>. A manual run and
     # a branch never reach it.
