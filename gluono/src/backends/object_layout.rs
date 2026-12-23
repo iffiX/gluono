@@ -2,7 +2,7 @@
 //! its place in the trash. The public download Worker reads the same
 //! layout, so a change here breaks every published repository.
 
-use crate::backends::ObjectKey;
+use crate::backends::{ObjectKey, is_portable_name};
 use crate::constants::STORAGE_TRASH_DIR_NAME;
 
 /// Returns the key of an object: `<prefix>/<oid 1-2>/<oid 3-4>/<oid>`.
@@ -81,15 +81,13 @@ impl Oid {
 pub struct RepositoryPrefix(String);
 
 impl RepositoryPrefix {
-    /// Returns the prefix, or `None` when either name is empty, `.` or `..`,
-    /// longer than 100 characters, or contains a character other than ASCII
-    /// letters, digits, `-`, `_` and `.`, or the account is `_trash`.
+    /// Returns the prefix, or `None` when either name is longer than 100
+    /// characters, contains a character other than ASCII letters, digits,
+    /// `-`, `_` and `.`, or is no portable name, or the account is `_trash`.
     pub fn new(account: &str, repository: &str) -> Option<Self> {
         let is_name = |name: &str| {
-            !name.is_empty()
+            is_portable_name(name)
                 && name.len() <= 100
-                && name != "."
-                && name != ".."
                 && name
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
@@ -187,6 +185,9 @@ mod tests {
             ("_trash", "a"),
             ("a", "b c"),
             ("a", "日本"),
+            ("a", "b."),
+            ("con", "b"),
+            ("a", "NUL"),
         ] {
             assert!(
                 RepositoryPrefix::new(account, repository).is_none(),

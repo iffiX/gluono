@@ -32,7 +32,7 @@ its kind. It matches on the address's `kind` and returns a
 | --- | --- |
 | An object's bytes move as a stream from end to end. No operation collects a body in memory. | A process then stays at a few MiB for an object of any size. The lab measured a peak of 15 MiB while it put and read back 5.5 GB. |
 | An `ObjectBody` yields exactly its declared length. A source that ends early or runs over fails the stream. | A truncated upload fails before the storage keeps it, and the put leaves the old object. |
-| A key is an `ObjectKey`: components joined by `/`, none empty, `.` or `..`, and none with `\`, `:` or a control character. | The directory kind joins the components under its root, so no key can name a path outside the root on Linux, macOS or Windows. |
+| A key is an `ObjectKey`: components joined by `/`, each one a portable name. A portable name is not `.` or `..`, ends in no `.` or space, and is no Windows device name such as `CON` or `nul.txt`. It contains no control character and none of `\ : < > " | ? *`. | The directory kind joins the components under its root, so no key names a path outside it. Windows strips a final `.` and refuses the other names, so a key names the same one file on every system. |
 | Every failure is a `StorageRequestError`. A missing object is `ObjectMissing`, a range past the end is `RangeInvalid`, and a provider's error keeps its HTTP status and its S3 code. | The service returns 404 or 416 to git-lfs from the variant, and a person reads `AccessDenied` as the provider wrote it. |
 | No operation moves or deletes an object on its own. | Only `lfs/trash.rs` deletes a stored object ([architecture.md](architecture.md)). The backend is the tool it calls. |
 

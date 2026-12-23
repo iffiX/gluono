@@ -304,6 +304,18 @@ pub const STORAGE_CHECK_CONTENTS: &[u8] = b"Gluono storage check\n";
 /// The most objects of a page of a list.
 pub const STORAGE_LIST_PAGE_SIZE: usize = 1000;
 
+/// The characters no component of an object's key contains: those Windows
+/// refuses in a file name.
+pub const STORAGE_KEY_FORBIDDEN_CHARACTERS: &str = "\\:<>\"|?*";
+
+/// The names Windows reserves for devices. No component of an object's key
+/// is one of them, with or without an extension, in any case.
+pub const STORAGE_KEY_RESERVED_NAMES: [&str; 30] = [
+    "CON", "PRN", "AUX", "NUL", "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+    "COM8", "COM9", "COM¹", "COM²", "COM³", "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6",
+    "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
+];
+
 /// The longest key of an object, in bytes.
 pub const STORAGE_KEY_LENGTH_MAX: usize = 1024;
 

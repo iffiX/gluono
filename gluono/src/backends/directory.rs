@@ -559,8 +559,11 @@ mod tests {
         ] {
             assert!(ObjectKey::parse(text).is_none(), "{text}");
         }
-        put(&storage, "..a/b..", b"x").await;
-        assert!(inside.join("..a").join("b..").is_file());
+        for text in ["a/b.", "a/b ", "a/NUL", "a/b|c"] {
+            assert!(ObjectKey::parse(text).is_none(), "{text}");
+        }
+        put(&storage, "..a/b", b"x").await;
+        assert!(inside.join("..a").join("b").is_file());
         assert_eq!(fs::read_dir(scratch.path()).unwrap().count(), 1);
     }
 

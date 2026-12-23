@@ -13,7 +13,7 @@ mod s3_xml;
 
 pub use backend::{
     Backend, BackendFuture, ListPosition, ObjectInfo, ObjectKey, ObjectListPage, ObjectRange,
-    SignedMethod, check_backend, open_backend,
+    SignedMethod, check_backend, is_portable_name, open_backend,
 };
 pub use directory::DirectoryBackend;
 pub use object_body::{ObjectBody, ObjectBodyParts};

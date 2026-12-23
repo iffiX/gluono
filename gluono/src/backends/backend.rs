@@ -11,7 +11,10 @@ use bytes::{Bytes, BytesMut};
 
 use crate::backends::{DirectoryBackend, ObjectBody, S3Backend};
 use crate::config::{Storage, StorageAddress, StorageKey};
-use crate::constants::{STORAGE_CHECK_CONTENTS, STORAGE_CHECK_KEY_PREFIX, STORAGE_KEY_LENGTH_MAX};
+use crate::constants::{
+    STORAGE_CHECK_CONTENTS, STORAGE_CHECK_KEY_PREFIX, STORAGE_KEY_FORBIDDEN_CHARACTERS,
+    STORAGE_KEY_LENGTH_MAX, STORAGE_KEY_RESERVED_NAMES,
+};
 use crate::errors::{Refusal, StorageCheckError, StorageRequestError};
 
 /// Returns the backend of a storage's kind.
@@ -78,6 +81,20 @@ pub async fn check_backend(backend: &dyn Backend) -> Result<(), StorageCheckErro
         return Err(failed_at("get")(StorageRequestError::AnswerInvalid));
     }
     backend.delete(&key).await.map_err(failed_at("delete"))
+}
+
+/// Returns whether a name is a file name on Linux, macOS and Windows alike,
+/// and steps out of no directory. It is not empty, `.` or `..`, and ends in
+/// no `.` or space. It contains no control character and none of
+/// `\ : < > " | ? *`, and it is no device name of Windows.
+pub fn is_portable_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().to_uppercase();
+    !name.is_empty()
+        && !name.ends_with(['.', ' '])
+        && !name
+            .chars()
+            .any(|c| c.is_control() || STORAGE_KEY_FORBIDDEN_CHARACTERS.contains(c))
+        && !STORAGE_KEY_RESERVED_NAMES.contains(&stem.as_str())
 }
 
 /// A future a backend returns.
@@ -150,22 +167,13 @@ pub struct ObjectKey(String);
 
 impl ObjectKey {
     /// Returns the key, or `None` when the text is empty, longer than 1024
-    /// bytes, starts or ends with `/`, or has a component that is empty,
-    /// `.`, `..`, or contains a `\`, a `:` or a control character.
+    /// bytes, or has a component that is no portable name.
     pub fn parse(text: &str) -> Option<Self> {
         if text.is_empty() || text.len() > STORAGE_KEY_LENGTH_MAX {
             return None;
         }
-        let is_component = |component: &str| {
-            !component.is_empty()
-                && component != "."
-                && component != ".."
-                && !component
-                    .chars()
-                    .any(|c| c == '\\' || c == ':' || c.is_control())
-        };
         text.split('/')
-            .all(is_component)
+            .all(is_portable_name)
             .then(|| Self(text.to_owned()))
     }
 
@@ -271,6 +279,8 @@ mod tests {
             "owner/repo/ab/cd/abcd",
             ".github/x",
             "_gluono/storage_check-0123456789abcdef",
+            "console/contoso",
+            "a b/c+d&é",
         ] {
             assert_eq!(ObjectKey::parse(text).unwrap().as_str(), text);
         }
@@ -294,6 +304,16 @@ mod tests {
             "a/b:c",
             "a\nb",
             "a\0b",
+            "a/b.",
+            "a/b ",
+            "a/CON",
+            "a/con.txt",
+            "Lpt1/x",
+            "a/b|c",
+            "a/b?c",
+            "a/b*c",
+            "a/<b>",
+            "a/\"b\"",
             long.as_str(),
         ] {
             assert!(ObjectKey::parse(text).is_none(), "{text:?}");
