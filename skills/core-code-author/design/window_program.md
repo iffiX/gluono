@@ -135,7 +135,9 @@ The install prints the refusal and exits 0.
 `gluono uninstall` prints the registration it removes with the rest, then
 stops the service and removes the registration. A registration it cannot
 reach for `service_manager_missing` stays: the uninstall removes git setup,
-prints the refusal and exits 1. `gluono settings show` prints the
+prints the refusal and exits 1. A service that cannot be stopped keeps
+running, and its registration is removed all the same: the uninstall prints
+`failure.service_stop` and exits 1. `gluono settings show` prints the
 registration's place and whether it starts at login, or `none`.
 
 ## Where each part is checked

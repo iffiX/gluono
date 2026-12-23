@@ -991,6 +991,9 @@ pub enum ServiceRegistrationError {
     /// The service manager's program failed.
     #[error(transparent)]
     Program(#[from] ProgramRunError),
+    /// The registration was removed, and the service could not be stopped.
+    #[error("cannot stop the service")]
+    Stop(#[source] ProgramRunError),
     /// The registration's file could not be written or removed.
     #[error("cannot write or remove {}", .path.display())]
     File {

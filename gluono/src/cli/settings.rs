@@ -89,6 +89,9 @@ pub(super) fn describe_registration_error(
         ServiceRegistrationError::Program(source) => {
             words.word("failure.service_manager", &[("error", &source.to_string())])
         }
+        ServiceRegistrationError::Stop(source) => {
+            words.word("failure.service_stop", &[("error", &source.to_string())])
+        }
         ServiceRegistrationError::File { path, source } => words.word(
             "failure.write",
             &[

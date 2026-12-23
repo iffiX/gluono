@@ -151,11 +151,11 @@ impl Platform for LinuxPlatform {
             return Ok(());
         }
         self.check_session()?;
-        self.systemctl.stop(SERVICE_SYSTEMD_UNIT_NAME)?;
+        let stopped = self.systemctl.stop(SERVICE_SYSTEMD_UNIT_NAME);
         self.systemctl.disable(SERVICE_SYSTEMD_UNIT_NAME)?;
         unix::remove_unit(&path)?;
         self.systemctl.daemon_reload()?;
-        Ok(())
+        stopped.map_err(ServiceRegistrationError::Stop)
     }
 
     fn set_service_start_at_login(
@@ -222,7 +222,9 @@ case "$1" in
   is-enabled)
     if [ -e "$state/enabled" ]; then echo enabled; else echo disabled; exit 1; fi ;;
   start) touch "$state/active" ;;
-  stop) rm -f "$state/active" ;;
+  stop)
+    if [ -e "$state/stop_fails" ]; then exit 1; fi
+    rm -f "$state/active" ;;
   *) exit 3 ;;
 esac
 "#;
@@ -381,6 +383,28 @@ esac
                 "--user daemon-reload",
             ]
         );
+    }
+
+    #[test]
+    fn a_service_that_cannot_be_stopped_still_loses_its_unit() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_of(scratch.path());
+        let unit = platform
+            .render_service_unit(Path::new("/opt/gluono/gluono"))
+            .unwrap();
+        platform.register_service(&unit).unwrap();
+        platform.set_service_start_at_login(true).unwrap();
+        fs::write(scratch.path().join("fake").join("stop_fails"), "").unwrap();
+        let error = platform.unregister_service().unwrap_err();
+        assert!(
+            matches!(error, ServiceRegistrationError::Stop(_)),
+            "{error:?}"
+        );
+        assert_eq!(
+            platform.service_registration().unwrap(),
+            ServiceRegistration::absent()
+        );
+        assert!(!scratch.path().join("fake").join("enabled").exists());
     }
 
     #[test]

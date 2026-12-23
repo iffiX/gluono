@@ -139,10 +139,13 @@ impl Platform for MacosPlatform {
             return Ok(());
         }
         let target = service_target(&self.gui_domain()?);
-        if self.launchctl.has(&target)? {
-            self.launchctl.bootout(&target)?;
-        }
-        unix::remove_unit(&path)
+        let stopped = if self.launchctl.has(&target)? {
+            self.launchctl.bootout(&target)
+        } else {
+            Ok(())
+        };
+        unix::remove_unit(&path)?;
+        stopped.map_err(ServiceRegistrationError::Stop)
     }
 
     fn set_service_start_at_login(

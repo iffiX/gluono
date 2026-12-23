@@ -224,9 +224,9 @@ impl Platform for WindowsPlatform {
         // A task with no running instance cannot be ended, and is deleted alike.
         let _ = self.schtasks.end(&name);
         // Ending the task ends conhost, and the service it started runs on.
-        self.stop_service_process()?;
+        let stopped = self.stop_service_process();
         self.schtasks.remove(&name)?;
-        Ok(())
+        stopped.map_err(ServiceRegistrationError::Stop)
     }
 
     fn set_service_start_at_login(
@@ -592,6 +592,25 @@ exit /b 0\r
             !calls.iter().any(|call| call.starts_with("taskkill")),
             "{calls:?}"
         );
+    }
+
+    #[test]
+    fn a_service_that_cannot_be_stopped_still_loses_its_task() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_with_fake(scratch.path());
+        let fake = scratch.path().join("fake");
+        let unit = platform
+            .render_service_unit(Path::new(r"C:\Gluono\gluono.exe"))
+            .unwrap();
+        platform.register_service(&unit).unwrap();
+        std::fs::write(fake.join("kill_fails"), "").unwrap();
+        let error = platform.unregister_service().unwrap_err();
+        assert!(
+            matches!(error, ServiceRegistrationError::Stop(_)),
+            "{error:?}"
+        );
+        assert!(!fake.join("task.xml").exists());
+        assert!(calls(scratch.path()).contains(&"/Delete /TN Gluono_sample /F".to_owned()));
     }
 
     #[test]

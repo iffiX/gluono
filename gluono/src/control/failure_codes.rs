@@ -137,7 +137,9 @@ pub(super) fn storage_refusal(name: &str, error: StorageRequestError) -> Refusal
 pub(super) fn registration_refusal(error: &ServiceRegistrationError) -> Refusal {
     match error {
         ServiceRegistrationError::Refused(refusal) => refusal.clone(),
-        ServiceRegistrationError::Program(error) => program_refusal(error),
+        ServiceRegistrationError::Program(error) | ServiceRegistrationError::Stop(error) => {
+            program_refusal(error)
+        }
         ServiceRegistrationError::File { path, .. } => Refusal::config_file_failed(path),
     }
 }
