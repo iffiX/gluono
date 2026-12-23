@@ -29,9 +29,8 @@
 #
 # The scripts under client/ run inside a machine as /lab/<script>, each one
 # described in its own header: configure_git.sh writes Gluono's git lines,
-# credential_helper.sh stands in for `gluono credential`, push_repo.sh and
-# clone_check.sh make, push, clone and compare a repository, and
-# e2_credential.sh to e8_sets.sh are the client halves of the experiments.
+# credential_helper.sh stands in for `gluono credential`, and push_repo.sh
+# and clone_check.sh make, push, clone and compare a repository.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

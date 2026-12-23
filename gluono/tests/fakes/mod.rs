@@ -1245,7 +1245,7 @@ pub const E8_IN_USE: [&str; 8] = ["A2", "A3", "AD", "AF", "F1", "N1", "R2", "T1"
 /// The objects E8 counts obsolete by hand.
 pub const E8_OBSOLETE: [&str; 3] = ["A1", "D1", "R1"];
 
-/// Builds the history of `packaging/lab/client/e8_sets.sh` in the clone
+/// Builds the history of experiment E8 in the clone
 /// `work` of `acme/atlas`, with the pointer files written by hand:
 ///
 /// ```text
