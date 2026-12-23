@@ -1,0 +1,186 @@
+name: Release
+
+# A manual run builds every file of a release, checks the install scripts on
+# Windows and macOS, and keeps the files as the run's artifacts. A pushed tag
+# v<version> does the same, then publishes the GitHub Release. A branch push
+# starts nothing here.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  linux_desktop:
+    name: Linux deb and rpm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the deb and the rpm on Ubuntu 22.04
+        run: packaging/build/build_linux.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-linux-desktop
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  linux_static:
+    name: Linux headless on ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-latest
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build gluono linked statically
+        run: packaging/build/build_static.sh dist
+      # The program starts on the oldest supported Ubuntu and on Alpine.
+      - name: Run the program on Ubuntu 22.04 and on Alpine
+        run: |
+          mkdir -p program
+          tar -xzf dist/gluono_*_linux_${{ matrix.arch }}.tar.gz -C program
+          file program/gluono
+          for image in ubuntu:22.04 alpine:3.22; do
+            docker run --rm -v "$PWD/program:/program:ro" "$image" /program/gluono version
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-linux-static-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS disk image
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the Tauri command line
+        run: packaging/build/tauri_cli.sh
+      - name: Build the disk image
+        run: packaging/build/build_macos.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-macos
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the Tauri command line
+        run: packaging/build/tauri_cli.sh
+      - name: Build the installer
+        run: packaging/build/build_windows.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  release_files:
+    name: Release files and SHA256SUMS
+    needs: [linux_desktop, linux_static, macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          path: release
+          merge-multiple: true
+      - name: Add the install scripts and SHA256SUMS
+        run: packaging/build/build_checksums.sh release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  install_check:
+    name: Install scripts on ${{ matrix.os }}
+    needs: release_files
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Install, upgrade and uninstall on macOS
+        if: runner.os == 'macOS'
+        run: packaging/ci/install_check.sh release
+      - name: Install, upgrade and uninstall on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: packaging/ci/install_check.ps1 release
+
+  publish:
+    name: Publish the GitHub Release
+    needs: [release_files, install_check]
+    # The one path that publishes: a pushed tag v<version>. A manual run and
+    # a branch never reach it.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Check the tag against the version of Cargo.toml
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(packaging/build/release_version.sh)"
+          [[ "$TAG" == "v$version" ]] || { echo "tag $TAG, version $version" >&2; exit 1; }
+      # The release's notes are the message of the annotated tag.
+      - name: Create the release with its files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Gluono ${TAG#v}" --notes-from-tag
