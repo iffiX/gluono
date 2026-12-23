@@ -56,7 +56,8 @@ panic (`v[i]`, `&s[a..b]`) appear in tests alone. `[workspace.lints]` denies
 `clippy::unwrap_used`, `clippy::expect_used`, `clippy::panic`,
 `clippy::todo`, `clippy::unimplemented` and `clippy::indexing_slicing`. A
 test module and a file under `gluono/tests/` open with one `#![allow]` or
-`#[allow]` that lists these six, and no other code allows them.
+`#[allow]` that lists these six, under the comment
+`// A test fails by panicking.`, and no other code allows them.
 
 A fault is returned to the code that can act on it. A service that panics
 stops every repository's transfers on the machine, and a credential helper
@@ -107,8 +108,10 @@ module performs it.
 
 A type that holds a key or a token has no `Debug` or `Display` that shows
 the value. It derives neither, or its hand-written `Debug` prints a mask. A
-key or a token is never an argument of a log line, a refusal's parameters or
-the state document.
+type with such a field derives `Debug` freely, since the field prints its
+mask, and a test searches the formatted text for the value. A key or a
+token is never an argument of a log line, a refusal's parameters or the
+state document.
 
 A log line is the first place a person pastes into an issue, and a derived
 `Debug` prints every field.
@@ -121,15 +124,15 @@ A file has one order, so a reader finds an item by its kind:
 1. `mod` lines, in a `mod.rs`.
 1. `use` lines in three groups, a blank line between them: `std`, other
    crates, this crate.
-1. Constants local to the file.
 1. Functions, `pub` before private.
 1. Types, `pub` before private, each followed by its `impl` blocks. The
    inherent `impl` comes first, with `new`, then `pub` methods, then private
    ones. The trait `impl` blocks follow it.
 1. The `#[cfg(test)] mod tests` module, last.
 
-A crate's own constants are in its `constants.rs`
-([layout.md](layout.md)). A closure used as a named helper (`let tag = |n|
+A file declares no constant of its own: every constant is in the crate's
+`constants.rs` ([layout.md](layout.md)). A value only a test uses is
+declared in that test module. A closure used as a named helper (`let tag = |n|
 ...;` called from several places) is a named function instead.
 
 ## Visibility

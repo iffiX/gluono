@@ -45,7 +45,7 @@ library, except `cli/`, which holds all the execution.
 | --- | --- |
 | `main.rs` calls `cli::entry` and does nothing else. | The program's whole behaviour is then in modules a test can call. |
 | `cli/entry.rs` parses the command line with `clap` and dispatches. Each other file of `cli/` is one subcommand of `gluono`, with a `run` function. | A reader finds a subcommand from its name, and a new subcommand is a new file. |
-| Only `cli/` reads the command line or the environment, or exits the process. | A library that reads `HOME` or exits cannot be tested in a process shared with other tests. |
+| Only `cli/` reads the command line or the environment, or exits the process. A test reads the environment where it needs a fact of the machine it runs on, and never sets it. | A library that reads `HOME` or exits cannot be tested in a process shared with other tests. |
 | A library module takes every value it needs as an explicit argument, or reads it from the configuration document through `config/`. | A hidden input is a value nobody can set in a test or see in a review. |
 | A new tool is a new file in `cli/` and a new subcommand, never a flag on an unrelated subcommand. | A flag that changes what a subcommand does is a second subcommand nobody can find. |
 

@@ -40,8 +40,8 @@ usually enough.
 
 - `Section` is the part of the repository the change is about, one of
   `Skills`, `CLI`, `Service`, `Config`, `Sites`, `Storage`, `LFS`,
-  `Git setup`, `Platforms`, `Window`, `Frontend`, `Demo`, `Worker`,
-  `Packaging` and `Lab`.
+  `Git setup`, `Platforms`, `System`, `Window`, `Frontend`, `Demo`,
+  `Worker`, `Packaging` and `Lab`.
 - The text is a verb phrase: an imperative verb, its object, and a short
   phrase after it. The verb is `Fix`, `Add`, `Remove`, `Rename`, `Move`,
   `Test`, `Document`, `Restore` or similar. A fix names the wrong behavior it

@@ -59,7 +59,6 @@ carried from. Where the two disagree, the Gluono page holds.
 
 ```bash
 cargo run -p gluono -- --dev status   # a checkout, against gluono_dev_root/
-cargo run -p gluono -- --dev serve    # the service on 127.0.0.1:47322
 
 cargo fmt --all -- --check                          # REQUIRED before every commit
 cargo clippy -p gluono --all-targets -- -D warnings # REQUIRED before every commit
@@ -95,7 +94,7 @@ skills/        This standard, and doc-author/.
 tmp-docs/      The work file. Gitignored.
 ```
 
-Only `frontend/`, `demo/` and `skills/` exist so far. The interface design was
+`gui/`, `worker/` and `tests/` do not exist yet. The interface design was
 approved by iffi on 2026-12-23: `demo/index.html` is the reference, and a change
 to it is asked first. Full tree:
 [design/repository_tree.md](skills/core-code-author/design/repository_tree.md).
