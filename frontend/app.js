@@ -2,10 +2,8 @@
 // and the window program pushes, and every action goes back through the
 // bridge.
 
-// The words: both catalogs, from the frame's #words element, which the
-// service fills, or else from locales/ beside this file.
+// The words: both catalogs, from the frame's #words element.
 const CATALOGS = { en: {}, "zh-CN": {} };
-const CATALOG_BASE = document.currentScript ? document.currentScript.src : location.href;
 const DEFAULT_LANGUAGE = "en";
 let language = "zh-CN";
 
@@ -1147,28 +1145,17 @@ function draw() {
   }));
 }
 
-// Reads both catalogs: from the frame's #words element when the service
-// filled it, else from locales/ beside this file.
-async function load_catalogs() {
+// Reads both catalogs from the frame's #words element, which the service
+// fills, and demo_words.js in the demo.
+function load_catalogs() {
   const slot = document.getElementById("words");
   const filled = slot ? JSON.parse(slot.textContent || "{}") : {};
-  for (const name of Object.keys(CATALOGS)) {
-    if (filled[name]) {
-      CATALOGS[name] = filled[name];
-      continue;
-    }
-    try {
-      const answer = await fetch(new URL("locales/" + name + ".json", CATALOG_BASE));
-      if (answer.ok) CATALOGS[name] = await answer.json();
-    } catch (error) {
-      // A page without its catalogs draws each word's key.
-    }
-  }
+  for (const name of Object.keys(CATALOGS)) CATALOGS[name] = filled[name] || {};
 }
 
 // The start: the catalogs, then the first document asked of the bridge.
 async function start() {
-  await load_catalogs();
+  load_catalogs();
   present(await window.gluono_bridge.state());
 }
 

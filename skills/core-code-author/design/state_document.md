@@ -105,7 +105,7 @@ written.
 | Method and path | Returns |
 | --- | --- |
 | `GET /` | the page, with both catalogs in its `#words` slot |
-| `GET /app.js`, `/bridge.js`, `/style.css`, `/locales/en.json`, `/locales/zh-CN.json` | the page's files, compiled into the program |
+| `GET /app.js`, `/bridge.js`, `/style.css` | the page's files, compiled into the program |
 | `GET /api/state` | the document |
 | `GET /api/events` | the stream of documents |
 | `POST /api/actions/<action>` | 200 and the new document, or a refusal |

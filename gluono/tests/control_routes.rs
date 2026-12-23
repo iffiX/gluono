@@ -432,8 +432,6 @@ async fn the_page_s_files_need_no_key_and_the_api_needs_one() {
         ("/app.js", "text/javascript; charset=utf-8"),
         ("/bridge.js", "text/javascript; charset=utf-8"),
         ("/style.css", "text/css; charset=utf-8"),
-        ("/locales/en.json", "application/json"),
-        ("/locales/zh-CN.json", "application/json"),
     ] {
         let response = service.client.get(service.url(path)).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::OK, "{path}");

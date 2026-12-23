@@ -46,7 +46,7 @@ pub(super) fn page_frame() -> String {
 
 /// Returns each file of the page: its path, its media type and its text.
 /// The frame's text is written at the request.
-fn page_files() -> [(&'static str, &'static str, &'static str); 6] {
+fn page_files() -> [(&'static str, &'static str, &'static str); 4] {
     [
         ("/", "text/html; charset=utf-8", ""),
         ("/app.js", "text/javascript; charset=utf-8", PAGE_APP_JS),
@@ -56,12 +56,6 @@ fn page_files() -> [(&'static str, &'static str, &'static str); 6] {
             PAGE_BRIDGE_JS,
         ),
         ("/style.css", "text/css; charset=utf-8", PAGE_STYLE_CSS),
-        ("/locales/en.json", "application/json", PAGE_ENGLISH_CATALOG),
-        (
-            "/locales/zh-CN.json",
-            "application/json",
-            PAGE_CHINESE_CATALOG,
-        ),
     ]
 }
 
@@ -127,16 +121,11 @@ mod tests {
 
     #[test]
     fn only_the_page_s_files_are_page_paths() {
-        for path in [
-            "/",
-            "/app.js",
-            "/bridge.js",
-            "/style.css",
-            "/locales/en.json",
-        ] {
+        for path in ["/", "/app.js", "/bridge.js", "/style.css"] {
             assert!(is_page_path(path), "{path}");
         }
         for path in [
+            "/locales/en.json",
             "/api/state",
             "/api/version",
             "/index.html",

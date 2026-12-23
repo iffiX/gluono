@@ -21,8 +21,9 @@ page draws is [window.md](../design/window.md); the names follow
 | `frontend/bridge.js` | `window.gluono_bridge` over the window program's `window.gluono_host`: `state()`, `ask(action, parameters)`, `pick_folder(start)`, `open_url(url)` |
 | `frontend/style.css` | the two palettes and every rule ([visual.md](../design/visual.md)) |
 | `frontend/app.js` | the page's code |
-| `frontend/locales/en.json`, `frontend/locales/zh-CN.json` | the two catalogs, one per language, under the keys `app.js` uses; the page reads them from `#words`, else from the files beside `app.js` |
-| `demo/index.html` | the same frame at the window's opening size; it loads `demo_bridge.js`, then `../frontend/app.js`, then `demo_scene.js` |
+| `frontend/locales/en.json`, `frontend/locales/zh-CN.json` | the two catalogs, one per language, under the keys `app.js` uses; the service writes both into the frame's `#words` slot, and `demo/demo_words.js` does in the demo |
+| `demo/index.html` | the same frame at the window's opening size, with the `#words` slot; it loads `demo_words.js`, `demo_bridge.js`, then `../frontend/app.js`, then `demo_scene.js` |
+| `demo/demo_words.js` | both catalogs written into the demo's `#words` slot, so the demo opens from disk; a test keeps it equal to `frontend/locales/` |
 | `demo/demo_bridge.js` | `window.gluono_bridge` answered from `DEMO_STATE`, the document's shape, with the four methods of `bridge.js` |
 | `demo/demo_scene.js` | the URL parameters that open one page or one dialog for a screenshot |
 | `tests/frontend/` | the page's tests, and `fetch_host.js`, a `window.gluono_host` over `fetch` for a browser test against `gluono --dev serve`, which never ships |
