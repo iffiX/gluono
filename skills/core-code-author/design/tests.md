@@ -10,7 +10,7 @@ exists for are what the other blocks fake.
 | --- | --- | --- | --- |
 | unit | the `tests` module at the foot of each file of `gluono/src/` | `cargo test -p gluono`, every commit | scratch directories from `tempfile`, and sockets on loopback |
 | program | `gluono/tests/` | `cargo test -p gluono`, every commit | the same, the built program `gluono` run with `--dev` against a scratch root, and the system's `git` and `git-lfs` with `GIT_CONFIG_GLOBAL` set to a file in the scratch directory |
-| page | `tests/frontend/` and `tests/worker/` | `node --test tests/`, every commit | Node alone: no browser and no network |
+| page | `tests/frontend/` and `tests/worker/` | `node --test 'tests/**/*.test.js'`, every commit | Node alone: no browser and no network |
 | lab | `packaging/lab/` | in containers: two machines and a MinIO | the containers, networks and volumes it creates |
 
 No test of the first three blocks writes outside its scratch directory,
@@ -49,8 +49,8 @@ A reader finds a module's tests from its path.
 - The fakes shared by `gluono/tests/` are in `gluono/tests/fakes/mod.rs`,
   never copied into files.
 - `tests/frontend/` mirrors `frontend/`, and `tests/worker/` mirrors
-  `worker/`. A test file's name follows
-  [../coding_style/javascript.md](../coding_style/javascript.md).
+  `worker/`. A test file is named after the file it tests and ends in
+  `.test.js`: `tests/frontend/app.test.js` tests `frontend/app.js`.
 
 ## Cleaning is tested hardest
 

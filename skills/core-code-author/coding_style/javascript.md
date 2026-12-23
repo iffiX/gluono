@@ -92,8 +92,9 @@ How a string is worded is [ui_text.md](../design/ui_text.md).
 
 ## Tests
 
-The page's tests are in `tests/frontend/` and run with `node --test`,
-following [tests.md](../design/tests.md). They fail when:
+The page's tests are in `tests/frontend/`, in files that end in `.test.js`,
+and run with `node --test 'tests/**/*.test.js'`, following
+[tests.md](../design/tests.md). They fail when:
 
 - the two catalogs differ in their keys;
 - a key the code uses is absent from `en.json`;

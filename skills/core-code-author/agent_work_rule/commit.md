@@ -97,7 +97,7 @@ Every command must pass on everything the commit will contain:
 cargo fmt --all -- --check
 cargo clippy -p gluono --all-targets -- -D warnings
 cargo test -p gluono
-node --test tests/
+node --test 'tests/**/*.test.js'
 gitleaks dir .
 ```
 

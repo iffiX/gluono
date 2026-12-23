@@ -64,7 +64,7 @@ cargo run -p gluono -- --dev serve    # the service on 127.0.0.1:47322
 cargo fmt --all -- --check                          # REQUIRED before every commit
 cargo clippy -p gluono --all-targets -- -D warnings # REQUIRED before every commit
 cargo test -p gluono                                # REQUIRED before every commit
-node --test tests/                                  # REQUIRED before every commit
+node --test 'tests/**/*.test.js'                    # REQUIRED before every commit
 gitleaks dir .                                      # REQUIRED before every commit
 ```
 
