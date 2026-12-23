@@ -2,8 +2,8 @@
 
 A site is one account on one git hosting service, signed in through the
 browser with a one-time code. This page gives the interface of a site kind,
-the sign-in, and the life of the token it returns with the lock around a
-refresh. It then gives where a repository's LFS state is read, the check of
+the sign-in, the life of the token it returns with the lock around a
+refresh, and a sign-in that ended. It then gives where a repository's LFS state is read, the check of
 a local folder, and the cache of what a site answered. The files that store
 a site and its token are in [files.md](files.md).
 
@@ -72,6 +72,7 @@ rejects it.
 | A refused refresh drops the token and keeps the site in `config.json`. Its state becomes `sign_in_expired`, and nothing retries until `gluono site add` signs in again. | `bad_refresh_token` is final: the refresh token is past its 182 days, or the person revoked the app. |
 | A refresh that fails to reach GitHub drops nothing. It returns the current token while that token has not ended, and the request's error after. | A network fault says nothing about the token. |
 | When the API rejects a token, Gluono reads the secrets again in the lock. A different stored token is used. Else a stored refresh token renews it, and without one the token is dropped. | Another process can refresh between the read and the request. |
+| When git finds a site's token rejected, it runs `gluono credential erase` with it. Gluono sends `GET /user` with that token, and a rejection there follows the row above. A token that is no longer the stored one sends no request. | A revoked token fails first at a clone or a push, and the erase is the one call git makes to the helper then. |
 
 ## The lock
 
@@ -96,6 +97,20 @@ process ends. A second process waits for it. The holder does this:
 | --- | --- |
 | Every change to the sites in `config.json` or to the tokens in `secrets.json` takes the lock: a sign-in, a removal, a refresh, a dropped token. | A writer outside the lock can replace the file with a copy read before a refresh, and the refreshed token is lost. |
 | `site_token_for_host` returns the token git uses for a host. With no refresh due it reads `config.json` and `secrets.json`, takes no lock, sends no request and starts no async runtime. | git starts its credential helper on every operation. A read with no lock sees a whole file, since each write replaces the file whole ([files.md](files.md)). |
+
+## A sign-in that ended
+
+A site's state is `sign_in_expired` while `secrets.json` stores no token for
+it, and `ok` otherwise. The token is gone when the site refused a refresh,
+when the API rejected a token that no refresh renews, or when the file
+lacks it. A site that cannot be reached, with no network or a 5xx answer,
+keeps its token and stays `ok`, and its failure is `site_unreachable`.
+
+| Rule | Reason |
+| --- | --- |
+| A site whose sign-in ended gets no request until `gluono site add` or the window's **登录** signs in again. Its list is the one the machine last read. | The site refused the token, and every request with it fails the same way. |
+| A clone of its repository, and a configure or `gluono lfs set` that pushes in its local folder, are refused with `sign_in_expired` before anything changes. | Each needs the site, and a refusal at the start leaves no half-made folder or commit. |
+| What reads the local folder alone keeps working on the command line: `gluono lfs show`, `gluono lfs set` with no push, `gluono lfs clean`, `gluono repo folder`. | None of them sends a request to the site. |
 
 ## The LFS state
 
@@ -138,6 +153,7 @@ and no token.
 
 | Rule | Reason |
 | --- | --- |
-| `gluono repo list` and the window's refresh fetch every site again, and a fetch that succeeds replaces the file. | Refresh fetches what lies outside this machine ([window.md](window.md), "Refresh"). |
+| `gluono repo list` and the window's refresh fetch every site again, and a fetch that succeeds replaces the file. A site whose sign-in ended is skipped. | Refresh fetches what lies outside this machine ([window.md](window.md), "Refresh"). |
+| `gluono repo list` prints a site whose sign-in ended on the line of `gluono site list`, then its cached list with its age, and exits 1. Its error line names `gluono site add`. | The person sees the last list and the command that brings the site back, and a script sees the state. |
 | A fetch that fails prints its error and the cached list with its age, or a line that nothing is cached. `gluono repo list` then exits 1. | A start with no network still shows the last list, and a script still sees the failure. |
 | A local folder's state is read again on every listing, cache or not. | It costs two small file reads and no request. |

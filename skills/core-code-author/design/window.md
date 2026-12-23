@@ -144,6 +144,16 @@ parent folder, which the service remembers from the last clone, and clones
 over HTTPS with Gluono as git's credential helper. While it runs, its button
 shows the progress, and at its end the row has the chosen-folder buttons.
 
+A site whose sign-in expired, `state` `sign_in_expired`, shows
+**登录已失效** and **登录** on its card's title line (iffi, 2026-12-24):
+
+| Rule | Reason |
+| --- | --- |
+| The card's rows are one greyed block, the look of a block with nothing to act on, and none of their buttons takes a press. The title line is the block's reason, and no row has a reason line. | One reason for every row of the site, said once where **登录** is. |
+| The rows are the list the machine last read. A refresh leaves them as they are and sends no request for the site. The filter still narrows them. | The site refuses the token, and the last list still shows what the site holds. |
+| A new sign-in brings the rows back and starts a refresh. | The end of a sign-in starts the refresh of every site ([state_document.md](state_document.md), "Jobs"). |
+| A details page or a dialog of such a repository that is open when the sign-in ends stays open. The details page has no button, and the dialog's committing press is refused with `sign_in_expired` when it pushes. | A dialog interrupts the person until they choose ("Dialogs"), and a press that needs the site is refused with its code. |
+
 The last card is **添加托管平台**: a **类型** picker of site kinds, each with
 its host as the detail, and **登录** at the card's bottom right, which opens
 the sign-in dialog.

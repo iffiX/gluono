@@ -51,7 +51,7 @@ and a dialog, `--color-bg` again for a dialog's blocks and the fields, and
 | Rule | Reason |
 | --- | --- |
 | A dialog that holds a change to commit lights its outer frame amber, `.card.dirty`, and nothing inside it wears that frame. | The frame answers one question: is there something here not yet committed. |
-| A block with nothing to act on is drawn at 40% opacity, `.block.greyed`, as a disabled control is. | Grey is read as "cannot be pressed". |
+| A block with nothing to act on is drawn at 40% opacity, `.block.greyed`, as a disabled control is. The rows of a site whose sign-in expired are such a block, `.rows.greyed`, with no frame of its own. | Grey is read as "cannot be pressed". |
 
 ## Tokens
 
@@ -86,6 +86,7 @@ follows the desktop's scheme.
 | `.wrap`, `.head`, `#content`, `#tabs`, `button.tab` | the window: the head, the page, the bar and its entries |
 | `.card`, `.card_header`, `.title_sub` | a card, its bold title and the mono subject beside it |
 | `.feat`, `.dot`, `.body`, `.title`, `.badge`, `.note`, `.sub`, `.reason`, `.err`, `.row_actions` | a row ([window.md](window.md), "The row") |
+| `.rows`, `.rows.greyed` | a site card's rows, and the greyed block of a site whose sign-in expired |
 | `.ok`, `.wait`, `.bad`, `.off` | a dot: green, amber, red, grey |
 | `.about`, `.about_row`, `.about_key`, `.about_value`, `.section_label` | the fact rows and a group's small label |
 | `.figures` | names at the left and numbers in mono at the right, in a dialog |

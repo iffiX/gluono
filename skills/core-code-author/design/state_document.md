@@ -46,6 +46,7 @@ nothing to show is `null`.
 | `matches` and `suggestions` are read from the local folder alone, and a repository with no folder has neither. | A site returns no working tree. |
 | A storage's `address` is composed by `bucket_address` of `s3_provider.rs`, or is the directory's path. | The row and `gluono storage` show one address. |
 | `lfs` is `unknown` while neither the folder nor the site's files were read. | The page shows no state it did not read. |
+| A site's `state` is `sign_in_expired` while `secrets.json` stores no token for it ([sites.md](sites.md), "A sign-in that ended"). Its `repositories[]` and `fetched_at` stay what the machine last read, and its `failure` is `null`. | The state is the reason, and the card draws it once. |
 | `public_url` and `is_public_download` are `null` and `false` until the public download exists. | The fields keep their names when it arrives. |
 
 ## Jobs
@@ -56,7 +57,7 @@ field of the thing it belongs to, as `{"kind": ..., "percent": ...}`, with
 
 | Kind | On | Started by |
 | --- | --- | --- |
-| `refresh` | each site and each storage | the first request, `refresh_repositories`, `refresh_storages`, and the end of a sign-in, a configure or a clean |
+| `refresh` | each signed-in site and each storage | the first request, `refresh_repositories`, `refresh_storages`, and the end of a sign-in, a configure or a clean |
 | `clone` | a repository, with `percent` | `clone_repository` |
 | `configure` | a repository | `configure_lfs` |
 | `plan_clean` | a storage | `plan_clean` |
@@ -79,11 +80,11 @@ unknown parameter is refused.
 
 | Action | Parameters | Does | Codes |
 | --- | --- | --- | --- |
-| `refresh_repositories` | none | starts the refresh of every site | none |
+| `refresh_repositories` | none | starts the refresh of every site whose `state` is `ok`, and reads each local clone again; a site whose sign-in expired gets no job and no request | none |
 | `refresh_storages` | none | starts the refresh of every storage | none |
 | `choose_local_folder` | `host`, `repository`, `folder` | records a local clone of a repository ([sites.md](sites.md), "The local folder") | `folder_missing`, `folder_not_repository`, `folder_remote_mismatch`, on the row as well |
-| `clone_repository` | `host`, `repository`, `parent` | starts a clone into `parent` ([configure.md](configure.md), "Cloning") | `site_unknown`; its job ends in `folder_exists` and the clone's codes |
-| `configure_lfs` | `host`, `repository`, `storage` or `null`, `is_site_lfs`, `patterns`, `is_convert`, `is_push`, `message` or `null` | plans the configure, then starts its commits, its conversion and its push | `repository_unknown` and the plan's codes; its job ends in the commit's, conversion's and push's codes |
+| `clone_repository` | `host`, `repository`, `parent` | starts a clone into `parent` ([configure.md](configure.md), "Cloning") | `site_unknown`, `sign_in_expired`; its job ends in `folder_exists` and the clone's codes |
+| `configure_lfs` | `host`, `repository`, `storage` or `null`, `is_site_lfs`, `patterns`, `is_convert`, `is_push`, `message` or `null` | plans the configure, then starts its commits, its conversion and its push | `repository_unknown`, `sign_in_expired` with `is_push`, and the plan's codes; its job ends in the commit's, conversion's and push's codes |
 | `sign_in` | `kind` | starts a sign-in on the kind's host | `site_kind_unknown`; its job ends in `sign_in_denied`, `sign_in_code_expired`, `site_unreachable` |
 | `cancel_sign_in` | none | stops the sign-in | none |
 | `plan_clean` | `storage` | starts the plan of a clean | `storage_unknown` |
