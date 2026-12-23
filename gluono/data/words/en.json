@@ -89,5 +89,9 @@
   "code.folder_remote_mismatch": "No remote of {folder} is {repository}.",
   "code.storage_field_missing": "The storage needs {field}. Add --{field}.",
   "code.storage_field_invalid": "{field} is not valid for this storage. Correct or remove --{field}.",
-  "code.storage_key_missing": "The secrets file has no key for storage {name}. Forget the storage and add it again."
+  "code.storage_key_missing": "The secrets file has no key for storage {name}. Forget the storage and add it again.",
+  "code.storage_name_invalid": "{name} is no storage name. Use lowercase letters, digits and hyphens, at most 63.",
+  "code.storage_name_taken": "A storage named {name} exists already. Choose another name with --name.",
+  "code.storage_unknown": "This machine has no storage named {name}. gluono storage list shows the storages.",
+  "code.storage_in_use": "{repository} uses storage {name} on this machine. It cannot be forgotten."
 }

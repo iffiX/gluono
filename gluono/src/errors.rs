@@ -73,6 +73,17 @@ refusal_codes! {
     /// No remote of the folder's repository is the repository. Parameters
     /// `folder` and `repository`.
     FolderRemoteMismatch => "folder_remote_mismatch",
+    /// A storage name that is no lowercase word of letters, digits and
+    /// hyphens. Parameter `name`.
+    StorageNameInvalid => "storage_name_invalid",
+    /// A storage of that name is configured already. Parameter `name`.
+    StorageNameTaken => "storage_name_taken",
+    /// No storage of that name is configured on this machine. Parameter
+    /// `name`.
+    StorageUnknown => "storage_unknown",
+    /// A repository with a local folder on this machine uses the storage.
+    /// Parameters `name` and `repository`.
+    StorageInUse => "storage_in_use",
     /// A field the storage's kind or provider needs was not given. Parameter
     /// `field`.
     StorageFieldMissing => "storage_field_missing",
@@ -261,6 +272,33 @@ impl Refusal {
 }
 
 impl Refusal {
+    /// Refuses a storage name that is no lowercase word.
+    pub fn storage_name_invalid(name: &str) -> Self {
+        Self::with_parameters(RefusalCode::StorageNameInvalid, &[("name", name)])
+    }
+
+    /// Refuses a storage name configured already.
+    pub fn storage_name_taken(name: &str) -> Self {
+        Self::with_parameters(RefusalCode::StorageNameTaken, &[("name", name)])
+    }
+
+    /// Refuses a storage this machine has not configured.
+    pub fn storage_unknown(name: &str) -> Self {
+        Self::with_parameters(RefusalCode::StorageUnknown, &[("name", name)])
+    }
+
+    /// Refuses to forget a storage a repository on this machine uses.
+    ///
+    /// # Arguments
+    ///
+    /// * `repository` - The repository, as `owner/name`.
+    pub fn storage_in_use(name: &str, repository: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::StorageInUse,
+            &[("name", name), ("repository", repository)],
+        )
+    }
+
     /// Refuses a storage without a field its kind or provider needs.
     ///
     /// # Arguments

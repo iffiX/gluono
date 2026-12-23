@@ -43,6 +43,11 @@ impl SecretsDocument {
             storages: Vec::new(),
         })
     }
+
+    /// Returns the key of a storage.
+    pub fn storage_key(&self, name: &str) -> Option<&StorageKey> {
+        self.storages.iter().find(|key| key.name == name)
+    }
 }
 
 /// A site's token.

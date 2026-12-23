@@ -89,5 +89,9 @@
   "code.folder_remote_mismatch": "{folder} 的远端里没有 {repository}。",
   "code.storage_field_missing": "这个存储需要 {field}。加上 --{field}。",
   "code.storage_field_invalid": "{field} 对这个存储无效。改正或去掉 --{field}。",
-  "code.storage_key_missing": "密钥文件里没有存储 {name} 的密钥。忘记这个存储，再重新添加。"
+  "code.storage_key_missing": "密钥文件里没有存储 {name} 的密钥。忘记这个存储，再重新添加。",
+  "code.storage_name_invalid": "{name} 不能当存储名。只用小写字母、数字和连字符，最多 63 个。",
+  "code.storage_name_taken": "已经有叫 {name} 的存储。用 --name 换一个名字。",
+  "code.storage_unknown": "这台机器上没有叫 {name} 的存储。gluono storage list 列出所有存储。",
+  "code.storage_in_use": "这台机器上的 {repository} 正在使用存储 {name}，不能忘记。"
 }

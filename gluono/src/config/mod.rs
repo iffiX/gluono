@@ -11,7 +11,7 @@ mod writer;
 pub use config_lock::ConfigLock;
 pub use document::{
     Appearance, ConfigDocument, DirectoryAddress, LanguageSetting, Repository, S3Address, Site,
-    SiteKind, Storage, StorageAddress, Theme,
+    SiteKind, Storage, StorageAddress, Theme, is_storage_name,
 };
 pub use machine_config::MachineConfig;
 pub use reader::ConfigReader;

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::backends::S3Provider;
-use crate::constants::CONFIG_FORMAT_VERSION;
+use crate::constants::{CONFIG_FORMAT_VERSION, STORAGE_NAME_LENGTH_MAX};
 
 /// The configuration document. Everything Gluono sets up on a machine is a
 /// function of it and of the secrets file.
@@ -70,6 +70,17 @@ pub struct Site {
 pub enum SiteKind {
     /// GitHub.
     Github,
+}
+
+/// Returns whether the text is a storage name: lowercase letters, digits
+/// and hyphens, at most 63, neither starting nor ending with a hyphen.
+pub fn is_storage_name(text: &str) -> bool {
+    (1..=STORAGE_NAME_LENGTH_MAX).contains(&text.len())
+        && !text.starts_with('-')
+        && !text.ends_with('-')
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 /// A configured place for LFS objects. Its key is in the secrets file.
@@ -217,6 +228,27 @@ mod tests {
                 serde_json::from_str::<StorageAddress>(text).is_err(),
                 "{text}"
             );
+        }
+    }
+
+    #[test]
+    fn a_storage_name_is_a_lowercase_word() {
+        for name in ["r2-main", "lab-nas", "a", "s3-gluono-2"] {
+            assert!(is_storage_name(name), "{name}");
+        }
+        let long = "a".repeat(64);
+        for name in [
+            "",
+            "R2",
+            "-a",
+            "a-",
+            "a_b",
+            "a.b",
+            "a/b",
+            "名",
+            long.as_str(),
+        ] {
+            assert!(!is_storage_name(name), "{name}");
         }
     }
 }
