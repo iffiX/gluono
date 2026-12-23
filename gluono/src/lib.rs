@@ -11,6 +11,7 @@ pub mod constants;
 pub mod control;
 pub mod errors;
 pub mod git_setup;
+pub mod lfs;
 pub mod platforms;
 pub mod system;
 pub mod words;

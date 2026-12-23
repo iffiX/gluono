@@ -32,6 +32,17 @@ pub const SERVICE_PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 /// It is no secret.
 pub const GITHUB_CLIENT_ID: &str = "Ov23liKdwbP389jYqFb4"; // gitleaks:allow
 
+// --- lfs ---
+
+/// The file that names a repository's LFS server.
+pub const LFS_CONFIG_FILE_NAME: &str = ".lfsconfig";
+
+/// The file that holds a repository's tracked patterns.
+pub const LFS_ATTRIBUTES_FILE_NAME: &str = ".gitattributes";
+
+/// The path under the service's address where a storage's LFS routes start.
+pub const LFS_STORAGE_PATH_PREFIX: &str = "/s/";
+
 // --- config ---
 
 /// The configuration document's file name.
