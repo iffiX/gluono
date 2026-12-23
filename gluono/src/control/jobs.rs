@@ -333,7 +333,9 @@ pub(super) async fn start_refresh_storage(store: &Arc<ControlStore>, name: &str)
 }
 
 /// Probes a storage, lists every object and reads the sets of its local
-/// clones, then records its figures or its failure.
+/// clones, then records its figures or its failure. A refresh that succeeds
+/// removes the failure the last refresh wrote and no other. The refusal of a
+/// press made while it ran stays.
 async fn refresh_storage(store: &Arc<ControlStore>, machine: &MachineConfig, storage: &Storage) {
     let name = storage.name.as_str();
     let mut is_reachable = false;
@@ -373,7 +375,18 @@ async fn refresh_storage(store: &Arc<ControlStore>, machine: &MachineConfig, sto
         let held = model.storages.entry(name.to_owned()).or_default();
         held.job = None;
         held.is_reachable = Some(is_reachable);
-        held.failure = probed.err().map(|refusal| logged(store, refusal));
+        match probed {
+            Ok(()) => {
+                if held.failure == held.refresh_failure.take() {
+                    held.failure = None;
+                }
+            }
+            Err(refusal) => {
+                let refusal = logged(store, refusal);
+                held.refresh_failure = Some(refusal.clone());
+                held.failure = Some(refusal);
+            }
+        }
     });
     store.publish().await;
 }

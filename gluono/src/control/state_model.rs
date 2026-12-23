@@ -119,6 +119,9 @@ pub(super) struct StorageModel {
     pub(super) job: Option<JobKind>,
     /// The failure of the last action on the storage.
     pub(super) failure: Option<Refusal>,
+    /// The failure the last refresh wrote, which a refresh that succeeds
+    /// removes.
+    pub(super) refresh_failure: Option<Refusal>,
 }
 
 /// A planned clean of a storage.
