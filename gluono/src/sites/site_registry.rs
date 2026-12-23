@@ -1,6 +1,7 @@
 //! The sites of this machine in `config.json` and their tokens in
-//! `secrets.json`: adding a signed-in site, removing one, and each one's
-//! state. Each change runs inside the lock of the configuration root.
+//! `secrets.json`: adding a signed-in site, removing one, each one's state,
+//! and the site a repository is on. Each change runs inside the lock of the
+//! configuration root.
 
 use std::path::Path;
 
@@ -107,6 +108,19 @@ pub fn site_state(secrets: &SecretsDocument, site: &SiteEntry) -> SiteState {
     }
 }
 
+/// Returns the site a repository named as `owner/name` is on: the site
+/// whose account is the owner, else the first site. It returns `None` for a
+/// machine with no site.
+pub fn site_of_repository<'a>(sites: &'a [SiteEntry], repository: &str) -> Option<&'a SiteEntry> {
+    let owner = repository
+        .split_once('/')
+        .map_or(repository, |(owner, _)| owner);
+    sites
+        .iter()
+        .find(|site| site.account.eq_ignore_ascii_case(owner))
+        .or_else(|| sites.first())
+}
+
 /// The state of a site's sign-in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -199,5 +213,13 @@ mod tests {
             site_state(&secrets, &site("first")),
             SiteState::SignInExpired
         );
+    }
+
+    #[test]
+    fn a_repository_is_on_the_site_of_its_owner_else_the_first() {
+        let sites = [site("first"), site("acme")];
+        assert_eq!(site_of_repository(&sites, "Acme/atlas"), Some(&sites[1]));
+        assert_eq!(site_of_repository(&sites, "other/atlas"), Some(&sites[0]));
+        assert_eq!(site_of_repository(&[], "acme/atlas"), None);
     }
 }
