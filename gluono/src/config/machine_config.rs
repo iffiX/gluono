@@ -1,8 +1,8 @@
 //! This machine's configuration document and secrets, read together.
 
 use crate::config::{
-    ConfigDocument, ConfigLock, ConfigReader, ConfigWriter, SecretsDocument, Storage, StorageKey,
-    is_storage_name,
+    Appearance, ConfigDocument, ConfigLock, ConfigReader, ConfigWriter, SecretsDocument, Storage,
+    StorageKey, is_storage_name,
 };
 use crate::constants::CONFIG_LOCK_FILE_NAME;
 use crate::errors::{ConfigFileError, Refusal};
@@ -123,6 +123,28 @@ impl MachineConfig {
         self.secrets.storages.extend(key);
         writer.write_secrets(&self.secrets)?;
         self.document.storages.push(storage);
+        writer.write_document(&self.document)
+    }
+
+    /// Changes the language and the theme. Inside the configuration lock, it
+    /// reads both files again into `self`, changes the appearance and writes
+    /// the document.
+    ///
+    /// # Errors
+    ///
+    /// * [`ConfigFileError::Refused`] or [`ConfigFileError::Read`] when a file
+    ///   cannot be read again.
+    /// * [`ConfigFileError::Write`] when the lock cannot be taken or the
+    ///   document cannot be written.
+    pub fn change_appearance(
+        &mut self,
+        change: impl FnOnce(&mut Appearance),
+        reader: &ConfigReader,
+        writer: &ConfigWriter<'_>,
+    ) -> Result<(), ConfigFileError> {
+        let lock = lock_of(reader)?;
+        *self = Self::open_in_lock(reader, writer, &lock)?;
+        change(&mut self.document.appearance);
         writer.write_document(&self.document)
     }
 
