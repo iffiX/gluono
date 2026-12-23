@@ -3,6 +3,7 @@
 
 use std::cmp::Ordering;
 use std::future::Future;
+use std::io;
 use std::pin::Pin;
 use std::time::{Duration, SystemTime};
 
@@ -10,7 +11,7 @@ use bytes::{Bytes, BytesMut};
 
 use crate::backends::{DirectoryBackend, ObjectBody, S3Backend};
 use crate::config::{Storage, StorageAddress, StorageKey};
-use crate::constants::{STORAGE_CHECK_CONTENTS, STORAGE_CHECK_KEY, STORAGE_KEY_LENGTH_MAX};
+use crate::constants::{STORAGE_CHECK_CONTENTS, STORAGE_CHECK_KEY_PREFIX, STORAGE_KEY_LENGTH_MAX};
 use crate::errors::{Refusal, StorageCheckError, StorageRequestError};
 
 /// Returns the backend of a storage's kind.
@@ -39,8 +40,8 @@ pub fn open_backend(
     }
 }
 
-/// Puts, stats, gets and deletes a small object of Gluono's own, and
-/// compares what comes back.
+/// Puts, stats, gets and deletes a small object of Gluono's own under a
+/// key of its own, and compares what comes back.
 ///
 /// # Errors
 ///
@@ -49,10 +50,16 @@ pub fn open_backend(
 /// [`StorageRequestError::AnswerInvalid`].
 pub async fn check_backend(backend: &dyn Backend) -> Result<(), StorageCheckError> {
     let failed_at = |step| move |source| StorageCheckError { step, source };
-    let key = ObjectKey::parse(STORAGE_CHECK_KEY).ok_or(StorageCheckError {
+    let number = getrandom::u64().map_err(|error| StorageCheckError {
         step: "put",
-        source: StorageRequestError::AnswerInvalid,
+        source: io::Error::other(error).into(),
     })?;
+    let key = ObjectKey::parse(&format!("{STORAGE_CHECK_KEY_PREFIX}{number:016x}")).ok_or(
+        StorageCheckError {
+            step: "put",
+            source: StorageRequestError::AnswerInvalid,
+        },
+    )?;
     let contents = Bytes::from_static(STORAGE_CHECK_CONTENTS);
     backend
         .put(&key, ObjectBody::from_bytes(contents.clone()))
@@ -263,7 +270,7 @@ mod tests {
             "a",
             "owner/repo/ab/cd/abcd",
             ".github/x",
-            "_gluono/storage_check",
+            "_gluono/storage_check-0123456789abcdef",
         ] {
             assert_eq!(ObjectKey::parse(text).unwrap().as_str(), text);
         }

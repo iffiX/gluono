@@ -162,7 +162,7 @@ its own. The caller passes the lifetime.
 | --- | --- |
 | A storage's name is lowercase letters, digits and hyphens, at most 63, neither starting nor ending with a hyphen. | The name is part of every `.lfsconfig` address of the storage, a path component of a URL. |
 | `storage add` reads the secret key from standard input, or from a prompt with no echo on a terminal. No flag takes it. | A flag is saved in the shell's history and shown in the process list of the machine. |
-| `storage add` puts, stats, gets and deletes `_gluono/storage_check`, and writes the storage only when all four passed. | A storage that cannot do all four fails the first push of every repository on it. |
+| `storage add` puts, stats, gets and deletes `_gluono/storage_check-` and a random number, and writes the storage only when all four passed. Two checks of one storage at once then use two objects. | A storage that cannot do all four fails the first push of every repository on it. |
 | `storage add` writes `secrets.json`, then `config.json`. `forget` writes them in the other order. | A crash between the two writes then leaves a key without a storage, which nothing reads, and never a storage without its key. |
 | `storage add` and `storage forget` take the configuration lock and read both files again inside it before they write ([files.md](files.md)). | Two processes that add a storage at once, or a token refresh beside an add, then lose nothing. |
 | `storage forget` removes the storage and its key from this machine and changes nothing in the storage. It is refused while the `.lfsconfig` of a repository's local folder names the storage. | A forgotten storage's objects stay for every other machine. A repository on this machine fails its next push without the storage. |

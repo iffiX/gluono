@@ -293,9 +293,10 @@ pub const STORAGE_NAME_LENGTH_MAX: usize = 63;
 /// The first key component of the trash in every storage.
 pub const STORAGE_TRASH_DIR_NAME: &str = "_trash";
 
-/// The key of the object `storage add` puts, stats, gets and deletes to
-/// test a storage.
-pub const STORAGE_CHECK_KEY: &str = "_gluono/storage_check";
+/// The start of the key of the object `storage add` puts, stats, gets and
+/// deletes to test a storage. A random number in hex ends the key, so two
+/// checks of one storage at once use two objects.
+pub const STORAGE_CHECK_KEY_PREFIX: &str = "_gluono/storage_check-";
 
 /// The contents of the object `storage add` tests a storage with.
 pub const STORAGE_CHECK_CONTENTS: &[u8] = b"Gluono storage check\n";

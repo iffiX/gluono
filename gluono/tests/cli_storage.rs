@@ -298,6 +298,42 @@ fn forget_is_refused_while_a_local_folder_uses_the_storage() {
     );
 }
 
+#[test]
+fn processes_that_add_storages_at_once_keep_every_one() {
+    let scratch = tempfile::tempdir().unwrap();
+    let storage = scratch.path().join("nas");
+    fs::create_dir_all(&storage).unwrap();
+    let names: Vec<String> = (0..8).map(|n| format!("dir-{n}")).collect();
+    let children: Vec<_> = names
+        .iter()
+        .map(|name| {
+            gluono(scratch.path())
+                .args(["--dev", "storage", "add", "--kind", "directory", "--path"])
+                .arg(&storage)
+                .args(["--name", name])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for child in children {
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    let config: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(scratch.path().join("dev/config.json")).unwrap())
+            .unwrap();
+    let mut stored: Vec<&str> = config["storages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|storage| storage["name"].as_str().unwrap())
+        .collect();
+    stored.sort_unstable();
+    assert_eq!(stored, names);
+}
+
 /// Returns every path under a directory.
 fn walk(directory: &Path) -> Vec<std::path::PathBuf> {
     let mut paths = Vec::new();
