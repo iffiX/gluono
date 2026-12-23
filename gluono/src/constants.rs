@@ -173,6 +173,9 @@ pub const LFS_VERIFY_ROUTE: &str = "/s/{storage}/{account}/{repository}/verify";
 /// `git lfs track` writes them.
 pub const LFS_TRACKED_ATTRIBUTES: &str = "filter=lfs diff=lfs merge=lfs -text";
 
+/// The smallest file of the working tree the suggestion lists, in bytes.
+pub const LFS_SUGGESTION_SIZE_MIN: u64 = 10_000_000;
+
 // --- cleaning ---
 
 /// Objects uploaded within this many days are never cleaned. The commit of
