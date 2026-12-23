@@ -64,14 +64,6 @@ A mechanism (git setup, LFS, a storage kind, cleaning, a site kind) has its
 page in `design/` once it is built. Until then its design is the draft in
 the work file `tmp-docs/0.1.0.md`.
 
-## Where a rule comes from
-
-Most rules here were carried from the Neutrino standard,
-`/home/iffi/Projects/neutrino/skills/`, and reworded for Rust and for
-Gluono. Neutrino's pages are read in place and never edited from here. When
-a Gluono page is silent on a question, the Neutrino page it was carried from
-is read next. Where the two disagree, the Gluono page holds.
-
 ## How the standard reaches every agent
 
 Each rule is written once, in this folder.

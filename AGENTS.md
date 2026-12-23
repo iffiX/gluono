@@ -38,7 +38,7 @@ change it in `skills/` and leave this file pointing at it.**
 
 | Document | Open it when |
 | --- | --- |
-| [SKILL.md](skills/core-code-author/SKILL.md) | You want the whole standard on one page, or where a rule came from. |
+| [SKILL.md](skills/core-code-author/SKILL.md) | You want the whole standard on one page. |
 | [coding_style/naming.md](skills/core-code-author/coding_style/naming.md) | Naming anything: Rust's casing, `is_` and `has_` booleans, constant prefixes, the product's fixed names. |
 | [design/type_design.md](skills/core-code-author/design/type_design.md) | Adding or naming a type: one concept per type, explicit construction, each module's family. |
 | [design/tests.md](skills/core-code-author/design/tests.md) | Writing or moving a test: the four blocks, parallel runs, the mirror rule, what a change owes. |
@@ -58,11 +58,6 @@ change it in `skills/` and leave this file pointing at it.**
 | [design/ui_text.md](skills/core-code-author/design/ui_text.md) | Writing any word the window or the command line shows. |
 | [design/ui_behavior.md](skills/core-code-author/design/ui_behavior.md) | Adding an interaction: the idiom a screen reuses, effect timing, the two-press confirmation. |
 | [doc-author/](skills/doc-author/SKILL.md) | Writing any `.md`: the gate before drafting, the kind of page, the rules and budgets, each language's register, the checklist after. |
-
-The Neutrino standard at `/home/iffi/Projects/neutrino/skills/` is the
-source most of these rules were carried from. It is read in place and never
-edited from here. When a Gluono page is silent, read the Neutrino page it was
-carried from. Where the two disagree, the Gluono page holds.
 
 ## Commands
 
