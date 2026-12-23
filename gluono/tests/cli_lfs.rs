@@ -22,7 +22,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use fakes::{
-    E8_IN_USE, FAKE_ACCOUNT, LfsScratch, build_e8, git, gluono, local_command, write_signed_in,
+    E8_IN_USE, FAKE_ACCOUNT, LfsScratch, build_e8, build_two_files, git, gluono, local_command,
+    write_signed_in,
 };
 
 /// The identity and branch of the scratch global file.
@@ -1125,4 +1126,45 @@ fn restore_and_versions_refuse_what_names_no_object() {
         format!("Restore {oid} to storage lab-nas? [y/N] Nothing was changed.\n")
     );
     assert_ne!(scratch.listing(), before);
+}
+
+#[test]
+fn show_prints_what_the_repository_holds_in_its_storage() {
+    let Some(mut scratch) = LfsScratch::with_storage() else {
+        return;
+    };
+    let tide = build_two_files(&mut scratch, "acme/tide");
+    let not_recorded = scratch.gluono(&tide, &["lfs", "show"], "");
+    assert!(not_recorded.status.success(), "{not_recorded:?}");
+    assert!(
+        stdout_of(&not_recorded).contains("LFS: storage lab-nas\nTotal: 36 B\nTrash: 0\nTracked"),
+        "{not_recorded:?}"
+    );
+    scratch.record_folders(&[("acme/tide", &tide)]);
+    let recorded = scratch.gluono(&tide, &["lfs", "show"], "");
+    assert!(recorded.status.success(), "{recorded:?}");
+    assert!(
+        stdout_of(&recorded)
+            .contains("LFS: storage lab-nas\nIn use: 24 B\nObsolete: 12 B\nTrash: 0\nTracked"),
+        "{recorded:?}"
+    );
+    let storage = scratch.storage.clone();
+    fs::rename(&storage, storage.with_extension("gone")).unwrap();
+    let unreachable = scratch.gluono(&tide, &["lfs", "show"], "");
+    assert!(unreachable.status.success(), "{unreachable:?}");
+    let stdout = stdout_of(&unreachable);
+    assert!(
+        stdout.contains("LFS: storage lab-nas\nUsage: cannot be read. "),
+        "{stdout}"
+    );
+    fs::rename(storage.with_extension("gone"), &storage).unwrap();
+    fs::remove_file(tide.join(".lfsconfig")).unwrap();
+    let site_lfs = scratch.gluono(&tide, &["lfs", "show"], "");
+    assert!(site_lfs.status.success(), "{site_lfs:?}");
+    let stdout = stdout_of(&site_lfs);
+    assert!(stdout.contains("LFS: site LFS\n"), "{stdout}");
+    assert!(
+        !stdout.contains("In use") && !stdout.contains("Total"),
+        "{stdout}"
+    );
 }

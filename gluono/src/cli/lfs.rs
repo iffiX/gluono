@@ -259,7 +259,7 @@ pub(super) struct LocalClone {
 pub(super) enum LfsCommand {
     /// Choose the storage and the tracked patterns, commit .lfsconfig and .gitattributes alone, convert the files already committed, and push.
     Set(Box<LfsSetArguments>),
-    /// Print the repository, its storage, and what each tracked pattern matches.
+    /// Print the repository, its storage, what it holds there, and what each tracked pattern matches.
     Show,
     /// Move the obsolete objects of the repository you are in to the trash of its storage.
     Clean(LfsCleanArguments),
