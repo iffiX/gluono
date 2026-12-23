@@ -234,6 +234,20 @@ async fn every_operation_of_an_object() {
     );
 }
 
+/// Checks that a refused key is a provider's 4xx answer with its code, and
+/// that no secret is in its text. MinIO answers an unknown key id with 403,
+/// and R2 with 400 or 401.
+fn assert_provider_refusal(error: &StorageRequestError, secret: &str) {
+    match error {
+        StorageRequestError::Provider { status, code, .. } => {
+            assert!((400..500).contains(status), "{error:?}");
+            assert!(!code.is_empty(), "{error:?}");
+        }
+        other => panic!("not a provider error: {other:?}"),
+    }
+    assert!(!format!("{error:?} {error}").contains(secret));
+}
+
 #[tokio::test]
 #[ignore = "needs a real S3 storage; run by packaging/lab/storage_check.sh"]
 async fn a_wrong_key_keeps_the_provider_code_and_no_secret() {
@@ -250,25 +264,16 @@ async fn a_wrong_key_keeps_the_provider_code_and_no_secret() {
         )
         .await
         .unwrap_err();
-    match &error {
-        StorageRequestError::Provider { status, code, .. } => {
-            assert_eq!(*status, 403);
-            assert_eq!(code, "SignatureDoesNotMatch");
-        }
-        other => panic!("not a provider error: {other:?}"),
-    }
-    assert!(!format!("{error:?} {error}").contains(wrong_secret));
-    let mut wrong_id = key_with(&variable("SECRET_ACCESS_KEY"));
+    assert_provider_refusal(&error, wrong_secret);
+    let real_secret = variable("SECRET_ACCESS_KEY");
+    let mut wrong_id = key_with(&real_secret);
     wrong_id.access_key_id = "glu005-no-such-key".to_owned();
     let error = open_backend(&storage, Some(&wrong_id))
         .unwrap()
         .probe()
         .await
         .unwrap_err();
-    assert!(
-        matches!(error, StorageRequestError::Provider { status: 403, .. }),
-        "{error:?}"
-    );
+    assert_provider_refusal(&error, &real_secret);
     println!("wrong key: {error}");
 }
 
