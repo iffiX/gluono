@@ -113,5 +113,11 @@
   "code.storage_name_taken": "A storage named {name} exists already. Choose another name with --name.",
   "code.storage_unknown": "This machine has no storage named {name}. gluono storage list shows the storages.",
   "code.storage_in_use": "{repository} uses storage {name} on this machine. It cannot be forgotten.",
-  "storage_error.root_missing": "the directory {path} does not exist. Create it, or mount its share"
+  "storage_error.root_missing": "the directory {path} does not exist. Create it, or mount its share",
+  "code.clean_fetch_failed": "git fetch --all --tags failed in {folder}, and nothing is cleaned without it. Run it there to see why.",
+  "code.clean_shallow": "{folder} is a shallow clone and lacks its older history. Run git fetch --unshallow there, then clean.",
+  "code.clean_partial_clone": "{folder} is a partial clone and lacks the pointer files of its history. Clean from a full clone.",
+  "code.clean_history_replaced": "Grafts or replace refs change the history of {folder}. Clean from a clone without them.",
+  "code.clean_remote_missing": "No remote of {folder} is {prefix}, the repository its .lfsconfig names. Clean from a clone of {prefix}.",
+  "code.clean_remote_incomplete": "git fetch --all leaves branches of remote {remote} out of {folder}. Fetch every branch with +refs/heads/*:refs/remotes/{remote}/*."
 }

@@ -113,5 +113,11 @@
   "code.storage_name_taken": "已经有叫 {name} 的存储。用 --name 换一个名字。",
   "code.storage_unknown": "这台机器上没有叫 {name} 的存储。gluono storage list 列出所有存储。",
   "code.storage_in_use": "这台机器上的 {repository} 正在使用存储 {name}，不能忘记。",
-  "storage_error.root_missing": "目录 {path} 不存在。先建好它，或者挂载它所在的共享"
+  "storage_error.root_missing": "目录 {path} 不存在。先建好它，或者挂载它所在的共享",
+  "code.clean_fetch_failed": "在 {folder} 里 git fetch --all --tags 失败，没有取回就不清理。在那里运行它看原因。",
+  "code.clean_shallow": "{folder} 是浅克隆，缺少较早的历史。在那里运行 git fetch --unshallow 以后再清理。",
+  "code.clean_partial_clone": "{folder} 是部分克隆，缺少历史里的指针文件。请在完整的克隆里清理。",
+  "code.clean_history_replaced": "grafts 或 replace 引用改变了 {folder} 的历史。请在没有它们的克隆里清理。",
+  "code.clean_remote_missing": "{folder} 的远端里没有 {prefix}，也就是它的 .lfsconfig 写的仓库。请在 {prefix} 的克隆里清理。",
+  "code.clean_remote_incomplete": "git fetch --all 取不到远端 {remote} 的全部分支到 {folder}。用 +refs/heads/*:refs/remotes/{remote}/* 取全部分支。"
 }

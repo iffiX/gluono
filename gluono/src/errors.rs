@@ -92,6 +92,23 @@ refusal_codes! {
     StorageFieldInvalid => "storage_field_invalid",
     /// The secrets file has no key for an S3 storage. Parameter `name`.
     StorageKeyMissing => "storage_key_missing",
+    /// `git fetch --all --tags` failed, and nothing is cleaned without it.
+    /// Parameter `folder`.
+    CleanFetchFailed => "clean_fetch_failed",
+    /// A shallow clone lacks the older history. Parameter `folder`.
+    CleanShallow => "clean_shallow",
+    /// A partial clone lacks the pointer files of its history. Parameter
+    /// `folder`.
+    CleanPartialClone => "clean_partial_clone",
+    /// Grafts or replace refs change what the history reaches. Parameter
+    /// `folder`.
+    CleanHistoryReplaced => "clean_history_replaced",
+    /// No remote of the local clone is the repository of the prefix.
+    /// Parameters `folder` and `prefix`.
+    CleanRemoteMissing => "clean_remote_missing",
+    /// `git fetch --all` leaves branches of a remote of the repository out.
+    /// Parameters `folder` and `remote`.
+    CleanRemoteIncomplete => "clean_remote_incomplete",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -320,6 +337,64 @@ impl Refusal {
     /// Refuses to open an S3 storage the secrets file has no key for.
     pub fn storage_key_missing(name: &str) -> Self {
         Self::with_parameters(RefusalCode::StorageKeyMissing, &[("name", name)])
+    }
+}
+
+impl Refusal {
+    /// Refuses a clean whose fetch failed.
+    pub fn clean_fetch_failed(folder: &Path) -> Self {
+        Self::with_folder(RefusalCode::CleanFetchFailed, folder)
+    }
+
+    /// Refuses a clean of a shallow clone.
+    pub fn clean_shallow(folder: &Path) -> Self {
+        Self::with_folder(RefusalCode::CleanShallow, folder)
+    }
+
+    /// Refuses a clean of a partial clone.
+    pub fn clean_partial_clone(folder: &Path) -> Self {
+        Self::with_folder(RefusalCode::CleanPartialClone, folder)
+    }
+
+    /// Refuses a clean of a history that grafts or replace refs change.
+    pub fn clean_history_replaced(folder: &Path) -> Self {
+        Self::with_folder(RefusalCode::CleanHistoryReplaced, folder)
+    }
+
+    /// Refuses a clean of a local clone with no remote of the prefix's
+    /// repository.
+    ///
+    /// # Arguments
+    ///
+    /// * `prefix` - The prefix, as `<account>/<repository>`.
+    pub fn clean_remote_missing(folder: &Path, prefix: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::CleanRemoteMissing,
+            &[
+                ("folder", &folder.display().to_string()),
+                ("prefix", prefix),
+            ],
+        )
+    }
+
+    /// Refuses a clean when `git fetch --all` leaves branches of a remote
+    /// out.
+    ///
+    /// # Arguments
+    ///
+    /// * `remote` - The remote's name, as `origin`.
+    pub fn clean_remote_incomplete(folder: &Path, remote: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::CleanRemoteIncomplete,
+            &[
+                ("folder", &folder.display().to_string()),
+                ("remote", remote),
+            ],
+        )
+    }
+
+    fn with_folder(code: RefusalCode, folder: &Path) -> Self {
+        Self::with_parameters(code, &[("folder", &folder.display().to_string())])
     }
 }
 
@@ -560,6 +635,18 @@ pub struct StorageCheckError {
     /// The cause.
     #[source]
     pub source: StorageRequestError,
+}
+
+/// A failure to read what a repository's refs use, or to prepare its clean.
+#[derive(Debug, thiserror::Error)]
+pub enum UsageReadError {
+    /// The repository's history cannot be trusted for a clean, or its fetch
+    /// failed.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// git failed to run in the local clone.
+    #[error(transparent)]
+    Git(#[from] ProgramRunError),
 }
 
 #[cfg(test)]

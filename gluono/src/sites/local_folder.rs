@@ -30,6 +30,19 @@ pub fn is_remote_of(address: &str, host: &str, repository: &str) -> bool {
     remote_host.eq_ignore_ascii_case(host) && path.eq_ignore_ascii_case(repository)
 }
 
+/// Returns the repository a remote's address names on its host, as
+/// `owner/name` without `.git`, or `None` for a local path. The HTTPS, SSH
+/// and `git@host:` forms all count.
+pub fn remote_repository_of(address: &str) -> Option<String> {
+    let (_, path) = split_remote(address.trim())?;
+    let path = path.trim_matches('/');
+    let path = path
+        .strip_suffix(".git")
+        .unwrap_or(path)
+        .trim_end_matches('/');
+    (!path.is_empty()).then(|| path.to_owned())
+}
+
 /// Checks that a folder is a clone of a repository, and records it as the
 /// repository's local folder in `config.json`. A folder recorded before for
 /// the repository is replaced.
@@ -145,6 +158,24 @@ mod tests {
                 is_remote_of(address, "github.com", "acme/atlas"),
                 "{address}"
             );
+        }
+    }
+
+    #[test]
+    fn the_repository_of_a_remote_is_read_from_each_form() {
+        for address in [
+            "https://github.com/acme/atlas.git",
+            "git@github.com:acme/atlas",
+            "ssh://git@cnb.cool:22/acme/atlas.git/",
+        ] {
+            assert_eq!(
+                remote_repository_of(address).as_deref(),
+                Some("acme/atlas"),
+                "{address}"
+            );
+        }
+        for address in ["/srv/git/acme/atlas.git", "file:///srv/acme/atlas.git", ""] {
+            assert_eq!(remote_repository_of(address), None, "{address}");
         }
     }
 

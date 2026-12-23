@@ -711,3 +711,363 @@ fn decode_component(text: &str) -> String {
     }
     String::from_utf8(decoded).unwrap()
 }
+
+// --- LFS histories ---
+
+/// The service's port under `--dev`, which a scratch clone's `.lfsconfig`
+/// names.
+pub const LFS_DEV_PORT: u16 = 47322;
+
+/// The directory storage of an [`LfsScratch`].
+pub const LFS_STORAGE: &str = "lab-nas";
+
+/// The age of an object stored long enough ago for a clean.
+pub const LFS_OLD: Duration = Duration::from_secs(10 * 24 * 3600);
+
+/// The age of an object stored 6 days and 23 hours ago, too young for a
+/// clean.
+pub const LFS_YOUNG: Duration = Duration::from_secs(7 * 24 * 3600 - 3600);
+
+/// Returns an LFS object's oid: the SHA-256 of its contents in hex.
+pub fn lfs_oid(contents: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(contents.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Returns the pointer file of an LFS object's contents.
+pub fn lfs_pointer(contents: &str) -> String {
+    format!(
+        "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize {}\n",
+        lfs_oid(contents),
+        contents.len()
+    )
+}
+
+/// Returns a path as git's configuration and a `file://` address take it,
+/// with `/` between its parts.
+pub fn slash_path(path: &Path) -> String {
+    path.to_str().unwrap().replace('\\', "/")
+}
+
+/// A scratch machine for the LFS commands: a `--dev` root with the
+/// directory storage `lab-nas`, bare remotes that `https://github.com/`
+/// reaches through `insteadOf`, and the name of each object it made.
+pub struct LfsScratch {
+    /// The scratch directory, removed when the value drops.
+    pub root: tempfile::TempDir,
+    /// The directory storage.
+    pub storage: PathBuf,
+    /// The name of each object, by oid.
+    pub names: BTreeMap<String, String>,
+    /// The contents of each object, by name.
+    pub contents: BTreeMap<String, String>,
+}
+
+impl LfsScratch {
+    /// Returns a scratch machine with the storage added, or `None` when
+    /// git is not on the `PATH`.
+    pub fn with_storage() -> Option<Self> {
+        let scratch = Self::new()?;
+        let added = scratch.gluono(
+            scratch.root.path(),
+            &[
+                "storage",
+                "add",
+                "--kind",
+                "directory",
+                "--path",
+                scratch.storage.to_str().unwrap(),
+                "--name",
+                LFS_STORAGE,
+            ],
+            "",
+        );
+        assert!(added.status.success(), "{added:?}");
+        Some(scratch)
+    }
+
+    /// Returns a scratch machine whose storage is not added to `config.json`,
+    /// or `None` when git is not on the `PATH`. It runs no `gluono`.
+    pub fn new() -> Option<Self> {
+        if !has_git() {
+            return None;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let remotes = root.path().join("remotes");
+        let storage = root.path().join("nas");
+        fs::create_dir_all(&remotes).unwrap();
+        fs::create_dir_all(&storage).unwrap();
+        fs::create_dir_all(root.path().join("dev")).unwrap();
+        let remotes_text = slash_path(&remotes);
+        let address = if remotes_text.starts_with('/') {
+            format!("file://{remotes_text}/")
+        } else {
+            format!("file:///{remotes_text}/")
+        };
+        let config = format!(
+            "[user]\n\tname = Lab User\n\temail = user@lab.invalid\n[init]\n\tdefaultBranch = main\n\
+             [url \"{address}\"]\n\tinsteadOf = https://github.com/\n[protocol \"file\"]\n\tallow = always\n"
+        );
+        fs::write(root.path().join("gitconfig"), &config).unwrap();
+        fs::write(root.path().join("dev").join("gitconfig"), &config).unwrap();
+        Some(Self {
+            root,
+            storage,
+            names: BTreeMap::new(),
+            contents: BTreeMap::new(),
+        })
+    }
+
+    /// Returns the scratch directory.
+    pub fn path(&self) -> &Path {
+        self.root.path()
+    }
+
+    /// Runs git in a folder and returns its standard output.
+    pub fn git(&self, folder: &Path, arguments: &[&str]) -> String {
+        let output = git(self.path(), &self.path().join("gitconfig"))
+            .current_dir(folder)
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {arguments:?} in {}: {}",
+            folder.display(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// Runs `gluono --dev` in a folder, with a text on its standard input.
+    pub fn gluono(&self, folder: &Path, arguments: &[&str], input: &str) -> Output {
+        run_with_input(
+            gluono(self.path())
+                .current_dir(folder)
+                .arg("--dev")
+                .args(arguments),
+            input,
+        )
+    }
+
+    /// Returns a new bare remote of a repository, `owner/name`.
+    pub fn new_remote(&self, repository: &str) -> PathBuf {
+        let remote = self
+            .path()
+            .join("remotes")
+            .join(format!("{repository}.git"));
+        fs::create_dir_all(&remote).unwrap();
+        self.git(&remote, &["init", "-q", "--bare"]);
+        remote
+    }
+
+    /// Returns a new local clone in a folder of the scratch directory: its
+    /// `.lfsconfig` names the storage and a prefix, `*.bin` is tracked, and
+    /// its remote `origin` is the repository on `github.com`.
+    pub fn new_clone(&self, folder: &str, repository: &str, prefix: &str) -> PathBuf {
+        let work = self.path().join(folder);
+        fs::create_dir_all(&work).unwrap();
+        self.git(&work, &["init", "-q"]);
+        fs::write(
+            work.join(".lfsconfig"),
+            format!("[lfs]\n\turl = http://127.0.0.1:{LFS_DEV_PORT}/s/{LFS_STORAGE}/{prefix}\n"),
+        )
+        .unwrap();
+        fs::write(
+            work.join(".gitattributes"),
+            "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+        )
+        .unwrap();
+        let address = format!("https://github.com/{repository}.git");
+        self.git(&work, &["remote", "add", "origin", &address]);
+        work
+    }
+
+    /// Writes the pointer file of an object into a clone's working tree and
+    /// records the object's name.
+    pub fn put_file(&mut self, work: &Path, path: &str, name: &str) {
+        let contents = format!("{name} contents\n");
+        let file = work.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, lfs_pointer(&contents)).unwrap();
+        self.names.insert(lfs_oid(&contents), name.to_owned());
+        self.contents.insert(name.to_owned(), contents);
+    }
+
+    /// Commits every change of a clone and returns the commit's id.
+    pub fn commit(&self, work: &Path, message: &str) -> String {
+        self.git(work, &["add", "-A"]);
+        self.git(work, &["commit", "-q", "-m", message]);
+        self.git(work, &["rev-parse", "HEAD"]).trim().to_owned()
+    }
+
+    /// Puts an object into the storage under a prefix, stored an age ago.
+    pub fn store(&mut self, prefix: &str, name: &str, age: Duration) {
+        let contents = self
+            .contents
+            .entry(name.to_owned())
+            .or_insert_with(|| format!("{name} contents\n"))
+            .clone();
+        let oid = lfs_oid(&contents);
+        self.names.insert(oid.clone(), name.to_owned());
+        let file = self
+            .storage
+            .join(prefix)
+            .join(&oid[0..2])
+            .join(&oid[2..4])
+            .join(&oid);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, &contents).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(SystemTime::now() - age)
+            .unwrap();
+    }
+
+    /// Returns the oid of an object by its name.
+    pub fn oid(&self, name: &str) -> String {
+        lfs_oid(&self.contents[name])
+    }
+
+    /// Returns every file of the storage as a key and a size, in key order.
+    pub fn listing(&self) -> Vec<(String, u64)> {
+        let mut listing: Vec<(String, u64)> = files_except_secrets(&self.storage)
+            .into_iter()
+            .map(|(path, bytes)| {
+                let key = slash_path(path.strip_prefix(&self.storage).unwrap());
+                (key, bytes.len() as u64)
+            })
+            .collect();
+        listing.sort();
+        listing
+    }
+
+    /// Returns the names of the objects of the storage under a key prefix,
+    /// in name order.
+    pub fn names_under(&self, prefix: &str) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .listing()
+            .into_iter()
+            .filter(|(key, _)| key.starts_with(prefix))
+            .map(|(key, _)| {
+                let oid = key.rsplit('/').next().unwrap().to_owned();
+                self.names.get(&oid).cloned().unwrap_or(oid)
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Records local folders of repositories in `config.json`.
+    pub fn record_folders(&self, folders: &[(&str, &Path)]) {
+        let path = self.path().join("dev").join("config.json");
+        let mut config: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        config["repositories"] = folders
+            .iter()
+            .map(|(repository, folder)| {
+                serde_json::json!({ "host": "github.com", "name": repository, "folder": folder })
+            })
+            .collect();
+        fs::write(&path, serde_json::to_string_pretty(&config).unwrap()).unwrap();
+    }
+}
+
+/// The history of experiment E8 on a scratch machine, pushed to the remote
+/// of `acme/atlas`, with every object in the storage.
+pub struct E8History {
+    /// The local clone, which has not fetched `remote-only` yet.
+    pub work: PathBuf,
+    /// The id of each commit, by its message.
+    pub commits: BTreeMap<String, String>,
+}
+
+/// The objects E8 counts in use by hand.
+pub const E8_IN_USE: [&str; 8] = ["A2", "A3", "AD", "AF", "F1", "N1", "R2", "T1"];
+
+/// The objects E8 counts obsolete by hand.
+pub const E8_OBSOLETE: [&str; 3] = ["A1", "D1", "R1"];
+
+/// Builds the history of `packaging/lab/client/e8_sets.sh` in the clone
+/// `work` of `acme/atlas`, with the pointer files written by hand:
+///
+/// ```text
+/// C1  model.bin=A1  tex.bin=T1  old.bin=D1  notes.dat plain
+/// C2  model.bin=A2, old.bin deleted           tag v1
+///     feature: model.bin=AF, feat.bin=F1      tag feat-v1 (annotated),
+///                                             branch then deleted
+/// C3  model.bin=A3
+/// C4  tex.bin renamed to textures/tex.bin
+/// C5  *.dat tracked, notes.dat=N1
+/// dev (from C5): model.bin=AD
+/// origin/remote-only, pushed from a second clone: only.bin=R1, then R2
+/// ```
+///
+/// Every object is in the storage under `acme/atlas`, 10 days old but R1 at
+/// 6 days 23 hours. The storage also has U1, which no history names, and A1
+/// under `acme/other`.
+pub fn build_e8(scratch: &mut LfsScratch) -> E8History {
+    build_e8_of(scratch, "acme/atlas")
+}
+
+/// Builds the history of [`build_e8`] for a repository and the prefix of
+/// its name.
+pub fn build_e8_of(scratch: &mut LfsScratch, repository: &str) -> E8History {
+    scratch.new_remote(repository);
+    let work = scratch.new_clone("work", repository, repository);
+    let mut commits = BTreeMap::new();
+    scratch.put_file(&work, "model.bin", "A1");
+    scratch.put_file(&work, "tex.bin", "T1");
+    scratch.put_file(&work, "old.bin", "D1");
+    fs::write(work.join("notes.dat"), "plain notes\n").unwrap();
+    commits.insert("C1".to_owned(), scratch.commit(&work, "C1"));
+    scratch.put_file(&work, "model.bin", "A2");
+    fs::remove_file(work.join("old.bin")).unwrap();
+    commits.insert("C2".to_owned(), scratch.commit(&work, "C2"));
+    scratch.git(&work, &["tag", "v1"]);
+    scratch.git(&work, &["checkout", "-q", "-b", "feature"]);
+    scratch.put_file(&work, "model.bin", "AF");
+    scratch.put_file(&work, "feat.bin", "F1");
+    commits.insert("F1".to_owned(), scratch.commit(&work, "F1"));
+    scratch.git(&work, &["tag", "-a", "feat-v1", "-m", "Feature one."]);
+    scratch.git(&work, &["checkout", "-q", "main"]);
+    scratch.git(&work, &["branch", "-q", "-D", "feature"]);
+    scratch.put_file(&work, "model.bin", "A3");
+    commits.insert("C3".to_owned(), scratch.commit(&work, "C3"));
+    fs::create_dir_all(work.join("textures")).unwrap();
+    scratch.git(&work, &["mv", "tex.bin", "textures/tex.bin"]);
+    commits.insert("C4".to_owned(), scratch.commit(&work, "C4"));
+    fs::write(
+        work.join(".gitattributes"),
+        "*.bin filter=lfs diff=lfs merge=lfs -text\n*.dat filter=lfs diff=lfs merge=lfs -text\n",
+    )
+    .unwrap();
+    scratch.put_file(&work, "notes.dat", "N1");
+    commits.insert("C5".to_owned(), scratch.commit(&work, "C5"));
+    scratch.git(&work, &["checkout", "-q", "-b", "dev"]);
+    scratch.put_file(&work, "model.bin", "AD");
+    commits.insert("D1".to_owned(), scratch.commit(&work, "D1"));
+    scratch.git(&work, &["checkout", "-q", "main"]);
+    scratch.git(&work, &["push", "-q", "origin", "main", "dev", "--tags"]);
+    let other = scratch.path().join("other");
+    let address = format!("https://github.com/{repository}.git");
+    scratch.git(scratch.path(), &["clone", "-q", &address, "other"]);
+    scratch.git(&other, &["checkout", "-q", "-b", "remote-only"]);
+    scratch.put_file(&other, "only.bin", "R1");
+    commits.insert("R1".to_owned(), scratch.commit(&other, "R1"));
+    scratch.put_file(&other, "only.bin", "R2");
+    commits.insert("R2".to_owned(), scratch.commit(&other, "R2"));
+    scratch.git(&other, &["push", "-q", "origin", "remote-only"]);
+    for name in E8_IN_USE.iter().chain(&E8_OBSOLETE) {
+        let age = if *name == "R1" { LFS_YOUNG } else { LFS_OLD };
+        scratch.store(repository, name, age);
+    }
+    scratch.store(repository, "U1", LFS_OLD);
+    scratch.store("acme/other", "A1", LFS_OLD);
+    E8History { work, commits }
+}

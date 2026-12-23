@@ -6,9 +6,11 @@ mod git_attributes;
 mod lfs_config;
 mod lfs_state;
 mod pointer;
+mod usage;
 
 pub use git_attributes::parse_tracked_patterns;
 pub use git_attributes::tracked_pattern_of;
 pub use lfs_config::{LfsConfig, LfsStorageAddress};
 pub use lfs_state::LfsState;
 pub use pointer::LfsPointer;
+pub use usage::{LfsCleanFacts, LfsObjectUse, LfsRemoteFacts, LfsUsage, clean_refusal};
