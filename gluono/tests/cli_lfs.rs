@@ -21,7 +21,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use fakes::{E8_IN_USE, FAKE_ACCOUNT, LfsScratch, build_e8, git, gluono, write_signed_in};
+use fakes::{
+    E8_IN_USE, FAKE_ACCOUNT, LfsScratch, build_e8, git, gluono, local_command, write_signed_in,
+};
 
 /// The identity and branch of the scratch global file.
 const IDENTITY: &str =
@@ -40,7 +42,7 @@ impl Lab {
     /// Returns a set-up scratch machine, or `None` when git or git-lfs is
     /// not installed.
     fn new() -> Option<Self> {
-        let has_programs = Command::new("git")
+        let has_programs = local_command(Path::new("git"))
             .args(["lfs", "version"])
             .output()
             .is_ok_and(|output| output.status.success());

@@ -27,13 +27,24 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// Returns a program's command without git's repository-local variables, as
+/// Gluono starts its programs. A test run from a hook or from
+/// `git rebase --exec` would otherwise reach that repository.
+pub fn local_command(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    for name in gluono::constants::ENV_GIT_LOCAL_VARIABLES {
+        command.env_remove(name);
+    }
+    command
+}
+
 /// Returns a program with an environment that reaches nothing outside the
 /// scratch directory: its home, its `--dev` root and git's global
 /// configuration are there, git reads no system configuration, and its
 /// language is English.
 pub fn scratch_command(program: &Path, scratch: &Path) -> Command {
     let home = scratch.join("home");
-    let mut command = Command::new(program);
+    let mut command = local_command(program);
     command
         .env_remove("CARGO_MANIFEST_DIR")
         .env_remove("XDG_CONFIG_HOME")
@@ -67,7 +78,10 @@ pub fn git(scratch: &Path, global_config: &Path) -> Command {
 
 /// Returns whether git is on the `PATH`.
 pub fn has_git() -> bool {
-    Command::new("git").arg("--version").output().is_ok()
+    local_command(Path::new("git"))
+        .arg("--version")
+        .output()
+        .is_ok()
 }
 
 /// Runs a command with a text on its standard input.
