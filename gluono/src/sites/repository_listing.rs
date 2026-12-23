@@ -3,6 +3,7 @@
 //! this machine, and from the site otherwise. A site that cannot be reached
 //! is listed from the cache.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -35,7 +36,8 @@ pub fn local_folder_of<'a>(
 }
 
 /// Fetches a site's repositories, and the LFS state of each one without a
-/// local folder. A token the site rejects is renewed once.
+/// local folder. A token the site rejects is renewed once, at the list or
+/// at a file read, and a rejected read is sent again.
 ///
 /// # Arguments
 ///
@@ -61,8 +63,10 @@ pub async fn fetch_site(
     service_port: u16,
 ) -> Result<CachedSite, SiteTokenError> {
     let mut token = usable_site_token(config_root, platform, site, implementation.as_ref()).await?;
+    let mut is_renewed = false;
     let repositories = match implementation.repositories(&token).await {
         Err(SiteRequestError::TokenRejected) => {
+            is_renewed = true;
             token = site_token_after_rejection(
                 config_root,
                 platform,
@@ -83,7 +87,7 @@ pub async fn fetch_site(
             lfs_state: None,
         })
         .collect();
-    let mut waiting = cached
+    let mut waiting: VecDeque<(usize, String)> = cached
         .iter()
         .enumerate()
         .filter(|(_, repository)| {
@@ -92,12 +96,11 @@ pub async fn fetch_site(
                 .any(|local| local.eq_ignore_ascii_case(&repository.name))
         })
         .map(|(index, repository)| (index, repository.name.clone()))
-        .collect::<Vec<_>>()
-        .into_iter();
+        .collect();
     let mut reads = JoinSet::new();
     loop {
         while reads.len() < SITES_REQUEST_CONCURRENCY {
-            let Some((index, name)) = waiting.next() else {
+            let Some((index, name)) = waiting.pop_front() else {
                 break;
             };
             let implementation = Arc::clone(&implementation);
@@ -105,16 +108,36 @@ pub async fn fetch_site(
             reads.spawn(async move {
                 let state =
                     read_site_lfs_state(implementation.as_ref(), &token, &name, service_port).await;
-                (index, state)
+                (index, name, token, state)
             });
         }
         let Some(joined) = reads.join_next().await else {
             break;
         };
-        let (index, state) =
+        let (index, name, used, state) =
             joined.map_err(|error| SiteTokenError::Runtime(std::io::Error::other(error)))?;
+        let state = match state {
+            Err(SiteRequestError::TokenRejected) if used != token => {
+                waiting.push_back((index, name));
+                continue;
+            }
+            Err(SiteRequestError::TokenRejected) if !is_renewed => {
+                token = site_token_after_rejection(
+                    config_root,
+                    platform,
+                    site,
+                    implementation.as_ref(),
+                    &token,
+                )
+                .await?;
+                is_renewed = true;
+                waiting.push_back((index, name));
+                continue;
+            }
+            state => state?,
+        };
         if let Some(repository) = cached.get_mut(index) {
-            repository.lfs_state = Some(state?);
+            repository.lfs_state = Some(state);
         }
     }
     Ok(CachedSite {
