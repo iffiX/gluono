@@ -19,15 +19,16 @@ use crate::config::{
     StorageKey, Theme,
 };
 use crate::control::failure_codes::{
-    config_refusal, lfs_refusal, local_folder_refusal, registration_refusal, storage_refusal,
+    config_refusal, lfs_refusal, local_folder_refusal, storage_refusal,
 };
 use crate::control::jobs::{
-    cancel_sign_in, read_local_clone, read_machine, read_start_at_login, refresh_storage_of_folder,
-    start_clean, start_clone, start_configure, start_plan_clean, start_refresh_repositories,
+    cancel_sign_in, read_local_clone, read_machine, refresh_storage_of_folder, start_clean,
+    start_clone, start_configure, start_plan_clean, start_refresh_repositories,
     start_refresh_storage, start_refresh_storages, start_sign_in, start_update_check,
 };
+use crate::control::start_at_login::apply_start_at_login;
 use crate::control::state_model::repository_key;
-use crate::control::state_store::{ControlEnvironment, ControlStore};
+use crate::control::state_store::ControlStore;
 use crate::errors::Refusal;
 use crate::lfs::{LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice};
 use crate::sites::{choose_local_folder, local_folder_of, site_kind_of};
@@ -389,10 +390,17 @@ async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Res
 async fn set_start_at_login(store: &Arc<ControlStore>, is_on: bool) -> Result<(), Refusal> {
     store.change(|model| model.machine.failure = None);
     let setting = Arc::clone(store);
-    let applied =
-        tokio::task::spawn_blocking(move || apply_start_at_login(&setting.environment, is_on))
-            .await
-            .map_err(|_| Refusal::service_not_registered())?;
+    let applied = tokio::task::spawn_blocking(move || {
+        let environment = &setting.environment;
+        apply_start_at_login(
+            &environment.config_root,
+            environment.platform.as_ref(),
+            environment.is_dev,
+            is_on,
+        )
+    })
+    .await
+    .map_err(|_| Refusal::service_not_registered())?;
     match applied {
         Ok(is_start_at_login) => {
             store.change(|model| model.machine.is_start_at_login = is_start_at_login);
@@ -403,32 +411,6 @@ async fn set_start_at_login(store: &Arc<ControlStore>, is_on: bool) -> Result<()
             Err(refusal)
         }
     }
-}
-
-/// Applies start at login on the calling thread and returns the setting the
-/// registration reads back.
-fn apply_start_at_login(environment: &ControlEnvironment, is_on: bool) -> Result<bool, Refusal> {
-    let platform = environment.platform.as_ref();
-    let is_registered = !environment.is_dev
-        && platform
-            .service_registration()
-            .map_err(|error| registration_refusal(&error))?
-            .is_registered;
-    if !is_registered {
-        return Err(Refusal::service_not_registered());
-    }
-    let reader = ConfigReader::new(&environment.config_root);
-    let writer = ConfigWriter::new(&environment.config_root, platform);
-    let mut machine =
-        MachineConfig::open(&reader, &writer).map_err(|error| config_refusal(&error))?;
-    let before = machine
-        .change_start_at_login(is_on, &reader, &writer)
-        .map_err(|error| config_refusal(&error))?;
-    if let Err(error) = platform.set_service_start_at_login(is_on) {
-        let _ = machine.change_start_at_login(before, &reader, &writer);
-        return Err(registration_refusal(&error));
-    }
-    read_start_at_login(environment)
 }
 
 /// Changes the language or the theme in `config.json`.

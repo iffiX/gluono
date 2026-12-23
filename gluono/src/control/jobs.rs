@@ -17,9 +17,10 @@ use crate::constants::{
     GIT_SETUP_FILE_NAME, GITHUB_API_ADDRESS, GLUONO_VERSION, STORAGE_PROBE_TIMEOUT,
 };
 use crate::control::failure_codes::{
-    clone_refusal, config_refusal, lfs_refusal, registration_refusal, site_request_refusal,
-    site_token_refusal, storage_refusal, usage_refusal,
+    clone_refusal, config_refusal, lfs_refusal, site_request_refusal, site_token_refusal,
+    storage_refusal, usage_refusal,
 };
+use crate::control::start_at_login::read_start_at_login;
 use crate::control::state_model::{CleanModel, HelperOwner, JobKind, repository_key};
 use crate::control::state_store::{ControlEnvironment, ControlStore};
 use crate::control::update_check::{is_newer_version, latest_release};
@@ -90,7 +91,8 @@ pub(super) fn start_machine_probe(store: &Arc<ControlStore>) {
                 environment.git.version().ok(),
                 environment.git_lfs.version().ok(),
                 helper_owner(environment),
-                read_start_at_login(environment).unwrap_or(false),
+                read_start_at_login(environment.platform.as_ref(), environment.is_dev)
+                    .unwrap_or(false),
             )
         })
         .await;
@@ -125,24 +127,6 @@ fn helper_owner(environment: &ControlEnvironment) -> Option<HelperOwner> {
         [helper] if helper.origin == origin => HelperOwner::Gluono,
         _ => HelperOwner::Other,
     })
-}
-
-/// Returns whether the service manager starts the service at login, as its
-/// registration reads back: `false` under `--dev` and for a service that is
-/// not registered.
-///
-/// # Errors
-///
-/// Returns the refusal of a registration that cannot be read.
-pub(super) fn read_start_at_login(environment: &ControlEnvironment) -> Result<bool, Refusal> {
-    if environment.is_dev {
-        return Ok(false);
-    }
-    let registration = environment
-        .platform
-        .service_registration()
-        .map_err(|error| registration_refusal(&error))?;
-    Ok(registration.is_registered && registration.is_start_at_login)
 }
 
 /// Starts the refresh of every site: its repositories fetched again, and

@@ -15,6 +15,7 @@ mod server;
 mod service_config;
 mod service_log;
 mod service_probe;
+mod start_at_login;
 mod state;
 mod state_model;
 mod state_store;
@@ -23,5 +24,6 @@ mod update_check;
 
 pub use server::{ControlServer, ControlServerOptions};
 pub use service_probe::{ServiceProbe, probe_service};
+pub use start_at_login::{apply_start_at_login, read_start_at_login};
 pub use state::ControlState;
 pub use update_check::{GluonoRelease, is_newer_version, latest_release};
