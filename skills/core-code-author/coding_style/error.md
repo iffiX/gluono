@@ -65,8 +65,12 @@ entry in every catalog, and a test checks it
 ([../design/tests.md](../design/tests.md), "What a change owes").
 
 The `#[error]` text of a kind is for a developer reading a log, in English.
-Only `cli/` turns an error into the words a person reads and into an exit
-code.
+In `gluono`, these places turn an error into the words a person reads:
+
+| Rule | Reason |
+| --- | --- |
+| `cli/` turns an error into the line the command line prints and into an exit code. | `cli/` is the one module that exits ([rust.md](rust.md), "Where each effect happens"). |
+| The service words a refusal for the `message` of an LFS answer, from the command line's catalog `gluono/data/words/`, in the configured language. | git-lfs prints that message to the person as it is ([../design/lfs.md](../design/lfs.md), "The errors a person reads"). |
 
 ## Choosing the kind
 
