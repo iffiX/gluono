@@ -11,7 +11,9 @@ use std::process::ExitCode;
 use clap::Args;
 
 use crate::backends::RepositoryPrefix;
-use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
+use crate::cli::entry::{
+    Invocation, confirm, is_progress_shown, open_machine, print_error, print_lines,
+};
 use crate::cli::lfs::{current_folder, print_git_error, print_lfs_error, table_lines};
 use crate::cli::status::describe_config_error;
 use crate::constants::LFS_ATTRIBUTES_FILE_NAME;
@@ -161,10 +163,13 @@ fn apply(words: &Words, applier: &LfsConfigureApplier<'_>, plan: &LfsConfigurePl
         return ExitCode::SUCCESS;
     }
     if plan.is_push {
+        let is_shown = is_progress_shown();
         let mut stderr = io::stderr();
         let pushed = applier.push(&mut |piece| {
-            // A closed standard error drops git's progress.
-            let _ = stderr.write_all(piece.as_bytes());
+            if is_shown {
+                // A closed standard error drops git's progress.
+                let _ = stderr.write_all(piece.as_bytes());
+            }
         });
         if let Err(error) = pushed {
             print_lfs_error(words, &error);

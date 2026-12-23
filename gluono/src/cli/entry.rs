@@ -2,7 +2,7 @@
 
 use std::env;
 use std::error::Error;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -120,6 +120,12 @@ fn ask_yes(question: &str) -> bool {
     }
     let answer = answer.trim();
     answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes")
+}
+
+/// Returns whether the progress of a push or a clone is printed: only when
+/// the standard error is a terminal.
+pub(super) fn is_progress_shown() -> bool {
+    io::stderr().is_terminal()
 }
 
 /// Returns this machine's configuration, its reader and writer, and the

@@ -688,6 +688,7 @@ fn site_lfs_pushes_the_current_branch_and_a_branch_with_no_upstream_fails() {
         stdout_of(&output).contains("Pushed the current branch."),
         "{output:?}"
     );
+    assert_eq!(stderr_of(&output), "", "git's progress off a terminal");
     let pushed = git(lab.path(), &lab.global_config())
         .arg("-C")
         .arg(&remote)
