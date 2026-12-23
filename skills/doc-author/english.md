@@ -37,7 +37,7 @@ its prerequisites stated before the list, never inside a step.
 | --- | --- |
 | Order | optional marker, then condition or location, then the action, then the result |
 | Marker | `Optional:` at the start when the step can be skipped |
-| Condition or location | first, as a short clause: `In the **Network** panel,` or `If the box has one interface,` |
+| Condition or location | first, as a short clause: `In **Add storage**,` or `If the storage kind is MinIO,` |
 | Action | one imperative verb, one action; a menu path is `**A** > **B**` |
 | Result | only when success and failure look alike to the reader; in the same paragraph as the action |
 | Form | a complete sentence with a period; markup `1.` on every item |
@@ -52,7 +52,7 @@ file. `Click` and `navigate to` do not appear.
 | Item | Rule |
 | --- | --- |
 | Placeholder | `<kebab-case>` inside a code span or block; the sentence before its first use says what replaces it |
-| Placeholder in prose | never; the sentence names the thing (`the hub address`) |
+| Placeholder in prose | never; the sentence names the thing (`the storage's name`) |
 | Code block | opens with a language tag (`bash`, `json`, `text`); no `$` prompt |
 | Output | its own `text` block after the command block; long output cut with `...` on its own line |
 | Inline code | commands, flags, file paths, config keys, codes, values the reader types |
@@ -113,38 +113,36 @@ Over-correction is its own tell. A rewrite subtracts and sharpens; it adds no
 first person, no invented numbers, and no manufactured stakes. Sentences of
 varied length stay.
 
-## Manual anti-patterns
+## Anti-patterns
 
-A manual page is technical documentation. The reader wants to know what a thing
-is and how to use it. These failures were found in a draft of the manual.
+A page here is technical documentation. The reader wants to know what a thing
+is and how to use it. Each row is a failure to look for in a draft.
 
 | Anti-pattern | Bad | Do instead |
 | --- | --- | --- |
-| Headless opening: the first sentence under the title has no subject | "Deploy apps on your own computer, use them safely from anywhere, and share them too." | Start with the thing the title names and say what it is, or speak to `you`: "Neutrino Hub is an open source, self-hosted panel for deploying apps." |
-| Topic list as an opening | "How the hub, the agent and the client fit together, and where a connection goes." | State the content: "A device connects to one port on the hub, and the hub checks permissions and connects to the app." |
-| Question as a hook | "Have a public address? Your phone connects straight back." | A condition: "If your connection has a public address, you can use Direct." |
-| Causative definition | "File sharing turns a folder into a drive on your laptop." | `X is`, in one sentence: "File sharing is the feature that mounts a folder on your system at a path or drive letter on the client for direct reading and writing." |
-| Parallel items packed into a paragraph | "Home shares share the account's own folder, such as `/home/lab`. Folder shares share one folder you choose." | Name the kinds in the introducing line, then one bullet each. |
+| Headless opening: the first sentence under the title has no subject | "Keep large files in a storage of your own, and push as usual." | Start with the thing the title names and say what it is, or speak to `you`: "Gluono is a program that sets up git to put a repository's large files in a storage you chose." |
+| Topic list as an opening | "How the service, the credential helper and git-lfs fit together, and where an upload goes." | State the content: "git-lfs sends each batch request to the service on `127.0.0.1`, and the service returns one action per object." |
+| Question as a hook | "Already have an R2 bucket? Add it in one step." | A condition: "If you have an R2 bucket, you can add it as an S3 storage." |
+| Causative definition | "A clean turns obsolete objects into free space." | `X is`, in one sentence: "A clean is the move of a repository's obsolete LFS objects from its storage into the storage's trash." |
+| Parallel items packed into a paragraph | "An object a ref reaches is in use. An object only an older commit holds is obsolete." | Name the kinds in the introducing line, then one bullet each. |
 | Talking to nobody: the page discusses itself | "The design fits in one sentence." "This page walks through each step." | Delete; state the fact, and use `you` when the reader acts. |
-| Living object: a device does what only a person can | "This device must first install the client." | The person is the subject: "Install the client on this device." A program does only what it performs. |
-| Everyday word for a term | "The phone recognises the hub by the key in the link." | The term the field uses, from the following table. |
-| One-word answer | "Nothing." | A full sentence with the mechanism: "The hub sends no reply when the first bytes are wrong, and closes the connection after 5 to 30 seconds." |
-| Advertising a third party | "No server to buy: open a free account and people outside can open your links too." | What it is and how the hub uses it: "SakuraFrp is a third-party tunnel service. The hub runs frpc, which connects to a SakuraFrp node, and the node forwards connections." The free quota goes in a small table after the opening, with its reading date and no selling point. |
-| Sales tone from the home page | "Everything at a glance, no clicking around." | What the page shows and how to reach it: "**Dashboard** shows traffic, systems and AI usage." |
-| Colloquial from top to bottom on a security or architecture page | "Can other programs on my computer get at it?" | Plain answers go in one section, `Quick answers`. `Technical architecture` is for technical readers and holds the protocol, the routing and the architecture diagram. |
-| Stating protection thresholds, which help someone tune an attack | "Each connection is read for 20 to 100 bytes and held for 5 to 30 seconds. At most 128 connections wait for admission." | State the mechanism and leave out any number the reader can do without: "The hub reads a random number of bytes, holds the connection for a random time, then resets it. Connections awaiting admission have a limit." A number the reader acts on stays, such as a link valid for 30 minutes. |
+| Living object: a machine does what only a person can | "This machine must first install git-lfs." | The person is the subject: "Install git-lfs on this machine." A program does only what it performs. |
+| Everyday word for a term | "The service recognises git by the key in the request." | The term the field uses, from the following table: "The service authenticates the request with the machine key." |
+| One-word answer | "Nothing." | A full sentence with the mechanism: "A request with a wrong machine key returns 403 on every route but `/api/version`." |
+| Advertising a third party | "Ten free gigabytes and no egress fees: R2 is the storage to pick." | What it is and how Gluono uses it: "R2 is Cloudflare's object storage with an S3 API, and Gluono reaches it as the S3 kind." A free quota goes in a small table after the opening, with its reading date and no selling point. |
+| Sales tone | "Every repository at a glance, no clicking around." | What the page shows and how to reach it: "**Repositories** lists each site's repositories, each with its LFS state." |
 | Stating a date, when the page describes the product as it is now | "These results were measured on 2026-10-26." | Delete the date: "The measured results are:" Only a table surveying vendors states a reading date. |
 | A feeling as a condition | "Changed your mind?" | "If you no longer need it" |
 | `Same as above` in a table | "Same as above" | Write the content in full. |
-| Definition with a sales tail | "code-server is the open source web VS Code, no Microsoft terms, write code on your phone." | End the definition at the period. The next fact is its own sentence, addressed to `you`. |
-| One thing under several names | "Open a road back to the hub when you are out." | One name per thing, the name the interface shows. |
-| Dangling reference: it, that side, the other end | "When that side connects, the app tries again." | Name the noun: "When NetBird or EasyTier connects, the app tries again." |
-| Misplaced subject | "Share visitors keep no record." | The acting component is the subject: "The hub keeps no record of a visitor's identity or address." |
-| Empty lead-in | "The statuses go like this." | Name the subject in a line ending in a colon: "Each status means:" |
-| Colloquial heading | "What's different", "Later", "Try it", "Careful" | A heading naming the content: "Differences", "Maintenance", "Verify the connection", "Risks". |
-| Guessing at a cause | "Most likely the link expired." | "The usual cause is an expired link." |
-| Assuming where the reader is | "The rest stays on your home line." | Name the thing: "The rest uses this computer's own connection." |
-| Answering half the question | A question about two products, answered for one. | Answer every part. |
+| Definition with a sales tail | "MinIO is an object storage with an S3 API that you run yourself, no cloud bill." | End the definition at the period. The next fact is its own sentence, addressed to `you`. |
+| One thing under several names | "Pick a bucket for the repository, and the storage then holds its files." | One name per thing, the name the interface shows: "Pick a storage for the repository." |
+| Dangling reference: it, that side, the other end | "When the other side rejects it, the rows turn grey." | Name the noun: "When the site rejects the token, the window greys that site's rows." |
+| Misplaced subject | "Trashed objects keep their date." | The acting component is the subject: "A list of the trash returns `stored_at`, the moment each object entered it." |
+| Empty lead-in | "The states go like this." | Name the subject in a line ending in a colon: "Each state means:" |
+| Colloquial heading | "What's different", "Later", "Try it", "Careful" | A heading naming the content: "Differences", "Maintenance", "Verify the storage", "Risks". |
+| Guessing at a cause | "Most likely the sign-in expired." | "The usual cause is an expired sign-in." |
+| Assuming where the reader is | "The rest stays on your side." | Name the thing: "The rest stays in the repository's local folder." |
+| Answering half the question | A question about two storage kinds, answered for one. | Answer every part. |
 
 ### Terms
 
@@ -153,19 +151,16 @@ exact, whatever this table says.
 
 | Do not write | Write |
 | --- | --- |
-| lock, secret (for a key) | key, public key, private key |
+| lock, secret (for a key) | key, access key, machine key |
 | recognise, tell | verify, authenticate |
 | touch, get at, reach (for data) | access, read, write |
 | guard, watch (a port) | listen on |
-| opening bytes, knock | magic bytes |
 | door | port, endpoint |
 | dial | connect to |
-| run many streams over | multiplex |
-| stuff, materials | the named thing, such as a setup key or a network key |
-| friends, classmates | visitor, the other person |
+| stuff, materials | the named thing, such as an access key or a token |
+| bucket, host, remote (for a storage, a site, a repository) | storage, site, repository, as [product.md](../core-code-author/design/product.md) fixes them |
 | says, reads (for a status) | shows |
 | comes back | returns, restores |
-| road, way back | the interface's name, or connection method |
 | by itself (of a program) | automatically |
 | one copy (of a running program) | one instance |
 | sealed | encrypted |
@@ -178,13 +173,13 @@ page. Reuse the shape and none of the words.
 
 | Example | Fits |
 | --- | --- |
-| `nhub apply --dry-run` renders every module and changes nothing on the system. | the first line of a reference entry |
-| Once the agent is installed, the machine appears on the Agents page, and every step below happens there. | the opening of a how-to guide (each page writes its own; never this sentence on two pages) |
-| Before you start, the hub must be reachable from this machine. | a prerequisite line above a procedure |
-| In the **Network** panel, select **Apply**. | a step inside the interface |
-| If the box has one interface, skip this step. | a conditional step |
-| Run `sudo systemctl restart neutrino_hub_web`. The panel drops your session and asks you to sign in again. | a step whose result is invisible until stated |
-| You can set the address in the panel or in `config/network/lan.json`. | stating an option, the one use of `you can` |
-| The hub rejects the request with `token_expired` when the token is older than its lifetime. | a cause line in troubleshooting, with an example code |
-| A profile is one named set of routes that the client applies as a whole. | a definition in reference or explanation |
-| The panel keeps `config/` as the only source of truth so that a backup of it reproduces the appliance. | a design page stating a rule with its reason |
+| `gluono lfs clean --dry-run` prints what a clean moves and moves nothing. | the first line of a reference entry |
+| After you sign in to GitHub, its repositories appear on **Repositories**, and every following step happens there. | the opening of a how-to guide (each page writes its own; never this sentence on two pages) |
+| Before you start, the storage must be reachable from this machine. | a prerequisite line above a procedure |
+| In **Configure LFS**, select **Commit**. | a step inside the interface |
+| If the repository has no local folder, skip this step. | a conditional step |
+| Select **Commit**. The commit stays in the local clone until you push it. | a step whose result is invisible until stated |
+| You can set the language in **Settings** or in `config.json`. | stating an option, the one use of `you can` |
+| The service rejects the upload with `upload_hash_mismatch` when its SHA-256 differs from its oid. | a cause line, with an example code |
+| A storage is one configured place for LFS objects: a name, a kind, the kind's address and its key. | a definition in reference or explanation |
+| Gluono keeps `config.json` as the one source of truth so that an uninstall removes exactly the lines a render names. | a design page stating a rule with its reason |
