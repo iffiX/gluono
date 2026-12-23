@@ -102,6 +102,19 @@ manager reads it ([window_program.md](window_program.md)). `--dev` writes none.
 | macOS | `~/Library/LaunchAgents/com.gluono.service.plist` |
 | Windows | the scheduled task `Gluono_<account>`. `install` writes its definition to `service_task.xml` in the state root, and deletes the file once `schtasks /Create` has read it. |
 
+## The programs
+
+The programs lie where the package of each system puts them
+([packaging.md](packaging.md)). On Windows the install folder is also the
+parent of the state and the cache roots.
+
+| System | Package | `gluono` | `gluono_gui` |
+| --- | --- | --- | --- |
+| Linux | deb, rpm | `/usr/bin/gluono` | `/usr/bin/gluono_gui` |
+| Linux | tar | `~/.local/bin/gluono` | none |
+| macOS | dmg | `/Applications/Gluono.app/Contents/MacOS/gluono`, linked as `/usr/local/bin/gluono` | `/Applications/Gluono.app/Contents/MacOS/gluono_gui` |
+| Windows | setup.exe | `%LOCALAPPDATA%\Gluono\gluono.exe` | `%LOCALAPPDATA%\Gluono\gluono_gui.exe` |
+
 ## The `--dev` root
 
 `--dev` places every root inside one directory, the `--dev` root. The rest

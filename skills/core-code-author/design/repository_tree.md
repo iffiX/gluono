@@ -18,8 +18,11 @@ service agree on the object layout of a storage, which is data. Neither
 shares code with the crates.
 
 ```text
+README.md              What Gluono is, the install commands, the first use.
 Cargo.toml             The workspace: the two crates, the shared lints, the
-                       release profile.
+                       release profile, and the version of a release.
+.github/workflows/     ci.yml the gates on every push, release.yml the
+                       packages of a release (packaging.md).
 rust-toolchain.toml    The pinned Rust version.
 gluono/                The crate `gluono`.
   src/
@@ -98,7 +101,9 @@ gui/                   The crate `gluono_gui`: the window and the tray on
                        the screens' words from the page's catalogs,
                        platforms/, constants.rs, errors.rs; data/ host.js
                        and the screens' template;
-                       tests/ the window against a fake service.
+                       tests/ the window against a fake service;
+                       binaries/ the gluono a package build places beside
+                       it, gitignored.
 frontend/              The window's page: index.html, style.css, app.js,
                        bridge.js, locales/en.json and locales/zh-CN.json.
 demo/                  The page over sample data, opened in a browser:
@@ -106,15 +111,18 @@ demo/                  The page over sample data, opened in a browser:
                        demo_words.js.
 tests/                 frontend/: the JavaScript tests, run with
                        `node --test`.
-packaging/             build/ one script per release target, install/ the
-                       one-command install scripts, ci/ the post-install
-                       checks, lab/ the containers and the MinIO the
-                       experiments and the integration suite run against,
-                       and the container that builds and checks the window.
+packaging/             build/ one script per release target, the Linux
+                       build machine and the bundler's settings; install/
+                       install.sh and install.ps1, the one-command install
+                       scripts; ci/ the post-install checks; lab/ the
+                       containers and the MinIO the experiments and the
+                       integration suite run against, the fresh systems the
+                       packages are installed on, and the container that
+                       builds and checks the window.
 skills/                core-code-author/ this standard, doc-author/ how
                        every .md is written.
 images/                icons/ the program's icons, which gui/ reads at
-                       build time.
+                       build time; window.png the README's screenshot.
 tmp-docs/              The work file of the version in flight, and notes
                        about this machine. Gitignored.
 ```
