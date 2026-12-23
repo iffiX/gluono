@@ -28,7 +28,8 @@ Each root is one directory, placed on each system as follows:
 
 `config.json` and `secrets.json` both lie in the configuration root.
 `config.json` holds the sites, the storages with the address of each one's
-kind, the local folder of each repository, the appearance and start at login:
+kind, and the local folder of each repository. It also holds the parent
+folder of the last clone, the appearance and start at login:
 
 ```json
 {
@@ -44,6 +45,7 @@ kind, the local folder of each repository, the appearance and start at login:
   "repositories": [
     { "host": "github.com", "name": "sample-account/atlas-assets", "folder": "/home/sample/atlas-assets" }
   ],
+  "clone_parent": "/home/sample",
   "appearance": { "language": "system", "theme": "system" },
   "is_start_at_login": true
 }

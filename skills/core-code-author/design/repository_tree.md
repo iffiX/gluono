@@ -39,7 +39,9 @@ gluono/                The crate `gluono`.
     lfs/               The LFS side: batch.rs the Batch API, pointer.rs the
                        pointer file, relay.rs the transfers that pass
                        through the service, usage.rs what each ref uses,
-                       cleanup_plan.rs what a clean moves, trash.rs.
+                       cleanup_plan.rs what a clean moves, trash.rs;
+                       configure_plan.rs what configuring writes and
+                       commits, configure_applier.rs the commits.
     git_setup/         What Gluono writes into the person's git: renderer.rs
                        the lines of the global configuration, applier.rs,
                        and credential_helper.rs, git's credential protocol.
