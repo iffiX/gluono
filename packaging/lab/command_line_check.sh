@@ -16,7 +16,8 @@
 #   configure     configure_push.sh on m1 and clone_check.sh on m2
 #   clone         on m1, `repo clone` of a repository whose large files were
 #                 committed the old way, `repo folder` on its folder, and
-#                 `lfs set --push` with the suggestion; on m2, `repo clone`
+#                 `lfs set --push` with the suggestion, then the usage
+#                 `storage show` and `lfs show` print; on m2, `repo clone`
 #                 and the sha256 of every large file, timed
 #
 # The lab is taken down when the suite ends, whether it passed or not.
@@ -140,6 +141,11 @@ check "second commit" "\$(git show --name-only --format= HEAD | sort | tr '\n' '
 check "pushed" "\$(git --git-dir=/srv/git/$REPO.git rev-parse main)" "\$(git rev-parse HEAD)"
 check "recorded folder" "\$(grep -c '\"folder\": \"/home/user/work/$REPO\"' ~/.config/gluono/config.json)" "1"
 check "objects in the storage" "\$(find $NAS/lab/$REPO -type f | wc -l)" "1"
+shown="\$(gluono storage show lab-nas)"
+check "storage show objects" "\$(echo "\$shown" | grep '^Objects:')" "Objects: \$(find $NAS -type f | wc -l)"
+usage="\$(echo "\$shown" | awk -v r="Repository: lab/$REPO" '\$0 == r { on = 1; next } on && \$0 == "" { on = 0 } on' | grep -E '^(In use|Obsolete|Trash):' | tr '\n' ' ')"
+check "storage show usage" "\$usage" "In use: 12 MB Obsolete: 0 Trash: 0 "
+check "lfs show usage" "\$(gluono lfs show | grep -E '^(In use|Obsolete|Trash):' | tr '\n' ' ')" "In use: 12 MB Obsolete: 0 Trash: 0 "
 exit "\$failed"
 SCRIPT
 
