@@ -1,0 +1,130 @@
+# The state document
+
+The state document is the one JSON object the window's page draws from,
+`ControlState` of `gluono/src/control/state.rs`. The service composes it,
+sends it whole on every change, and takes the page's actions on the routes
+of this page. What the page draws from each field is in
+[window.md](window.md), and the page's code is in
+[javascript.md](../coding_style/javascript.md).
+
+## Where it comes from
+
+| Rule | Reason |
+| --- | --- |
+| `compose_state` in `state.rs` is a pure function of `config.json`, `secrets.json`, each local clone's LFS state and the model of `state_model.rs`. | A test composes a document from files and a model with no service running. |
+| The model holds what no file holds: what a site and a storage last returned, each running job, and each row's last code. | A file holds settings, and the model holds what the service saw since it started. |
+| `state_store.rs` composes the document again after each change of the model, and after `config.json` or `secrets.json` changes on disk, read once a second. | A `gluono` command in a terminal changes the files, and the window shows the change. |
+| A document equal to the last one sent is not sent again. | The page draws once per change. |
+| The first request of the page starts the first refresh: git and git-lfs and the credential helper, every site and every storage. The service starts no network request before that. | A service with no window open fetches nothing. |
+| A site's repositories are read from the site cache until its first refresh. | The page shows the last list at once ([sites.md](sites.md), "The cache"). |
+| A storage's key, a site's token, its refresh token, the machine key and a signed address are in no field. | Anyone at the screen reads the page, and a screenshot of it is shared. |
+
+## The fields
+
+Sizes are bytes, moments are seconds since the Unix epoch, and a field with
+nothing to show is `null`.
+
+| Part | Fields |
+| --- | --- |
+| `machine` | `version`, `git`, `git_lfs`, `credential_helper` (each a version or a command, or `null` when absent), `port`, `config_dir`, `is_start_at_login`, `language` (`system`, `en`, `zh-CN`), `theme` (`system`, `light`, `dark`), `update`, `failure` |
+| `machine.update` | `checked_at`, `latest`, `address` (the release's page), `is_newer`, `job`, `failure` |
+| `sites[]` | `kind`, `label`, `host`, `account`, `state` (`ok`, `sign_in_expired`), `fetched_at`, `repositories[]`, `job`, `failure` |
+| `sites[].repositories[]` | `name`, `full_name` (`owner/name`), `is_public`, `lfs` (`none`, `site`, `storage`, `unknown`), `storage`, `prefix`, `folder`, `patterns`, `matches[]`, `usage`, `suggestions[]`, `is_public_download`, `job`, `failure` |
+| `matches[]` | `pattern`, `files`, `size`: the files of the current version each tracked pattern matches |
+| `usage` | `in_use`, `obsolete`, `trash`: the repository's prefix in its storage, after the storage's last listing |
+| `suggestions[]` | `pattern`, `count`, `size`: the extensions of files over 10 MB, for a repository that uses no LFS ([configure.md](configure.md)) |
+| `storages[]` | `name`, `kind` (`s3`, `directory`), `provider` (an S3 provider's key), `state` (`ok`, `unreachable`, or `null` before the first check), `address`, `size`, `objects`, `trash`, `obsolete`, `public_url`, `prefixes[]`, `clean`, `job`, `failure` |
+| `storages[].prefixes[]` | `prefix`, `size`, `objects`, `trash`, `in_use`, `obsolete`, `files[]` (`path`, `pattern`, `in_use`, `obsolete_count`, `obsolete`), as [cleaning.md](cleaning.md), "The figures", gives them |
+| `storages[].clean` | the plan of a clean, until it moves or the storage is listed again: `repositories[]` (`prefix`, `size`, `files[]` of `path`, `count`, `size`), `refused[]` (`prefix`, `failure`), `size`, `objects` |
+| `sign_in` | the sign-in in progress or its end: `kind`, `label`, `host`, `user_code`, `address`, `is_running`, `failure` |
+
+| Rule | Reason |
+| --- | --- |
+| A repository with a local folder takes its LFS state from the folder. One without takes it from its site's files at the default branch. | The folder holds what the next push sends. |
+| `matches` and `suggestions` are read from the local folder alone, and a repository with no folder has neither. | A site returns no working tree. |
+| A storage's `address` is composed by `bucket_address` of `s3_provider.rs`, or is the directory's path. | The row and `gluono storage` show one address. |
+| `lfs` is `unknown` while neither the folder nor the site's files were read. | The page shows no state it did not read. |
+| `public_url` and `is_public_download` are `null` and `false` until the public download exists. | The fields keep their names when it arrives. |
+
+## Jobs
+
+A job is an owned task of the service. Its kind and its progress are a
+field of the thing it belongs to, as `{"kind": ..., "percent": ...}`, with
+`percent` `null` for a job with no measure.
+
+| Kind | On | Started by |
+| --- | --- | --- |
+| `refresh` | each site and each storage | the first request, `refresh_repositories`, `refresh_storages`, and the end of a sign-in, a configure or a clean |
+| `clone` | a repository, with `percent` | `clone_repository` |
+| `configure` | a repository | `configure_lfs` |
+| `plan_clean` | a storage | `plan_clean` |
+| `clean` | a storage | `clean_storage` |
+| `check_update` | `machine.update` | `check_update` |
+
+| Rule | Reason |
+| --- | --- |
+| An action that starts a job writes the job into the model and sends the document before the action returns. | The page shows the job in the frame of the press ([window.md](window.md), "One state, pushed"). |
+| A request for a job of a kind that runs on the same thing is dropped: the action returns the current document. | A second press is never a fault the person reads. |
+| A job that ends in a refusal writes its code into `failure` of the thing it belongs to. A new action on that thing sets it to `null`. | The row shows what failed where the person pressed. |
+| A running sign-in is `sign_in.is_running`. `cancel_sign_in` stops it and sets `sign_in` to `null`. A sign-in that ends in a code keeps `sign_in` with its `failure` until the next sign-in or a cancel. | The dialog shows the end of the sign-in. |
+| A stop of the service cancels a clone's git and aborts every job's task. | Each job is a task of the service's one set, and the stop waits for each. |
+
+## Actions
+
+An action is `POST /api/actions/<action>` with a JSON object of its
+parameters. Every parameter is required unless marked optional, and an
+unknown parameter is refused.
+
+| Action | Parameters | Does | Codes |
+| --- | --- | --- | --- |
+| `refresh_repositories` | none | starts the refresh of every site | none |
+| `refresh_storages` | none | starts the refresh of every storage | none |
+| `choose_local_folder` | `host`, `repository`, `folder` | records a local clone of a repository ([sites.md](sites.md), "The local folder") | `folder_missing`, `folder_not_repository`, `folder_remote_mismatch`, on the row as well |
+| `clone_repository` | `host`, `repository`, `parent` | starts a clone into `parent` ([configure.md](configure.md), "Cloning") | `site_unknown`; its job ends in `folder_exists` and the clone's codes |
+| `configure_lfs` | `host`, `repository`, `storage` or `null`, `is_site_lfs`, `patterns`, `is_convert`, `is_push`, `message` or `null` | plans the configure, then starts its commits, its conversion and its push | `repository_unknown` and the plan's codes; its job ends in the commit's, conversion's and push's codes |
+| `sign_in` | `kind` | starts a sign-in on the kind's host | `site_kind_unknown`; its job ends in `sign_in_denied`, `sign_in_code_expired`, `site_unreachable` |
+| `cancel_sign_in` | none | stops the sign-in | none |
+| `plan_clean` | `storage` | starts the plan of a clean | `storage_unknown` |
+| `clean_storage` | `storage` | starts moving the plan's objects to the trash | `storage_unknown`; its job ends in `clean_incomplete` |
+| `forget_storage` | `storage` | removes a storage and its key from this machine | `storage_unknown`, `storage_in_use`, on the row as well |
+| `add_storage` | `provider`; optional `account`, `region`, `endpoint`, `bucket`, `is_path_style`, `path`, `access_key_id`, `secret`, `name` | writes, reads and deletes a test object in the storage, then adds it | `storage_field_missing`, `storage_field_invalid`, `storage_name_taken`, `storage_unreachable`, `storage_refused` |
+| `set_language` | `language` | writes the language into `config.json` | none |
+| `set_theme` | `theme` | writes the theme into `config.json` | none |
+| `set_start_at_login` | `is_on` | refused until the service registers itself at login | `start_at_login_unsupported` |
+| `check_update` | none | starts the check of the latest release | its job ends in `site_unreachable` |
+
+Every action also returns `action_unknown` for a name of no action and
+`action_invalid` for parameters of another shape. It returns the
+configuration's codes when `config.json` or `secrets.json` cannot be read or
+written.
+
+## Routes
+
+| Method and path | Returns |
+| --- | --- |
+| `GET /` | the page, with both catalogs in its `#words` slot |
+| `GET /app.js`, `/bridge.js`, `/style.css`, `/locales/en.json`, `/locales/zh-CN.json` | the page's files, compiled into the program |
+| `GET /api/state` | the document |
+| `GET /api/events` | the stream of documents |
+| `POST /api/actions/<action>` | 200 and the new document, or a refusal |
+
+| Rule | Reason |
+| --- | --- |
+| The page's files take no machine key, and every route under `/api` but `/api/version` takes it ([lfs.md](lfs.md), "Who can call"). The `Host` check holds on every route. | A browser loads the page before it holds the key, and the page alone tells nothing about the machine. |
+| A page's file is sent with `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and the policy `PAGE_CONTENT_SECURITY_POLICY` of `constants.rs`. | A page from an older program is never drawn over a newer service, and the page loads no script from elsewhere. |
+| A refusal returns `{"code": ..., "parameters": {...}}`. Its status is 404 for a thing that does not exist, 502 for a failed storage or site, 500 for a failed file or program, else 422. | The page words the code, and the status tells a test the kind of fault. |
+| An action's body is at most 64 KiB, and an empty body is `{}`. | Every action's parameters are a few short fields. |
+| The log line of an action names its method and path, and the code a job ends in. Its body is never written. | `add_storage` holds a secret key. |
+
+## The stream
+
+`GET /api/events` returns `text/event-stream`. Each event is
+`event: state`, then the whole document on one `data:` line, then an empty
+line.
+
+| Rule | Reason |
+| --- | --- |
+| The first event is the current document, sent at once. | The page draws without a second request. |
+| Each change sends one event. A change that comes while an event is written replaces it, and the next event holds the newest document. | The page draws the newest state and never a queue of old ones. |
+| A comment line `: keep-alive` is sent at least every 15 s. | A connection with no traffic is closed by the web view. |
+| The stream ends when the service stops. | A stop waits for no open stream. |

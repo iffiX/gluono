@@ -53,7 +53,9 @@ gluono/                The crate `gluono`.
                        service_unit.rs the rendered unit of each system.
     control/           The local HTTP server: server.rs, routes.rs the
                        page's API, lfs_routes.rs, page.rs, state.rs the
-                       state document.
+                       state document, state_model.rs, state_store.rs,
+                       jobs.rs, actions.rs, failure_codes.rs,
+                       update_check.rs.
     public/            The public download: deploying the Worker and keeping
                        its list of public prefixes.
     constants.rs       Every constant of the crate.

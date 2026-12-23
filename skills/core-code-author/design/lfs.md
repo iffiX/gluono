@@ -31,7 +31,7 @@ The base of every LFS route is the address a repository's `.lfsconfig` names,
 | --- | --- |
 | git-lfs adds `/objects/batch` to the address of `.lfsconfig`, and the batch's actions name the other routes. | The Batch API document builds the batch address that way, and an action's `href` is any address. |
 | A path of no route returns 404 with no body. | git-lfs sends `POST <base>/locks/verify` before a push. After a 404 it writes `locksverify = false` into the repository's `.git/config` and pushes (E1). |
-| `/api/version` is the one route without the machine key. | `gluono status` and a second `gluono serve` tell Gluono's service from another program on the port by it. |
+| `/api/version` and the page's files are the routes without the machine key ([state_document.md](state_document.md), "Routes"). | `gluono status` and a second `gluono serve` tell Gluono's service from another program on the port by it. |
 | `control/server.rs` merges the routes of each file of `control/` into one router. | A route of the page is then one more file beside `lfs_routes.rs`. |
 
 ## Who can call
@@ -39,7 +39,7 @@ The base of every LFS route is the address a repository's `.lfsconfig` names,
 | Rule | Reason |
 | --- | --- |
 | The service listens on `127.0.0.1` alone. | A program on another machine reaches no port of it. |
-| Every route but `/api/version` takes Basic authentication with the machine key as its password. Its user name is not checked. | git's credential helper returns `gluono` and the machine key for the service's address ([git_setup.md](git_setup.md)). Another account of the machine cannot read `secrets.json`. |
+| Every route but `/api/version` and the page's files takes Basic authentication with the machine key as its password. Its user name is not checked. | git's credential helper returns `gluono` and the machine key for the service's address ([git_setup.md](git_setup.md)). Another account of the machine cannot read `secrets.json`. |
 | A request with no `Authorization` returns 401 with `WWW-Authenticate` and `LFS-Authenticate`, both `Basic realm="Gluono"`. | git-lfs then asks git's credential helpers and sends the request again with the key (E2). |
 | A request with any other key returns 403. | E2: git-lfs 3.0.2 repeats a request refused with 401 with no end, 1,255 times in 60 s. Both versions stop at the first 403. |
 | The password and the machine key are each hashed with SHA-256, and every byte of the two hashes is compared. | The time of a refusal then depends on neither value. |

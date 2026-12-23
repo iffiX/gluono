@@ -25,25 +25,19 @@ The page reaches the service through one object, `window.gluono_bridge`, and
 through nothing else. The page needs of it:
 
 - `state()`, which returns the whole document;
-- every new document, delivered to the page whole;
-- a way to ask the service for an action, with its parameters, which
-  returns the new document or a code.
+- every new document, delivered to the page whole through
+  `window.gluono_state(document)`;
+- `ask(action, parameters)`, which asks the service for an action and
+  returns the new document or a code;
+- `pick_folder()`, which returns a folder the person picks, or `null`;
+- `open_url(url)`, which opens an address in the person's browser.
 
-How the bridge reaches the service belongs to the window program, and the
-page names no transport. `demo/demo_bridge.js` answers `state()` from sample
-data, and its `DEMO_STATE` is the document's shape:
-
-| Part | Holds |
-| --- | --- |
-| `machine` | `version`, `git`, `git_lfs`, `port`, `is_start_at_login`, `config_dir`, `update_checked` |
-| `sites[]` | `kind`, `label`, `account`, `state`, and `repositories[]` |
-| `sites[].repositories[]` | `name`, `is_public`, `lfs` (`none`, `site` or `storage`), `storage`, `prefix`, `folder` (null with no local clone), `patterns`, `matches[]` (`pattern`, `files`, `size`), `usage` (`in_use`, `old`, `trash`), `is_public_download` |
-| `storages[]` | `name`, `kind` (`s3`, `directory`), `state` (`ok`, `unreachable`), `address`, `size`, `objects`, `trash`, `public_url`, and `prefixes[]` |
-| `storages[].prefixes[]` | `prefix`, `in_use`, `old`, `trash`, and `files[]` (`path`, `pattern`, `in_use`, `obsolete_count`, `obsolete`) |
-| `sign_in` | `code`, the one-time code of the sign-in in progress |
-| `suggestions` | per repository name, the tracked patterns the scan suggests: `pattern`, `count`, `size` |
-
-Sizes are bytes. A field the service adds keeps one name on both sides.
+`frontend/bridge.js` builds the bridge over `window.gluono_host`, which the
+window program gives, and the page names no transport.
+`demo/demo_bridge.js` answers the same methods from sample data, and its
+`DEMO_STATE` has the document's shape. The fields, the jobs, the actions and
+the routes are in [state_document.md](state_document.md). Sizes are bytes. A
+field the service adds keeps one name on both sides.
 
 ## The frame
 
