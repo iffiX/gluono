@@ -4,4 +4,4 @@ useDefault = true
 
 # A `--dev` run writes its own machine key here. The folder is gitignored.
 [allowlist]
-paths = ['''^gluono_dev_root/''']
+paths = ['''(^|/)gluono_dev_root/''']
