@@ -4,6 +4,7 @@
 
 mod credential;
 mod entry;
+mod gui;
 mod install;
 mod lfs;
 mod lfs_clean;
@@ -23,4 +24,4 @@ mod storage_list;
 mod uninstall;
 mod version;
 
-pub use entry::entry;
+pub use entry::{WindowInvocation, entry, read_window_invocation};

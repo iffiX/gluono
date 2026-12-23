@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand};
 
 use crate::cli::lfs::{self, LfsCommand};
 use crate::cli::storage::{self, StorageCommand};
-use crate::cli::{credential, install, repo, serve, site, status, uninstall, version};
+use crate::cli::{credential, gui, install, repo, serve, site, status, uninstall, version};
 use crate::constants::ENV_DEV_SERVICE_PORT;
 use crate::constants::{
     DEV_GIT_CONFIG_FILE_NAME, DEV_ROOT_DIR_NAME, ENV_APPDATA, ENV_CARGO_MANIFEST_DIR, ENV_DEV_ROOT,
@@ -72,6 +72,7 @@ pub fn entry() -> ExitCode {
             lfs::run(invocation, &command)
         }),
         Command::Serve => run_with_invocation(arguments.is_dev, serve::run),
+        Command::Gui => run_with_invocation(arguments.is_dev, gui::run),
     }
 }
 
@@ -202,6 +203,45 @@ fn read_string(name: &str) -> Option<String> {
     env::var_os(name)
         .and_then(|value| value.into_string().ok())
         .filter(|value| !value.is_empty())
+}
+
+/// Returns what the window program runs with, read from this process's
+/// environment.
+///
+/// # Arguments
+///
+/// * `is_dev` - Whether the window program runs against the `--dev` root.
+///
+/// # Errors
+///
+/// Returns a [`Refusal`] with the code `dev_root_unknown` or `home_unknown`
+/// when the environment places no root.
+pub fn read_window_invocation(is_dev: bool) -> Result<WindowInvocation, Refusal> {
+    let invocation = Invocation::read(is_dev)?;
+    Ok(WindowInvocation {
+        platform_environment: read_platform_environment(),
+        roots: invocation.roots,
+        service_port: invocation.service_port,
+        locale_tags: invocation.locale_tags,
+        dev_root: invocation.dev_root,
+    })
+}
+
+/// The values the window program runs with.
+#[derive(Debug, Clone)]
+pub struct WindowInvocation {
+    /// The values the platform places the roots with.
+    pub platform_environment: PlatformEnvironment,
+    /// The roots, the checkout's under `--dev`.
+    pub roots: Roots,
+    /// The service's port, 47322 under `--dev` or the port
+    /// `GLUONO_DEV_SERVICE_PORT` names.
+    pub service_port: u16,
+    /// The locale variables that are set, in the order that decides the
+    /// language.
+    pub locale_tags: Vec<String>,
+    /// The `--dev` root, or `None` for an installed Gluono.
+    pub dev_root: Option<PathBuf>,
 }
 
 /// The values a subcommand runs with, read from the environment once.
@@ -351,4 +391,6 @@ enum Command {
     },
     /// Run the service on 127.0.0.1 in the foreground, until Ctrl+C.
     Serve,
+    /// Open Gluono's window.
+    Gui,
 }
