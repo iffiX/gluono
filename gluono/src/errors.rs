@@ -169,6 +169,8 @@ refusal_codes! {
     HashAlgoUnsupported => "hash_algo_unsupported",
     /// The service cannot read `config.json` or `secrets.json`.
     ServiceConfigUnreadable => "service_config_unreadable",
+    /// The folder a clone goes into exists already. Parameter `folder`.
+    FolderExists => "folder_exists",
     /// `.gitattributes` or `.lfsconfig` has changes nobody committed.
     /// Parameter `file`.
     LfsFileUncommitted => "lfs_file_uncommitted",
@@ -515,6 +517,14 @@ impl Refusal {
 
     fn with_folder(code: RefusalCode, folder: &Path) -> Self {
         Self::with_parameters(code, &[("folder", &folder.display().to_string())])
+    }
+
+    /// Refuses to clone into a folder that exists.
+    pub fn folder_exists(folder: &Path) -> Self {
+        Self::with_parameters(
+            RefusalCode::FolderExists,
+            &[("folder", &folder.display().to_string())],
+        )
     }
 
     /// Refuses to configure LFS over a file with changes nobody committed.
@@ -1098,6 +1108,32 @@ pub enum RepositoryLfsError {
         #[source]
         source: io::Error,
     },
+}
+
+/// A failure to clone a repository into a local folder.
+#[derive(Debug, thiserror::Error)]
+pub enum RepositoryCloneError {
+    /// The parent folder is missing, or the clone's folder exists.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// git failed to clone.
+    #[error(transparent)]
+    Git(#[from] GitCommandError),
+    /// The folder of a cancelled or failed clone could not be removed.
+    #[error("cannot remove {}", .path.display())]
+    Remove {
+        /// The folder.
+        path: PathBuf,
+        /// The cause.
+        #[source]
+        source: io::Error,
+    },
+    /// `config.json` could not be read or written.
+    #[error(transparent)]
+    Config(#[from] ConfigFileError),
+    /// The lock of the configuration root could not be taken.
+    #[error("cannot lock the configuration root")]
+    Lock(#[source] io::Error),
 }
 
 #[cfg(test)]

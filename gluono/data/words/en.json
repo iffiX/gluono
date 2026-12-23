@@ -165,6 +165,7 @@
   "versions.none": "{path} has no LFS version in the history of this clone.",
   "restore.done": "Restored {oid} to storage {name}.",
   "restore.in_place": "{oid} is in storage {name} already.",
+  "code.folder_exists": "The folder {folder} exists already. Choose another parent folder.",
   "code.lfs_file_uncommitted": "{file} has changes nobody committed. Commit or discard them, then try again.",
   "code.storage_fixed": "The repository keeps its large files in storage {storage}. Its storage cannot change.",
   "code.site_lfs_fixed": "The repository keeps its large files in its site's LFS. Its storage cannot change.",

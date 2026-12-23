@@ -21,6 +21,10 @@ pub struct ConfigDocument {
     pub storages: Vec<Storage>,
     /// The repositories with a local folder on this machine.
     pub repositories: Vec<Repository>,
+    /// The parent folder the last clone went into, or `None` before the first
+    /// clone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clone_parent: Option<PathBuf>,
     /// The window's language and theme, and the command line's language.
     pub appearance: Appearance,
     /// Whether the service starts when the person logs in.
@@ -43,6 +47,7 @@ impl Default for ConfigDocument {
             sites: Vec::new(),
             storages: Vec::new(),
             repositories: Vec::new(),
+            clone_parent: None,
             appearance: Appearance {
                 language: LanguageSetting::System,
                 theme: Theme::System,

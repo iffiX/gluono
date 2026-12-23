@@ -1,9 +1,10 @@
 //! Sites: the interface of a site kind and the GitHub kind, the sign-in and
 //! the token's life, the repositories with their LFS state, their local
-//! folders, and the cache of what each site answered.
+//! folders and cloning one, and the cache of what each site answered.
 
 mod github;
 mod local_folder;
+mod repository_clone;
 mod repository_listing;
 mod site;
 mod site_cache;
@@ -14,6 +15,7 @@ pub use github::GithubSite;
 pub use local_folder::remote_repository_of;
 pub use local_folder::{FolderRepository, repository_of_folder, repository_of_remote};
 pub use local_folder::{choose_local_folder, is_remote_of};
+pub use repository_clone::{clone_repository, https_clone_address};
 pub use repository_listing::{
     ListedRepository, RepositoryListing, fetch_site, list_repositories, local_folder_of,
 };

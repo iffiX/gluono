@@ -3,7 +3,7 @@
 //! is recorded in `config.json`.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::config::{
     ConfigDocument, ConfigLock, ConfigReader, ConfigWriter, MachineConfig, Repository,
@@ -113,15 +113,7 @@ pub fn choose_local_folder(
     let reader = ConfigReader::new(config_root);
     let writer = ConfigWriter::new(config_root, platform);
     let mut machine = MachineConfig::open_in_lock(&reader, &writer, &lock)?;
-    machine
-        .document
-        .repositories
-        .retain(|record| !(record.host == host && record.name.eq_ignore_ascii_case(repository)));
-    machine.document.repositories.push(Repository {
-        host: host.to_owned(),
-        name: repository.to_owned(),
-        folder: recorded,
-    });
+    set_local_folder(&mut machine.document, host, repository, recorded);
     writer.write_document(&machine.document)?;
     Ok(())
 }
@@ -169,6 +161,28 @@ pub fn repository_of_folder(
         }
     }
     Ok(None)
+}
+
+/// Sets a repository's local folder in a document, in place of a folder
+/// recorded before for it.
+///
+/// # Arguments
+///
+/// * `repository` - The repository, as `owner/name`.
+pub(crate) fn set_local_folder(
+    document: &mut ConfigDocument,
+    host: &str,
+    repository: &str,
+    folder: PathBuf,
+) {
+    document
+        .repositories
+        .retain(|record| !(record.host == host && record.name.eq_ignore_ascii_case(repository)));
+    document.repositories.push(Repository {
+        host: host.to_owned(),
+        name: repository.to_owned(),
+        folder,
+    });
 }
 
 /// Returns the host and the path of a remote's address, or `None` for a

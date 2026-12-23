@@ -165,6 +165,7 @@
   "versions.none": "这个仓库的历史里没有 {path} 的 LFS 版本。",
   "restore.done": "已把 {oid} 恢复到存储 {name}。",
   "restore.in_place": "{oid} 已经在存储 {name} 里。",
+  "code.folder_exists": "目录 {folder} 已经存在。换一个上级目录。",
   "code.lfs_file_uncommitted": "{file} 有未提交的改动。先提交或丢弃这些改动，再试一次。",
   "code.storage_fixed": "这个仓库的大文件放在存储 {storage}，存储不能更改。",
   "code.site_lfs_fixed": "这个仓库的大文件放在平台 LFS，存储不能更改。",
