@@ -86,5 +86,8 @@
   "code.site_rate_limited": "{host}'s rate limit is reached. Try again in {minutes} min.",
   "code.folder_missing": "The folder {folder} does not exist.",
   "code.folder_not_repository": "{folder} is not the top folder of a git repository.",
-  "code.folder_remote_mismatch": "No remote of {folder} is {repository}."
+  "code.folder_remote_mismatch": "No remote of {folder} is {repository}.",
+  "code.storage_field_missing": "The storage needs {field}. Add --{field}.",
+  "code.storage_field_invalid": "{field} is not valid for this storage. Correct or remove --{field}.",
+  "code.storage_key_missing": "The secrets file has no key for storage {name}. Forget the storage and add it again."
 }

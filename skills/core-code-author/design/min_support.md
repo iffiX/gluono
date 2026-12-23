@@ -34,6 +34,7 @@ a `Cargo.toml` names directly is a row of this table, with its job.
 | `sha2`, `hmac` | Object ids and SigV4 signing. |
 | `getrandom` | The system's random bytes, for the machine key. |
 | `quick-xml` | S3's list answers. |
+| `bytes`, `futures-core` | An object's body as a stream of chunks, the type `reqwest` sends and returns and `axum` serves. |
 | `tauri` and its plugins, in `gluono_gui` alone | The window, the tray, the folder dialog. |
 | `tempfile`, tests alone | Scratch directories. |
 

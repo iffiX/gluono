@@ -86,5 +86,8 @@
   "code.site_rate_limited": "{host} 的请求次数已达上限。{minutes} 分钟后再试。",
   "code.folder_missing": "文件夹 {folder} 不存在。",
   "code.folder_not_repository": "{folder} 不是 git 仓库的顶层目录。",
-  "code.folder_remote_mismatch": "{folder} 的远端里没有 {repository}。"
+  "code.folder_remote_mismatch": "{folder} 的远端里没有 {repository}。",
+  "code.storage_field_missing": "这个存储需要 {field}。加上 --{field}。",
+  "code.storage_field_invalid": "{field} 对这个存储无效。改正或去掉 --{field}。",
+  "code.storage_key_missing": "密钥文件里没有存储 {name} 的密钥。忘记这个存储，再重新添加。"
 }

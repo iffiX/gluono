@@ -10,8 +10,8 @@ mod writer;
 
 pub use config_lock::ConfigLock;
 pub use document::{
-    Appearance, ConfigDocument, LanguageSetting, Repository, Site, SiteKind, Storage,
-    StorageAddress, Theme,
+    Appearance, ConfigDocument, DirectoryAddress, LanguageSetting, Repository, S3Address, Site,
+    SiteKind, Storage, StorageAddress, Theme,
 };
 pub use machine_config::MachineConfig;
 pub use reader::ConfigReader;

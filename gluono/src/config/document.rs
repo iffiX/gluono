@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::backends::S3Provider;
 use crate::constants::CONFIG_FORMAT_VERSION;
 
 /// The configuration document. Everything Gluono sets up on a machine is a
@@ -24,6 +25,13 @@ pub struct ConfigDocument {
     pub appearance: Appearance,
     /// Whether the service starts when the person logs in.
     pub is_start_at_login: bool,
+}
+
+impl ConfigDocument {
+    /// Returns the storage of a name.
+    pub fn storage(&self, name: &str) -> Option<&Storage> {
+        self.storages.iter().find(|storage| storage.name == name)
+    }
 }
 
 impl Default for ConfigDocument {
@@ -76,24 +84,37 @@ pub struct Storage {
 
 /// A storage's kind and the address fields of that kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum StorageAddress {
     /// A bucket of an S3-kind service: R2, S3, B2, COS, OSS or MinIO.
-    S3 {
-        /// The service's endpoint, as `https://<account>.r2.cloudflarestorage.com`.
-        endpoint: String,
-        /// The bucket.
-        bucket: String,
-        /// The region the requests are signed for, as `auto` for R2.
-        region: String,
-        /// Whether the bucket is addressed as `<endpoint>/<bucket>`.
-        is_path_style: bool,
-    },
+    S3(S3Address),
     /// A directory of this machine or of a mounted share.
-    Directory {
-        /// The directory.
-        path: PathBuf,
-    },
+    Directory(DirectoryAddress),
+}
+
+/// The address of a bucket of an S3-kind service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct S3Address {
+    /// The service's provider. The fields below are composed from its
+    /// fields.
+    pub provider: S3Provider,
+    /// The service's endpoint, as `https://<account>.r2.cloudflarestorage.com`.
+    pub endpoint: String,
+    /// The bucket.
+    pub bucket: String,
+    /// The region the requests are signed for, as `auto` for R2.
+    pub region: String,
+    /// Whether the bucket is addressed as `<endpoint>/<bucket>`.
+    pub is_path_style: bool,
+}
+
+/// The address of a directory storage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryAddress {
+    /// The directory, an absolute path.
+    pub path: PathBuf,
 }
 
 /// A repository of a site with a local folder on this machine.
@@ -142,4 +163,60 @@ pub enum Theme {
     Light,
     /// Dark.
     Dark,
+}
+
+#[cfg(test)]
+// A test fails by panicking.
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_storage_reads_from_the_shape_of_files_md() {
+        let text = r#"[
+            { "name": "r2-main",
+              "address": { "kind": "s3", "provider": "r2",
+                           "endpoint": "https://4f2a.r2.cloudflarestorage.com",
+                           "bucket": "gluono-main", "region": "auto", "is_path_style": true } },
+            { "name": "lab-nas", "address": { "kind": "directory", "path": "/mnt/nas/gluono" } }
+        ]"#;
+        let storages: Vec<Storage> = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            storages[0].address,
+            StorageAddress::S3(S3Address {
+                provider: S3Provider::R2,
+                endpoint: "https://4f2a.r2.cloudflarestorage.com".to_owned(),
+                bucket: "gluono-main".to_owned(),
+                region: "auto".to_owned(),
+                is_path_style: true,
+            })
+        );
+        let json = serde_json::to_value(&storages).unwrap();
+        assert_eq!(
+            json,
+            serde_json::from_str::<serde_json::Value>(text).unwrap()
+        );
+    }
+
+    #[test]
+    fn an_unknown_field_of_an_address_is_refused() {
+        for text in [
+            r#"{ "kind": "directory", "path": "/x", "bucket": "b" }"#,
+            r#"{ "kind": "s3", "provider": "r2", "endpoint": "https://e", "bucket": "b",
+                 "region": "auto", "is_path_style": true, "secret_access_key": "k" }"#,
+            r#"{ "kind": "sftp", "path": "/x" }"#,
+        ] {
+            assert!(
+                serde_json::from_str::<StorageAddress>(text).is_err(),
+                "{text}"
+            );
+        }
+    }
 }

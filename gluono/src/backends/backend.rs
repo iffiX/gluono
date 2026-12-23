@@ -1,0 +1,332 @@
+//! The interface every storage kind implements, and the one table that
+//! opens a storage's kind from its configured address.
+
+use std::cmp::Ordering;
+use std::future::Future;
+use std::pin::Pin;
+use std::time::{Duration, SystemTime};
+
+use bytes::{Bytes, BytesMut};
+
+use crate::backends::{DirectoryBackend, ObjectBody, S3Backend};
+use crate::config::{Storage, StorageAddress, StorageKey};
+use crate::constants::{STORAGE_CHECK_CONTENTS, STORAGE_CHECK_KEY, STORAGE_KEY_LENGTH_MAX};
+use crate::errors::{Refusal, StorageCheckError, StorageRequestError};
+
+/// Returns the backend of a storage's kind.
+///
+/// # Arguments
+///
+/// * `key` - The storage's key from the secrets file. An S3 storage needs
+///   one, and a directory storage takes none.
+///
+/// # Errors
+///
+/// * [`StorageRequestError::Refused`] with the code `storage_key_missing`
+///   for an S3 storage without a key, or `storage_field_invalid` for an
+///   endpoint that is no address.
+/// * [`StorageRequestError::Transport`] when the HTTP client cannot start.
+pub fn open_backend(
+    storage: &Storage,
+    key: Option<&StorageKey>,
+) -> Result<Box<dyn Backend>, StorageRequestError> {
+    match &storage.address {
+        StorageAddress::S3(address) => {
+            let key = key.ok_or_else(|| Refusal::storage_key_missing(&storage.name))?;
+            Ok(Box::new(S3Backend::new(address, key)?))
+        }
+        StorageAddress::Directory(address) => Ok(Box::new(DirectoryBackend::new(&address.path))),
+    }
+}
+
+/// Puts, stats, gets and deletes a small object of Gluono's own, and
+/// compares what comes back.
+///
+/// # Errors
+///
+/// Returns a [`StorageCheckError`] that names the failed step. A stat or
+/// a get that returns other bytes fails with
+/// [`StorageRequestError::AnswerInvalid`].
+pub async fn check_backend(backend: &dyn Backend) -> Result<(), StorageCheckError> {
+    let failed_at = |step| move |source| StorageCheckError { step, source };
+    let key = ObjectKey::parse(STORAGE_CHECK_KEY).ok_or(StorageCheckError {
+        step: "put",
+        source: StorageRequestError::AnswerInvalid,
+    })?;
+    let contents = Bytes::from_static(STORAGE_CHECK_CONTENTS);
+    backend
+        .put(&key, ObjectBody::from_bytes(contents.clone()))
+        .await
+        .map_err(failed_at("put"))?;
+    let info = backend.stat(&key).await.map_err(failed_at("stat"))?;
+    if info.size != contents.len() as u64 {
+        return Err(failed_at("stat")(StorageRequestError::AnswerInvalid));
+    }
+    let mut body = backend.get(&key, None).await.map_err(failed_at("get"))?;
+    let mut received = BytesMut::new();
+    while let Some(chunk) = body.next_chunk().await {
+        received.extend_from_slice(&chunk.map_err(|error| failed_at("get")(error.into()))?);
+    }
+    if received.freeze() != contents {
+        return Err(failed_at("get")(StorageRequestError::AnswerInvalid));
+    }
+    backend.delete(&key).await.map_err(failed_at("delete"))
+}
+
+/// A future a backend returns.
+pub type BackendFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, StorageRequestError>> + Send + 'a>>;
+
+/// What a storage kind does with objects. Every operation names an object
+/// by its key, and none moves or deletes an object on its own.
+pub trait Backend: Send + Sync {
+    /// Writes an object from its body. An object of the same key is
+    /// replaced, and a reader sees the old object or the new one whole.
+    fn put<'a>(&'a self, key: &'a ObjectKey, body: ObjectBody) -> BackendFuture<'a, ()>;
+
+    /// Reads an object, or the bytes of a range of it, as a stream.
+    ///
+    /// A missing object fails with [`StorageRequestError::ObjectMissing`],
+    /// and a range past its end with [`StorageRequestError::RangeInvalid`].
+    fn get<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        range: Option<ObjectRange>,
+    ) -> BackendFuture<'a, ObjectBody>;
+
+    /// Returns an object's size and the moment it was stored.
+    ///
+    /// A missing object fails with [`StorageRequestError::ObjectMissing`].
+    fn stat<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ObjectInfo>;
+
+    /// Returns a page of the objects whose keys start with the prefix, in
+    /// key order, from the position the previous page ended at.
+    fn list<'a>(
+        &'a self,
+        prefix: &'a str,
+        position: Option<&'a ListPosition>,
+    ) -> BackendFuture<'a, ObjectListPage>;
+
+    /// Deletes an object. A missing object is no failure.
+    fn delete<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ()>;
+
+    /// Writes a new object at the target key with the source's bytes. The
+    /// target's stored moment is the moment of the copy.
+    ///
+    /// A missing source fails with [`StorageRequestError::ObjectMissing`].
+    fn copy<'a>(&'a self, source: &'a ObjectKey, target: &'a ObjectKey) -> BackendFuture<'a, ()>;
+
+    /// Checks that the storage is reachable with its key.
+    fn probe(&self) -> BackendFuture<'_, ()>;
+
+    /// Returns an address anyone can send one request to within the
+    /// lifetime, without the storage's key.
+    ///
+    /// # Errors
+    ///
+    /// * [`StorageRequestError::SigningUnsupported`] for a kind without
+    ///   signed addresses.
+    /// * [`StorageRequestError::LifetimeInvalid`] for a lifetime under a
+    ///   second or over 7 days.
+    fn signed_address(
+        &self,
+        method: SignedMethod,
+        key: &ObjectKey,
+        lifetime: Duration,
+    ) -> Result<String, StorageRequestError>;
+}
+
+/// The key of an object: components joined by `/`, each one a name no file
+/// system reads as a step out of a directory.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ObjectKey(String);
+
+impl ObjectKey {
+    /// Returns the key, or `None` when the text is empty, longer than 1024
+    /// bytes, starts or ends with `/`, or has a component that is empty,
+    /// `.`, `..`, or contains a `\`, a `:` or a control character.
+    pub fn parse(text: &str) -> Option<Self> {
+        if text.is_empty() || text.len() > STORAGE_KEY_LENGTH_MAX {
+            return None;
+        }
+        let is_component = |component: &str| {
+            !component.is_empty()
+                && component != "."
+                && component != ".."
+                && !component
+                    .chars()
+                    .any(|c| c == '\\' || c == ':' || c.is_control())
+        };
+        text.split('/')
+            .all(is_component)
+            .then(|| Self(text.to_owned()))
+    }
+
+    /// Returns a key the object layout builds from a valid prefix and oid.
+    /// Such a key always parses.
+    pub(super) fn from_layout(text: String) -> Self {
+        Self(text)
+    }
+
+    /// Returns the key's text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Returns the key's components.
+    pub fn components(&self) -> impl Iterator<Item = &str> {
+        self.0.split('/')
+    }
+
+    /// Compares two keys component by component, the order a directory
+    /// storage lists in.
+    pub fn cmp_by_component(&self, other: &Self) -> Ordering {
+        self.components().cmp(other.components())
+    }
+}
+
+/// An object's size and the moment it was stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectInfo {
+    /// The object's key.
+    pub key: ObjectKey,
+    /// The object's size in bytes.
+    pub size: u64,
+    /// The moment the object was last written at this key: an S3 object's
+    /// `Last-Modified`, a file's modification time. A copy writes it anew.
+    pub stored_at: SystemTime,
+}
+
+/// A range of an object's bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObjectRange {
+    /// The first byte.
+    pub start: u64,
+    /// The byte after the last, or `None` for the object's end.
+    pub end: Option<u64>,
+}
+
+/// A page of a list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectListPage {
+    /// The objects of the page, in key order.
+    pub objects: Vec<ObjectInfo>,
+    /// Where the next page starts, or `None` after the last page.
+    pub next: Option<ListPosition>,
+}
+
+/// Where the next page of a list starts. Only the backend that returned it
+/// reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListPosition(String);
+
+impl ListPosition {
+    /// Returns a position of the text a backend reads.
+    pub(crate) fn new(text: String) -> Self {
+        Self(text)
+    }
+
+    /// Returns the text.
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The request a signed address sends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignedMethod {
+    /// Reads the object.
+    Get,
+    /// Writes the object.
+    Put,
+}
+
+#[cfg(test)]
+// A test fails by panicking.
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::config::DirectoryAddress;
+
+    #[test]
+    fn a_key_of_plain_components_parses() {
+        for text in [
+            "a",
+            "owner/repo/ab/cd/abcd",
+            ".github/x",
+            "_gluono/storage_check",
+        ] {
+            assert_eq!(ObjectKey::parse(text).unwrap().as_str(), text);
+        }
+    }
+
+    #[test]
+    fn a_key_that_steps_out_or_names_a_device_is_refused() {
+        let long = "a".repeat(1025);
+        for text in [
+            "",
+            "/abs",
+            "a/",
+            "a//b",
+            ".",
+            "..",
+            "../x",
+            "a/../../x",
+            "a/./b",
+            "a\\..\\b",
+            "C:x",
+            "a/b:c",
+            "a\nb",
+            "a\0b",
+            long.as_str(),
+        ] {
+            assert!(ObjectKey::parse(text).is_none(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn keys_compare_by_component() {
+        let key = |text| ObjectKey::parse(text).unwrap();
+        assert_eq!(key("a/x").cmp_by_component(&key("a-b/x")), Ordering::Less);
+        assert_eq!("a/x".cmp("a-b/x"), Ordering::Greater);
+    }
+
+    #[tokio::test]
+    async fn a_directory_storage_passes_the_check_and_keeps_nothing() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = Storage {
+            name: "lab-nas".to_owned(),
+            address: StorageAddress::Directory(DirectoryAddress {
+                path: scratch.path().to_path_buf(),
+            }),
+        };
+        let backend = open_backend(&storage, None).unwrap();
+        check_backend(backend.as_ref()).await.unwrap();
+        let page = backend.list("", None).await.unwrap();
+        assert!(page.objects.is_empty(), "{page:?}");
+    }
+
+    #[tokio::test]
+    async fn a_missing_directory_fails_the_check_at_put() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = Storage {
+            name: "lab-nas".to_owned(),
+            address: StorageAddress::Directory(DirectoryAddress {
+                path: PathBuf::from(scratch.path()).join("not-mounted"),
+            }),
+        };
+        let backend = open_backend(&storage, None).unwrap();
+        let error = check_backend(backend.as_ref()).await.unwrap_err();
+        assert_eq!(error.step, "put");
+        assert!(!scratch.path().join("not-mounted").exists());
+    }
+}

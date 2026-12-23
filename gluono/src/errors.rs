@@ -73,6 +73,14 @@ refusal_codes! {
     /// No remote of the folder's repository is the repository. Parameters
     /// `folder` and `repository`.
     FolderRemoteMismatch => "folder_remote_mismatch",
+    /// A field the storage's kind or provider needs was not given. Parameter
+    /// `field`.
+    StorageFieldMissing => "storage_field_missing",
+    /// A field of a storage is of a shape the kind or provider does not take.
+    /// Parameter `field`.
+    StorageFieldInvalid => "storage_field_invalid",
+    /// The secrets file has no key for an S3 storage. Parameter `name`.
+    StorageKeyMissing => "storage_key_missing",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -252,6 +260,31 @@ impl Refusal {
     }
 }
 
+impl Refusal {
+    /// Refuses a storage without a field its kind or provider needs.
+    ///
+    /// # Arguments
+    ///
+    /// * `field` - The field's flag name, as `bucket`.
+    pub fn storage_field_missing(field: &str) -> Self {
+        Self::with_parameters(RefusalCode::StorageFieldMissing, &[("field", field)])
+    }
+
+    /// Refuses a storage field of a shape its kind or provider does not take.
+    ///
+    /// # Arguments
+    ///
+    /// * `field` - The field's flag name, as `endpoint`.
+    pub fn storage_field_invalid(field: &str) -> Self {
+        Self::with_parameters(RefusalCode::StorageFieldInvalid, &[("field", field)])
+    }
+
+    /// Refuses to open an S3 storage the secrets file has no key for.
+    pub fn storage_key_missing(name: &str) -> Self {
+        Self::with_parameters(RefusalCode::StorageKeyMissing, &[("name", name)])
+    }
+}
+
 /// A failure to read or write `config.json` or `secrets.json`.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigFileError {
@@ -425,6 +458,70 @@ pub enum LocalFolderError {
     /// The lock of the configuration root could not be taken.
     #[error("cannot lock the configuration root")]
     Lock(#[source] io::Error),
+}
+
+/// A failure of a request to a storage.
+#[derive(Debug, thiserror::Error)]
+pub enum StorageRequestError {
+    /// The storage has no object of that key.
+    #[error("no object {key}")]
+    ObjectMissing {
+        /// The object's key.
+        key: String,
+    },
+    /// The byte range starts past the object's end.
+    #[error("the range starts past the end of {key}")]
+    RangeInvalid {
+        /// The object's key.
+        key: String,
+    },
+    /// The provider returned an error status, with its S3 error code.
+    #[error("the storage returned {status} {code}")]
+    Provider {
+        /// The HTTP status.
+        status: u16,
+        /// The S3 error code, as `AccessDenied`, or the status's reason when
+        /// the answer has no body.
+        code: String,
+        /// The provider's message, empty when it sent none.
+        message: String,
+    },
+    /// The provider returned an answer of a shape Gluono does not read.
+    #[error("the storage returned an answer of an unknown shape")]
+    AnswerInvalid,
+    /// A directory storage's root does not exist or is no directory.
+    #[error("the directory {} does not exist", .path.display())]
+    RootMissing {
+        /// The root.
+        path: PathBuf,
+    },
+    /// The storage could not be reached, or a transfer to it failed.
+    #[error("the request to the storage failed")]
+    Transport(#[from] reqwest::Error),
+    /// A file of a directory storage, or an object body, failed to read or
+    /// write.
+    #[error("an object's bytes failed to read or write")]
+    Io(#[from] io::Error),
+    /// The storage's kind has no signed address.
+    #[error("the storage's kind has no signed address")]
+    SigningUnsupported,
+    /// A signed address's lifetime is zero or longer than SigV4 takes.
+    #[error("a signed address lives from 1 second to 7 days")]
+    LifetimeInvalid,
+    /// The storage's configuration is refused.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+}
+
+/// A failed step of the test `storage add` runs on a storage.
+#[derive(Debug, thiserror::Error)]
+#[error("the storage check failed at {step}")]
+pub struct StorageCheckError {
+    /// The step: `put`, `stat`, `get` or `delete`.
+    pub step: &'static str,
+    /// The cause.
+    #[source]
+    pub source: StorageRequestError,
 }
 
 #[cfg(test)]

@@ -105,9 +105,10 @@ impl<'a> ConfigWriter<'a> {
 )]
 mod tests {
     use super::*;
+    use crate::backends::S3Provider;
     use crate::config::{
-        Appearance, ConfigReader, LanguageSetting, Repository, Secret, Site, SiteKind, SiteToken,
-        Storage, StorageAddress, StorageKey, Theme,
+        Appearance, ConfigReader, DirectoryAddress, LanguageSetting, Repository, S3Address, Secret,
+        Site, SiteKind, SiteToken, Storage, StorageAddress, StorageKey, Theme,
     };
     use crate::platforms::{self, PlatformEnvironment};
 
@@ -131,18 +132,19 @@ mod tests {
             storages: vec![
                 Storage {
                     name: "r2-main".to_owned(),
-                    address: StorageAddress::S3 {
+                    address: StorageAddress::S3(S3Address {
+                        provider: S3Provider::R2,
                         endpoint: "https://4f2a.r2.cloudflarestorage.com".to_owned(),
                         bucket: "gluono-main".to_owned(),
                         region: "auto".to_owned(),
-                        is_path_style: false,
-                    },
+                        is_path_style: true,
+                    }),
                 },
                 Storage {
                     name: "lab-nas".to_owned(),
-                    address: StorageAddress::Directory {
+                    address: StorageAddress::Directory(DirectoryAddress {
                         path: PathBuf::from("/mnt/nas/gluono"),
-                    },
+                    }),
                 },
             ],
             repositories: vec![Repository {

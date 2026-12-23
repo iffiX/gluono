@@ -285,3 +285,92 @@ pub const GIT_SETUP_SERVICE_USERNAME: &str = "gluono";
 
 /// The account the SSH addresses of a site name, as in `git@github.com:`.
 pub const GIT_SETUP_SSH_USER: &str = "git";
+// --- storage ---
+
+/// The longest name of a storage. A name is written into `.lfsconfig`.
+pub const STORAGE_NAME_LENGTH_MAX: usize = 63;
+
+/// The first key component of the trash in every storage.
+pub const STORAGE_TRASH_DIR_NAME: &str = "_trash";
+
+/// The key of the object `storage add` puts, stats, gets and deletes to
+/// test a storage.
+pub const STORAGE_CHECK_KEY: &str = "_gluono/storage_check";
+
+/// The contents of the object `storage add` tests a storage with.
+pub const STORAGE_CHECK_CONTENTS: &[u8] = b"Gluono storage check\n";
+
+/// The most objects of a page of a list.
+pub const STORAGE_LIST_PAGE_SIZE: usize = 1000;
+
+/// The longest key of an object, in bytes.
+pub const STORAGE_KEY_LENGTH_MAX: usize = 1024;
+
+/// How long `storage list` waits for each storage to return its probe.
+pub const STORAGE_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The size of a chunk read from a file of a directory storage.
+pub const STORAGE_FILE_CHUNK_BYTES: usize = 256 * 1024;
+
+/// The ending of a directory storage's file while it is written. A list
+/// leaves such files out.
+pub const STORAGE_PARTIAL_FILE_SUFFIX: &str = ".gluono-partial";
+
+// --- s3 ---
+
+/// How long a connection to an S3 storage takes before it fails.
+pub const S3_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long an S3 storage takes to send the next bytes before a request
+/// fails. It also stops a transfer that stalls.
+pub const S3_READ_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long a request without an object body in either direction takes
+/// before it fails.
+pub const S3_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How many times a request without an object body is sent at most.
+pub const S3_REQUEST_ATTEMPTS: u32 = 3;
+
+/// The pause before the first repeat of a request. Each repeat doubles it.
+pub const S3_RETRY_PAUSE: Duration = Duration::from_millis(500);
+
+/// The largest object one PutObject or CopyObject writes. B2's 5 GB is the
+/// lowest limit of the providers. A larger object is written in parts.
+pub const S3_PUT_SIZE_MAX: u64 = 5_000_000_000;
+
+/// The smallest part of a multipart upload Gluono sends, but for the last.
+pub const S3_PART_SIZE_MIN: u64 = 64 * 1024 * 1024;
+
+/// The smallest part S3 takes, but for the last.
+pub const S3_PART_SIZE_FLOOR: u64 = 5 * 1024 * 1024;
+
+/// The most parts of a multipart upload.
+pub const S3_PART_COUNT_MAX: u64 = 10_000;
+
+/// The longest lifetime of a signed address SigV4 takes.
+pub const S3_SIGNED_ADDRESS_LIFETIME_MAX: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// The signing algorithm.
+pub const S3_SIGNING_ALGORITHM: &str = "AWS4-HMAC-SHA256";
+
+/// The service name an S3 request is signed for.
+pub const S3_SIGNING_SERVICE: &str = "s3";
+
+/// The payload hash of a request whose body is not hashed.
+pub const S3_UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
+
+/// The SHA-256 of an empty body, in hex.
+pub const S3_EMPTY_PAYLOAD_SHA256: &str =
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+/// The signing region of MinIO and of an S3 storage that names none.
+pub const S3_DEFAULT_REGION: &str = "us-east-1";
+
+/// The seconds of a day of UTC.
+pub const S3_DAY_SECONDS: u64 = 86_400;
+
+/// The months as an HTTP date names them.
+pub const S3_MONTH_NAMES: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];

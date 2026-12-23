@@ -1,0 +1,26 @@
+//! The storage kinds behind one interface: the S3 kind with its SigV4
+//! signer and its providers, the directory kind, and the object layout.
+
+mod backend;
+mod directory;
+mod object_body;
+mod object_layout;
+mod s3;
+mod s3_date;
+mod s3_provider;
+mod s3_signature;
+mod s3_xml;
+
+pub use backend::{
+    Backend, BackendFuture, ListPosition, ObjectInfo, ObjectKey, ObjectListPage, ObjectRange,
+    SignedMethod, check_backend, open_backend,
+};
+pub use directory::DirectoryBackend;
+pub use object_body::{ObjectBody, ObjectBodyParts};
+pub use object_layout::{
+    Oid, RepositoryPrefix, object_key, objects_list_prefix, oid_of_key, trash_key,
+    trash_list_prefix,
+};
+pub use s3::{S3Backend, part_size_for};
+pub use s3_provider::{S3Field, S3Fields, S3Provider, S3ProviderFacts, normalize_endpoint};
+pub use s3_signature::{S3HeaderSignature, S3SignedParts, S3Signer, sha256_hex, uri_encode};
