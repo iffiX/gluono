@@ -10,7 +10,7 @@ use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use axum::Router;
 use axum::body::{Body, BodyDataStream, Bytes, HttpBody};
@@ -34,6 +34,7 @@ use crate::control::lfs_routes;
 use crate::control::service_config::ServiceConfigSource;
 use crate::control::service_log::{ServiceLog, error_chain, log_path};
 use crate::control::service_probe::{ServiceProbe, probe_service};
+use crate::control::trash_purge::run_trash_purges;
 use crate::errors::{Refusal, ServiceStartError};
 
 /// Returns a JSON answer of one message, of the media type git-lfs reads.
@@ -58,6 +59,9 @@ pub struct ControlServerOptions {
     pub bind_retry_window: Duration,
     /// How long running requests are let end after the stop.
     pub stop_grace: Duration,
+    /// The time between two purges of each storage's trash. The first runs
+    /// at the start.
+    pub purge_interval: Duration,
     /// Whether each log line is also written to the standard error.
     pub is_log_on_stderr: bool,
 }
@@ -68,6 +72,7 @@ pub struct ControlServer {
     context: Arc<ServiceContext>,
     log_writer: JoinHandle<()>,
     stop_grace: Duration,
+    purge_interval: Duration,
 }
 
 impl ControlServer {
@@ -124,6 +129,7 @@ impl ControlServer {
             context,
             log_writer,
             stop_grace: options.stop_grace,
+            purge_interval: options.purge_interval,
         })
     }
 
@@ -132,9 +138,10 @@ impl ControlServer {
         self.context.port
     }
 
-    /// Serves requests until the stop future ends, then takes no new
-    /// connection, lets running requests end within the grace and returns.
-    /// A request still running after the grace is cut.
+    /// Serves requests and purges each storage's trash until the stop future
+    /// ends, then cuts a running purge, takes no new connection, lets running
+    /// requests end within the grace and returns. A request still running
+    /// after the grace is cut.
     ///
     /// # Errors
     ///
@@ -148,6 +155,7 @@ impl ControlServer {
             context,
             log_writer,
             stop_grace,
+            purge_interval,
         } = self;
         let address = SocketAddrV4::new(SERVICE_HOST, context.port);
         context.log.write(&format!(
@@ -161,11 +169,25 @@ impl ControlServer {
             },
         );
         let mut serving = tokio::spawn(serve.into_future());
+        let (purge_stop_sender, purge_stop) = oneshot::channel::<()>();
+        let mut purge_stop_sender = Some(purge_stop_sender);
+        let purge_context = Arc::clone(&context);
+        let purging = tokio::spawn(async move {
+            run_trash_purges(&purge_context, purge_interval, SystemTime::now, async {
+                // A dropped sender also stops the purges.
+                let _ = purge_stop.await;
+            })
+            .await;
+        });
         let stop = pin!(stop);
         let served = tokio::select! {
             joined = &mut serving => joined,
             () = stop => {
                 context.log.write("stopping");
+                if let Some(sender) = purge_stop_sender.take() {
+                    // Purges that ended already have no receiver.
+                    let _ = sender.send(());
+                }
                 // A server that ended already has no receiver.
                 let _ = stop_sender.send(());
                 match tokio::time::timeout(stop_grace, &mut serving).await {
@@ -186,6 +208,12 @@ impl ControlServer {
             Err(error) if error.is_cancelled() => Ok(()),
             Err(error) => Err(io::Error::other(error)),
         };
+        drop(purge_stop_sender);
+        if let Err(error) = purging.await {
+            context
+                .log
+                .write(&format!("failure {}", error_chain(&error)));
+        }
         if let Err(error) = &result {
             context
                 .log

@@ -159,6 +159,19 @@ warning: Clone succeeded, but checkout failed.
 working tree has the files git checked out before the first large file, and
 none after it.
 
+## The purge
+
+The service runs the purge of each storage's trash at its start and every 24
+hours ([cleaning.md](cleaning.md)). The purge and its deletes are in
+`lfs/trash.rs`, and `control/trash_purge.rs` calls it.
+
+| Rule | Reason |
+| --- | --- |
+| Each pass reads the configuration at its start and purges its storages one after another. | A storage added while the service runs is purged on the next pass. |
+| A storage whose purge fails gets its failure in the log, and the next storage is purged. | One storage that cannot be reached stops no other storage's purge. |
+| The next pass starts 24 hours after the end of the last one. The clock and the interval are parameters. | A test runs two passes at two moments with no wait. |
+| The stop cuts a running purge at once. | A purge lists the trash again on each pass, so an object a cut purge did not reach is deleted on the next pass. |
+
 ## The log
 
 The log is `service.log` in the state root ([files.md](files.md)). Each line
@@ -170,6 +183,8 @@ starts with the UTC moment, as `20261223T120005Z`, and is one of these:
 | `<method> <path> <status> in <bytes> out <bytes> <ms> ms` | when a request's answer ends |
 | `port 127.0.0.1:<port> is taken, retried for 60 s` | at the first failed bind |
 | `failure <code>: <cause>` and `failure <cause>` | when a storage, a file or the server fails |
+| `purge <storage> deleted <count> kept <count>`, with `failed <count>: <cause>` after a failed delete | when a storage's purge ends |
+| `purge <storage> failure <cause>` and `purge failure <cause>` | when a storage's purge, or the read of the configuration, fails |
 | `stopping`, `stop` | at the stop signal, and when the service ends |
 
 | Rule | Reason |

@@ -38,6 +38,9 @@ pub const SERVICE_BIND_RETRY_STEP: Duration = Duration::from_secs(1);
 /// How long a stopping service lets running requests end before it exits.
 pub const SERVICE_STOP_GRACE: Duration = Duration::from_secs(30);
 
+/// The time between two purges of each storage's trash the service runs.
+pub const SERVICE_PURGE_INTERVAL: Duration = Duration::from_secs(24 * 3600);
+
 /// The realm of the service's Basic authentication.
 pub const SERVICE_REALM: &str = "Gluono";
 

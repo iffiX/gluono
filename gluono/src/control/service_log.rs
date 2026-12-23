@@ -83,6 +83,34 @@ impl ServiceLog {
         // A writer that ended already is closed.
         let _ = self.sender.send(LogEntry::Close);
     }
+
+    /// Returns a log with no writer task, and the receiver of its lines.
+    #[cfg(test)]
+    pub(super) fn to_channel() -> (Self, LogLines) {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        (Self { sender }, LogLines { receiver })
+    }
+}
+
+/// The lines of a log with no writer task, for a test.
+#[cfg(test)]
+pub(super) struct LogLines {
+    receiver: UnboundedReceiver<LogEntry>,
+}
+
+#[cfg(test)]
+impl LogLines {
+    /// Returns the next line without its stamp, or `None` once the log is
+    /// closed or dropped.
+    pub(super) async fn next(&mut self) -> Option<String> {
+        match self.receiver.recv().await? {
+            LogEntry::Line(line) => line
+                .trim_end()
+                .split_once(' ')
+                .map(|(_, text)| text.to_owned()),
+            LogEntry::Close => None,
+        }
+    }
 }
 
 /// What the writer task receives.

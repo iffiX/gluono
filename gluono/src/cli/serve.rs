@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use crate::cli::entry::{Invocation, print_error};
 use crate::cli::storage::open_machine;
-use crate::constants::{SERVICE_BIND_RETRY_WINDOW, SERVICE_STOP_GRACE};
+use crate::constants::{SERVICE_BIND_RETRY_WINDOW, SERVICE_PURGE_INTERVAL, SERVICE_STOP_GRACE};
 use crate::control::{ControlServer, ControlServerOptions};
 use crate::errors::ServiceStartError;
 use crate::platforms::StopSignal;
@@ -36,6 +36,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
         locale_tags: invocation.locale_tags.clone(),
         bind_retry_window: SERVICE_BIND_RETRY_WINDOW,
         stop_grace: SERVICE_STOP_GRACE,
+        purge_interval: SERVICE_PURGE_INTERVAL,
         is_log_on_stderr: true,
     };
     runtime.block_on(async {

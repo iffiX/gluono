@@ -71,6 +71,7 @@ impl Service {
             locale_tags: Vec::new(),
             bind_retry_window: Duration::from_secs(1),
             stop_grace,
+            purge_interval: Duration::from_secs(24 * 3600),
             is_log_on_stderr: false,
         })
         .await
@@ -726,6 +727,47 @@ async fn wait_for_partial_file(nas: &Path) {
         }
     }
     panic!("the upload did not start");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_service_purges_an_object_trashed_31_days_ago_at_its_start() {
+    let old_oid = "0".repeat(63) + "1";
+    let young_oid = "0".repeat(63) + "2";
+    let service = Service::start(|nas| {
+        let trash = nas
+            .join("_trash")
+            .join("sample-account")
+            .join("atlas-assets");
+        fs::create_dir_all(&trash).unwrap();
+        fs::write(trash.join(&old_oid), b"old").unwrap();
+        fs::write(trash.join(&young_oid), b"young").unwrap();
+        let entered = std::time::SystemTime::now() - Duration::from_secs(31 * 86_400);
+        fs::File::options()
+            .write(true)
+            .open(trash.join(&old_oid))
+            .unwrap()
+            .set_modified(entered)
+            .unwrap();
+        vec![directory_storage("lab-nas", nas)]
+    })
+    .await;
+    let trash = service
+        .nas()
+        .join("_trash")
+        .join("sample-account")
+        .join("atlas-assets");
+    let log_file = service.scratch.path().join("state").join("service.log");
+    let mut ticks = tokio::time::interval(Duration::from_millis(5));
+    for _ in 0..2000 {
+        if fs::read_to_string(&log_file).is_ok_and(|log| log.contains(" purge lab-nas ")) {
+            break;
+        }
+        ticks.tick().await;
+    }
+    assert!(!trash.join(&old_oid).exists());
+    assert!(trash.join(&young_oid).exists());
+    let log = service.stop().await;
+    assert!(log.contains(" purge lab-nas deleted 1 kept 1\n"), "{log}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

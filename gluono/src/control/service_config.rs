@@ -98,6 +98,16 @@ impl ServiceConfig {
     pub(super) fn backend(&self, name: &str) -> Option<Result<Arc<dyn Backend>, Refusal>> {
         self.storages.get(name).cloned()
     }
+
+    /// Returns each storage's name with its backend or the refusal of its
+    /// configuration, in name order.
+    pub(super) fn storages(
+        &self,
+    ) -> impl Iterator<Item = (&str, &Result<Arc<dyn Backend>, Refusal>)> {
+        self.storages
+            .iter()
+            .map(|(name, backend)| (name.as_str(), backend))
+    }
 }
 
 /// The configuration root the service reads, and the configuration read
