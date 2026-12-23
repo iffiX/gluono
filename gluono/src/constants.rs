@@ -188,6 +188,10 @@ pub const LFS_SUGGESTION_SIZE_MIN: u64 = 10_000_000;
 /// The words of a commit message's default that name site LFS.
 pub const LFS_SITE_LFS_WORDS: &str = "site LFS";
 
+/// The start of the temporary index file the conversion commit is built in,
+/// inside the repository's git directory. The process id ends its name.
+pub const LFS_CONVERT_INDEX_FILE_NAME: &str = "gluono-convert-index-";
+
 /// The start of the temporary attributes file that numbers the tracked
 /// patterns for `lfs show`, inside the git directory. The process id ends
 /// its name.

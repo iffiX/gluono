@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use crate::cli::lfs;
+use crate::cli::lfs::{self, LfsCommand};
 use crate::cli::storage::{self, StorageCommand};
 use crate::cli::{credential, install, repo, serve, site, status, uninstall, version};
 use crate::constants::ENV_DEV_SERVICE_PORT;
@@ -68,8 +68,8 @@ pub fn entry() -> ExitCode {
         Command::Storage { command } => run_with_invocation(arguments.is_dev, |invocation| {
             storage::run(invocation, &command)
         }),
-        Command::Lfs(lfs_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
-            lfs::run(invocation, &lfs_arguments)
+        Command::Lfs { command } => run_with_invocation(arguments.is_dev, |invocation| {
+            lfs::run(invocation, &command)
         }),
         Command::Serve => run_with_invocation(arguments.is_dev, serve::run),
     }
@@ -344,8 +344,11 @@ enum Command {
         #[command(subcommand)]
         command: StorageCommand,
     },
-    /// Clean, list and restore the large files of the local clone you are in.
-    Lfs(lfs::LfsArguments),
+    /// Configure the LFS of the repository you are in, and clean, list and restore its large files.
+    Lfs {
+        #[command(subcommand)]
+        command: LfsCommand,
+    },
     /// Run the service on 127.0.0.1 in the foreground, until Ctrl+C.
     Serve,
 }

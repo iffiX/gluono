@@ -1,28 +1,32 @@
-//! `gluono lfs`: the large files of the local clone the command runs in.
-//! Each subcommand is a file of its own, and this file has the parts they
-//! share.
+//! `gluono lfs`: the LFS of the repository the command runs in, and the
+//! large files of its local clone. Each subcommand is a file of its own, and
+//! this file has the parts they share.
 
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Args, Subcommand};
+use clap::Subcommand;
 
 use crate::backends::RepositoryPrefix;
 use crate::cli::entry::{Invocation, print_error};
 use crate::cli::lfs_clean::{self, LfsCleanArguments};
 use crate::cli::lfs_restore::{self, LfsRestoreArguments};
+use crate::cli::lfs_set::{self, LfsSetArguments};
 use crate::cli::lfs_versions::{self, LfsVersionsArguments};
 use crate::cli::storage::describe_request_error;
 use crate::config::{MachineConfig, Storage};
 use crate::constants::WORDS_SIZE_UNITS;
-use crate::errors::{ObjectMoveError, ProgramRunError, Refusal};
+use crate::errors::{
+    GitCommandError, ObjectMoveError, ProgramRunError, Refusal, RepositoryLfsError,
+};
 use crate::lfs::LfsState;
 use crate::system::GitOperator;
 use crate::words::Words;
 
 /// Runs an `lfs` subcommand.
-pub(super) fn run(invocation: &Invocation, arguments: &LfsArguments) -> ExitCode {
-    match &arguments.command {
+pub(super) fn run(invocation: &Invocation, command: &LfsCommand) -> ExitCode {
+    match command {
+        LfsCommand::Set(arguments) => lfs_set::run(invocation, arguments),
         LfsCommand::Clean(arguments) => lfs_clean::run(invocation, arguments),
         LfsCommand::Versions(arguments) => lfs_versions::run(invocation, arguments),
         LfsCommand::Restore(arguments) => lfs_restore::run(invocation, arguments),
@@ -41,12 +45,7 @@ pub(super) fn open_local_clone(
         print_error(&line);
         ExitCode::FAILURE
     };
-    let current = std::env::current_dir().map_err(|error| {
-        fail(words.word(
-            "failure.read",
-            &[("file", "."), ("error", &error.to_string())],
-        ))
-    })?;
+    let current = current_folder(words)?;
     let folder = match git.top_level(&current) {
         Ok(Some(folder)) => folder,
         Ok(None) => {
@@ -80,6 +79,17 @@ pub(super) fn open_local_clone(
         current,
         storage: storage.clone(),
         prefix,
+    })
+}
+
+/// Returns the folder the command runs in, or prints why it cannot be read.
+pub(super) fn current_folder(words: &Words) -> Result<PathBuf, ExitCode> {
+    std::env::current_dir().map_err(|error| {
+        print_error(&words.word(
+            "failure.read",
+            &[("file", "."), ("error", &error.to_string())],
+        ));
+        ExitCode::FAILURE
     })
 }
 
@@ -190,6 +200,78 @@ pub(super) fn describe_move_error(words: &Words, error: &ObjectMoveError) -> Str
     }
 }
 
+/// Prints a failure to read or configure a repository's LFS: its words, and
+/// what git and its hooks printed after them.
+pub(super) fn print_lfs_error(words: &Words, error: &RepositoryLfsError) {
+    match error {
+        RepositoryLfsError::Refused(refusal) => print_error(&words.refusal(refusal)),
+        RepositoryLfsError::Git(error) => print_git_error(words, error),
+        RepositoryLfsError::File { path, source } => print_error(&words.word(
+            "failure.write",
+            &[
+                ("file", &path.display().to_string()),
+                ("error", &source.to_string()),
+            ],
+        )),
+    }
+}
+
+/// Prints a failed git command: its words, then git's output.
+pub(super) fn print_git_error(words: &Words, error: &GitCommandError) {
+    match error {
+        GitCommandError::Run(error) => print_error(&words.word(
+            "failure.program",
+            &[("command", "git"), ("error", &error.to_string())],
+        )),
+        GitCommandError::Failed {
+            command,
+            code,
+            output,
+        } => {
+            let code = code.map_or_else(|| "-".to_owned(), |code| code.to_string());
+            print_error(&words.word("failure.git", &[("command", command), ("code", &code)]));
+            let output = output.trim_end();
+            if !output.is_empty() {
+                print_error(output);
+            }
+        }
+    }
+}
+
+/// Returns the words of a count of files, as `1 file` or `12 files`.
+pub(super) fn describe_files(words: &Words, count: u64) -> String {
+    if count == 1 {
+        words.word("lfs.file_one", &[])
+    } else {
+        words.word("lfs.files", &[("count", &count.to_string())])
+    }
+}
+
+/// Returns the lines of a table, the cells of each column padded to the
+/// column's widest one, each line indented by two spaces.
+pub(super) fn table_lines(rows: &[Vec<String>]) -> Vec<String> {
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let widths: Vec<usize> = (0..columns)
+        .map(|column| {
+            rows.iter()
+                .filter_map(|row| row.get(column))
+                .map(|cell| cell.chars().count())
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    rows.iter()
+        .map(|row| {
+            let cells: Vec<String> = row
+                .iter()
+                .zip(&widths)
+                .map(|(cell, width)| format!("{cell:<width$}"))
+                .collect();
+            format!("  {}", cells.join("  ").trim_end())
+        })
+        .collect()
+}
+
 /// The local clone a command runs in.
 pub(super) struct LocalClone {
     /// The top folder of its working tree.
@@ -202,16 +284,11 @@ pub(super) struct LocalClone {
     pub(super) prefix: RepositoryPrefix,
 }
 
-/// The arguments of `gluono lfs`.
-#[derive(Args)]
-pub(super) struct LfsArguments {
-    #[command(subcommand)]
-    command: LfsCommand,
-}
-
 /// The subcommands of `gluono lfs`, one file of `cli/` each.
 #[derive(Subcommand)]
-enum LfsCommand {
+pub(super) enum LfsCommand {
+    /// Choose the storage and the tracked patterns, commit .lfsconfig and .gitattributes alone, convert the files already committed, and push.
+    Set(Box<LfsSetArguments>),
     /// Move the obsolete objects of this clone's repository to the trash of its storage.
     Clean(LfsCleanArguments),
     /// List each version of a file with its commit, its size and where it is.
