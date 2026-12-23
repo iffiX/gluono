@@ -15,7 +15,10 @@ mod fakes;
 
 use std::env::consts::EXE_SUFFIX;
 use std::fs;
+use std::io;
 use std::path::Path;
+use std::process::{Command, Output};
+use std::time::{Duration, Instant};
 
 use fakes::{git, gluono, has_git, machine_key, run_with_input, scratch_command, stdout_lines};
 
@@ -174,10 +177,9 @@ fn a_program_path_with_a_space_and_other_characters_is_run_by_git() {
     fs::create_dir_all(&directory).unwrap();
     let program = directory.join(format!("gluono{EXE_SUFFIX}"));
     fs::copy(env!("CARGO_BIN_EXE_gluono"), &program).unwrap();
-    let install = scratch_command(&program, scratch.path())
-        .args(["--dev", "install"])
-        .output()
-        .unwrap();
+    let install = output_of_copied_program(
+        scratch_command(&program, scratch.path()).args(["--dev", "install"]),
+    );
     assert!(install.status.success(), "{install:?}");
     let dev_root = scratch.path().join("dev");
     let answer = credential_fill(
@@ -271,4 +273,23 @@ fn without_dev_the_file_git_names_gets_the_include() {
     assert!(uninstall.status.success(), "{uninstall:?}");
     assert_eq!(fs::read(&global_config).unwrap(), HARD_FILE);
     assert!(!scratch.path().join("dev").exists());
+}
+
+/// Runs a program copied by this test. A test thread that starts a process
+/// while the copy is being written leaves the copy open in that process until
+/// its exec, and Linux refuses to run a file open for writing. The start is
+/// tried again while that refusal lasts, up to 10 seconds.
+fn output_of_copied_program(command: &mut Command) -> Output {
+    let started = Instant::now();
+    loop {
+        match command.output() {
+            Err(error)
+                if error.kind() == io::ErrorKind::ExecutableFileBusy
+                    && started.elapsed() < Duration::from_secs(10) =>
+            {
+                std::thread::yield_now();
+            }
+            result => return result.unwrap(),
+        }
+    }
 }
