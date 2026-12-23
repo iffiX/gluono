@@ -76,19 +76,6 @@ impl WindowsPlatform {
         }
     }
 
-    /// Ends each `gluono` process that listens on the service's port of
-    /// `127.0.0.1`. A process of another program there is left alone.
-    fn stop_service_process(&self) -> Result<(), ProgramRunError> {
-        let image = format!("{GLUONO_COMMAND}{}", std::env::consts::EXE_SUFFIX);
-        for process in self.netstat.listeners(SERVICE_PORT)? {
-            let name = self.tasklist.image_name(process)?;
-            if name.is_some_and(|name| name.eq_ignore_ascii_case(&image)) {
-                self.taskkill.end(process)?;
-            }
-        }
-        Ok(())
-    }
-
     /// Returns the scheduled task's name: `Gluono_<account's name>`, with
     /// each character a task's name cannot hold as `_`.
     fn task_name(&self) -> Result<String, Refusal> {
@@ -224,7 +211,7 @@ impl Platform for WindowsPlatform {
         // A task with no running instance cannot be ended, and is deleted alike.
         let _ = self.schtasks.end(&name);
         // Ending the task ends conhost, and the service it started runs on.
-        let stopped = self.stop_service_process();
+        let stopped = self.stop_service_process(SERVICE_PORT);
         self.schtasks.remove(&name)?;
         stopped.map_err(ServiceRegistrationError::Stop)
     }
@@ -247,6 +234,21 @@ impl Platform for WindowsPlatform {
             }
             _ => Ok(false),
         }
+    }
+
+    fn check_service_manager(&self) -> Result<(), ServiceRegistrationError> {
+        Ok(())
+    }
+
+    fn stop_service_process(&self, port: u16) -> Result<(), ProgramRunError> {
+        let image = format!("{GLUONO_COMMAND}{}", std::env::consts::EXE_SUFFIX);
+        for process in self.netstat.listeners(port)? {
+            let name = self.tasklist.image_name(process)?;
+            if name.is_some_and(|name| name.eq_ignore_ascii_case(&image)) {
+                self.taskkill.end(process)?;
+            }
+        }
+        Ok(())
     }
 
     fn start_detached(

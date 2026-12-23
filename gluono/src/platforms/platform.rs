@@ -123,6 +123,29 @@ pub trait Platform: Send + Sync {
     /// The errors of [`Platform::register_service`].
     fn start_service(&self) -> Result<bool, ServiceRegistrationError>;
 
+    /// Checks that the account has a session of its service manager.
+    ///
+    /// # Errors
+    ///
+    /// * [`ServiceRegistrationError::Refused`] with the code
+    ///   `service_manager_missing` when it has none.
+    /// * [`ServiceRegistrationError::Program`] when the service manager
+    ///   failed.
+    fn check_service_manager(&self) -> Result<(), ServiceRegistrationError>;
+
+    /// Ends each `gluono` process that listens on a port of `127.0.0.1`. A
+    /// process of another program there is left alone.
+    ///
+    /// # Arguments
+    ///
+    /// * `port` - The service's port.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`ProgramRunError`] of a program that lists the listeners,
+    /// names a process or ends it, and failed.
+    fn stop_service_process(&self, port: u16) -> Result<(), ProgramRunError>;
+
     /// Starts a program that outlives this process, with no window and no
     /// standard input or output.
     ///

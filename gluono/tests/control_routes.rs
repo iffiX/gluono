@@ -309,6 +309,14 @@ impl Platform for FakeManagerPlatform {
         Ok(false)
     }
 
+    fn check_service_manager(&self) -> Result<(), ServiceRegistrationError> {
+        Ok(())
+    }
+
+    fn stop_service_process(&self, _port: u16) -> Result<(), ProgramRunError> {
+        Ok(())
+    }
+
     fn start_detached(
         &self,
         program: &Path,

@@ -144,7 +144,9 @@ one `[y/N]` question, then changes it. `--yes` changes without asking, and
    not already the last section.
 1. The service is registered with the system's service manager and
    started. Its start at login is turned on or off as `config.json` says
-   ([window_program.md](window_program.md)).
+   ([window_program.md](window_program.md)). An account with no session of
+   its service manager gets no registration, and the service is started
+   all the same, with no start at login.
 
 | System | Package manager | Command for git-lfs |
 | --- | --- | --- |
@@ -165,7 +167,8 @@ one `[y/N]` question, then changes it. `--yes` changes without asking, and
 `gluono uninstall` prints the section it removes, the file it deletes and
 the service's registration it removes. It reads a `y` before it changes
 anything, or none with `--yes`, and `--dry-run` prints and stops. It then
-stops the service and removes its registration. It leaves `config.json` and `secrets.json` in place, and git
+stops the service and removes its registration, or stops the service that
+runs with none. It leaves `config.json` and `secrets.json` in place, and git
 and git-lfs installed.
 
 Every git that Gluono starts runs with `GIT_TERMINAL_PROMPT=0`. A git that

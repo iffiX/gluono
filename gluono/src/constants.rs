@@ -373,6 +373,10 @@ pub const PLATFORM_OWNER_ONLY_MODE: u32 = 0o600;
 /// The file that holds this process's user ids on Linux.
 pub const PLATFORM_LINUX_PROCESS_STATUS: &str = "/proc/self/status";
 
+/// The kernel's process directory on Linux, with each process's open files
+/// and the TCP table `net/tcp`.
+pub const PLATFORM_LINUX_PROC_ROOT: &str = "/proc";
+
 // --- words ---
 
 /// The command line's catalog, in English.
@@ -534,6 +538,12 @@ pub const SYSTEM_TASKLIST_PROGRAM: &str = "tasklist";
 /// The program that ends a process on Windows.
 pub const SYSTEM_TASKKILL_PROGRAM: &str = "taskkill";
 
+/// The shell's line that sends its first argument's process `SIGTERM`.
+pub const SYSTEM_SHELL_TERMINATE: &str = "kill -TERM \"$1\"";
+
+/// The program that lists the TCP listeners and their processes on macOS.
+pub const SYSTEM_LSOF_PROGRAM: &str = "lsof";
+
 /// The states `systemctl --user is-system-running` prints while the
 /// account's service manager runs.
 pub const SYSTEM_SYSTEMD_RUNNING_STATES: [&str; 6] = [
@@ -573,7 +583,9 @@ pub const SYSTEM_GIT_HISTORY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Linux.
 pub const SYSTEM_SUDO_PROGRAM: &str = "sudo";
 
-/// The shell that runs the two commands of apt under one sudo.
+/// The shell that runs the two commands of apt under one sudo, and whose
+/// `kill` ends a process on Linux and macOS, where a minimal system has no
+/// `kill` program.
 pub const SYSTEM_SHELL_PROGRAM: &str = "sh";
 
 /// Debian's and Ubuntu's package manager.

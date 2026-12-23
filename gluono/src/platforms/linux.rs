@@ -8,15 +8,16 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 
 use crate::constants::{
-    ENV_HOME, PLATFORM_LINUX_DIR_NAME, PLATFORM_LINUX_PROCESS_STATUS, SERVICE_MANAGER_SYSTEMD,
-    SERVICE_SYSTEMD_UNIT_DIR, SERVICE_SYSTEMD_UNIT_NAME, SYSTEM_SYSTEMCTL_PROGRAM,
+    ENV_HOME, GLUONO_COMMAND, PLATFORM_LINUX_DIR_NAME, PLATFORM_LINUX_PROC_ROOT,
+    PLATFORM_LINUX_PROCESS_STATUS, SERVICE_MANAGER_SYSTEMD, SERVICE_SYSTEMD_UNIT_DIR,
+    SERVICE_SYSTEMD_UNIT_NAME, SYSTEM_SHELL_PROGRAM, SYSTEM_SYSTEMCTL_PROGRAM,
 };
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::platforms::{
     Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
     ServiceUnitRenderer, unix,
 };
-use crate::system::{PackageManagerKind, SystemctlOperator};
+use crate::system::{KillOperator, PackageManagerKind, SystemctlOperator};
 
 /// Returns the effective user id in the text of `/proc/self/status`.
 fn effective_user_id(status: &str) -> Option<u32> {
@@ -24,11 +25,65 @@ fn effective_user_id(status: &str) -> Option<u32> {
     line.split_whitespace().nth(2)?.parse().ok()
 }
 
+/// Returns the socket inodes of the kernel's TCP table `net/tcp` that
+/// listen on a port of `127.0.0.1`. The table names an address as the hex
+/// of its bytes read as a number of this machine, a port as its hex, and
+/// the listening state as `0A`.
+fn loopback_listener_inodes(table: &str, port: u16) -> Vec<u64> {
+    let local = format!("{:08X}:{port:04X}", u32::from_ne_bytes([127, 0, 0, 1]));
+    table
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            match fields.as_slice() {
+                [_, address, _, state, _, _, _, _, _, inode, ..]
+                    if address.eq_ignore_ascii_case(&local) && *state == "0A" =>
+                {
+                    inode.parse().ok()
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Returns each process of a process directory that holds one of the
+/// sockets, with its command's name. A process whose files this account
+/// cannot read is passed by.
+fn socket_holders(proc_root: &Path, inodes: &[u64]) -> Vec<(u32, String)> {
+    let links: Vec<String> = inodes
+        .iter()
+        .map(|inode| format!("socket:[{inode}]"))
+        .collect();
+    let Ok(entries) = fs::read_dir(proc_root) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let process = entry.file_name().to_str()?.parse().ok()?;
+            let is_holder = fs::read_dir(entry.path().join("fd"))
+                .ok()?
+                .filter_map(Result::ok)
+                .filter_map(|file| fs::read_link(file.path()).ok())
+                .any(|target| links.iter().any(|link| target.as_os_str() == link.as_str()));
+            if !is_holder {
+                return None;
+            }
+            let command = fs::read_to_string(entry.path().join("comm")).ok()?;
+            Some((process, command.trim_end().to_owned()))
+        })
+        .collect()
+}
+
 /// Linux.
 #[derive(Debug, Clone)]
 pub struct LinuxPlatform {
     environment: PlatformEnvironment,
     systemctl: SystemctlOperator,
+    proc_root: PathBuf,
+    kill: KillOperator,
 }
 
 impl LinuxPlatform {
@@ -37,6 +92,8 @@ impl LinuxPlatform {
         Self {
             environment,
             systemctl: SystemctlOperator::new(SYSTEM_SYSTEMCTL_PROGRAM),
+            proc_root: PathBuf::from(PLATFORM_LINUX_PROC_ROOT),
+            kill: KillOperator::new(SYSTEM_SHELL_PROGRAM),
         }
     }
 
@@ -180,6 +237,25 @@ impl Platform for LinuxPlatform {
         Ok(true)
     }
 
+    fn check_service_manager(&self) -> Result<(), ServiceRegistrationError> {
+        self.check_session()
+    }
+
+    fn stop_service_process(&self, port: u16) -> Result<(), ProgramRunError> {
+        // A table that cannot be read names no listener.
+        let table = fs::read_to_string(self.proc_root.join("net").join("tcp")).unwrap_or_default();
+        let inodes = loopback_listener_inodes(&table, port);
+        if inodes.is_empty() {
+            return Ok(());
+        }
+        for (process, command) in socket_holders(&self.proc_root, &inodes) {
+            if command == GLUONO_COMMAND {
+                self.kill.terminate(process)?;
+            }
+        }
+        Ok(())
+    }
+
     fn start_detached(
         &self,
         program: &Path,
@@ -229,6 +305,11 @@ case "$1" in
 esac
 "#;
 
+    /// A fake shell that lists its call in `calls`.
+    const FAKE_SHELL: &str = r#"#!/bin/sh
+echo "sh $*" >> "$(dirname "$0")/calls"
+"#;
+
     /// A Linux platform whose home is in the scratch directory and whose
     /// systemctl is the fake, in `<scratch>/fake`.
     fn platform_of(scratch: &Path) -> LinuxPlatform {
@@ -236,12 +317,16 @@ esac
         fs::create_dir_all(&fake).unwrap();
         let program = fake.join("systemctl");
         write_program(&program, FAKE_SYSTEMCTL);
+        let shell = fake.join("sh");
+        write_program(&shell, FAKE_SHELL);
         LinuxPlatform {
             environment: PlatformEnvironment {
                 home: Some(scratch.join("home")),
                 ..PlatformEnvironment::default()
             },
             systemctl: SystemctlOperator::new(program.to_str().unwrap()),
+            proc_root: scratch.join("proc"),
+            kill: KillOperator::new(shell.to_str().unwrap()),
         }
     }
 
@@ -436,5 +521,66 @@ esac
                 if refusal.code() == RefusalCode::ServiceManagerMissing),
             "{error:?}"
         );
+    }
+
+    /// The kernel's TCP table with a listener on `127.0.0.1:23245` (inode
+    /// 777), a connection to it (778), one on every address (779), one on
+    /// `127.0.0.1:23299` (780) and the second listener on 23245 (888).
+    const TCP_TABLE: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:5ACD 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 777 1 0000000000000000 100 0 0 10 0
+   1: 0100007F:5ACD 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 778 1 0000000000000000 20 4 30 10 -1
+   2: 00000000:5ACD 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 779 1 0000000000000000 100 0 0 10 0
+   3: 0100007F:5B03 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 780 1 0000000000000000 100 0 0 10 0
+   4: 0100007F:5ACD 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 888 1 0000000000000000 100 0 0 10 0
+";
+
+    /// Writes a process of the fake process directory: its command and one
+    /// open socket.
+    fn fake_process(proc_root: &Path, process: u32, command: &str, inode: u64) {
+        let directory = proc_root.join(process.to_string());
+        fs::create_dir_all(directory.join("fd")).unwrap();
+        fs::write(directory.join("comm"), format!("{command}\n")).unwrap();
+        std::os::unix::fs::symlink(format!("socket:[{inode}]"), directory.join("fd").join("3"))
+            .unwrap();
+    }
+
+    #[test]
+    fn the_loopback_listeners_are_read_from_the_tcp_table() {
+        if cfg!(target_endian = "big") {
+            return;
+        }
+        assert_eq!(loopback_listener_inodes(TCP_TABLE, 23245), vec![777, 888]);
+        assert_eq!(loopback_listener_inodes(TCP_TABLE, 23299), vec![780]);
+        assert!(loopback_listener_inodes(TCP_TABLE, 1).is_empty());
+    }
+
+    #[test]
+    fn only_a_gluono_that_listens_on_the_port_is_ended() {
+        if cfg!(target_endian = "big") {
+            return;
+        }
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_of(scratch.path());
+        let proc_root = scratch.path().join("proc");
+        fs::create_dir_all(proc_root.join("net")).unwrap();
+        fs::write(proc_root.join("net").join("tcp"), TCP_TABLE).unwrap();
+        fake_process(&proc_root, 4242, "gluono", 777);
+        fake_process(&proc_root, 4343, "other", 888);
+        fake_process(&proc_root, 4444, "gluono", 778);
+        fake_process(&proc_root, 4545, "gluono", 780);
+        platform.stop_service_process(23245).unwrap();
+        let shell = scratch.path().join("fake").join("sh");
+        assert_eq!(
+            calls(scratch.path()),
+            [format!("sh -c kill -TERM \"$1\" {} 4242", shell.display())]
+        );
+    }
+
+    #[test]
+    fn no_listener_ends_nothing() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_of(scratch.path());
+        platform.stop_service_process(23245).unwrap();
+        assert!(calls(scratch.path()).is_empty());
     }
 }

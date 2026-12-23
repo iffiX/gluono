@@ -1,7 +1,8 @@
 //! Drives `gluono install` and `gluono uninstall` through the built
 //! program, then asks git what it reads: the question, the dry runs, a
 //! missing git-lfs with no package manager or with one that installs
-//! nothing, and a program path that git's configuration cannot name.
+//! nothing, a program path that git's configuration cannot name, and the
+//! service of an account with no service manager.
 
 // A test fails by panicking.
 #![allow(
@@ -18,6 +19,9 @@ mod fakes;
 use std::env::consts::EXE_SUFFIX;
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, Instant};
+
+use gluono::constants::SERVICE_PORT;
 
 use fakes::{
     fake_service_managers, git, gluono, has_git, machine_key, output_of_copied_program,
@@ -35,6 +39,17 @@ const HARD_FILE: &[u8] = b"# The person's own settings\r\n\
     \tpath = ~/.gitconfig.local\n\
     [alias]\n\
     \tst = status";
+
+/// Held by each test whose install or uninstall reaches the service's port:
+/// an uninstall with no registration stops the service another test started.
+static SERVICE_PORT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits for the service's port to be this test's alone.
+fn lock_service_port() -> std::sync::MutexGuard<'static, ()> {
+    SERVICE_PORT_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Returns the helpers git reads for an address, each after its origin.
 fn helper_origins(scratch: &Path, global_config: &Path, url: &str) -> Vec<String> {
@@ -296,6 +311,7 @@ fn an_uninstall_with_nothing_installed_changes_nothing() {
 
 #[test]
 fn without_dev_the_file_git_names_gets_the_include() {
+    let _port = lock_service_port();
     let scratch = tempfile::tempdir().unwrap();
     // Windows finds its own schtasks before the PATH, and a test registers
     // no task with the system.
@@ -348,6 +364,7 @@ fn unit_path(scratch: &Path) -> std::path::PathBuf {
 
 #[test]
 fn an_install_registers_the_service_and_an_uninstall_removes_it() {
+    let _port = lock_service_port();
     let scratch = tempfile::tempdir().unwrap();
     if !has_git() || std::env::consts::OS == "windows" {
         return;
@@ -434,14 +451,55 @@ fn an_install_registers_the_service_and_an_uninstall_removes_it() {
     );
 }
 
+/// Returns whether a program listens on the service's port.
+fn is_service_port_taken() -> bool {
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], SERVICE_PORT));
+    std::net::TcpStream::connect_timeout(&address, Duration::from_millis(500)).is_ok()
+}
+
+/// Waits up to 30 seconds until the service's port is taken or free.
+fn wait_for_service_port(is_taken: bool) {
+    let started = Instant::now();
+    while is_service_port_taken() != is_taken {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the port is still {}",
+            if is_taken { "free" } else { "taken" }
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Runs `gluono uninstall --yes` when dropped, so that a failed test leaves
+/// no service running.
+struct UninstallOnDrop<'a> {
+    scratch: &'a Path,
+    path: &'a std::ffi::OsStr,
+}
+
+impl Drop for UninstallOnDrop<'_> {
+    fn drop(&mut self) {
+        let _ = gluono(self.scratch)
+            .env("PATH", self.path)
+            .args(["uninstall", "--yes"])
+            .output();
+    }
+}
+
 #[test]
-fn an_install_with_no_user_session_goes_on_without_the_service() {
+fn an_install_with_no_user_session_starts_the_service_and_an_uninstall_stops_it() {
+    let _port = lock_service_port();
     let scratch = tempfile::tempdir().unwrap();
-    if !has_git() || std::env::consts::OS == "windows" {
+    // The service of a machine's own install keeps the port.
+    if !has_git() || std::env::consts::OS == "windows" || is_service_port_taken() {
         return;
     }
     let path = fake_service_managers(scratch.path());
     fs::write(scratch.path().join("fake").join("no_session"), "").unwrap();
+    let _uninstall = UninstallOnDrop {
+        scratch: scratch.path(),
+        path: &path,
+    };
     let install = gluono(scratch.path())
         .env("PATH", &path)
         .args(["install", "--yes"])
@@ -454,13 +512,52 @@ fn an_install_with_no_user_session_goes_on_without_the_service() {
     } else {
         "systemd"
     };
+    let no_session = format!("This account has no {manager} session.");
     assert!(lines.contains(&"git is set up to use Gluono.".to_owned()));
     assert_eq!(
         lines.last().unwrap(),
-        &format!("This account has no {manager} session. Start the service with gluono serve.")
+        &format!(
+            "Gluono's service runs now and does not start at login on this machine. {no_session}"
+        )
     );
     assert!(!unit_path(scratch.path()).exists());
-    assert!(scratch.path().join("gitconfig").is_file());
+    wait_for_service_port(true);
+    let status = gluono(scratch.path())
+        .env("PATH", &path)
+        .args(["settings", "show"])
+        .output()
+        .unwrap();
+    let lines = stdout_lines(&status);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with(&format!("Service: 127.0.0.1:{SERVICE_PORT} · Gluono "))),
+        "{lines:?}"
+    );
+    assert!(
+        lines.contains(&format!(
+            "Registration: none · does not start at login. {no_session}"
+        )),
+        "{lines:?}"
+    );
+    let uninstall = gluono(scratch.path())
+        .env("PATH", &path)
+        .args(["uninstall", "--yes"])
+        .output()
+        .unwrap();
+    assert!(uninstall.status.success(), "{uninstall:?}");
+    let lines = stdout_lines(&uninstall);
+    assert!(
+        lines.contains(&format!(
+            "Stops the service that listens on 127.0.0.1:{SERVICE_PORT}"
+        )),
+        "{lines:?}"
+    );
+    assert!(
+        lines.contains(&"Gluono's service is stopped.".to_owned()),
+        "{lines:?}"
+    );
+    wait_for_service_port(false);
 }
 
 #[test]

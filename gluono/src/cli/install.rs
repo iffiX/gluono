@@ -15,7 +15,7 @@ use crate::cli::storage::block_on;
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig, Site};
 use crate::constants::{SERVICE_PROBE_TIMEOUT, SERVICE_SUBCOMMAND};
 use crate::control::{ServiceProbe, probe_service};
-use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
+use crate::errors::{ProgramRunError, Refusal, RefusalCode, ServiceRegistrationError};
 use crate::git_setup::{GitConfigRenderer, GitConfigRewriter, IncludeState, helper_command};
 use crate::platforms::ServiceUnitPlace;
 use crate::system::{
@@ -206,8 +206,9 @@ fn describe_service_plan(
 }
 
 /// Registers the service, sets its start at log in as `config.json` says,
-/// and starts it unless Gluono's service answers on its port already. A
-/// system with no session of its service manager is told and passed by.
+/// and starts it unless Gluono's service answers on its port already. On a
+/// system with no session of its service manager nothing is registered, and
+/// the service is started as a process that outlives the install.
 fn register_service(
     invocation: &Invocation,
     words: &Words,
@@ -219,8 +220,13 @@ fn register_service(
     let registered = platform
         .register_service(&service.unit)
         .and_then(|()| platform.set_service_start_at_login(is_start_at_login));
-    match registered {
-        Ok(()) => {}
+    let no_manager = match registered {
+        Ok(()) => None,
+        Err(ServiceRegistrationError::Refused(refusal))
+            if refusal.code() == RefusalCode::ServiceManagerMissing =>
+        {
+            Some(refusal)
+        }
         Err(ServiceRegistrationError::Refused(refusal)) => {
             print_lines(&[words.refusal(&refusal)]);
             return ExitCode::SUCCESS;
@@ -229,17 +235,28 @@ fn register_service(
             print_error(&describe_registration_error(words, &error));
             return ExitCode::FAILURE;
         }
-    }
+    };
+    let done_line = |key: &str| match &no_manager {
+        Some(refusal) => words.word(
+            "install.service_runs_no_login",
+            &[("reason", &words.refusal(refusal))],
+        ),
+        None => words.word(key, &[]),
+    };
     let probe = block_on(probe_service(
         invocation.service_port,
         SERVICE_PROBE_TIMEOUT,
     ))
     .unwrap_or(ServiceProbe::Nothing);
     if matches!(probe, ServiceProbe::Gluono { .. }) {
-        print_lines(&[words.word("install.service_running", &[])]);
+        print_lines(&[done_line("install.service_running")]);
         return ExitCode::SUCCESS;
     }
-    let started = match platform.start_service() {
+    let is_started_by_manager = match no_manager {
+        Some(_) => Ok(false),
+        None => platform.start_service(),
+    };
+    let started = match is_started_by_manager {
         Ok(true) => Ok(()),
         Ok(false) => platform
             .start_detached(program, &[OsStr::new(SERVICE_SUBCOMMAND)], &[])
@@ -249,7 +266,7 @@ fn register_service(
     };
     match started {
         Ok(()) => {
-            print_lines(&[words.word("install.service_started", &[])]);
+            print_lines(&[done_line("install.service_started")]);
             ExitCode::SUCCESS
         }
         Err(error) => {

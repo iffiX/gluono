@@ -16,7 +16,7 @@ use crate::cli::settings::{
 use crate::cli::storage::block_on;
 use crate::constants::{GLUONO_VERSION, SERVICE_HOST, SERVICE_PROBE_TIMEOUT};
 use crate::control::{ServiceProbe, probe_service, read_start_at_login};
-use crate::errors::ProgramRunError;
+use crate::errors::{ProgramRunError, ServiceRegistrationError};
 use crate::git_setup::{
     GitConfigApplier, IncludeState, credential_helpers_for, credential_urls, generic_helpers_after,
 };
@@ -90,7 +90,8 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
 }
 
 /// Describes the service's registration: none under `--dev`, else its place
-/// and whether it starts at log in.
+/// and whether it starts at log in, or none with the service manager the
+/// account lacks.
 fn describe_registration(invocation: &Invocation, words: &Words) -> String {
     if invocation.dev_root.is_some() {
         return words.word("status.registration_dev", &[]);
@@ -106,9 +107,13 @@ fn describe_registration(invocation: &Invocation, words: &Words) -> String {
         }
     };
     match platform.service_registration() {
-        Ok(registration) if !registration.is_registered => {
-            words.word("status.registration_absent", &[])
-        }
+        Ok(registration) if !registration.is_registered => match platform.check_service_manager() {
+            Err(ServiceRegistrationError::Refused(refusal)) => words.word(
+                "status.registration_no_manager",
+                &[("reason", &words.refusal(&refusal))],
+            ),
+            _ => words.word("status.registration_absent", &[]),
+        },
         Ok(registration) if registration.is_start_at_login => {
             words.word("status.registration_on", &[("place", &place)])
         }

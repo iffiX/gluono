@@ -1,12 +1,16 @@
 //! `gluono uninstall`: removes the include of Gluono's git configuration
 //! from the person's global git configuration, deletes Gluono's file, and
-//! stops and removes the service's registration. It prints what it changes
-//! and asks once first.
+//! stops and removes the service's registration, or stops the service that
+//! runs with none. It prints what it changes and asks once first.
 
+use std::net::SocketAddrV4;
 use std::process::ExitCode;
 
 use crate::cli::entry::{Invocation, confirm, print_error, print_lines};
 use crate::cli::settings::{describe_git_config_error, describe_registration_error, place_text};
+use crate::cli::storage::block_on;
+use crate::constants::{SERVICE_HOST, SERVICE_PROBE_TIMEOUT};
+use crate::control::{ServiceProbe, probe_service};
 use crate::errors::ServiceRegistrationError;
 use crate::git_setup::IncludeState;
 use crate::platforms::ServiceUnitPlace;
@@ -48,8 +52,22 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
             return ExitCode::FAILURE;
         }
     };
+    let is_service_unregistered =
+        service.is_none() && !is_service_left && invocation.dev_root.is_none();
+    let is_service_running = is_service_unregistered
+        && matches!(
+            block_on(probe_service(
+                invocation.service_port,
+                SERVICE_PROBE_TIMEOUT
+            )),
+            Ok(ServiceProbe::Gluono { .. })
+        );
     let has_gluono_config = applier.has_gluono_config();
-    if state == IncludeState::Missing && !has_gluono_config && service.is_none() {
+    if state == IncludeState::Missing
+        && !has_gluono_config
+        && service.is_none()
+        && !is_service_running
+    {
         print_lines(&[words.word("uninstall.nothing", &[])]);
         return ExitCode::SUCCESS;
     }
@@ -75,6 +93,10 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
     if let Some(place) = &service {
         lines.push(words.word("uninstall.remove_service", &[("place", &place_text(place))]));
     }
+    if is_service_running {
+        let address = SocketAddrV4::new(SERVICE_HOST, invocation.service_port).to_string();
+        lines.push(words.word("uninstall.stop_service", &[("address", &address)]));
+    }
     print_lines(&lines);
     if is_dry_run {
         return ExitCode::SUCCESS;
@@ -93,6 +115,19 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
             return ExitCode::FAILURE;
         }
         print_lines(&[words.word("uninstall.service_removed", &[])]);
+    }
+    if is_service_running {
+        if let Err(error) = invocation
+            .platform
+            .stop_service_process(invocation.service_port)
+        {
+            print_error(&words.word(
+                "failure.service_process_stop",
+                &[("error", &error.to_string())],
+            ));
+            return ExitCode::FAILURE;
+        }
+        print_lines(&[words.word("uninstall.service_stopped", &[])]);
     }
     if is_service_left {
         ExitCode::FAILURE

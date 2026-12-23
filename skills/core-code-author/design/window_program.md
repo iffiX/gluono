@@ -116,7 +116,7 @@ the result, and every manager runs through `system/`.
 | The manager restarts the service after a crash and after nothing else: `Restart=on-abnormal`, and `KeepAlive` with `Crashed`. | A service that exits because another copy holds the port is not started again in a loop. |
 | On Windows the task runs `conhost.exe --headless "<gluono.exe>" serve`, with the account's interactive token and no time limit. | `gluono.exe` is a console program, and the service shows no console window. |
 | On Windows the removal stops the `gluono` process that listens on `127.0.0.1:23245`, after `/End`. `netstat -ano` names the listener's process, `tasklist` its program, and `taskkill` ends it. | `/End` ends `conhost.exe`, and the service it started keeps running. |
-| An account with no systemd user manager is refused with `service_manager_missing`. | A container or a minimal system has no user manager, and git setup works without the service. |
+| An account with no session of its service manager, systemd's user manager or launchd's GUI domain, gets no registration. The install starts the service once, a start at login set on is refused with `service_manager_missing`, and after a restart nothing starts the service until the person runs `gluono serve`. | A container, a system without systemd, an account entered by `su` or ssh alone has no such session, and git setup works with the service started by hand. |
 | `--dev` registers nothing. | A checkout changes nothing outside `gluono_dev_root/` ([development.md](development.md)). |
 
 ## Install and uninstall
@@ -129,24 +129,30 @@ the result, and every manager runs through `system/`.
 1. When nothing listens on the port, it starts the service as the window
    program does.
 
-A `service_manager_missing` refusal in the second step ends the install
-there: git is set up, no registration is written and no service is started.
-The install prints the refusal and exits 0.
+A `service_manager_missing` refusal in the second step writes no
+registration. The install starts the service as in the third step, prints
+that it runs now and does not start at login on this machine, with the
+refusal, and exits 0.
 
 `gluono uninstall` prints the registration it removes with the rest, then
 stops the service and removes the registration. A registration it cannot
 reach for `service_manager_missing` stays: the uninstall removes git setup,
 prints the refusal and exits 1. A service that cannot be stopped keeps
 running, and its registration is removed all the same: the uninstall prints
-`failure.service_stop` and exits 1. `gluono settings show` prints the
-registration's place and whether it starts at login, or `none`.
+`failure.service_stop` and exits 1. With no registration, the uninstall
+stops the `gluono` that listens on `127.0.0.1` at the service's port: on
+Linux the one whose socket `/proc/net/tcp` names, on macOS the one `lsof`
+names, each ended by the shell's `kill`. A service it cannot stop prints
+`failure.service_process_stop` and exits 1. `gluono settings show` prints the
+registration's place and whether it starts at login, or `none`, with the
+missing service manager when the account has none.
 
 ## Where each part is checked
 
 | Part | Check |
 | --- | --- |
 | The rendered units | Unit tests of `service_unit.rs`, as text. |
-| The registration on each system | Unit tests in `platforms/` against a fake `systemctl`, `launchctl` and `schtasks`: registered, on, off, read back, removed, removed twice, no session. |
+| The registration on each system | Unit tests in `platforms/` against a fake `systemctl`, `launchctl` and `schtasks`: registered, on, off, read back, removed, removed twice, no session. The stop of a service with none against a fake process directory, `lsof` and shell. |
 | A real install and uninstall | `packaging/lab/install_check.sh`, in a container with systemd and in one without. `packaging/ci/service_check.sh` on each CI runner. |
 | The host and the stream, with no web view | Unit tests of `host_request.rs` and `service_events.rs` against a local server. |
 | The window in WebKitGTK | `gui/tests/window.rs` against a fake service, under a virtual display in the container of `packaging/lab/gui_check.sh`. |

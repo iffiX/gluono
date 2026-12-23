@@ -8,21 +8,24 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 
 use crate::constants::{
-    ENV_HOME, PLATFORM_TITLE_DIR_NAME, SERVICE_LAUNCHD_FILE_NAME, SERVICE_LAUNCHD_LABEL,
-    SERVICE_MANAGER_LAUNCHD, SYSTEM_ID_PROGRAM, SYSTEM_LAUNCHCTL_PROGRAM,
+    ENV_HOME, GLUONO_COMMAND, PLATFORM_TITLE_DIR_NAME, SERVICE_LAUNCHD_FILE_NAME,
+    SERVICE_LAUNCHD_LABEL, SERVICE_MANAGER_LAUNCHD, SYSTEM_ID_PROGRAM, SYSTEM_LAUNCHCTL_PROGRAM,
+    SYSTEM_LSOF_PROGRAM, SYSTEM_SHELL_PROGRAM,
 };
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::platforms::{
     Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
     ServiceUnitRenderer, unix,
 };
-use crate::system::{LaunchctlOperator, PackageManagerKind};
+use crate::system::{KillOperator, LaunchctlOperator, LsofOperator, PackageManagerKind};
 
 /// macOS.
 #[derive(Debug, Clone)]
 pub struct MacosPlatform {
     environment: PlatformEnvironment,
     launchctl: LaunchctlOperator,
+    lsof: LsofOperator,
+    kill: KillOperator,
 }
 
 impl MacosPlatform {
@@ -31,6 +34,8 @@ impl MacosPlatform {
         Self {
             environment,
             launchctl: LaunchctlOperator::new(SYSTEM_LAUNCHCTL_PROGRAM, SYSTEM_ID_PROGRAM),
+            lsof: LsofOperator::new(SYSTEM_LSOF_PROGRAM),
+            kill: KillOperator::new(SYSTEM_SHELL_PROGRAM),
         }
     }
 
@@ -179,6 +184,19 @@ impl Platform for MacosPlatform {
         Ok(true)
     }
 
+    fn check_service_manager(&self) -> Result<(), ServiceRegistrationError> {
+        self.gui_domain().map(drop)
+    }
+
+    fn stop_service_process(&self, port: u16) -> Result<(), ProgramRunError> {
+        for (process, command) in self.lsof.listeners(port)? {
+            if command == GLUONO_COMMAND {
+                self.kill.terminate(process)?;
+            }
+        }
+        Ok(())
+    }
+
     fn start_detached(
         &self,
         program: &Path,
@@ -238,6 +256,21 @@ case "$1" in
 esac
 "#;
 
+    /// A fake lsof: `gluono` (4242) and another program (4343) listen on
+    /// port 23245, and nothing on any other port.
+    const FAKE_LSOF: &str = r#"#!/bin/sh
+echo "lsof $*" >> "$(dirname "$0")/calls"
+case "$*" in
+  *127.0.0.1:23245*) printf 'p4242\ncgluono\nf5\np4343\ncother\nf6\n' ;;
+  *) exit 1 ;;
+esac
+"#;
+
+    /// A fake shell that lists its call in `calls`.
+    const FAKE_SHELL: &str = r#"#!/bin/sh
+echo "sh $*" >> "$(dirname "$0")/calls"
+"#;
+
     /// A fake id that prints the user id 501.
     const FAKE_ID: &str = "#!/bin/sh\necho 501\n";
 
@@ -248,14 +281,20 @@ esac
         fs::create_dir_all(&fake).unwrap();
         let launchctl = fake.join("launchctl");
         let id = fake.join("id");
+        let lsof = fake.join("lsof");
+        let shell = fake.join("sh");
         write_program(&launchctl, FAKE_LAUNCHCTL);
         write_program(&id, FAKE_ID);
+        write_program(&lsof, FAKE_LSOF);
+        write_program(&shell, FAKE_SHELL);
         MacosPlatform {
             environment: PlatformEnvironment {
                 home: Some(scratch.join("home")),
                 ..PlatformEnvironment::default()
             },
             launchctl: LaunchctlOperator::new(launchctl.to_str().unwrap(), id.to_str().unwrap()),
+            lsof: LsofOperator::new(lsof.to_str().unwrap()),
+            kill: KillOperator::new(shell.to_str().unwrap()),
         }
     }
 
@@ -374,5 +413,31 @@ esac
         assert_eq!(refusal.code(), RefusalCode::ServiceManagerMissing);
         assert_eq!(refusal.parameters(), &[("manager", "launchd".to_owned())]);
         assert!(!scratch.path().join("home/Library").exists());
+    }
+
+    #[test]
+    fn only_a_gluono_that_listens_on_the_port_is_ended() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_of(scratch.path());
+        platform.stop_service_process(23245).unwrap();
+        let shell = scratch.path().join("fake").join("sh");
+        assert_eq!(
+            calls(scratch.path()),
+            [
+                "lsof -nP -a -iTCP@127.0.0.1:23245 -sTCP:LISTEN -Fpc".to_owned(),
+                format!("sh -c kill -TERM \"$1\" {} 4242", shell.display()),
+            ]
+        );
+    }
+
+    #[test]
+    fn no_listener_ends_nothing() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_of(scratch.path());
+        platform.stop_service_process(23299).unwrap();
+        assert_eq!(
+            calls(scratch.path()),
+            ["lsof -nP -a -iTCP@127.0.0.1:23299 -sTCP:LISTEN -Fpc"]
+        );
     }
 }

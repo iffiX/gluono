@@ -5,7 +5,8 @@
 #   install_check.sh <NNN> <plain|systemd> <gluono program>
 #
 # plain    glu<NNN>-machine:new (machine.Dockerfile): no systemd, so the
-#          install refuses the service's registration and goes on.
+#          install registers nothing and starts the service as a process
+#          of its own, which the uninstall stops.
 # systemd  glu<NNN>-machine:systemd (machine_systemd.Dockerfile on top of
 #          the plain machine): systemd boots, `user` has a user manager,
 #          and the install registers, turns on and starts the service.
@@ -22,7 +23,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SERVICE_WAIT=30
 
 usage() {
-    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -97,16 +98,16 @@ wait_for_status() {
 
 before="$(home_files)"
 step install --yes
+wait_for_status '^Service: .* Gluono '
 if [[ "$variant" == systemd ]]; then
-    wait_for_status '^Service: .* Gluono '
     echo
     echo "== systemctl --user status gluono.service"
     "${run_as_user[@]}" systemctl --user --no-pager status gluono.service | head -4 || true
 fi
 step status
 step uninstall --yes
+wait_for_status '^Service: .* not listening$'
 if [[ "$variant" == systemd ]]; then
-    wait_for_status '^Service: .* not listening$'
     echo
     echo "== systemctl --user list-unit-files gluono.service"
     "${run_as_user[@]}" systemctl --user --no-pager list-unit-files gluono.service || true
