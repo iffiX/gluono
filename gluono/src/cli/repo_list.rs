@@ -128,7 +128,8 @@ fn print_listing(words: &Words, listing: &RepositoryListing) {
 }
 
 /// Describes a repository's four cells: its name, public or private, its
-/// LFS state and its local folder.
+/// LFS state and its local folder, or `folder_missing` for a recorded folder
+/// not on disk.
 fn describe_repository(words: &Words, repository: &ListedRepository) -> [String; 4] {
     let visibility = if repository.is_public {
         words.word("repo.public", &[])
@@ -144,6 +145,7 @@ fn describe_repository(words: &Words, repository: &ListedRepository) -> [String;
         None => words.word("repo.lfs_unknown", &[]),
     };
     let folder = match &repository.folder {
+        Some(folder) if !folder.is_dir() => words.refusal(&Refusal::folder_missing(folder)),
         Some(folder) => folder.display().to_string(),
         None => words.word("repo.no_folder", &[]),
     };

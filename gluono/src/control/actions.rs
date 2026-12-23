@@ -221,6 +221,9 @@ async fn configure(
     )
     .map(Path::to_path_buf)
     .ok_or_else(Refusal::repository_unknown)?;
+    if !folder.is_dir() {
+        return Err(Refusal::folder_missing(&folder));
+    }
     if parameters.is_push {
         check_signed_in(&machine.document, &machine.secrets, &parameters.host)?;
     }

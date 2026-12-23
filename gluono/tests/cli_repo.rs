@@ -255,6 +255,29 @@ fn a_refresh_of_100_repositories_costs_one_request_each_file_and_none_when_uncha
 }
 
 #[test]
+fn a_recorded_folder_not_on_disk_is_listed_from_the_site_and_kept() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    add_site_files(&fake);
+    let dev_root = sign_in(scratch.path(), &fake, 8 * 3600);
+    let gone = folder_with(scratch.path(), "atlas", &[]);
+    record_folders(&dev_root, &[("fake-account/atlas", &gone)]);
+    fs::remove_dir_all(&gone).unwrap();
+    let output = run(scratch.path(), fake.address(), &["repo", "list"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        row_of(&output, "fake-account/atlas"),
+        words(&format!(
+            "fake-account/atlas private storage r2-main The folder {} does not exist.",
+            gone.display()
+        ))
+    );
+    assert_eq!(fake.state().count_of("GET /repos/fake-account/atlas/"), 3);
+    let config = fs::read_to_string(dev_root.join("config.json")).unwrap();
+    assert!(config.contains("fake-account/atlas"), "{config}");
+}
+
+#[test]
 fn a_repository_with_a_local_folder_is_read_from_the_folder() {
     let scratch = tempfile::tempdir().unwrap();
     let fake = FakeGithub::start();

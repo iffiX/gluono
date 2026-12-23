@@ -870,6 +870,76 @@ async fn each_refusal_is_its_code_and_its_status() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_recorded_folder_gone_from_disk_shows_the_site_s_state_and_refuses_a_configure() {
+    if !fakes::has_git() {
+        return;
+    }
+    let fake = FakeGithub::start();
+    fake.add_file(
+        "fake-account/press-kit",
+        "assets/.gitattributes",
+        "*.psd filter=lfs\n",
+    );
+    let token = fake.state().grant();
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().to_path_buf();
+    fs::write(root.join("gitconfig"), "").unwrap();
+    let folder = root.join("press-kit");
+    fs::create_dir_all(&folder).unwrap();
+    run_git(&root, &folder, &["init", "-q"]);
+    run_git(
+        &root,
+        &folder,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/fake-account/press-kit.git",
+        ],
+    );
+    let machine = Machine {
+        token: Some(token),
+        storages: Vec::new(),
+        keys: Vec::new(),
+    };
+    let service = Service::start_in(scratch, &fake, machine).await;
+    service
+        .wait_for(|document| row(document, "fake-account/press-kit").is_object())
+        .await;
+    let chosen =
+        json!({ "host": "github.com", "repository": "fake-account/press-kit", "folder": folder });
+    let answer = service.ask_ok("choose_local_folder", chosen).await;
+    assert_eq!(row(&answer, "fake-account/press-kit")["lfs"], "none");
+    fs::remove_dir_all(&folder).unwrap();
+    service.ask_ok("refresh_repositories", json!({})).await;
+    let missing = service
+        .wait_for(|document| {
+            let press_kit = row(document, "fake-account/press-kit");
+            press_kit["job"].is_null() && press_kit["failure"]["code"] == "folder_missing"
+        })
+        .await;
+    let press_kit = row(&missing, "fake-account/press-kit");
+    assert_eq!(press_kit["lfs"], "site");
+    assert_eq!(press_kit["fixed_patterns"], json!(["*.psd (assets/)"]));
+    assert_eq!(press_kit["folder"], folder.display().to_string());
+    assert_eq!(
+        press_kit["failure"]["parameters"]["folder"],
+        folder.display().to_string()
+    );
+    let configure = json!({
+        "host": "github.com", "repository": "fake-account/press-kit", "storage": null,
+        "is_site_lfs": true, "patterns": ["*.bin"], "is_convert": false,
+        "is_push": false, "message": null,
+    });
+    let code = service
+        .ask_refused("configure_lfs", configure, StatusCode::UNPROCESSABLE_ENTITY)
+        .await;
+    assert_eq!(code, "folder_missing");
+    assert!(!folder.exists());
+    service.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_document_the_stream_and_the_log_hold_no_key_and_no_token() {
     let fake = FakeGithub::start();
     let s3 = FakeS3::start(&[], false);

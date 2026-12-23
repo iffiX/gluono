@@ -119,7 +119,9 @@ fn compose_machine(inputs: &ControlInputs<'_>) -> ControlMachine {
 }
 
 /// Returns a repository of a site. A repository with a local folder takes
-/// its LFS state from the folder, and any other the state the site gave.
+/// its LFS state from the folder, and any other the state the site gave. A
+/// recorded folder that is not on disk, absent from the local states, has
+/// the state the site gave and the failure `folder_missing`.
 fn compose_repository(
     inputs: &ControlInputs<'_>,
     host: &str,
@@ -129,6 +131,7 @@ fn compose_repository(
 ) -> ControlRepository {
     let folder = local_folder_of(&inputs.document.repositories, host, full_name);
     let local_state = folder.and_then(|folder| inputs.local_states.get(folder));
+    let missing = folder.filter(|_| local_state.is_none());
     let state = match local_state {
         Some(state) => state.as_ref(),
         None => listed_state,
@@ -137,7 +140,7 @@ fn compose_repository(
         .model
         .repositories
         .get(&repository_key(host, full_name));
-    let local = held.filter(|_| folder.is_some());
+    let local = held.filter(|_| local_state.is_some());
     let (storage, prefix) = match state {
         Some(LfsState::Storage {
             storage, prefix, ..
@@ -146,7 +149,7 @@ fn compose_repository(
     };
     let tracked = state.map(LfsState::tracked_patterns).unwrap_or_default();
     let (top, other): (Vec<_>, Vec<_>) = tracked.iter().partition(|pattern| pattern.is_top());
-    let usage = match (&storage, &prefix, folder) {
+    let usage = match (&storage, &prefix, local_state) {
         (Some(storage), Some(prefix), Some(_)) => usage_of(inputs.model, storage, prefix),
         _ => None,
     };
@@ -169,9 +172,12 @@ fn compose_repository(
         job: held
             .and_then(|held: &RepositoryModel| held.job)
             .map(|(kind, percent)| ControlJob { kind, percent }),
-        failure: held
-            .and_then(|held| held.failure.as_ref())
-            .map(ControlFailure::of),
+        failure: match missing {
+            Some(folder) => Some(ControlFailure::of(&Refusal::folder_missing(folder))),
+            None => held
+                .and_then(|held| held.failure.as_ref())
+                .map(ControlFailure::of),
+        },
     }
 }
 
@@ -292,8 +298,9 @@ pub(super) struct ControlInputs<'a> {
     pub(super) secrets: &'a SecretsDocument,
     /// What the service holds.
     pub(super) model: &'a ControlModel,
-    /// The LFS state of each local folder of `document`, keyed by the folder
-    /// as recorded, `None` for a folder that cannot be read.
+    /// The LFS state of each local folder of `document` on disk, keyed by
+    /// the folder as recorded, `None` for a folder that cannot be read. A
+    /// recorded folder not on disk is absent.
     pub(super) local_states: &'a BTreeMap<PathBuf, Option<LfsState>>,
     /// The configuration root.
     pub(super) config_dir: &'a Path,
@@ -770,6 +777,33 @@ mod tests {
         assert_eq!(lantern.fixed_patterns, ["*.bin (assets/)"]);
         assert_eq!(lantern.folder, None);
         assert_eq!(lantern.usage, None);
+    }
+
+    #[test]
+    fn a_recorded_folder_not_on_disk_takes_the_site_s_state_and_folder_missing() {
+        let document = document();
+        let mut model = model();
+        if let Some(site) = model.sites.get_mut("github.com") {
+            site.repositories[0].lfs_state = Some(LfsState::SiteLfs {
+                tracked_patterns: vec![TrackedPattern::top("*.psd")],
+            });
+        }
+        let state = compose_state(&ControlInputs {
+            document: &document,
+            secrets: &secrets(),
+            model: &model,
+            local_states: &BTreeMap::new(),
+            config_dir: Path::new("/config"),
+            port: 23246,
+        });
+        let atlas = &state.sites[0].repositories[0];
+        assert_eq!(atlas.lfs, "site");
+        assert_eq!(atlas.patterns, ["*.psd"]);
+        assert_eq!(atlas.folder.as_deref(), Some("/work/atlas"));
+        assert_eq!(atlas.usage, None);
+        let failure = atlas.failure.as_ref().unwrap();
+        assert_eq!(failure.code, "folder_missing");
+        assert_eq!(failure.parameters["folder"], "/work/atlas");
     }
 
     #[test]
