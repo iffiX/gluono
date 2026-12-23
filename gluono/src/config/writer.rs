@@ -165,6 +165,8 @@ mod tests {
             host: "github.com".to_owned(),
             account: "sample-account".to_owned(),
             token: Secret::new("site-token-sample-value".to_owned()),
+            refresh_token: Some(Secret::new("site-refresh-sample-value".to_owned())),
+            expires_at: Some(1_798_000_000),
         });
         secrets.storages.push(StorageKey {
             name: "r2-main".to_owned(),

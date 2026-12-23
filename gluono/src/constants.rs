@@ -47,6 +47,9 @@ pub const CONFIG_FORMAT_VERSION: u32 = 1;
 /// The number of random bytes in the machine key.
 pub const CONFIG_MACHINE_KEY_BYTES: usize = 32;
 
+/// The file a process locks to change `config.json` or `secrets.json`.
+pub const CONFIG_LOCK_FILE_NAME: &str = "config.lock";
+
 // --- platforms ---
 
 /// The directory name of each root on Linux.

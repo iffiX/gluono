@@ -1,12 +1,14 @@
 //! The configuration document `config.json` and the secrets file
-//! `secrets.json`: their types, the reader and the writer.
+//! `secrets.json`: their types, the reader, the writer and their lock.
 
+mod config_lock;
 mod document;
 mod machine_config;
 mod reader;
 mod secrets;
 mod writer;
 
+pub use config_lock::ConfigLock;
 pub use document::{
     Appearance, ConfigDocument, LanguageSetting, Repository, Site, SiteKind, Storage,
     StorageAddress, Theme,

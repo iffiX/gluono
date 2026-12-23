@@ -55,6 +55,13 @@ pub struct SiteToken {
     pub account: String,
     /// The token the site's sign-in returned.
     pub token: Secret,
+    /// The token that renews `token`, for a site whose tokens expire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<Secret>,
+    /// When `token` expires, in seconds since the Unix epoch. `None` for a
+    /// token that does not expire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
 }
 
 /// An S3-kind storage's key.
@@ -123,6 +130,8 @@ mod tests {
             host: "github.com".to_owned(),
             account: "sample-account".to_owned(),
             token: Secret::new("site-token-sample-value".to_owned()),
+            refresh_token: Some(Secret::new("site-refresh-sample-value".to_owned())),
+            expires_at: Some(1_798_000_000),
         });
         secrets.storages.push(StorageKey {
             name: "r2-main".to_owned(),
@@ -140,6 +149,7 @@ mod tests {
             for value in [
                 machine_key.as_str(),
                 "site-token-sample-value",
+                "site-refresh-sample-value",
                 "storage-key-sample-value",
             ] {
                 assert!(!text.contains(value), "{value} in {text}");
