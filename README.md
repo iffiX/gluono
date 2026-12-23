@@ -51,13 +51,17 @@ irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1 | iex
 
 What each system gets:
 
-| System | Package | Administrator password |
-| --- | --- | --- |
-| Debian or Ubuntu with a desktop | the deb, through `apt-get` | once |
-| Fedora or RHEL with a desktop | the rpm, through `dnf` | once |
-| Any other Linux, or a server | `gluono` alone, in `~/.local/bin` | once when git or git-lfs is missing, for `apt-get` or `dnf` |
-| macOS | `Gluono.app` in `/Applications`, and `gluono` in `/usr/local/bin` | once |
-| Windows | Gluono for your account, in the Start menu | none |
+| System | Package | What you get | Administrator password |
+| --- | --- | --- | --- |
+| Ubuntu 22.04 or newer, Debian 12 or newer, with a desktop | the deb, through `apt-get` | the window, the tray, the service at login | once |
+| The current Fedora with a desktop | the rpm, through `dnf` | the window, the tray, the service at login | once |
+| Any other Linux on x86_64 or aarch64, or a server | `gluono` alone, in `~/.local/bin` | the command line, the service at login with systemd | once when git or git-lfs is missing, for `apt-get` or `dnf` |
+| macOS | `Gluono.app` in `/Applications`, and `gluono` in `/usr/local/bin` | the window, the tray, the service at login | once |
+| Windows | Gluono for your account, in the Start menu | the window, the tray, the service at login | none |
+
+On a Linux system without systemd, such as Alpine or a container, run
+`gluono serve` to start the service after each restart. The window needs
+WebKitGTK 4.1, which older desktops and the RHEL family lack.
 
 The script counts a Linux machine as one with a desktop when a graphical
 session runs or one can start. To install `gluono` alone on such a machine,
