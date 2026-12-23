@@ -1,4 +1,4 @@
-name: CI
+name: ci
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   rust:
-    name: Rust on ${{ matrix.os }}
+    name: rust on ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -68,7 +68,7 @@ jobs:
         run: packaging/ci/service_check.sh target/debug/gluono
 
   page_and_secrets:
-    name: Page tests and secret scan
+    name: page tests and secret scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
