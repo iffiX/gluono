@@ -8,6 +8,7 @@ mod lfs_state;
 mod pointer;
 
 pub use git_attributes::parse_tracked_patterns;
+pub use git_attributes::tracked_pattern_of;
 pub use lfs_config::{LfsConfig, LfsStorageAddress};
 pub use lfs_state::LfsState;
 pub use pointer::LfsPointer;
