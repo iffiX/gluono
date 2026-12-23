@@ -1,0 +1,83 @@
+# The product
+
+Gluono is a program for one person's machines that sets up the git already
+installed there, so that a repository's large files live in a storage the
+person chose and plain `git add`, `git commit` and `git push` keep working.
+It runs as a desktop program with a window and a tray, or headless with a
+command line, and both are the same service.
+
+## What it does
+
+| Function | What the person gets |
+| --- | --- |
+| Git setup | git and git-lfs present, sign-in to each site through one credential helper, and a site's SSH addresses carried over HTTPS, so a new machine needs no SSH key. |
+| Large files | A repository's LFS objects in an S3-kind storage, a directory or an SFTP server, through the standard LFS protocol and a service on the machine itself. |
+| Cleaning | Obsolete objects listed, moved to a trash and deleted for good after 30 days. A site's own LFS deletes nothing. |
+| Public download | A switch of a public repository on an S3-kind storage. The first repository switched on deploys a read-only Worker for its storage in the person's own Cloudflare account, and anyone with git-lfs alone fetches the files. |
+
+## What is settled, and why
+
+The mechanisms behind these rows (the routes, the object layout, the lines
+written into git's configuration, the window's pages) are drafted in the work
+file `tmp-docs/0.1.0.md` and move into pages of their own beside this one as
+each is built.
+
+Each row was decided with iffi on 2026-12-23. A change to a row is a change of
+the product and is asked first.
+
+| Rule | Reason |
+| --- | --- |
+| Gluono configures the system's git and git-lfs and replaces neither. It installs them through the system's package manager when one is missing. | Editors, AI tools and CI all call the system's git. A bundled git would also make git's security releases Gluono's to ship. |
+| The daily commands stay git's own. Gluono adds no command a person runs between an edit and a push. | git-annex and DVC were looked at and refused for this: `git annex add` and `dvc add` in place of `git add`, and a second push. |
+| The transfer protocol is standard Git LFS. A repository's whole configuration is its committed `.lfsconfig` and `.gitattributes`. | Every site, editor and tool knows an LFS pointer, and a clone carries its own configuration. |
+| One service runs on each machine, on `127.0.0.1`. There is no central server, and machines do not synchronize. A new machine is set up again, by hand or from an export. | A central server is a machine that must stay on and reachable. iffi chose the local service over it. |
+| A storage's key is kept on each machine that uses it. | The cost of the row above, accepted: a lost machine means a new key at the storage's provider and an import on the other machines. |
+| `.lfsconfig` names a storage by its name and a prefix, `http://127.0.0.1:47321/s/<storage>/<prefix>`, and never an address, a bucket or a key. | The file is committed. A storage's name is the one thing every machine of the person holds equal, and an export carries it. |
+| A repository's storage is chosen once. No window and no command changes it. | Moving a repository's objects between storages is a migration nobody asked for, and the address in an old commit stays valid for ever. |
+| A repository with no `.lfsconfig` uses its site's own LFS. Gluono shows that and manages nothing there. | iffi keeps the public image repositories on GitHub LFS: text and a few pictures, far under the account's 10 GiB. |
+| A storage kind is anything that puts, gets, stats, lists and deletes an object by name. 0.1.0 has the S3 kind (R2, S3, MinIO, B2, COS, OSS) and the directory kind; SFTP follows. | The service is local, so a kind with no signed address is carried by the service itself. |
+| Public download is a setting of a repository, never of a storage, and exists for the S3 kind alone. Every other kind leaves the switch disabled, with the reason under it. | A Worker signs an address and moves no bytes. A directory or an SFTP server needs a server and bandwidth of the person's own, which Gluono does not run. |
+| A machine without Gluono fetches no LFS object of a private repository. | The address in `.lfsconfig` is that machine's own loopback. Accepted with the local service. |
+| A site is added by signing in through the browser, with a one-time code the site's own page takes. A site kind that offers no such sign-in takes a token. Gluono is git's credential helper for that site's host, and rewrites the site's SSH addresses to HTTPS. A host that is no site of Gluono's is left as it is. | iffi, 2026-12-23: a site is a sign-in button and never a token field. The token the sign-in returns lists the repositories and signs git in. A repository on a host with SSH alone keeps working as before. |
+| Configuring a repository is one commit in the person's local clone, of `.lfsconfig` and `.gitattributes` alone, with a message the person can edit. | The commit carries the person's own identity, signature and hooks, on every site alike, and nothing else of the working tree rides in it. |
+| History is never rewritten. Files already committed are converted by a second, separate commit of their current versions when the person asks. | A rewritten history breaks every other clone. |
+| The window and the command line do the same things. | A headless machine is a full machine. |
+| The program is Python 3.9 and later, standard library alone, the page is plain HTML, CSS and JavaScript, and the Worker is plain JavaScript. | The Neutrino client's shells, tray, packaging and this standard carry over as they are. |
+| There is no website and no domain. The README and GitHub Releases are the whole distribution. | A small tool. |
+
+## Names that are fixed
+
+One name per thing, in the code, the page, the command line and the
+documents. The Chinese column is the page's wording.
+
+| Name | 中文 | Is |
+| --- | --- | --- |
+| site | 托管平台 | One account on one git hosting service: its kind (`github`, `gitlab`, `gitea`, `cnb`), its host, the account's name and the token its sign-in returned. |
+| repository | 仓库 | A repository of a site, with the local clone's folder once the person has pointed at it. |
+| storage | 存储 | One configured place for LFS objects: a name, a kind, the kind's address and its key. |
+| storage kind | 存储类型 | `s3`, `directory`, `sftp`. |
+| prefix | 前缀 | The path under which one repository's objects lie in a storage: always `<account>/<repository>` of the site the repository is configured from. No window shows it as a field and nothing edits it. |
+| tracked patterns | 跟踪规则 | The lines of `.gitattributes` that hand files to LFS: `*.blend`, `assets/**`. |
+| site LFS | 平台 LFS | The LFS a site hosts itself, used by a repository with no `.lfsconfig`. |
+| in use | 在用 | An object a branch tip or a tag points at. |
+| obsolete | 过时 | An object only older commits point at. |
+| clean | 清理 | Moving obsolete objects to the trash. |
+| trash | 回收站 | Where a cleaned object waits 30 days before it is deleted. |
+| public download | 公开下载 | The Worker that lets anyone fetch the objects of a public repository. |
+| forget | 忘记 | Dropping a storage's configuration and key from this machine. The storage's objects stay, and other machines are untouched. Gluono never deletes a storage's objects in use. |
+| service | 服务 | The process on `127.0.0.1:47321`. |
+| export, import | 导出, 导入 | One passphrase-encrypted text that carries the sites and the storages to another machine. |
+
+The product's name is Gluono in every language, 胶子 where a Chinese
+sentence needs a word. The command is `gluono`.
+
+## What Gluono is not
+
+| Not | Use instead |
+| --- | --- |
+| A version control system, or a second set of commands | git |
+| Delta or chunk storage: each version of a file is stored whole, as LFS stores it | none here |
+| File locking for a team that edits one binary file at once | Perforce, or a site's LFS locks |
+| A dataset or pipeline tool | DVC |
+| A way to delete what already lies in a site's own LFS | the site's support |
+| Creating or deleting a repository on a site | the site itself |

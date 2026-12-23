@@ -1,0 +1,20 @@
+# Notes about this machine and the work in flight, kept beside the code and
+# out of the history.
+tmp-docs/
+
+# The root a working copy runs against under `--dev`.
+gluono_dev_root/
+
+__pycache__/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+node_modules/
+.playwright-mcp/
+
+# What cargo builds.
+target/
+
+# An agent's session files and worktrees.
+.claude/
