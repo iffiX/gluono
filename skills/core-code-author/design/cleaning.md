@@ -132,8 +132,10 @@ brings it back.
 
 ## The figures
 
-`storage_figures.rs` computes what the window shows of a storage, from its
-listing and from the sets of each local clone that uses it:
+`storage_figures.rs` computes what the window and `gluono storage show`
+show of a storage, from its listing and from the sets of each local clone
+that uses it. `read_storage_figures` in `storage_clean.rs` reads those sets
+for the service and for the command line alike:
 
 | Figure | Is |
 | --- | --- |
@@ -158,3 +160,5 @@ listing and from the sets of each local clone that uses it:
 | `gluono lfs versions <path>` | In a local clone: each version of a file with its commit, date and size. Each is in use, obsolete, in the trash or not in the storage. |
 | `gluono lfs restore <oid>` | In a local clone: asks `[y/N]`, then moves an object out of the trash. A path and a commit in place of the oid name the version of that file in that commit. `--yes` moves without asking. |
 | `gluono storage clean <name>` | Plans every repository of the storage with a local folder here, asks once, moves. It takes `--yes` and `--dry-run` too. |
+| `gluono storage show <name>` | The window's storage details: the kind, the address, the state and the objects, then per repository in use, obsolete and trash, or the total and the trash without a local folder here. The files follow, by pattern or with `--by file` by file, largest first. |
+| `gluono lfs show` | In a local clone, after its LFS state: the repository's in use, obsolete and trash in its storage, as the window's repository details. A repository on its site's LFS prints none. |
