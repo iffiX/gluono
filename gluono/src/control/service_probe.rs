@@ -22,16 +22,20 @@ pub fn is_service_listening(port: u16, timeout: Duration) -> bool {
     clippy::indexing_slicing
 )]
 mod tests {
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
 
     use super::*;
 
     #[test]
     fn a_listening_port_is_found_and_a_closed_one_is_not() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        assert!(is_service_listening(port, Duration::from_secs(5)));
-        drop(listener);
-        assert!(!is_service_listening(port, Duration::from_secs(5)));
+        let address = listener.local_addr().unwrap();
+        assert!(is_service_listening(address.port(), Duration::from_secs(5)));
+        // The client's own port has no listener. The system gives it to no
+        // other socket while the client is open.
+        let client = TcpStream::connect(address).unwrap();
+        let closed = client.local_addr().unwrap().port();
+        assert!(!is_service_listening(closed, Duration::from_secs(5)));
+        drop(client);
     }
 }
