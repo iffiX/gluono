@@ -233,8 +233,9 @@ pub const LFS_VERIFY_ROUTE: &str = "/s/{storage}/{account}/{repository}/verify";
 /// `git lfs track` writes them.
 pub const LFS_TRACKED_ATTRIBUTES: &str = "filter=lfs diff=lfs merge=lfs -text";
 
-/// The smallest file of the working tree the suggestion lists, in bytes.
-pub const LFS_SUGGESTION_SIZE_MIN: u64 = 10_000_000;
+/// The size a file of the working tree the suggestion lists exceeds, in
+/// bytes: 10 MB in the page's units of 1024.
+pub const LFS_SUGGESTION_SIZE_MIN: u64 = 10 * 1024 * 1024;
 
 /// The words of a commit message's default that name site LFS.
 pub const LFS_SITE_LFS_WORDS: &str = "site LFS";

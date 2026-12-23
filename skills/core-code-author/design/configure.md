@@ -21,7 +21,7 @@ yet, grouped into patterns, as the window's **跟踪规则** block shows them.
 | Rule | Reason |
 | --- | --- |
 | The files are the index's and the untracked ones no ignore rule names, from `git ls-files --cached --others --exclude-standard`. A stat reads each size, and no file's contents are read. | A tree of 100,005 files and 50 large ones takes 0.2 s, measured on the debug program with a warm disk cache. |
-| A file over 10,000,000 bytes counts, unless `git check-attr filter` says `lfs` for it. | A file a pattern already tracks is in LFS or goes there at its next `git add`. A pointer file is never over 10 MB. |
+| A file over 10 MB, 10 × 1024 × 1024 bytes, counts, unless `git check-attr filter` says `lfs` for it. | A file a pattern already tracks is in LFS or goes there at its next `git add`. A pointer file is never over 10 MB. |
 | Files group by extension into `*.<extension>`. A file with no extension is suggested by its path. | One pattern covers every later file of the kind, and a lone file has no kind. |
 | A `*`, `?`, `[` or `\` in a name is escaped with `\`, and a path starting with `#` or `!` gets a `\` first. | The pattern then matches the file's name, and git reads no comment or negation. |
 | The largest total comes first. | The person reads the patterns that move the most bytes first. |
