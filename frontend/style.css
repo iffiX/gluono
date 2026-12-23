@@ -173,6 +173,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
            background: color-mix(in srgb, var(--color-accent) 10%, transparent);
            color: var(--color-accent); }
 .chip:disabled { opacity: .4; cursor: default; }
+.chip.fixed { cursor: default; }
 .chip .count { color: var(--color-text-faint); font-family: var(--font-mono);
                font-size: 11px; }
 /* A switch: its label and one description line, the track at the right. */

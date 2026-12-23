@@ -127,6 +127,7 @@
   "configure.pattern_add": "*.psd or assets/**",
   "configure.patterns": "Tracked patterns",
   "configure.patterns_found": "Files over 10 MB have {count} extensions, added",
+  "configure.patterns_fixed": "A pattern with a folder is in another attributes file and is not removed here",
   "configure.patterns_hint": "LFS stores the files the patterns match",
   "configure.patterns_none": "No pattern",
   "configure.push": "Push after commit",

@@ -127,6 +127,7 @@
   "configure.pattern_add": "*.psd 或 assets/**",
   "configure.patterns": "跟踪规则",
   "configure.patterns_found": "大于 10 MB 的文件有 {count} 种扩展名，已加入",
+  "configure.patterns_fixed": "带括号的规则在别的属性文件里，这里不能删除",
   "configure.patterns_hint": "符合规则的文件由 LFS 保存",
   "configure.patterns_none": "没有规则",
   "configure.push": "提交后推送",

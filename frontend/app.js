@@ -331,8 +331,9 @@ function answer_line(answer) {
 }
 
 // The tracked patterns of a draft: each one removable, and a field that
-// adds one.
-function patterns_editor(draft, redraw) {
+// adds one. The patterns of other attributes files come first, each shown
+// with its folder and with no ×.
+function patterns_editor(draft, redraw, fixed) {
   function add() {
     const pattern = draft.pattern_input.trim();
     if (!pattern || draft.patterns.some((item) => item.pattern === pattern)) return;
@@ -341,15 +342,17 @@ function patterns_editor(draft, redraw) {
     redraw();
   }
   return [
-    draft.patterns.length
-      ? h(".chips", null, draft.patterns.map((item) =>
-        h("button.chip.on", { type: "button", onclick: () => {
-          draft.patterns = draft.patterns.filter((other) => other !== item);
-          redraw();
-        } }, item.pattern,
-        item.count ? h("span.count", null, item.count + " · " + size(item.size)) : null,
-        h("span.count", null, "×"))))
+    draft.patterns.length || fixed.length
+      ? h(".chips", null, fixed.map((label) => h("span.chip.on.fixed", null, label)),
+        draft.patterns.map((item) =>
+          h("button.chip.on", { type: "button", onclick: () => {
+            draft.patterns = draft.patterns.filter((other) => other !== item);
+            redraw();
+          } }, item.pattern,
+          item.count ? h("span.count", null, item.count + " · " + size(item.size)) : null,
+          h("span.count", null, "×"))))
       : h(".reason", null, word("configure.patterns_none")),
+    fixed.length ? h(".reason", null, word("configure.patterns_fixed")) : null,
     h(".row", null,
       h("input", { placeholder: word("configure.pattern_add"), value: draft.pattern_input,
         oninput: (event) => { draft.pattern_input = event.target.value; },
@@ -576,7 +579,7 @@ function configure_dialog(site, repository) {
           h(".reason", null, found.length
             ? word("configure.patterns_found", { count: found.length })
             : word("configure.patterns_hint")),
-          ...patterns_editor(draft, redraw)),
+          ...patterns_editor(draft, redraw, repository.fixed_patterns || [])),
         h(".block.block_switch", null,
           toggle(word("public.switch"), draft.is_public_download,
             reason || word("public.note"),

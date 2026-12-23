@@ -279,3 +279,24 @@ test("an import's result lists each site and storage by kind and name", () => {
   assert.deepStrictEqual(figures.children.map(text_of), ["details.site",
     "github.com · fake-account", "details.storage", "r2-main", "details.storage", "lab-nas"]);
 });
+
+test("a pattern of another attributes file is a chip with no × and its reason line", () => {
+  const page = load_page();
+  const draft = { patterns: [{ pattern: "*.psd" }], pattern_input: "" };
+  const [chips, reason] = page.patterns_editor(draft, () => {}, ["*.bin (assets/)"]);
+  const [fixed, removable] = chips.children;
+  assert.strictEqual(fixed.tagName, "SPAN");
+  assert.ok(fixed.classList.contains("fixed"));
+  assert.strictEqual(fixed.textContent, "*.bin (assets/)");
+  assert.strictEqual(removable.tagName, "BUTTON");
+  assert.strictEqual(removable.textContent, "*.psd×");
+  assert.strictEqual(reason.textContent, "configure.patterns_fixed");
+  const [alone, none] = page.patterns_editor({ patterns: [], pattern_input: "" }, () => {},
+    ["*.bin (assets/)"]);
+  assert.strictEqual(alone.children.length, 1);
+  assert.strictEqual(none.textContent, "configure.patterns_fixed");
+  const [empty, no_reason] = page.patterns_editor({ patterns: [], pattern_input: "" },
+    () => {}, []);
+  assert.strictEqual(empty.textContent, "configure.patterns_none");
+  assert.strictEqual(no_reason, null);
+});
