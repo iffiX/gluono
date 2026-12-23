@@ -384,24 +384,28 @@ function repositories_page() {
 }
 
 // A site's card: its label, its account, its repositories. An expired
-// sign-in shows on the title line, with Sign in beside it.
+// sign-in shows on the title line, with Sign in beside it, and the rows are
+// one greyed block whose buttons take no press.
 function site_card(site) {
+  const is_signed_out = site.state === "sign_in_expired";
   const is_busy = Boolean(site.job);
-  const action = site.state === "sign_in_expired"
+  const action = is_signed_out
     ? h(".row", null, h("span.err", null, word("site.signed_out")),
       button("", "button.sign_in", () => start_sign_in(site.kind)))
     : null;
   return card_with_action(site.label, site.account, action,
     site.failure ? h(".err", null, failure_word(site.failure)) : null,
-    ...site.repositories
-      .filter((repository) => repository.name.includes(view.filter))
-      .map((repository) => repository_row(site, repository, is_busy)));
+    h(".rows" + (is_signed_out ? ".greyed" : ""), { inert: is_signed_out },
+      site.repositories
+        .filter((repository) => repository.name.includes(view.filter))
+        .map((repository) => repository_row(site, repository, is_busy))));
 }
 
 // A repository's row: two buttons with no local folder, two others with one.
 function repository_row(site, repository, is_busy) {
   const job = repository.job;
-  const is_disabled = is_busy || Boolean(job);
+  const is_signed_out = site.state === "sign_in_expired";
+  const is_disabled = is_busy || is_signed_out || Boolean(job);
   const target = { host: site.host, repository: repository.full_name };
   return row({
     dot: (repository.lfs === "none" || repository.lfs === "unknown" ? "off" : "ok")
@@ -415,7 +419,7 @@ function repository_row(site, repository, is_busy) {
       ? [button("bordered", "button.details", () => {
         view.repository = { site: site.kind + "/" + site.account, name: repository.name };
         draw();
-      }, { disabled: is_busy }),
+      }, { disabled: is_busy || is_signed_out }),
         job_button("bordered", "button.configure_lfs",
           job && job.kind === "configure" ? job : null,
           () => configure_dialog(site, repository), { disabled: is_disabled })]

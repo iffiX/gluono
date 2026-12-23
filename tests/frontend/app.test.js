@@ -1,9 +1,11 @@
 // The keys frontend/app.js words: each is in en.json, the families it
 // builds from the document among them, and every code the service returns.
+// Then a site card's rows, drawn over a fake document.
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 
 const ROOT = path.join(__dirname, "..", "..");
 const APP = fs.readFileSync(path.join(ROOT, "frontend", "app.js"), "utf8");
@@ -87,4 +89,138 @@ test("a size is written as the command line writes it", () => {
   const rows = [...table.matchAll(/\((\d+), "([^"]*)"\)/g)];
   assert.ok(rows.length > 20, "found " + rows.length);
   for (const [, bytes, text] of rows) assert.strictEqual(size(Number(bytes)), text, bytes);
+});
+
+// An element of the fake document: its tag, classes, attributes and
+// children, as much of the DOM as the page's drawing uses.
+class FakeNode {
+  constructor(tag, text) {
+    this.tagName = tag ? tag.toUpperCase() : "#text";
+    this.nodeType = tag ? 1 : 3;
+    this.text = text || "";
+    this.children = [];
+    this.attributes = {};
+    this.className = "";
+    this.dataset = {};
+    this.style = {};
+  }
+
+  get classList() {
+    const node = this;
+    const names = () => node.className.split(" ").filter(Boolean);
+    return {
+      contains: (name) => names().includes(name),
+      add: (name) => { node.className = [...names(), name].join(" "); },
+      toggle: (name, is_on) => {
+        node.className = names().filter((other) => other !== name)
+          .concat(is_on ? [name] : []).join(" ");
+      },
+    };
+  }
+
+  get textContent() {
+    return this.nodeType === 3 ? this.text : this.children.map((child) => child.textContent).join("");
+  }
+
+  set textContent(text) {
+    this.children = [new FakeNode(null, text)];
+  }
+
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  hasAttribute(name) { return name in this.attributes; }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; }
+
+  // Every element under this one, depth first.
+  descendants() {
+    return this.children.flatMap((child) => [child, ...child.descendants()]);
+  }
+}
+
+// Loads frontend/app.js over the fake document and a bridge with no
+// document, and returns the page's functions.
+function load_page() {
+  const elements = {};
+  const document = {
+    documentElement: new FakeNode("html"),
+    activeElement: null,
+    createElement: (tag) => new FakeNode(tag),
+    createTextNode: (text) => new FakeNode(null, text),
+    getElementById: (id) => {
+      if (id === "words") return null;
+      elements[id] = elements[id] || new FakeNode("div");
+      return elements[id];
+    },
+    addEventListener: () => {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const window = {
+    addEventListener: () => {},
+    matchMedia: () => ({ matches: true, addEventListener: () => {} }),
+    gluono_bridge: { state: async () => null },
+  };
+  const context = { window, document, setTimeout, clearTimeout, console };
+  vm.runInNewContext(APP, context);
+  return context;
+}
+
+// A site of the document with three repositories: one with no local
+// folder, two with one.
+function sample_site(state) {
+  const repository = (name, folder) => ({ name, full_name: "fake-account/" + name,
+    is_public: false, lfs: "none", folder, patterns: [], job: null, failure: null });
+  return { kind: "github", label: "GitHub", host: "github.com", account: "fake-account",
+    state, fetched_at: 1800000000, job: null, failure: null,
+    repositories: [repository("atlas", null), repository("lantern", "/work/lantern"),
+      repository("tide-gen", "/work/tide-gen")] };
+}
+
+// The block of a site card's rows, and the rows' buttons.
+function rows_of(card) {
+  const block = card.descendants().find((node) => node.classList.contains("rows"));
+  const buttons = block.descendants().filter((node) => node.tagName === "BUTTON");
+  return { block, buttons };
+}
+
+test("a site whose sign-in expired draws its rows as one greyed block that takes no press", () => {
+  const page = load_page();
+  const card = page.site_card(sample_site("sign_in_expired"));
+  const { block, buttons } = rows_of(card);
+  assert.ok(block.classList.contains("greyed"));
+  assert.ok(block.hasAttribute("inert"));
+  assert.strictEqual(block.children.length, 3);
+  assert.strictEqual(buttons.length, 6);
+  for (const node of buttons) assert.ok(node.hasAttribute("disabled"), node.textContent);
+  const header = card.children[0];
+  assert.ok(header.textContent.includes("site.signed_out"), header.textContent);
+  const sign_in = header.descendants().find((node) => node.tagName === "BUTTON");
+  assert.strictEqual(sign_in.textContent, "button.sign_in");
+  assert.ok(!sign_in.hasAttribute("disabled"));
+  const reasons = block.descendants().filter((node) => node.classList.contains("reason"));
+  assert.deepStrictEqual(reasons, []);
+});
+
+test("a signed-in site draws its rows live", () => {
+  const page = load_page();
+  const card = page.site_card(sample_site("ok"));
+  const { block, buttons } = rows_of(card);
+  assert.ok(!block.classList.contains("greyed"));
+  assert.ok(!block.hasAttribute("inert"));
+  assert.strictEqual(buttons.length, 6);
+  for (const node of buttons) assert.ok(!node.hasAttribute("disabled"), node.textContent);
+  assert.ok(!card.children[0].textContent.includes("site.signed_out"));
+});
+
+test("the filter narrows the greyed rows of a site whose sign-in expired", () => {
+  const page = load_page();
+  const document = { revision: 1, machine: { language: "en", theme: "dark" },
+    sites: [sample_site("sign_in_expired")], storages: [], sign_in: null };
+  page.window.gluono_state(document);
+  const [filter, holder] = page.repositories_page();
+  filter.oninput({ target: { value: "lan" } });
+  const { block } = rows_of(holder.children[0]);
+  assert.ok(block.classList.contains("greyed"));
+  assert.deepStrictEqual(block.children.map((row) => row.descendants()
+    .find((node) => node.classList.contains("title")).children[0].text), ["lantern"]);
 });

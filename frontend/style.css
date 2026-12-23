@@ -206,6 +206,10 @@ button.switch.on .switch_thumb { background: var(--color-accent);
 .block.greyed { opacity: .4; }
 .block.greyed input:disabled { opacity: 1; }
 .block.greyed button.switch { cursor: not-allowed; }
+/* The rows of a site whose sign-in expired: one block with nothing to act
+   on, drawn as a disabled control is. */
+.rows.greyed { opacity: .4; }
+.rows.greyed button:disabled { opacity: 1; }
 .block_title { color: var(--color-text); font-size: 13px; font-weight: 600; }
 .block .row input { flex: 1; }
 /* A table of figures: names at the left, numbers in mono at the right. */
