@@ -2,7 +2,9 @@
 
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -134,14 +136,16 @@ pub(crate) fn run_attached(
 }
 
 /// Runs a program to its exit with bytes on its standard input, and stops
-/// it when it runs past its timeout. Its standard error is discarded and its
-/// standard output is kept as bytes.
+/// it when it runs past its timeout. Both of its outputs are kept, the
+/// standard output as bytes.
 ///
 /// # Arguments
 ///
 /// * `program` - The program's name, looked up on the `PATH`.
 /// * `environment` - Variables set for the program on top of this process's.
 /// * `input` - The bytes written to its standard input, which is then closed.
+/// * `timeout` - How long it runs before it is stopped, or `None` for no
+///   limit.
 ///
 /// # Errors
 ///
@@ -154,44 +158,33 @@ pub(crate) fn run_program_with_input(
     arguments: &[&OsStr],
     environment: &[(&str, &OsStr)],
     input: &[u8],
-    timeout: Duration,
+    timeout: Option<Duration>,
 ) -> Result<ProgramBytesOutput, ProgramRunError> {
-    let mut command = Command::new(program);
-    command
-        .args(arguments)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    for (name, value) in environment {
-        command.env(name, value);
-    }
-    let mut child = command.spawn().map_err(|source| match source.kind() {
-        io::ErrorKind::NotFound => ProgramRunError::NotInstalled {
-            program: program.to_owned(),
-        },
-        _ => ProgramRunError::Start {
-            program: program.to_owned(),
-            source,
-        },
-    })?;
+    let mut child = spawn_piped(program, arguments, environment, Stdio::piped())?;
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
-    let (waited, read) = thread::scope(|scope| {
+    let stderr = child.stderr.take();
+    let (waited, stdout, stderr) = thread::scope(|scope| {
         // A program that exits early closes its input, and the writer then returns.
         let writer = scope.spawn(move || write_pipe(stdin, input));
-        let reader = scope.spawn(move || read_pipe(stdout));
-        let waited = wait_with_timeout(&mut child, timeout);
+        let stdout_reader = scope.spawn(move || read_pipe(stdout));
+        let stderr_reader = scope.spawn(move || read_pipe(stderr));
+        let waited = match timeout {
+            Some(timeout) => wait_with_timeout(&mut child, timeout),
+            None => child.wait().map(Some),
+        };
         if !matches!(waited, Ok(Some(_))) {
-            // A killed program closes its pipes, and both threads then return.
+            // A killed program closes its pipes, and the threads then return.
             let _ = child.kill();
             let _ = child.wait();
         }
         // A failed write shows as the program's failure or its short output.
         let _ = writer.join();
-        let read = reader
-            .join()
-            .unwrap_or_else(|_| Err(io::Error::other("the output reader stopped")));
-        (waited, read)
+        (
+            waited,
+            join_reader(stdout_reader.join()),
+            join_reader(stderr_reader.join()),
+        )
     });
     let wait_error = |source| ProgramRunError::Wait {
         program: program.to_owned(),
@@ -202,8 +195,119 @@ pub(crate) fn run_program_with_input(
         .ok_or_else(|| ProgramRunError::TimedOut {
             program: program.to_owned(),
         })?;
-    let stdout = read.map_err(wait_error)?;
-    Ok(ProgramBytesOutput { status, stdout })
+    Ok(ProgramBytesOutput {
+        status,
+        stdout: stdout.map_err(wait_error)?,
+        stderr: String::from_utf8_lossy(&stderr.map_err(wait_error)?).into_owned(),
+    })
+}
+
+/// Runs a program to its exit with no time limit, and passes each piece of
+/// its standard error to a callback as it arrives. A piece ends with its
+/// `\r` or `\n`. The program is stopped when `cancel` turns true.
+///
+/// # Arguments
+///
+/// * `program` - The program's name, looked up on the `PATH`.
+/// * `environment` - Variables set for the program on top of this process's.
+/// * `on_error_piece` - Called on this thread with each piece, in order.
+/// * `cancel` - Stops the program when it is set.
+///
+/// # Errors
+///
+/// * [`ProgramRunError::NotInstalled`] when no such program is on the `PATH`.
+/// * [`ProgramRunError::Start`] when it could not be started.
+/// * [`ProgramRunError::Wait`] when its exit or its output could not be read.
+pub(crate) fn run_program_streamed(
+    program: &str,
+    arguments: &[&OsStr],
+    environment: &[(&str, &OsStr)],
+    on_error_piece: &mut dyn FnMut(&str),
+    cancel: &AtomicBool,
+) -> Result<Option<ProgramBytesOutput>, ProgramRunError> {
+    let mut child = spawn_piped(program, arguments, environment, Stdio::null())?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let (sender, receiver) = mpsc::channel();
+    let (waited, stdout, stderr, is_cancelled) = thread::scope(|scope| {
+        let stdout_reader = scope.spawn(move || read_pipe(stdout));
+        let stderr_reader = scope.spawn(move || send_pieces(stderr, &sender));
+        let mut stderr = String::new();
+        let mut is_cancelled = false;
+        let waited = loop {
+            match receiver.recv_timeout(SYSTEM_WAIT_STEP_MAX) {
+                Ok(piece) => {
+                    on_error_piece(&piece);
+                    stderr.push_str(&piece);
+                }
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
+            }
+            if cancel.load(Ordering::Relaxed) {
+                is_cancelled = true;
+                // The kill's error is ignored, and the wait below returns the exit.
+                let _ = child.kill();
+                break child.wait();
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) => {}
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err(error);
+                }
+            }
+        };
+        let stderr_read = stderr_reader
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("the output reader stopped")));
+        for piece in receiver.try_iter() {
+            on_error_piece(&piece);
+            stderr.push_str(&piece);
+        }
+        let stdout = join_reader(stdout_reader.join());
+        (waited, stdout, stderr_read.map(|()| stderr), is_cancelled)
+    });
+    let wait_error = |source| ProgramRunError::Wait {
+        program: program.to_owned(),
+        source,
+    };
+    let status = waited.map_err(wait_error)?;
+    if is_cancelled {
+        return Ok(None);
+    }
+    Ok(Some(ProgramBytesOutput {
+        status,
+        stdout: stdout.map_err(wait_error)?,
+        stderr: stderr.map_err(wait_error)?,
+    }))
+}
+
+/// Starts a program with its standard output and error piped.
+fn spawn_piped(
+    program: &str,
+    arguments: &[&OsStr],
+    environment: &[(&str, &OsStr)],
+    stdin: Stdio,
+) -> Result<Child, ProgramRunError> {
+    let mut command = Command::new(program);
+    command
+        .args(arguments)
+        .stdin(stdin)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (name, value) in environment {
+        command.env(name, value);
+    }
+    command.spawn().map_err(|source| match source.kind() {
+        io::ErrorKind::NotFound => ProgramRunError::NotInstalled {
+            program: program.to_owned(),
+        },
+        _ => ProgramRunError::Start {
+            program: program.to_owned(),
+            source,
+        },
+    })
 }
 
 /// Writes bytes into a pipe and closes it.
@@ -212,6 +316,39 @@ fn write_pipe(pipe: Option<ChildStdin>, input: &[u8]) -> io::Result<()> {
         pipe.write_all(input)?;
     }
     Ok(())
+}
+
+/// Reads a pipe to its end and sends each piece that ends with `\r` or
+/// `\n`, and the rest at the end.
+fn send_pieces(pipe: Option<impl Read>, sender: &Sender<String>) -> io::Result<()> {
+    let Some(mut pipe) = pipe else {
+        return Ok(());
+    };
+    let mut piece = Vec::new();
+    let mut buffer = [0_u8; 8192];
+    loop {
+        let read = pipe.read(&mut buffer)?;
+        let Some(bytes) = buffer.get(..read).filter(|bytes| !bytes.is_empty()) else {
+            break;
+        };
+        for byte in bytes {
+            piece.push(*byte);
+            if *byte == b'\r' || *byte == b'\n' {
+                // A closed receiver drops the piece.
+                let _ = sender.send(String::from_utf8_lossy(&piece).into_owned());
+                piece.clear();
+            }
+        }
+    }
+    if !piece.is_empty() {
+        let _ = sender.send(String::from_utf8_lossy(&piece).into_owned());
+    }
+    Ok(())
+}
+
+/// Returns what a reader thread read, or an error when the thread stopped.
+fn join_reader(joined: thread::Result<io::Result<Vec<u8>>>) -> io::Result<Vec<u8>> {
+    joined.unwrap_or_else(|_| Err(io::Error::other("the output reader stopped")))
 }
 
 /// Returns the program's exit status, or `None` when it ran past the timeout.
@@ -234,7 +371,7 @@ fn wait_with_timeout(child: &mut Child, timeout: Duration) -> io::Result<Option<
 }
 
 /// Reads a pipe to its end.
-fn read_pipe(pipe: Option<ChildStdout>) -> io::Result<Vec<u8>> {
+fn read_pipe(pipe: Option<impl Read>) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     if let Some(mut pipe) = pipe {
         pipe.read_to_end(&mut bytes)?;
@@ -276,6 +413,8 @@ pub(crate) struct ProgramBytesOutput {
     pub(crate) status: ExitStatus,
     /// The standard output.
     pub(crate) stdout: Vec<u8>,
+    /// The standard error, with invalid UTF-8 replaced.
+    pub(crate) stderr: String,
 }
 
 impl ProgramBytesOutput {
@@ -367,15 +506,82 @@ mod tests {
 
     const ECHO_VARIABLE: &str = "GLUONO_TEST_ECHO";
 
-    /// Copies its standard input to its standard output when the variable is
-    /// set. The test below starts this test binary as a program that reads.
+    /// Copies its standard input to its standard output and writes three
+    /// pieces to its standard error when the variable is set. The tests below
+    /// start this test binary as a program that reads and writes.
     #[test]
     fn echoer() {
         if std::env::var_os(ECHO_VARIABLE).is_some() {
             let mut input = Vec::new();
             io::stdin().read_to_end(&mut input).unwrap();
             io::stdout().write_all(&input).unwrap();
+            io::stderr().write_all(b"one\rtwo\nthree").unwrap();
         }
+    }
+
+    fn echo_arguments() -> [&'static OsStr; 3] {
+        [
+            OsStr::new("--exact"),
+            OsStr::new("system::program::tests::echoer"),
+            OsStr::new("--nocapture"),
+        ]
+    }
+
+    #[test]
+    fn a_program_s_error_output_is_kept_and_no_limit_waits_for_its_exit() {
+        let output = run_program_with_input(
+            &this_test_binary(),
+            &echo_arguments(),
+            &[(ECHO_VARIABLE, OsStr::new("1"))],
+            b"input bytes\n",
+            None,
+        )
+        .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains("input bytes"), "{stdout}");
+        assert!(
+            output.stderr.contains("one\rtwo\nthree"),
+            "{}",
+            output.stderr
+        );
+    }
+
+    #[test]
+    fn a_streamed_program_passes_each_piece_of_its_error_output() {
+        let mut pieces = Vec::new();
+        let output = run_program_streamed(
+            &this_test_binary(),
+            &echo_arguments(),
+            &[(ECHO_VARIABLE, OsStr::new("1"))],
+            &mut |piece| pieces.push(piece.to_owned()),
+            &AtomicBool::new(false),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(output.status.success());
+        let start = pieces.iter().position(|piece| piece == "one\r").unwrap();
+        assert_eq!(pieces[start + 1], "two\n");
+        assert!(pieces[start + 2].starts_with("three"), "{pieces:?}");
+        assert_eq!(output.stderr, pieces.concat());
+    }
+
+    #[test]
+    fn a_cancelled_program_is_stopped() {
+        let started = Instant::now();
+        let stopped = run_program_streamed(
+            &this_test_binary(),
+            &[
+                OsStr::new("--exact"),
+                OsStr::new("system::program::tests::sleeper"),
+            ],
+            &[(SLEEP_VARIABLE, OsStr::new("60"))],
+            &mut |_| {},
+            &AtomicBool::new(true),
+        )
+        .unwrap();
+        assert!(stopped.is_none());
+        assert!(started.elapsed() < Duration::from_secs(30));
     }
 
     #[test]
@@ -383,14 +589,10 @@ mod tests {
         let input: Vec<u8> = (0..2_000_000_u32).map(|n| (n % 251) as u8).collect();
         let output = run_program_with_input(
             &this_test_binary(),
-            &[
-                OsStr::new("--exact"),
-                OsStr::new("system::program::tests::echoer"),
-                OsStr::new("--nocapture"),
-            ],
+            &echo_arguments(),
             &[(ECHO_VARIABLE, OsStr::new("1"))],
             &input,
-            Duration::from_secs(60),
+            Some(Duration::from_secs(60)),
         )
         .unwrap();
         assert!(output.status.success());

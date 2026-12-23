@@ -1,9 +1,11 @@
 //! The git program: its version, the settings of its configuration, the
 //! paths of its global configuration, and the working tree and remotes of a
-//! local clone.
+//! local clone. It also reads, commits, pushes and clones a repository.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::constants::{
@@ -11,10 +13,14 @@ use crate::constants::{
     SYSTEM_GIT_NOT_REPOSITORY_CODE, SYSTEM_GIT_PROGRAM, SYSTEM_PROGRAM_TIMEOUT,
 };
 use crate::constants::{
+    ENV_GIT_INDEX_FILE, ENV_GIT_LITERAL_PATHSPECS, SYSTEM_GIT_ANSWER_NO_CODE,
+    SYSTEM_GIT_CLONE_PHASES,
+};
+use crate::constants::{
     LFS_POINTER_SIZE_MAX, SYSTEM_GIT_FETCH_TIMEOUT, SYSTEM_GIT_HISTORY_TIMEOUT,
 };
-use crate::errors::ProgramRunError;
-use crate::system::program::{ProgramBytesOutput, run_program_with_input};
+use crate::errors::{GitCommandError, ProgramRunError};
+use crate::system::program::{ProgramBytesOutput, run_program_streamed, run_program_with_input};
 use crate::system::program::{ProgramOutput, run_program};
 
 /// Returns the version in `git --version`'s output.
@@ -145,6 +151,131 @@ fn parse_batch_contents(stdout: &[u8], count: usize) -> Option<Vec<Option<Vec<u8
         }
     }
     (contents.len() == count).then_some(contents)
+}
+
+/// Returns the fields of an output whose fields each end with a NUL.
+fn nul_fields(stdout: &[u8]) -> Vec<String> {
+    stdout
+        .split(|byte| *byte == 0)
+        .filter(|field| !field.is_empty())
+        .map(|field| String::from_utf8_lossy(field).into_owned())
+        .collect()
+}
+
+/// Returns the paths of `git status --porcelain=v1 -z`'s output. A renamed
+/// or copied entry's old path follows it in a field of its own.
+fn parse_status_paths(stdout: &[u8]) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut fields = nul_fields(stdout).into_iter();
+    while let Some(entry) = fields.next() {
+        let (state, path) = entry.split_at_checked(3).unwrap_or(("", ""));
+        if state.starts_with('R') || state.starts_with('C') {
+            fields.next();
+        }
+        if !path.is_empty() {
+            paths.push(path.to_owned());
+        }
+    }
+    paths
+}
+
+/// Returns the regular files of `git ls-tree -r -z`'s output, each with its
+/// blob's id. An entry is `<mode> <type> <id>\t<path>`.
+fn parse_tree_blobs(stdout: &[u8]) -> BTreeMap<String, String> {
+    nul_fields(stdout)
+        .into_iter()
+        .filter_map(|entry| {
+            let (head, path) = entry.split_once('\t')?;
+            let mut parts = head.split(' ');
+            let mode = parts.next()?;
+            let kind = parts.next()?;
+            let id = parts.next()?;
+            let is_regular = kind == "blob" && (mode == "100644" || mode == "100755");
+            is_regular.then(|| (path.to_owned(), id.to_owned()))
+        })
+        .collect()
+}
+
+/// Returns the path and the value of each entry of
+/// `git check-attr -z`'s output, `<path>\0<attribute>\0<value>\0`.
+fn parse_attribute_values(stdout: &[u8]) -> Vec<(String, String)> {
+    let fields: Vec<String> = stdout
+        .split(|byte| *byte == 0)
+        .map(|field| String::from_utf8_lossy(field).into_owned())
+        .collect();
+    fields
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|[path, _, value]| (path.clone(), value.clone()))
+        .collect()
+}
+
+/// Returns the overall percentage a piece of `git clone --progress`'s
+/// output shows, or `None` for a piece of no known phase.
+fn clone_percent(piece: &str) -> Option<u8> {
+    let piece = piece.trim();
+    let (phase_start, phase_end, rest) =
+        SYSTEM_GIT_CLONE_PHASES
+            .iter()
+            .find_map(|(phase, start, end)| {
+                piece
+                    .strip_prefix(phase)
+                    .and_then(|rest| rest.strip_prefix(':'))
+                    .map(|rest| (*start, *end, rest))
+            })?;
+    let percent: u16 = rest.trim_start().split('%').next()?.trim().parse().ok()?;
+    let percent = percent.min(100);
+    let span = u16::from(phase_end.saturating_sub(phase_start));
+    u8::try_from(u16::from(phase_start) + span * percent / 100).ok()
+}
+
+/// Returns a output when git exited with success, and its output as a
+/// failure otherwise.
+fn succeeded(
+    command: &str,
+    output: ProgramBytesOutput,
+) -> Result<ProgramBytesOutput, GitCommandError> {
+    if output.status.success() {
+        return Ok(output);
+    }
+    Err(GitCommandError::Failed {
+        command: command.to_owned(),
+        code: output.status.code(),
+        output: output_text(&output),
+    })
+}
+
+/// Returns what a git command printed, the standard output and then the
+/// standard error.
+fn output_text(output: &ProgramBytesOutput) -> String {
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&output.stderr);
+    text
+}
+
+/// Returns paths as NUL-terminated input, for `--stdin -z` and
+/// `--pathspec-file-nul`.
+fn nul_input(paths: &[String]) -> Vec<u8> {
+    let mut input = Vec::new();
+    for path in paths {
+        input.extend_from_slice(path.as_bytes());
+        input.push(0);
+    }
+    input
+}
+
+/// Returns the variable that makes git read every pathspec as a path.
+fn literal_pathspecs() -> (&'static str, &'static OsStr) {
+    (ENV_GIT_LITERAL_PATHSPECS, OsStr::new("1"))
+}
+
+/// Returns the variable that makes git use an index file of its own.
+fn index_file(index: &Path) -> (&'static str, &OsStr) {
+    (ENV_GIT_INDEX_FILE, index.as_os_str())
 }
 
 /// The driver of the git program.
@@ -494,7 +625,13 @@ impl GitOperator {
     ) -> Result<Vec<Option<GitObjectHeader>>, ProgramRunError> {
         let input = batch_input(names);
         let output = self
-            .run_in_with_input(folder, &["cat-file", "--batch-check"], &input)?
+            .run_in_with_input(
+                folder,
+                &["cat-file", "--batch-check"],
+                &[],
+                &input,
+                Some(SYSTEM_GIT_HISTORY_TIMEOUT),
+            )?
             .into_success(SYSTEM_GIT_PROGRAM)?;
         let text = String::from_utf8_lossy(&output.stdout);
         let headers: Vec<Option<GitObjectHeader>> = text.lines().map(parse_header).collect();
@@ -527,7 +664,13 @@ impl GitOperator {
     ) -> Result<Vec<Option<Vec<u8>>>, ProgramRunError> {
         let input = batch_input(names);
         let output = self
-            .run_in_with_input(folder, &["cat-file", "--batch"], &input)?
+            .run_in_with_input(
+                folder,
+                &["cat-file", "--batch"],
+                &[],
+                &input,
+                Some(SYSTEM_GIT_HISTORY_TIMEOUT),
+            )?
             .into_success(SYSTEM_GIT_PROGRAM)?;
         parse_batch_contents(&output.stdout, names.len()).ok_or_else(|| {
             ProgramRunError::UnexpectedOutput {
@@ -594,6 +737,496 @@ impl GitOperator {
         Ok(output.stdout.lines().next().unwrap_or_default().to_owned())
     }
 
+    /// Returns whether a repository has a commit at HEAD.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn has_head(&self, folder: &Path) -> Result<bool, GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &["rev-parse", "--quiet", "--verify", "HEAD^{commit}"],
+            &[],
+            &[],
+            None,
+        )?;
+        if output.status.code() == Some(SYSTEM_GIT_ANSWER_NO_CODE) {
+            return Ok(false);
+        }
+        succeeded("rev-parse", output).map(|_| true)
+    }
+
+    /// Returns a file's bytes in the commit at HEAD, or `None` when HEAD has
+    /// no such file or there is no HEAD.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file's path from the top of the working tree.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed to run.
+    pub fn committed_file(
+        &self,
+        folder: &Path,
+        path: &str,
+    ) -> Result<Option<Vec<u8>>, GitCommandError> {
+        self.blob(folder, &format!("HEAD:{path}"))
+    }
+
+    /// Returns a file's bytes in the index, or `None` when the index has no
+    /// such file.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The file's path from the top of the working tree.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed to run.
+    pub fn staged_file(
+        &self,
+        folder: &Path,
+        path: &str,
+    ) -> Result<Option<Vec<u8>>, GitCommandError> {
+        self.blob(folder, &format!(":{path}"))
+    }
+
+    /// Returns those of the paths that differ between HEAD, the index and
+    /// the working tree, or exist untracked, as `git status` lists them.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn changed_files(
+        &self,
+        folder: &Path,
+        paths: &[&str],
+    ) -> Result<Vec<String>, GitCommandError> {
+        let mut arguments = vec![
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--ignored=no",
+            "--",
+        ];
+        arguments.extend_from_slice(paths);
+        let output =
+            self.run_in_with_input(folder, &arguments, &[literal_pathspecs()], &[], None)?;
+        Ok(parse_status_paths(&succeeded("status", output)?.stdout))
+    }
+
+    /// Returns whether a path's entry in the index equals the one in HEAD,
+    /// both absent counting as equal.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn is_staged_as_committed(
+        &self,
+        folder: &Path,
+        path: &str,
+    ) -> Result<bool, GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &["diff", "--cached", "--quiet", "--", path],
+            &[literal_pathspecs()],
+            &[],
+            None,
+        )?;
+        if output.status.code() == Some(SYSTEM_GIT_ANSWER_NO_CODE) {
+            return Ok(false);
+        }
+        succeeded("diff", output).map(|_| true)
+    }
+
+    /// Returns the paths whose index entry or working tree file differs from
+    /// HEAD. The repository has a commit at HEAD.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn paths_changed_since_head(&self, folder: &Path) -> Result<Vec<String>, GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &["diff", "--name-only", "-z", "HEAD", "--"],
+            &[],
+            &[],
+            None,
+        )?;
+        Ok(nul_fields(&succeeded("diff", output)?.stdout))
+    }
+
+    /// Returns the files of the index, and the untracked files that no
+    /// ignore rule names when asked, as paths from the top.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn files(
+        &self,
+        folder: &Path,
+        is_untracked_listed: bool,
+    ) -> Result<Vec<String>, GitCommandError> {
+        let mut arguments = vec!["ls-files", "-z", "--cached"];
+        if is_untracked_listed {
+            arguments.extend(["--others", "--exclude-standard"]);
+        }
+        let output = self.run_in_with_input(folder, &arguments, &[], &[], None)?;
+        Ok(nul_fields(&succeeded("ls-files", output)?.stdout))
+    }
+
+    /// Returns the regular files of the commit at HEAD, as paths from the
+    /// top, each with its blob's id.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed, and when there is no
+    /// HEAD.
+    pub fn committed_blobs(
+        &self,
+        folder: &Path,
+    ) -> Result<BTreeMap<String, String>, GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &["ls-tree", "-r", "-z", "--full-tree", "HEAD"],
+            &[],
+            &[],
+            None,
+        )?;
+        Ok(parse_tree_blobs(&succeeded("ls-tree", output)?.stdout))
+    }
+
+    /// Returns the paths whose index entry differs from HEAD's. The
+    /// repository has a commit at HEAD.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn staged_paths(&self, folder: &Path) -> Result<Vec<String>, GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &["diff", "--cached", "--name-only", "-z", "HEAD", "--"],
+            &[],
+            &[],
+            None,
+        )?;
+        Ok(nul_fields(&succeeded("diff", output)?.stdout))
+    }
+
+    /// Returns the blob id of each working tree file's bytes, as they are
+    /// before any filter, in the order of the paths. A path holds no line
+    /// end and starts with no `"`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed, and when a file is
+    /// missing.
+    pub fn hash_files_unfiltered(
+        &self,
+        folder: &Path,
+        paths: &[String],
+    ) -> Result<Vec<String>, GitCommandError> {
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut input = paths.join("\n");
+        input.push('\n');
+        let output = self.run_in_with_input(
+            folder,
+            &["hash-object", "--no-filters", "--stdin-paths"],
+            &[],
+            input.as_bytes(),
+            None,
+        )?;
+        Ok(
+            String::from_utf8_lossy(&succeeded("hash-object", output)?.stdout)
+                .lines()
+                .map(str::to_owned)
+                .collect(),
+        )
+    }
+
+    /// Returns the value an attribute has for each path, in the order of the
+    /// paths: `unspecified`, `set`, `unset` or the value.
+    ///
+    /// # Arguments
+    ///
+    /// * `paths` - The paths from the top of the working tree.
+    /// * `attributes_file` - A file git reads as `core.attributesFile`, or
+    ///   `None` for the configured one.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn attribute_values(
+        &self,
+        folder: &Path,
+        attribute: &str,
+        paths: &[String],
+        attributes_file: Option<&Path>,
+    ) -> Result<Vec<(String, String)>, GitCommandError> {
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let setting = attributes_file.map(|file| {
+            let mut setting = std::ffi::OsString::from("core.attributesFile=");
+            setting.push(file.as_os_str());
+            setting
+        });
+        let mut arguments: Vec<&OsStr> = Vec::new();
+        if let Some(setting) = &setting {
+            arguments.extend([OsStr::new("-c"), setting.as_os_str()]);
+        }
+        arguments.extend(["check-attr", "-z", "--stdin", attribute].map(OsStr::new));
+        let output = self.run_in_with_input(folder, &arguments, &[], &nul_input(paths), None)?;
+        Ok(parse_attribute_values(
+            &succeeded("check-attr", output)?.stdout,
+        ))
+    }
+
+    /// Adds files of the working tree to the index.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn add(&self, folder: &Path, paths: &[&str]) -> Result<(), GitCommandError> {
+        let mut arguments = vec!["add", "--"];
+        arguments.extend_from_slice(paths);
+        let output =
+            self.run_in_with_input(folder, &arguments, &[literal_pathspecs()], &[], None)?;
+        succeeded("add", output).map(|_| ())
+    }
+
+    /// Commits the working tree's version of files alone, as
+    /// `git commit --only`. The index keeps its other entries, and the
+    /// person's hooks and signing run.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] with git's and the hooks' output when
+    /// git failed.
+    pub fn commit_only(
+        &self,
+        folder: &Path,
+        message: &str,
+        paths: &[&str],
+    ) -> Result<(), GitCommandError> {
+        let mut arguments = vec!["commit", "--only", "--quiet", "-m", message, "--"];
+        arguments.extend_from_slice(paths);
+        let output = self.run_in_with_input(folder, &arguments, &[], &[], None)?;
+        succeeded("commit", output).map(|_| ())
+    }
+
+    /// Fills an index file with the tree of HEAD.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn read_head_into(&self, folder: &Path, index: &Path) -> Result<(), GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &["read-tree", "HEAD"],
+            &[index_file(index)],
+            &[],
+            None,
+        )?;
+        succeeded("read-tree", output).map(|_| ())
+    }
+
+    /// Adds files of the working tree to an index file again through their
+    /// filters, as `git add --renormalize`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn renormalize_into(
+        &self,
+        folder: &Path,
+        index: &Path,
+        paths: &[String],
+    ) -> Result<(), GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &[
+                "add",
+                "--renormalize",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ],
+            &[index_file(index), literal_pathspecs()],
+            &nul_input(paths),
+            None,
+        )?;
+        succeeded("add", output).map(|_| ())
+    }
+
+    /// Returns the paths whose entry in an index file differs from HEAD.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn staged_paths_in(
+        &self,
+        folder: &Path,
+        index: &Path,
+    ) -> Result<Vec<String>, GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &["diff", "--cached", "--name-only", "-z", "HEAD", "--"],
+            &[index_file(index)],
+            &[],
+            None,
+        )?;
+        Ok(nul_fields(&succeeded("diff", output)?.stdout))
+    }
+
+    /// Commits an index file with a message. The repository's own index is
+    /// left as it is, and the person's hooks and signing run.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] with git's and the hooks' output when
+    /// git failed.
+    pub fn commit_index(
+        &self,
+        folder: &Path,
+        index: &Path,
+        message: &str,
+    ) -> Result<(), GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &["commit", "--quiet", "-m", message],
+            &[index_file(index)],
+            &[],
+            None,
+        )?;
+        succeeded("commit", output).map(|_| ())
+    }
+
+    /// Sets the index entries of paths to those of HEAD, as
+    /// `git reset -- <paths>`. No other entry and no file changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn reset_paths(&self, folder: &Path, paths: &[String]) -> Result<(), GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &[
+                "reset",
+                "--quiet",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ],
+            &[literal_pathspecs()],
+            &nul_input(paths),
+            None,
+        )?;
+        succeeded("reset", output).map(|_| ())
+    }
+
+    /// Pushes the current branch as `git push` does with the person's
+    /// settings, and passes each piece of git's progress to a callback.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] with git's output when git failed.
+    pub fn push(
+        &self,
+        folder: &Path,
+        on_progress: &mut dyn FnMut(&str),
+    ) -> Result<(), GitCommandError> {
+        let arguments = [
+            OsStr::new("-C"),
+            folder.as_os_str(),
+            OsStr::new("push"),
+            OsStr::new("--progress"),
+        ];
+        let never = AtomicBool::new(false);
+        let global_config = self.global_config.as_deref().map(Path::as_os_str);
+        let environment = git_environment(global_config);
+        match run_program_streamed(
+            SYSTEM_GIT_PROGRAM,
+            &arguments,
+            &environment,
+            on_progress,
+            &never,
+        )? {
+            Some(output) => succeeded("push", output).map(|_| ()),
+            None => Err(ProgramRunError::Wait {
+                program: SYSTEM_GIT_PROGRAM.to_owned(),
+                source: std::io::Error::other("the push was stopped"),
+            }
+            .into()),
+        }
+    }
+
+    /// Clones a repository into a folder that does not exist, and passes the
+    /// overall percentage done to a callback each time it grows. It returns
+    /// `false` when `cancel` stopped git.
+    ///
+    /// # Arguments
+    ///
+    /// * `address` - The repository's address, as
+    ///   `https://github.com/acme/atlas.git`.
+    /// * `on_percent` - Called with the percentage done, from 0 to 100.
+    /// * `cancel` - Stops git when it is set.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] with git's output when git failed.
+    pub fn clone_repository(
+        &self,
+        address: &str,
+        folder: &Path,
+        on_percent: &mut dyn FnMut(u8),
+        cancel: &AtomicBool,
+    ) -> Result<bool, GitCommandError> {
+        let arguments = [
+            OsStr::new("clone"),
+            OsStr::new("--progress"),
+            OsStr::new("--"),
+            OsStr::new(address),
+            folder.as_os_str(),
+        ];
+        let global_config = self.global_config.as_deref().map(Path::as_os_str);
+        let environment = git_environment(global_config);
+        let mut shown = 0_u8;
+        let mut on_piece = |piece: &str| {
+            if let Some(percent) = clone_percent(piece).filter(|percent| *percent > shown) {
+                shown = percent;
+                on_percent(percent);
+            }
+        };
+        let Some(output) = run_program_streamed(
+            SYSTEM_GIT_PROGRAM,
+            &arguments,
+            &environment,
+            &mut on_piece,
+            cancel,
+        )?
+        else {
+            return Ok(false);
+        };
+        succeeded("clone", output)?;
+        if shown < 100 {
+            on_percent(100);
+        }
+        Ok(true)
+    }
+
+    /// Returns a blob's bytes, or `None` when the object does not exist.
+    fn blob(&self, folder: &Path, object: &str) -> Result<Option<Vec<u8>>, GitCommandError> {
+        let output =
+            self.run_in_with_input(folder, &["cat-file", "blob", object], &[], &[], None)?;
+        if output.status.code() == Some(SYSTEM_GIT_NOT_REPOSITORY_CODE) {
+            return Ok(None);
+        }
+        Ok(Some(succeeded("cat-file", output)?.stdout))
+    }
+
     /// Runs git in a folder with a timeout of its own.
     fn run_long_in(
         &self,
@@ -612,23 +1245,27 @@ impl GitOperator {
         )
     }
 
-    /// Runs git in a folder with bytes on its standard input.
-    fn run_in_with_input(
+    /// Runs git in a folder, as `git -C <folder>`, with bytes on its standard
+    /// input and variables of its own.
+    ///
+    /// # Arguments
+    ///
+    /// * `timeout` - How long git runs before it is stopped, or `None` for no
+    ///   limit.
+    fn run_in_with_input<A: AsRef<OsStr>>(
         &self,
         folder: &Path,
-        arguments: &[&str],
+        arguments: &[A],
+        environment: &[(&'static str, &OsStr)],
         input: &[u8],
+        timeout: Option<Duration>,
     ) -> Result<ProgramBytesOutput, ProgramRunError> {
         let mut all = vec![OsStr::new("-C"), folder.as_os_str()];
-        all.extend(arguments.iter().map(OsStr::new));
+        all.extend(arguments.iter().map(AsRef::as_ref));
         let global_config = self.global_config.as_deref().map(Path::as_os_str);
-        run_program_with_input(
-            SYSTEM_GIT_PROGRAM,
-            &all,
-            &git_environment(global_config),
-            input,
-            SYSTEM_GIT_HISTORY_TIMEOUT,
-        )
+        let mut variables = git_environment(global_config);
+        variables.extend_from_slice(environment);
+        run_program_with_input(SYSTEM_GIT_PROGRAM, &all, &variables, input, timeout)
     }
 
     fn run(&self, arguments: &[&str]) -> Result<ProgramOutput, ProgramRunError> {
@@ -925,5 +1562,59 @@ mod tests {
                 .unwrap()
                 .ends_with("info/grafts")
         );
+    }
+
+    #[test]
+    fn status_paths_skip_the_old_path_of_a_rename() {
+        let output = b"M  c.txt\0 M b.txt\0R  new.txt\0old.txt\0?? .gitattributes\0";
+        assert_eq!(
+            parse_status_paths(output),
+            ["c.txt", "b.txt", "new.txt", ".gitattributes"]
+        );
+        assert!(parse_status_paths(b"").is_empty());
+    }
+
+    #[test]
+    fn attribute_values_are_read_three_fields_at_a_time() {
+        let output = b"a b.bin\0filter\0lfs\0c.txt\0filter\0unspecified\0";
+        assert_eq!(
+            parse_attribute_values(output),
+            [
+                ("a b.bin".to_owned(), "lfs".to_owned()),
+                ("c.txt".to_owned(), "unspecified".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn tree_blobs_are_the_regular_files() {
+        let output = b"100644 blob 1111\ta.txt\x00100755 blob 2222\tbin/run\x00120000 blob 3333\tlink\x00160000 commit 4444\tsub\x00";
+        let blobs = parse_tree_blobs(output);
+        assert_eq!(blobs.len(), 2);
+        assert_eq!(blobs["a.txt"], "1111");
+        assert_eq!(blobs["bin/run"], "2222");
+    }
+
+    #[test]
+    fn clone_progress_moves_through_the_phases() {
+        assert_eq!(clone_percent("Receiving objects:  40% (2/5)\r"), Some(30));
+        assert_eq!(
+            clone_percent("Receiving objects: 100% (5/5), 1.2 MiB | 3 MiB/s, done.\n"),
+            Some(75)
+        );
+        assert_eq!(clone_percent("Resolving deltas:  50% (1/2)\r"), Some(80));
+        assert_eq!(
+            clone_percent("Updating files: 100% (9/9), done.\n"),
+            Some(100)
+        );
+        assert_eq!(
+            clone_percent("Filtering content:  50% (1/2), 10 MB | 5 MB/s\r"),
+            Some(92)
+        );
+        assert_eq!(
+            clone_percent("remote: Counting objects: 100% (5/5)\r"),
+            None
+        );
+        assert_eq!(clone_percent("Cloning into 'atlas'...\n"), None);
     }
 }

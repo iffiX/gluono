@@ -994,6 +994,25 @@ pub enum ObjectMoveError {
     Refused(#[from] Refusal),
 }
 
+/// A failure of a git command that reads or changes a repository.
+#[derive(Debug, thiserror::Error)]
+pub enum GitCommandError {
+    /// git could not be run.
+    #[error(transparent)]
+    Run(#[from] ProgramRunError),
+    /// git exited with a failure status.
+    #[error("git {command} exited with status {code:?}")]
+    Failed {
+        /// The git subcommand, as `commit`.
+        command: String,
+        /// The exit code, or none when a signal ended git.
+        code: Option<i32>,
+        /// What git and its hooks printed, the standard output and then the
+        /// standard error.
+        output: String,
+    },
+}
+
 #[cfg(test)]
 // A test fails by panicking.
 #[allow(

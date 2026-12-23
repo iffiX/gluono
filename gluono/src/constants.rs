@@ -287,6 +287,12 @@ pub const ENV_GIT_CONFIG_GLOBAL: &str = "GIT_CONFIG_GLOBAL";
 /// Whether git may prompt on the terminal. Every git Gluono runs gets `0`.
 pub const ENV_GIT_TERMINAL_PROMPT: &str = "GIT_TERMINAL_PROMPT";
 
+/// The index file git reads and writes in place of the repository's own.
+pub const ENV_GIT_INDEX_FILE: &str = "GIT_INDEX_FILE";
+
+/// Makes git read every pathspec as a literal path.
+pub const ENV_GIT_LITERAL_PATHSPECS: &str = "GIT_LITERAL_PATHSPECS";
+
 /// The base address of GitHub's API under `--dev`, for a test's fake.
 pub const ENV_DEV_GITHUB_API_ADDRESS: &str = "GLUONO_DEV_GITHUB_API_ADDRESS";
 
@@ -305,11 +311,26 @@ pub const SYSTEM_GIT_PROGRAM: &str = "git";
 /// The exit code of `git config --get-all` for a key with no value.
 pub const SYSTEM_GIT_CONFIG_ABSENT_CODE: i32 = 1;
 
-/// The exit code of git run in a folder that is in no git repository.
+/// The exit code of git run in a folder that is in no git repository, and
+/// of `git cat-file` asked for an object that does not exist.
 pub const SYSTEM_GIT_NOT_REPOSITORY_CODE: i32 = 128;
+
+/// The exit code of a git command whose answer is no: `git diff --quiet`
+/// that finds a difference, `git rev-parse --verify` of no object.
+pub const SYSTEM_GIT_ANSWER_NO_CODE: i32 = 1;
 
 /// The git-lfs program.
 pub const SYSTEM_GIT_LFS_PROGRAM: &str = "git-lfs";
+
+/// The phases of `git clone --progress`, each with the overall percentage
+/// where it starts and where it ends. A phase's own percentage moves
+/// between the two.
+pub const SYSTEM_GIT_CLONE_PHASES: [(&str, u8, u8); 4] = [
+    ("Receiving objects", 0, 75),
+    ("Resolving deltas", 75, 85),
+    ("Updating files", 85, 100),
+    ("Filtering content", 85, 100),
+];
 
 /// The program that sets a file's access list on Windows.
 pub const SYSTEM_ICACLS_PROGRAM: &str = "icacls";
