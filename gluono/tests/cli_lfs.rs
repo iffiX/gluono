@@ -1,6 +1,6 @@
-//! Drives `gluono lfs` through the built program. `set` runs on scratch
-//! repositories with the system's git and git-lfs, where git reads a scratch
-//! global file with Gluono's lines and a scratch identity. `clean`,
+//! Drives `gluono lfs` through the built program. `set` and `show` run on
+//! scratch repositories with the system's git and git-lfs, where git reads a
+//! scratch global file with Gluono's lines and a scratch identity. `clean`,
 //! `versions` and `restore` run in a scratch clone of E8's history with a
 //! scratch directory storage: the plan, the clean, the restore to the
 //! listing before, a no, a failed fetch and a shallow clone.
@@ -568,6 +568,47 @@ fn dry_run_prints_the_suggestion_and_the_plan_and_changes_nothing() {
     assert_eq!(lab.status(&repository), before);
     assert_eq!(lab.head(&repository), head);
     assert!(!repository.join(".lfsconfig").exists());
+}
+
+#[test]
+fn show_prints_the_storage_and_what_each_pattern_matches() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.repository("show");
+    let output = lab.gluono(&repository, &["lfs", "show"]);
+    assert!(output.status.success(), "{output:?}");
+    let stdout = stdout_of(&output);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 4, "{stdout}");
+    assert_eq!(
+        lines[0],
+        format!("Repository: {FAKE_ACCOUNT}/show on github.com")
+    );
+    assert!(lines[1].starts_with("Folder: "), "{stdout}");
+    assert!(lines[1].ends_with("show"), "{stdout}");
+    assert_eq!(lines[2..], ["LFS: no LFS", "Tracked patterns: none"]);
+    let set = lab.gluono(
+        &repository,
+        &[
+            "lfs",
+            "set",
+            "--storage",
+            "lab-nas",
+            "--track",
+            "*.bin",
+            "--track",
+            "*.psd",
+            "--yes",
+        ],
+    );
+    assert!(set.status.success(), "{set:?}");
+    let output = lab.gluono(&repository, &["lfs", "show"]);
+    assert!(output.status.success(), "{output:?}");
+    let stdout = stdout_of(&output);
+    assert!(stdout.contains("LFS: storage lab-nas"), "{stdout}");
+    assert!(stdout.contains("  *.bin  1 file   64.0 KiB"), "{stdout}");
+    assert!(stdout.contains("  *.psd  0 files  0 B"), "{stdout}");
 }
 
 #[test]

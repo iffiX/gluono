@@ -9,6 +9,7 @@ mod lfs;
 mod lfs_clean;
 mod lfs_restore;
 mod lfs_set;
+mod lfs_show;
 mod lfs_versions;
 mod repo;
 mod serve;

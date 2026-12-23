@@ -12,6 +12,7 @@ use crate::cli::entry::{Invocation, print_error};
 use crate::cli::lfs_clean::{self, LfsCleanArguments};
 use crate::cli::lfs_restore::{self, LfsRestoreArguments};
 use crate::cli::lfs_set::{self, LfsSetArguments};
+use crate::cli::lfs_show;
 use crate::cli::lfs_versions::{self, LfsVersionsArguments};
 use crate::cli::storage::describe_request_error;
 use crate::config::{MachineConfig, Storage};
@@ -27,6 +28,7 @@ use crate::words::Words;
 pub(super) fn run(invocation: &Invocation, command: &LfsCommand) -> ExitCode {
     match command {
         LfsCommand::Set(arguments) => lfs_set::run(invocation, arguments),
+        LfsCommand::Show => lfs_show::run(invocation),
         LfsCommand::Clean(arguments) => lfs_clean::run(invocation, arguments),
         LfsCommand::Versions(arguments) => lfs_versions::run(invocation, arguments),
         LfsCommand::Restore(arguments) => lfs_restore::run(invocation, arguments),
@@ -289,6 +291,8 @@ pub(super) struct LocalClone {
 pub(super) enum LfsCommand {
     /// Choose the storage and the tracked patterns, commit .lfsconfig and .gitattributes alone, convert the files already committed, and push.
     Set(Box<LfsSetArguments>),
+    /// Print the repository, its storage, and what each tracked pattern matches.
+    Show,
     /// Move the obsolete objects of this clone's repository to the trash of its storage.
     Clean(LfsCleanArguments),
     /// List each version of a file with its commit, its size and where it is.
