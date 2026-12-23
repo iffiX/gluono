@@ -15,8 +15,8 @@ use tokio::signal::windows::{CtrlC, CtrlClose, ctrl_c, ctrl_close};
 use crate::constants::{
     ENV_USERNAME, ENV_USERPROFILE, GLUONO_COMMAND, PLATFORM_CACHE_DIR_NAME,
     PLATFORM_STATE_DIR_NAME, PLATFORM_TITLE_DIR_NAME, SERVICE_PORT, SERVICE_TASK_FILE_NAME,
-    SERVICE_TASK_NAME_PREFIX, SYSTEM_POWERSHELL_PROGRAM, SYSTEM_SCHTASKS_PROGRAM,
-    SYSTEM_WINDOWS_DETACHED_FLAGS,
+    SERVICE_TASK_NAME_PREFIX, SYSTEM_NETSTAT_PROGRAM, SYSTEM_SCHTASKS_PROGRAM,
+    SYSTEM_TASKKILL_PROGRAM, SYSTEM_TASKLIST_PROGRAM, SYSTEM_WINDOWS_DETACHED_FLAGS,
 };
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::git_setup::replace_file;
@@ -26,7 +26,8 @@ use crate::platforms::{
 };
 use crate::system::program::spawn_detached;
 use crate::system::{
-    PackageManagerKind, PowershellOperator, SchtasksOperator, is_task_disabled, restrict_to_account,
+    NetstatOperator, PackageManagerKind, SchtasksOperator, TaskkillOperator, TasklistOperator,
+    is_task_disabled, restrict_to_account,
 };
 
 /// Returns a path's text with forward slashes and without the `\\?\` prefix,
@@ -58,7 +59,9 @@ fn detach(command: &mut Command) {
 pub struct WindowsPlatform {
     environment: PlatformEnvironment,
     schtasks: SchtasksOperator,
-    powershell: PowershellOperator,
+    netstat: NetstatOperator,
+    tasklist: TasklistOperator,
+    taskkill: TaskkillOperator,
 }
 
 impl WindowsPlatform {
@@ -67,8 +70,23 @@ impl WindowsPlatform {
         Self {
             environment,
             schtasks: SchtasksOperator::new(SYSTEM_SCHTASKS_PROGRAM),
-            powershell: PowershellOperator::new(SYSTEM_POWERSHELL_PROGRAM),
+            netstat: NetstatOperator::new(SYSTEM_NETSTAT_PROGRAM),
+            tasklist: TasklistOperator::new(SYSTEM_TASKLIST_PROGRAM),
+            taskkill: TaskkillOperator::new(SYSTEM_TASKKILL_PROGRAM),
         }
+    }
+
+    /// Ends each `gluono` process that listens on the service's port of
+    /// `127.0.0.1`. A process of another program there is left alone.
+    fn stop_service_process(&self) -> Result<(), ProgramRunError> {
+        let image = format!("{GLUONO_COMMAND}{}", std::env::consts::EXE_SUFFIX);
+        for process in self.netstat.listeners(SERVICE_PORT)? {
+            let name = self.tasklist.image_name(process)?;
+            if name.is_some_and(|name| name.eq_ignore_ascii_case(&image)) {
+                self.taskkill.end(process)?;
+            }
+        }
+        Ok(())
     }
 
     /// Returns the scheduled task's name: `Gluono_<account's name>`, with
@@ -206,8 +224,7 @@ impl Platform for WindowsPlatform {
         // A task with no running instance cannot be ended, and is deleted alike.
         let _ = self.schtasks.end(&name);
         // Ending the task ends conhost, and the service it started runs on.
-        self.powershell
-            .stop_listener(SERVICE_PORT, GLUONO_COMMAND)?;
+        self.stop_service_process()?;
         self.schtasks.remove(&name)?;
         Ok(())
     }
@@ -394,9 +411,29 @@ mod tests {
         assert!(crate::platforms::is_owner_only(&path));
     }
 
-    /// A fake PowerShell that writes its call into `calls`.
-    const FAKE_POWERSHELL: &str = "@echo off\r
-echo powershell>>\"%~dp0calls\"\r
+    /// A fake netstat: the service's port 23245 and another port 23299
+    /// listened on, and a connection to the service.
+    const FAKE_NETSTAT: &str = "@echo off\r
+echo netstat %*>>\"%~dp0calls\"\r
+echo   Proto  Local Address          Foreign Address        State           PID\r
+echo   TCP    127.0.0.1:23245        0.0.0.0:0              LISTENING       4242\r
+echo   TCP    127.0.0.1:23245        127.0.0.1:50123        ESTABLISHED     4242\r
+echo   TCP    127.0.0.1:23299        0.0.0.0:0              LISTENING       4343\r
+exit /b 0\r
+";
+
+    /// A fake tasklist: every process is `gluono.exe`, or `other.exe` once
+    /// a file `other` exists.
+    const FAKE_TASKLIST: &str = "@echo off\r
+echo tasklist %*>>\"%~dp0calls\"\r
+if exist \"%~dp0other\" (echo \"other.exe\",\"4242\") else (echo \"gluono.exe\",\"4242\")\r
+exit /b 0\r
+";
+
+    /// A fake taskkill that fails once a file `kill_fails` exists.
+    const FAKE_TASKKILL: &str = "@echo off\r
+echo taskkill %*>>\"%~dp0calls\"\r
+if exist \"%~dp0kill_fails\" exit /b 1\r
 exit /b 0\r
 ";
 
@@ -448,8 +485,12 @@ exit /b 0\r
         std::fs::create_dir_all(&fake).unwrap();
         let program = fake.join("schtasks.cmd");
         std::fs::write(&program, FAKE_SCHTASKS).unwrap();
-        let powershell = fake.join("powershell.cmd");
-        std::fs::write(&powershell, FAKE_POWERSHELL).unwrap();
+        let netstat = fake.join("netstat.cmd");
+        std::fs::write(&netstat, FAKE_NETSTAT).unwrap();
+        let tasklist = fake.join("tasklist.cmd");
+        std::fs::write(&tasklist, FAKE_TASKLIST).unwrap();
+        let taskkill = fake.join("taskkill.cmd");
+        std::fs::write(&taskkill, FAKE_TASKKILL).unwrap();
         WindowsPlatform {
             environment: PlatformEnvironment {
                 app_data: Some(scratch.join("Roaming")),
@@ -459,7 +500,9 @@ exit /b 0\r
                 ..PlatformEnvironment::default()
             },
             schtasks: SchtasksOperator::new(program.to_str().unwrap()),
-            powershell: PowershellOperator::new(powershell.to_str().unwrap()),
+            netstat: NetstatOperator::new(netstat.to_str().unwrap()),
+            tasklist: TasklistOperator::new(tasklist.to_str().unwrap()),
+            taskkill: TaskkillOperator::new(taskkill.to_str().unwrap()),
         }
     }
 
@@ -526,8 +569,29 @@ exit /b 0\r
         assert!(calls.contains(&"/Run /TN Gluono_sample".to_owned()));
         assert!(calls.contains(&"/Change /TN Gluono_sample /DISABLE".to_owned()));
         assert!(calls.contains(&"/End /TN Gluono_sample".to_owned()));
-        assert!(calls.contains(&"powershell".to_owned()));
+        assert!(calls.contains(&"netstat -ano -p TCP".to_owned()));
+        assert!(calls.contains(&"taskkill /PID 4242 /F".to_owned()));
+        assert!(!calls.iter().any(|call| call.contains("4343")), "{calls:?}");
         assert!(calls.contains(&"/Delete /TN Gluono_sample /F".to_owned()));
+    }
+
+    #[test]
+    fn another_program_on_the_port_is_left_running() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_with_fake(scratch.path());
+        let fake = scratch.path().join("fake");
+        let unit = platform
+            .render_service_unit(Path::new(r"C:\Gluono\gluono.exe"))
+            .unwrap();
+        platform.register_service(&unit).unwrap();
+        std::fs::write(fake.join("other"), "").unwrap();
+        platform.unregister_service().unwrap();
+        assert!(!fake.join("task.xml").exists());
+        let calls = calls(scratch.path());
+        assert!(
+            !calls.iter().any(|call| call.starts_with("taskkill")),
+            "{calls:?}"
+        );
     }
 
     #[test]

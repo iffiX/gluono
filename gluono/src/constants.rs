@@ -525,13 +525,14 @@ pub const SYSTEM_ID_PROGRAM: &str = "id";
 /// The Task Scheduler's control program on Windows.
 pub const SYSTEM_SCHTASKS_PROGRAM: &str = "schtasks";
 
-/// PowerShell on Windows.
-pub const SYSTEM_POWERSHELL_PROGRAM: &str = "powershell";
+/// The program that lists the TCP connections and listeners on Windows.
+pub const SYSTEM_NETSTAT_PROGRAM: &str = "netstat";
 
-/// The PowerShell script that stops the process named `{name}` that listens
-/// on `127.0.0.1:{port}`. One line: a batch file takes no argument with a
-/// line break.
-pub const SYSTEM_POWERSHELL_STOP_LISTENER: &str = "Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort {port} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue } | Where-Object { $_.ProcessName -eq '{name}' } | Stop-Process -Force";
+/// The program that names a process's program on Windows.
+pub const SYSTEM_TASKLIST_PROGRAM: &str = "tasklist";
+
+/// The program that ends a process on Windows.
+pub const SYSTEM_TASKKILL_PROGRAM: &str = "taskkill";
 
 /// The states `systemctl --user is-system-running` prints while the
 /// account's service manager runs.
