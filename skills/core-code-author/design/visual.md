@@ -1,0 +1,107 @@
+# Visual style
+
+Gluono's page is dense and mostly monochrome, in a dark palette or a light
+one, so that the few coloured things mean something. `frontend/style.css`
+draws it on the Neutrino client's token names and values, and its classes
+are the Neutrino client's where the two draw the same thing.
+
+## One meaning per colour
+
+| Colour | Token | Means on Gluono's page |
+| --- | --- | --- |
+| Accent | `--color-accent` | what the page is for, and what is selected: the open page in the bar, a picker's chosen row, a chip that is on, a switch that is on, the chosen chart tab |
+| Green | `--color-ok`, `--color-signal-ok` | healthy: a storage that answers, a repository that uses LFS |
+| Amber | `--color-warn`, `--color-signal-warn` | a step in flight and a change not yet committed: the wait of a sign-in, a dialog's lit frame |
+| Red | `--color-error`, `--color-signal-error` | failed, and the destructive action itself: a storage that does not answer, **清理**, **忘记**, **移入回收站** |
+| Blue and orange | `--color-series-1`, `--color-series-2` | in use and obsolete, in a chart and its legend |
+| Grey | `--color-text-muted` | a dot with nothing to report: a repository with no LFS, the **添加存储** row |
+
+A button that removes something is outlined in red whatever its word.
+
+## The glow
+
+The glow, `--shadow-commit`, marks the one action a dialog exists to
+perform: **提交** in **配置 LFS** and **测试并添加** in **添加存储**, by the
+class `commit`. Nothing else wears it: switches, pickers and a row's buttons
+report or act and are not the point of a dialog.
+
+| Rule | Reason |
+| --- | --- |
+| The glow is on the committing action alone, and a disabled one loses it. | Spent on every accent control, it leaves nothing for the committing action, and the dialog loses its obvious next step. |
+| Each palette draws its own glow: the accent lit on dark, a tinted drop shadow with a top-edge highlight on light. | A halo of a dark accent on light reads as a smudge. |
+
+## Button looks
+
+The four looks of [window.md](window.md), "The button rule", are four
+classes:
+
+| Look | Class |
+| --- | --- |
+| Accent | `button`, with no class |
+| Bordered | `button.bordered` |
+| Borderless | `button.ghost` |
+| Red | `button.danger`, and `button.danger.armed`, filled red, while it waits for its second press |
+
+## Frames
+
+The grounds ramp: `--color-bg` for the window, `--color-surface` for a card
+and a dialog, `--color-bg` again for a dialog's blocks and the fields, and
+`--color-elevated` for emphasis.
+
+| Rule | Reason |
+| --- | --- |
+| A dialog that holds a change to commit lights its outer frame amber, `.card.dirty`, and nothing inside it wears that frame. | The frame answers one question: is there something here not yet committed. |
+| A block with nothing to act on is drawn at 40% opacity, `.block.greyed`, as a disabled control is. | Grey is read as "cannot be pressed". |
+
+## Tokens
+
+A palette is one block of tokens in `style.css`: `[data-theme="dark"]` and
+`[data-theme="light"]`, the same names in the same order, and the values
+the Neutrino client uses. `data-theme` on `<html>` names the palette the page
+is drawn in. The theme is **跟随系统**, **深色** or **浅色**, and **跟随系统**
+follows the desktop's scheme.
+
+| Rule | Reason |
+| --- | --- |
+| The two palette blocks list the same tokens in the same order. Every rule draws in a token, a derived colour is a `color-mix` of one, and a colour literal outside the two blocks is a bug. | A diff then shows a token one palette forgot. |
+| A token that refers to another is declared on `[data-theme]`, never on `:root`. | A custom property resolves its `var()` where it is declared. |
+| A token that colours text reaches 4.5:1 on `--color-surface`. A colour for no text, a dot's or a chart's, is a token of its own and can sit brighter. | That is what sets the light accents one step darker than the dark ones. |
+
+| Token | Is |
+| --- | --- |
+| `--color-bg`, `--color-surface`, `--color-elevated` | the three grounds |
+| `--color-border`, `--color-border-strong` | a frame and a rule; a bordered button's outline |
+| `--color-text`, `--color-text-muted`, `--color-text-faint` | text, a label or a state line, a reason line or a detail |
+| `--color-accent`, `--color-ok`, `--color-warn`, `--color-error` | the colours of text and outlines |
+| `--color-signal-ok`, `--color-signal-warn`, `--color-signal-error` | the dots |
+| `--color-series-1`, `--color-series-2` | in use and obsolete |
+| `--color-overlay`, `--color-shadow` | the veil under a dialog, a drop shadow |
+| `--shadow-commit` | the glow |
+| `--font-mono` | the mono face, with the Chinese faces after it |
+
+## Classes
+
+| Class | Draws |
+| --- | --- |
+| `.wrap`, `.head`, `#content`, `#tabs`, `button.tab` | the window: the head, the page, the bar and its entries |
+| `.card`, `.card_header`, `.title_sub` | a card, its bold title and the mono subject beside it |
+| `.feat`, `.dot`, `.body`, `.title`, `.badge`, `.note`, `.sub`, `.reason`, `.err`, `.row_actions` | a row ([window.md](window.md), "The row") |
+| `.ok`, `.wait`, `.bad`, `.off` | a dot: green, amber, red, grey |
+| `.about`, `.about_row`, `.about_key`, `.about_value`, `.section_label` | the fact rows and a group's small label |
+| `.figures` | names at the left and numbers in mono at the right, in a dialog |
+| `.overlay`, `.card.modal`, `.card_head`, `.panel_title`, `.modal_body` | a dialog, its grey title and its scrolling body |
+| `.block`, `.block_title`, `.block_head`, `.block_switch`, `.block.greyed` | a dialog's block |
+| `.form`, `.field`, `.field_switch`, `.hint`, `.form_actions` | a form, a field with its label, and its buttons at the bottom right |
+| `button.switch`, `.switch_track`, `.switch_thumb` | a switch |
+| `button.picker_field`, `.picker_panel`, `button.picker_row`, `.picker_rule` | the picker |
+| `.chips`, `.chip`, `.chip.on`, `.count` | the chips |
+| `.seg_line`, `button.seg`, `.legend`, `.swatch`, `.bars`, `.bar_row`, `.bar_track`, `.bar_tip` | a chart, its tabs, its legend and its hover |
+| `.code`, `.update_line` | the sign-in code, the update card's state line |
+
+## Text and motion
+
+Mono is for addresses, folders, names, sizes and counts, and prose and
+labels are in the system face. A badge says one word and reports a state:
+**公开**, **私有**, **S3**, **目录**. Nothing decorative moves, and a page
+changes with no transition, because a fade adds time to every press and
+tells nothing.
