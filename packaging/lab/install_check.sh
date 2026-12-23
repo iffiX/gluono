@@ -16,14 +16,15 @@
 # output and exit code, and the difference between /home/user before the
 # install and after the uninstall: each directory, each file with its
 # sha256, each link with its target. The container glu<NNN>-install is
-# removed when the check ends.
+# removed when the check ends. $GLUONO_LAB_CPUSET, when set, is the CPUs the
+# images' builds and the container run on.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SERVICE_WAIT=30
 
 usage() {
-    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -34,12 +35,15 @@ program="$3"
 label="gluono.lab=glu${round}"
 container="glu${round}-install"
 
+cpus=()
+[[ -z "${GLUONO_LAB_CPUSET:-}" ]] || cpus=(--cpuset-cpus "$GLUONO_LAB_CPUSET")
+
 build_image() {
     local tag="$1"
     shift
     if ! docker image inspect "$tag" >/dev/null 2>&1; then
         echo "building $tag" >&2
-        docker build -q "$@" -t "$tag" "$HERE" >/dev/null
+        docker build -q "${cpus[@]}" "$@" -t "$tag" "$HERE" >/dev/null
     fi
 }
 
@@ -50,7 +54,7 @@ run_as_user=(docker exec "$container")
 if [[ "$variant" == systemd ]]; then
     build_image "glu${round}-machine:systemd" -f "$HERE/machine_systemd.Dockerfile" \
         --build-arg "BASE=glu${round}-machine:new"
-    docker run -d --name "$container" --label "$label" --privileged --cgroupns=private \
+    docker run -d "${cpus[@]}" --name "$container" --label "$label" --privileged --cgroupns=private \
         --tmpfs /run --tmpfs /run/lock "glu${round}-machine:systemd" >/dev/null
     run_as_user=(docker exec -u user -e XDG_RUNTIME_DIR=/run/user/1000 "$container")
     deadline=$((SECONDS + SERVICE_WAIT))
@@ -62,7 +66,7 @@ if [[ "$variant" == systemd ]]; then
         sleep 2
     done
 else
-    docker run -d --init --name "$container" --label "$label" "glu${round}-machine:new" >/dev/null
+    docker run -d --init "${cpus[@]}" --name "$container" --label "$label" "glu${round}-machine:new" >/dev/null
 fi
 docker exec -u root "$container" mkdir -p /opt/gluono
 docker cp "$program" "$container:/opt/gluono/gluono"

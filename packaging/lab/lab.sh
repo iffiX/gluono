@@ -22,6 +22,9 @@
 #            /srv/git, which both machines share as the git remote
 #            (file:///srv/git/<name>.git).
 #
+# $GLUONO_LAB_CPUSET, when set, is the CPUs every image's build and every
+# container run on, as `--cpuset-cpus` takes them.
+#
 # A service under test runs inside a machine's network namespace, so it binds
 # that machine's 127.0.0.1: `docker run --network container:P-m1 ...`, or a
 # binary copied into the machine. A container added by hand carries a name
@@ -38,6 +41,8 @@ LAB_KEY_ID="gluono"
 LAB_KEY_SECRET="12345678"
 BUCKET="gluono"
 READY_TIMEOUT=60
+CPUS=()
+[[ -z "${GLUONO_LAB_CPUSET:-}" ]] || CPUS=(--cpuset-cpus "$GLUONO_LAB_CPUSET")
 
 usage() {
     sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
@@ -60,12 +65,12 @@ build_images() {
     local round="$1" variant="$2"
     if image_missing "glu${round}-machine:${variant}"; then
         echo "building glu${round}-machine:${variant}" >&2
-        docker build -q -f "$HERE/machine.Dockerfile" --build-arg "VARIANT=${variant}" \
+        docker build -q "${CPUS[@]}" -f "$HERE/machine.Dockerfile" --build-arg "VARIANT=${variant}" \
             -t "glu${round}-machine:${variant}" "$HERE" >/dev/null
     fi
     if image_missing "glu${round}-minio:lab"; then
         echo "building glu${round}-minio:lab (MinIO from source, minutes on a cold cache)" >&2
-        docker build -q -f "$HERE/minio.Dockerfile" -t "glu${round}-minio:lab" "$HERE" >/dev/null
+        docker build -q "${CPUS[@]}" -f "$HERE/minio.Dockerfile" -t "glu${round}-minio:lab" "$HERE" >/dev/null
     fi
 }
 
@@ -89,13 +94,13 @@ up() {
     build_images "$round" "$variant"
     docker network create --label "$label" "$p-net" >/dev/null
     docker volume create --label "$label" "$p-repos" >/dev/null
-    docker run -d --name "$p-minio" --label "$label" --network "$p-net" \
+    docker run -d "${CPUS[@]}" --name "$p-minio" --label "$label" --network "$p-net" \
         --network-alias minio --network-alias "$BUCKET.minio" -e MINIO_DOMAIN=minio \
         -e "MINIO_ROOT_USER=$LAB_KEY_ID" -e "MINIO_ROOT_PASSWORD=$LAB_KEY_SECRET" \
         "glu${round}-minio:lab" >/dev/null
     local m
     for m in m1 m2; do
-        docker run -d --init --name "$p-$m" --hostname "$m" --label "$label" \
+        docker run -d --init "${CPUS[@]}" --name "$p-$m" --hostname "$m" --label "$label" \
             --network "$p-net" --network-alias "$m" \
             -v "$HERE/client:/lab:ro" -v "$p-repos:/srv/git" \
             "glu${round}-machine:${variant}" >/dev/null

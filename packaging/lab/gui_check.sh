@@ -22,13 +22,15 @@
 # $GLUONO_GUI_TARGET_DIR, else target-gui/ beside CARGO_TARGET_DIR, else
 # target-gui/ in the checkout. The image is glu<NNN>-gui:lab, and the
 # container glu<NNN>-gui-check is removed when the steps end.
+# $GLUONO_LAB_CPUSET, when set, is the CPUs the image's build and the
+# container run on.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECKOUT="$(cd "$HERE/../.." && pwd)"
 
 usage() {
-    sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -48,9 +50,11 @@ else
 fi
 mkdir -p "$target"
 
+cpus=()
+[[ -z "${GLUONO_LAB_CPUSET:-}" ]] || cpus=(--cpuset-cpus "$GLUONO_LAB_CPUSET")
 if ! docker image inspect "$image" >/dev/null 2>&1; then
     echo "building $image" >&2
-    docker build -q -f "$HERE/gui.Dockerfile" -t "$image" "$HERE" >/dev/null
+    docker build -q "${cpus[@]}" -f "$HERE/gui.Dockerfile" -t "$image" "$HERE" >/dev/null
 fi
 
 mounts=(-v "$CHECKOUT:$CHECKOUT" -v "$RUSTUP_HOME:$RUSTUP_HOME" -v "$CARGO_HOME:$CARGO_HOME"
@@ -66,7 +70,7 @@ fi
 
 docker rm -f "$container" >/dev/null 2>&1 || true
 trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
-docker run -d --name "$container" --label "gluono.lab=glu${round}" \
+docker run -d "${cpus[@]}" --name "$container" --label "gluono.lab=glu${round}" \
     --user "$(id -u):$(id -g)" -w "$CHECKOUT" "${mounts[@]}" "${environment[@]}" \
     "$image" sleep infinity >/dev/null
 docker exec "$container" mkdir -p /tmp/home
