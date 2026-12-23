@@ -6,6 +6,25 @@ scripts and `SHA256SUMS`. The scripts under `packaging/build/` make the
 packages, `packaging/install/` holds the install scripts, and
 `.github/workflows/release.yml` runs both.
 
+## The Linux systems
+
+The Linux systems Gluono supports form tiers. A tier is set by what the
+window needs and by the service manager.
+
+| Tier | Systems | Package | What works |
+| --- | --- | --- | --- |
+| Supported, tested at every release | x86_64 desktops with systemd: Ubuntu 22.04 and newer, Debian 12 and newer, the current Fedora | deb, rpm | The window, the tray, the service started at login |
+| Supported, no window | Any distribution with systemd, x86_64 and aarch64 | tar | The command line, the service started at login |
+| Works, no start at login | A system with no systemd: Alpine, a container, an old WSL | tar | The command line and the service. The install starts the service once, and after a restart the person runs `gluono serve`. |
+| Not supported | A desktop older than Ubuntu 22.04 or Debian 12, and the RHEL family's desktops | none | |
+
+| Rule | Reason |
+| --- | --- |
+| The floor of the window is WebKitGTK 4.1. It arrives with Ubuntu 22.04 and Debian 12. | The window links WebKitGTK 4.1, and an older system has 4.0 alone. |
+| The RHEL family takes the tar. | Rocky Linux 9 has no WebKitGTK 4.1, EPEL and CRB included. AlmaLinux 10 has it in EPEL alone, beside the AppIndicator library. With EPEL and CRB on, the rpm installs there and its libraries resolve (2026-12-24). |
+| A system with no systemd is a tier of its own, whatever its age. | The large distributions moved to systemd by 2015. A system without it is a choice, as Alpine's, or a container. |
+| macOS and Windows have no tier. | launchd and the Task Scheduler are part of every release of the system. |
+
 ## The files of a release
 
 Every name holds the version of `[workspace.package]` in the workspace's
@@ -15,7 +34,7 @@ prints it, and `gluono version` reads the same field at compile time.
 | File | Holds | For |
 | --- | --- | --- |
 | `gluono_<version>_linux_x86_64.deb` | `gluono_gui`, `gluono`, the desktop entry, the icon | Debian and Ubuntu with a desktop |
-| `gluono_<version>_linux_x86_64.rpm` | the same | Fedora and the RHEL family with a desktop |
+| `gluono_<version>_linux_x86_64.rpm` | the same | Fedora with a desktop |
 | `gluono_<version>_linux_x86_64.tar.gz`, `gluono_<version>_linux_aarch64.tar.gz` | `gluono` alone, linked statically against musl | a Linux machine with no desktop, any distribution |
 | `gluono_<version>_macos_universal.dmg` | `Gluono.app`, with `gluono_gui` and `gluono` in `Contents/MacOS`, each for Apple silicon and Intel | macOS |
 | `gluono_<version>_windows_x86_64_setup.exe` | an NSIS installer of `gluono_gui.exe` and `gluono.exe` with a Start menu entry | Windows |
@@ -46,8 +65,8 @@ settings are `packaging/build/tauri_bundle.json`, merged over
 | Every release build passes `--remap-path-prefix` for the checkout and `CARGO_HOME`. | The source paths of the dependencies otherwise stay in the program and name the build machine's folders. |
 | The macOS programs and `Gluono.app` are signed ad hoc (`signingIdentity` `-`), with no certificate. | Apple silicon refuses to start native code with no signature at all. |
 | The deb and the rpm depend on `git`, `git-lfs`, the web view and the AppIndicator library. | The package manager installs them in the same transaction as Gluono, under the one `sudo`. |
-| The Windows installer runs for the account alone (`installMode` `currentUser`), with no administrator rights. Its hooks, `windows_hooks.nsh`, stop the `gluono.exe` that runs from the install folder before they replace or delete it. | The service holds `gluono.exe` open, and Windows refuses to replace a running program's file. |
-| The licence is `license` of `[workspace.package]`, MIT, and the bundler writes it into the rpm's field. `LICENSE` goes to `/usr/share/doc/gluono/copyright` in the deb, `/usr/share/licenses/gluono/LICENSE` in the rpm, `Gluono.app/Contents/Resources/LICENSE` on macOS, and the licence page of the Windows installer. | One field names the licence, and each format's own place holds its text. |
+| The Windows installer runs for the account alone (`installMode` `currentUser`), with no administrator rights. Its hooks, `windows_hooks.nsh`, stop the `gluono.exe` that runs from the install folder before they replace or delete it. They find it through `Win32_Process`. | The service holds `gluono.exe` open, and Windows refuses to replace a running program's file. The installer is a 32-bit process, and `Get-Process` in it returns no path for a 64-bit process. |
+| The licence is `license` of `[workspace.package]`, MIT, and the bundler writes it into the rpm's field. `LICENSE` goes to `/usr/share/doc/gluono/copyright` in the deb, `/usr/share/licenses/gluono/LICENSE` in the rpm, `Gluono.app/Contents/Resources/LICENSE` on macOS, and the install folder on Windows. | One field names the licence, and each format's own place holds its text. Tauri's `licenseFile` adds a page to agree to in the Windows installer and an agreement to the disk image, which stops `hdiutil attach` in a script. |
 
 ## The install scripts
 
@@ -81,19 +100,19 @@ An install runs in this order:
 
 1. The script reads the system and the architecture. A system or an architecture with no package is refused in one line, before anything is downloaded.
 1. On Linux it reads whether a desktop exists. `DISPLAY`, `WAYLAND_DISPLAY` or `XDG_CURRENT_DESKTOP` is set, or `/usr/share/xsessions` or `/usr/share/wayland-sessions` holds a session file.
-1. It picks the package. An x86_64 Linux with a desktop takes the deb or the rpm, by `ID` and `ID_LIKE` of `/etc/os-release`. Any other Linux takes the tar, macOS the dmg, and Windows the installer.
+1. It picks the package. On an x86_64 Linux with a desktop, `ID` or `ID_LIKE` of `/etc/os-release` naming `debian` or `ubuntu` takes the deb. `ID` `fedora` takes the rpm. Any other Linux takes the tar, macOS the dmg, and Windows the installer.
 1. With no `--yes` and no terminal, it stops in one line that names `--yes`.
 1. For the deb, the rpm and the dmg it runs `sudo -v` once, and keeps the ticket fresh while it runs.
 1. It downloads `SHA256SUMS` and the one package, and stops when the package's sha256 differs from its line.
 1. It installs the package, then runs `gluono install` on the terminal, or with `--yes`.
-1. When the service ran before the install, `install.sh` restarts it: `systemctl --user restart` or `launchctl kickstart -k`. On Windows the installer stopped it, and `gluono install` starts the new one.
+1. When the service ran before the install, `install.sh` restarts it: `systemctl --user restart` or `launchctl kickstart -k`. On Windows `install.ps1` stops the `gluono.exe` and `gluono_gui.exe` of the install folder before the installer runs, and `gluono install` starts the new service.
 
 | Rule | Reason |
 | --- | --- |
 | `gluono install` reads its answer from `/dev/tty` under `install.sh`. | Under `curl ... \| sh`, standard input is the script itself. |
 | A package with a changed byte stops the script before it installs anything. | The package comes over the network and runs with administrator rights. |
 | A deb install whose output names stale package lists runs `apt-get update` once, then the install again. | A machine whose lists are old, or a container with none, finds no version of `git-lfs`. |
-| After the deb or the rpm, `git` and `git-lfs` are marked as installed by the person: `apt-mark manual`, `dnf mark user`. | dnf removes the dependencies a package brought when the package goes, and `apt-get autoremove` does the same later. git stays after an uninstall, as `gluono uninstall` leaves it. |
+| After the deb or the rpm, `git` and `git-lfs` are marked as installed by the person: `apt-mark manual`, `dnf mark user`. | dnf removes a package's dependencies with the package, and `apt-get autoremove` removes them later. git stays after an uninstall, as `gluono uninstall` leaves it. |
 | The uninstall removes the package when `gluono uninstall` exits 1. | `gluono uninstall` exits 1 on an account with no systemd user manager, after it removed git setup. |
 | `install.ps1` adds the install folder to the account's `Path`, and its uninstall removes it. | `gluono` then runs from any new terminal. |
 
@@ -102,7 +121,7 @@ An install runs in this order:
 | System | Package | Writes | Administrator |
 | --- | --- | --- | --- |
 | Debian, Ubuntu | deb, through `apt-get install` | `/usr/bin/gluono`, `/usr/bin/gluono_gui`, `/usr/share/applications/Gluono.desktop`, `/usr/share/icons/hicolor/512x512/apps/gluono_gui.png`, `/usr/lib/Gluono/`, and the dependencies | `sudo`, once |
-| Fedora, RHEL | rpm, through `dnf install` | the same | `sudo`, once |
+| Fedora | rpm, through `dnf install` | the same | `sudo`, once |
 | any Linux | tar | `~/.local/bin/gluono` | none |
 | macOS | dmg | `/Applications/Gluono.app`, and the link `/usr/local/bin/gluono` to `Gluono.app/Contents/MacOS/gluono` | `sudo`, once |
 | Windows | setup.exe `/S` | `%LOCALAPPDATA%\Gluono\gluono_gui.exe`, `gluono.exe`, `uninstall.exe`, the Start menu entry `Gluono`, the key `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Gluono`, the folder in the account's `Path` | none |

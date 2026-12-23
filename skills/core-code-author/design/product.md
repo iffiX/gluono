@@ -44,6 +44,7 @@ the product and is asked first.
 | The window and the command line do the same things. | A headless machine is a full machine. |
 | The program is Rust: one command-line program, `gluono`, that is the service and the command line, and one window program on Tauri 2. The page is plain HTML, CSS and JavaScript, and the Worker is plain JavaScript. | One program file runs on Linux, macOS and Windows with no interpreter to install. Rust is a native language with an official OpenHarmony target, a system iffi keeps in view. Tauri draws through the same three system web views (WebKitGTK, WebView2, WKWebView) and provides the tray, the installers and the update. |
 | There is no website and no domain. The README and GitHub Releases are the whole distribution. | A small tool. |
+| On Linux the window runs on x86_64 desktops with systemd: Ubuntu 22.04 and newer, Debian 12 and newer, the current Fedora. Any other Linux gets the command line and the service from a static archive. The tiers are in [packaging.md](packaging.md), "The Linux systems". | iffi, 2026-12-24. The window needs WebKitGTK 4.1, which arrives with Ubuntu 22.04 and Debian 12, and the start at login needs systemd. |
 
 ## Names that are fixed
 
