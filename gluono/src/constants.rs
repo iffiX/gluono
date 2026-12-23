@@ -290,6 +290,10 @@ pub const ENV_DEV_GITHUB_API_ADDRESS: &str = "GLUONO_DEV_GITHUB_API_ADDRESS";
 /// The base address of GitHub's web pages under `--dev`, for a test's fake.
 pub const ENV_DEV_GITHUB_WEB_ADDRESS: &str = "GLUONO_DEV_GITHUB_WEB_ADDRESS";
 
+/// The service's port under `--dev`, for a test. `0` lets the system pick
+/// one.
+pub const ENV_DEV_SERVICE_PORT: &str = "GLUONO_DEV_SERVICE_PORT";
+
 // --- system ---
 
 /// The git program.

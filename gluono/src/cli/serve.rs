@@ -1,0 +1,71 @@
+//! `gluono serve`: runs the service in the foreground until SIGINT or
+//! SIGTERM, or Ctrl+C on Windows, and exits 0 after its stop. Each log line
+//! is also written to the standard error.
+
+use std::process::ExitCode;
+
+use crate::cli::entry::{Invocation, print_error};
+use crate::cli::storage::open_machine;
+use crate::constants::{SERVICE_BIND_RETRY_WINDOW, SERVICE_STOP_GRACE};
+use crate::control::{ControlServer, ControlServerOptions};
+use crate::errors::ServiceStartError;
+use crate::platforms::StopSignal;
+use crate::words::Words;
+
+/// Runs the service, after creating the configuration files a new machine
+/// lacks.
+pub(super) fn run(invocation: &Invocation) -> ExitCode {
+    let (_, _, _, words) = match open_machine(invocation) {
+        Ok(opened) => opened,
+        Err(code) => return code,
+    };
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            print_error(&words.word("failure.runtime", &[("error", &error.to_string())]));
+            return ExitCode::FAILURE;
+        }
+    };
+    let options = ControlServerOptions {
+        port: invocation.service_port,
+        config_root: invocation.roots.config_root.clone(),
+        state_root: invocation.roots.state_root.clone(),
+        locale_tags: invocation.locale_tags.clone(),
+        bind_retry_window: SERVICE_BIND_RETRY_WINDOW,
+        stop_grace: SERVICE_STOP_GRACE,
+        is_log_on_stderr: true,
+    };
+    runtime.block_on(async {
+        let stop = match StopSignal::install() {
+            Ok(stop) => stop,
+            Err(error) => return fail(&words, &ServiceStartError::Signal(error)),
+        };
+        let server = match ControlServer::bind(options).await {
+            Ok(server) => server,
+            Err(error) => return fail(&words, &error),
+        };
+        match server.run(stop.received()).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                print_error(&error.to_string());
+                ExitCode::FAILURE
+            }
+        }
+    })
+}
+
+/// Prints why the service did not start and returns the failure's exit
+/// code.
+fn fail(words: &Words, error: &ServiceStartError) -> ExitCode {
+    let line = match error {
+        ServiceStartError::Refused(refusal) => words.refusal(refusal),
+        ServiceStartError::Bind { source, .. } | ServiceStartError::Signal(source) => {
+            format!("{error}: {source}")
+        }
+    };
+    print_error(&line);
+    ExitCode::FAILURE
+}

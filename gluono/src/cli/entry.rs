@@ -9,7 +9,8 @@ use clap::{Parser, Subcommand};
 
 use crate::cli::lfs;
 use crate::cli::storage::{self, StorageCommand};
-use crate::cli::{credential, install, repo, site, status, uninstall, version};
+use crate::cli::{credential, install, repo, serve, site, status, uninstall, version};
+use crate::constants::ENV_DEV_SERVICE_PORT;
 use crate::constants::{
     DEV_GIT_CONFIG_FILE_NAME, DEV_ROOT_DIR_NAME, ENV_APPDATA, ENV_CARGO_MANIFEST_DIR, ENV_DEV_ROOT,
     ENV_GIT_CONFIG_GLOBAL, ENV_HOME, ENV_LOCALAPPDATA, ENV_LOCALE_VARIABLES, ENV_USERDOMAIN,
@@ -70,6 +71,7 @@ pub fn entry() -> ExitCode {
         Command::Lfs(lfs_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
             lfs::run(invocation, &lfs_arguments)
         }),
+        Command::Serve => run_with_invocation(arguments.is_dev, serve::run),
     }
 }
 
@@ -208,7 +210,8 @@ pub(super) struct Invocation {
     pub(super) platform: Box<dyn Platform>,
     /// The roots, the checkout's under `--dev`.
     pub(super) roots: Roots,
-    /// The service's port, 47322 under `--dev`.
+    /// The service's port, 47322 under `--dev` or the port
+    /// `GLUONO_DEV_SERVICE_PORT` names.
     pub(super) service_port: u16,
     /// The file git reads as its global configuration under `--dev`.
     pub(super) git_global_config: Option<PathBuf>,
@@ -234,7 +237,9 @@ impl Invocation {
             let dev_root = read_dev_root()?;
             Ok(Self {
                 roots: Roots::dev(&dev_root),
-                service_port: SERVICE_DEV_PORT,
+                service_port: read_string(ENV_DEV_SERVICE_PORT)
+                    .and_then(|port| port.parse().ok())
+                    .unwrap_or(SERVICE_DEV_PORT),
                 git_global_config: Some(dev_root.join(DEV_GIT_CONFIG_FILE_NAME)),
                 platform,
                 locale_tags,
@@ -341,4 +346,6 @@ enum Command {
     },
     /// Clean, list and restore the large files of the local clone you are in.
     Lfs(lfs::LfsArguments),
+    /// Run the service on 127.0.0.1 in the foreground, until Ctrl+C.
+    Serve,
 }

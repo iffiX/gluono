@@ -1,7 +1,7 @@
 //! What the tests of the built program share: the program and git, run
 //! with an environment that reaches nothing outside a scratch directory, a
-//! fake GitHub and a fake S3 on loopback ports, and the files of a
-//! signed-in site.
+//! fake GitHub and a fake S3 on loopback ports, the files of a signed-in
+//! site, and a running service.
 
 // A test fails by panicking.
 #![allow(
@@ -20,8 +20,9 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -800,6 +801,113 @@ fn serve_s3(stream: TcpStream, sizes: &BTreeMap<String, u64>, is_refusing: bool)
     let mut stream = reader.into_inner();
     let _ = stream.write_all(format!("{head}connection: close\r\n\r\n").as_bytes());
     let _ = stream.flush();
+}
+
+/// A `gluono --dev serve` started on a port the system picks, with its
+/// standard error read line by line.
+pub struct ServeProcess {
+    child: Child,
+    port: u16,
+    lines: Receiver<String>,
+    reader: Option<JoinHandle<()>>,
+}
+
+impl ServeProcess {
+    /// Starts the service in the scratch environment and waits for its
+    /// start line.
+    pub fn start(scratch: &Path) -> Self {
+        let mut child = gluono(scratch)
+            .env("GLUONO_DEV_SERVICE_PORT", "0")
+            .args(["--dev", "serve"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stderr = child.stderr.take().unwrap();
+        let (sender, lines) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            for line in BufReader::new(stderr).lines() {
+                let Ok(line) = line else { return };
+                if sender.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut process = Self {
+            child,
+            port: 0,
+            lines,
+            reader: Some(reader),
+        };
+        let start = process.wait_for_line(" start 127.0.0.1:");
+        let port = start.split("127.0.0.1:").nth(1).unwrap();
+        process.port = port.split_whitespace().next().unwrap().parse().unwrap();
+        process
+    }
+
+    /// Returns the port the service listens on.
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Returns the first line of the standard error that contains the text,
+    /// waiting up to 30 seconds.
+    pub fn wait_for_line(&mut self, text: &str) -> String {
+        loop {
+            let line = self
+                .lines
+                .recv_timeout(Duration::from_secs(30))
+                .unwrap_or_else(|error| panic!("no line with {text:?}: {error}"));
+            if line.contains(text) {
+                return line;
+            }
+        }
+    }
+
+    /// Stops the service with SIGTERM where a `kill` program exists, and
+    /// returns its exit status. Without one, the process is killed.
+    pub fn stop(mut self) -> ExitStatus {
+        let pid = self.child.id().to_string();
+        let is_signalled = Command::new("kill")
+            .args(["-TERM", &pid])
+            .status()
+            .is_ok_and(|status| status.success());
+        if !is_signalled {
+            let _ = self.child.kill();
+        }
+        let status = self.child.wait().unwrap();
+        if let Some(reader) = self.reader.take() {
+            reader.join().unwrap();
+        }
+        status
+    }
+}
+
+impl Drop for ServeProcess {
+    fn drop(&mut self) {
+        if self.reader.is_some() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+/// Sends a GET to a port of `127.0.0.1`, and returns the status line and
+/// the body.
+pub fn http_get(port: u16, path: &str) -> (String, String) {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+    (head.lines().next().unwrap().to_owned(), body.to_owned())
 }
 
 // --- LFS histories ---

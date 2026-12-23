@@ -10,6 +10,7 @@ mod lfs_clean;
 mod lfs_restore;
 mod lfs_versions;
 mod repo;
+mod serve;
 mod site;
 mod status;
 mod storage;
