@@ -101,6 +101,13 @@ impl RepositoryPrefix {
             .then(|| Self(format!("{account}/{repository}")))
     }
 
+    /// Returns the prefix of a text `<account>/<repository>`, or `None` for
+    /// a text of another shape.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (account, repository) = text.split_once('/')?;
+        Self::new(account, repository)
+    }
+
     /// Returns the prefix's text, `<account>/<repository>`.
     pub fn as_str(&self) -> &str {
         &self.0
