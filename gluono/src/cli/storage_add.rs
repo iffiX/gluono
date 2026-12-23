@@ -10,10 +10,8 @@ use clap::Args;
 use crate::backends::{
     S3Fields, S3Provider, check_backend, directory_address, open_backend, s3_address,
 };
-use crate::cli::entry::{Invocation, print_error, print_lines};
-use crate::cli::storage::{
-    address_text, block_on, describe_request_error, fail_config, open_machine,
-};
+use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
+use crate::cli::storage::{address_text, block_on, describe_request_error, fail_config};
 use crate::config::{Secret, Storage, StorageAddress, StorageKey};
 use crate::errors::Refusal;
 

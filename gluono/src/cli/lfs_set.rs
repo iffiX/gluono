@@ -10,11 +10,10 @@ use std::process::ExitCode;
 use clap::Args;
 
 use crate::backends::RepositoryPrefix;
-use crate::cli::entry::{Invocation, ask_yes, print_error, print_lines};
+use crate::cli::entry::{Invocation, ask_yes, open_machine, print_error, print_lines};
 use crate::cli::lfs::{
     current_folder, describe_files, print_git_error, print_lfs_error, size_text, table_lines,
 };
-use crate::cli::site::open_machine;
 use crate::cli::status::describe_config_error;
 use crate::constants::LFS_ATTRIBUTES_FILE_NAME;
 use crate::errors::{GitCommandError, LocalFolderError, RepositoryLfsError};
@@ -28,7 +27,7 @@ use crate::words::Words;
 
 /// Plans the change, asks, and makes the commits and the push.
 pub(super) fn run(invocation: &Invocation, arguments: &LfsSetArguments) -> ExitCode {
-    let (machine, words) = match open_machine(invocation) {
+    let (machine, _, _, words) = match open_machine(invocation) {
         Ok(opened) => opened,
         Err(code) => return code,
     };

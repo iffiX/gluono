@@ -8,11 +8,11 @@ use std::process::ExitCode;
 use clap::Args;
 
 use crate::backends::{Oid, open_backend};
-use crate::cli::entry::{Invocation, print_error, print_lines};
+use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
 use crate::cli::lfs::{
     describe_move_error, describe_program_error, open_local_clone, repository_path,
 };
-use crate::cli::storage::{block_on, describe_request_error, open_machine};
+use crate::cli::storage::{block_on, describe_request_error};
 use crate::errors::Refusal;
 use crate::lfs::{LfsObjectMove, LfsPointer, LfsTrash};
 use crate::system::GitOperator;

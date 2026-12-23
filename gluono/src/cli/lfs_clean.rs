@@ -10,9 +10,9 @@ use std::time::SystemTime;
 use clap::Args;
 
 use crate::backends::{RepositoryPrefix, open_backend};
-use crate::cli::entry::{Invocation, ask_yes, print_error, print_lines};
+use crate::cli::entry::{Invocation, ask_yes, open_machine, print_error, print_lines};
 use crate::cli::lfs::{describe_move_error, describe_program_error, open_local_clone, size_text};
-use crate::cli::storage::{block_on, describe_request_error, open_machine};
+use crate::cli::storage::{block_on, describe_request_error};
 use crate::config::{MachineConfig, Storage};
 use crate::errors::UsageReadError;
 use crate::lfs::{

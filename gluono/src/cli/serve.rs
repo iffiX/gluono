@@ -5,8 +5,7 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use crate::cli::entry::{Invocation, print_error};
-use crate::cli::storage::open_machine;
+use crate::cli::entry::{Invocation, open_machine, print_error};
 use crate::constants::{SERVICE_BIND_RETRY_WINDOW, SERVICE_PURGE_INTERVAL, SERVICE_STOP_GRACE};
 use crate::control::{ControlServer, ControlServerOptions};
 use crate::errors::ServiceStartError;

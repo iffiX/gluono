@@ -5,8 +5,8 @@ use std::process::ExitCode;
 
 use clap::Args;
 
-use crate::cli::entry::{Invocation, ask_yes, print_error, print_lines};
-use crate::cli::storage::{fail_config, open_machine};
+use crate::cli::entry::{Invocation, ask_yes, open_machine, print_error, print_lines};
+use crate::cli::storage::fail_config;
 
 /// Asks, then forgets the storage.
 pub(super) fn run(invocation: &Invocation, arguments: &StorageForgetArguments) -> ExitCode {

@@ -2,23 +2,22 @@
 //! browser with a one-time code, lists the sites, and removes one from this
 //! machine.
 
-use std::error::Error;
 use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 
-use crate::cli::entry::{Invocation, ask_yes, print_error, print_lines};
+use crate::cli::entry::{Invocation, ask_yes, error_chain, open_machine, print_error, print_lines};
 use crate::cli::status::describe_config_error;
-use crate::config::{ConfigReader, ConfigWriter, MachineConfig, Site as SiteEntry};
+use crate::config::{MachineConfig, Site as SiteEntry};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
 use crate::sites::{
     SiteCache, SiteState, add_site, remove_site, site_kind_host, site_kind_of, site_of, site_state,
 };
-use crate::words::{Language, Words};
+use crate::words::Words;
 
 /// Runs a `site` subcommand.
 pub(super) fn run(invocation: &Invocation, arguments: &SiteArguments) -> ExitCode {
-    let (machine, words) = match open_machine(invocation) {
+    let (machine, _, _, words) = match open_machine(invocation) {
         Ok(opened) => opened,
         Err(code) => return code,
     };
@@ -29,29 +28,6 @@ pub(super) fn run(invocation: &Invocation, arguments: &SiteArguments) -> ExitCod
     }
 }
 
-/// Opens this machine's two files, creating the ones a new machine lacks,
-/// and returns them with the words of the configured language. A failure is
-/// printed and returned as the exit code.
-pub(super) fn open_machine(invocation: &Invocation) -> Result<(MachineConfig, Words), ExitCode> {
-    let config_root = &invocation.roots.config_root;
-    let reader = ConfigReader::new(config_root);
-    let writer = ConfigWriter::new(config_root, invocation.platform.as_ref());
-    match MachineConfig::open(&reader, &writer) {
-        Ok(machine) => {
-            let words = Words::new(Language::from_setting(
-                machine.document.appearance.language,
-                &invocation.locale_tags,
-            ));
-            Ok((machine, words))
-        }
-        Err(error) => {
-            let words = Words::new(Language::from_locale_tags(&invocation.locale_tags));
-            print_error(&describe_config_error(&words, &error));
-            Err(ExitCode::FAILURE)
-        }
-    }
-}
-
 /// Describes a failure to keep a site's token or to reach the site.
 pub(super) fn describe_site_error(words: &Words, host: &str, error: &SiteTokenError) -> String {
     match error {
@@ -59,10 +35,10 @@ pub(super) fn describe_site_error(words: &Words, host: &str, error: &SiteTokenEr
         SiteTokenError::Request(error) => describe_request_error(words, host, error),
         SiteTokenError::Config(error) => describe_config_error(words, error),
         SiteTokenError::Lock(source) => {
-            words.word("failure.lock", &[("error", &describe_chain(source))])
+            words.word("failure.lock", &[("error", &error_chain(source))])
         }
         SiteTokenError::Runtime(source) => {
-            words.word("failure.runtime", &[("error", &describe_chain(source))])
+            words.word("failure.runtime", &[("error", &error_chain(source))])
         }
     }
 }
@@ -85,21 +61,9 @@ pub(super) fn describe_request_error(
         ),
         SiteRequestError::Request(source) => words.word(
             "failure.site_request",
-            &[("host", host), ("error", &describe_chain(source))],
+            &[("host", host), ("error", &error_chain(source))],
         ),
     }
-}
-
-/// Returns an error and each of its causes, joined by `: `.
-fn describe_chain(error: &dyn Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
 }
 
 /// Signs in to a site of a kind: prints the code and the address, waits for

@@ -1,6 +1,7 @@
 //! Parses the command line, reads the environment and runs a subcommand.
 
 use std::env;
+use std::error::Error;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -9,8 +10,10 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 
 use crate::cli::lfs::{self, LfsCommand};
+use crate::cli::status::describe_config_error;
 use crate::cli::storage::{self, StorageCommand};
 use crate::cli::{credential, gui, install, repo, serve, site, status, uninstall, version};
+use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
 use crate::constants::ENV_DEV_SERVICE_PORT;
 use crate::constants::{
     DEV_GIT_CONFIG_FILE_NAME, DEV_ROOT_DIR_NAME, ENV_APPDATA, ENV_CARGO_MANIFEST_DIR, ENV_DEV_ROOT,
@@ -101,6 +104,43 @@ pub(super) fn ask_yes(question: &str) -> bool {
     }
     let answer = answer.trim();
     answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes")
+}
+
+/// Returns this machine's configuration, its reader and writer, and the
+/// words of its language, after creating the files a new machine lacks. A
+/// failure is printed and returned as the exit code.
+pub(super) fn open_machine(
+    invocation: &Invocation,
+) -> Result<(MachineConfig, ConfigReader, ConfigWriter<'_>, Words), ExitCode> {
+    let config_root = &invocation.roots.config_root;
+    let reader = ConfigReader::new(config_root);
+    let writer = ConfigWriter::new(config_root, invocation.platform.as_ref());
+    match MachineConfig::open(&reader, &writer) {
+        Ok(machine) => {
+            let words = Words::new(Language::from_setting(
+                machine.document.appearance.language,
+                &invocation.locale_tags,
+            ));
+            Ok((machine, reader, writer, words))
+        }
+        Err(error) => {
+            let words = Words::new(Language::from_locale_tags(&invocation.locale_tags));
+            print_error(&describe_config_error(&words, &error));
+            Err(ExitCode::FAILURE)
+        }
+    }
+}
+
+/// Returns an error and each of its causes, joined by `: `.
+pub(super) fn error_chain(error: &dyn Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
 }
 
 /// Reads the environment and runs a subcommand with it, or prints the

@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use clap::{Args, Subcommand};
 
-use crate::cli::entry::{Invocation, print_error, print_lines};
-use crate::cli::site::{describe_site_error, open_machine};
+use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
+use crate::cli::site::describe_site_error;
 use crate::config::MachineConfig;
 use crate::constants::{SITES_CACHE_AGE_IN_DAYS_FROM, SITES_CACHE_AGE_IN_HOURS_FROM};
 use crate::errors::{SiteRequestError, SiteTokenError};
@@ -18,7 +18,7 @@ use crate::words::Words;
 
 /// Runs a `repo` subcommand.
 pub(super) fn run(invocation: &Invocation, arguments: &RepoArguments) -> ExitCode {
-    let (machine, words) = match open_machine(invocation) {
+    let (machine, _, _, words) = match open_machine(invocation) {
         Ok(opened) => opened,
         Err(code) => return code,
     };
