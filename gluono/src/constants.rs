@@ -117,6 +117,9 @@ pub const LFS_POINTER_SIZE_PREFIX: &str = "size ";
 /// another machine that uses one can still be unpushed.
 pub const CLEAN_MIN_AGE_DAYS: u64 = 7;
 
+/// The days an object stays in the trash before it is deleted for good.
+pub const TRASH_DAYS: u64 = 30;
+
 // --- config ---
 
 /// The configuration document's file name.

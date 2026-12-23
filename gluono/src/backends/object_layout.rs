@@ -33,6 +33,11 @@ pub fn trash_list_prefix(prefix: &RepositoryPrefix) -> String {
     format!("{STORAGE_TRASH_DIR_NAME}/{}/", prefix.as_str())
 }
 
+/// Returns the list prefix of the whole trash of a storage: `_trash/`.
+pub fn trash_root_list_prefix() -> String {
+    format!("{STORAGE_TRASH_DIR_NAME}/")
+}
+
 /// Returns the oid of a key the layout builds for the prefix, as an object
 /// or in the trash, or `None` for any other key.
 pub fn oid_of_key(prefix: &RepositoryPrefix, key: &ObjectKey) -> Option<Oid> {

@@ -83,6 +83,33 @@ pub async fn check_backend(backend: &dyn Backend) -> Result<(), StorageCheckErro
     backend.delete(&key).await.map_err(failed_at("delete"))
 }
 
+/// Returns every object whose key starts with a prefix, page after page, in
+/// the order the storage lists them.
+///
+/// # Errors
+///
+/// * The [`StorageRequestError`] of a page that failed.
+/// * [`StorageRequestError::AnswerInvalid`] when a page names the position
+///   it started at as the next one.
+pub async fn list_every_object(
+    backend: &dyn Backend,
+    prefix: &str,
+) -> Result<Vec<ObjectInfo>, StorageRequestError> {
+    let mut objects = Vec::new();
+    let mut position: Option<ListPosition> = None;
+    loop {
+        let page = backend.list(prefix, position.as_ref()).await?;
+        objects.extend(page.objects);
+        match page.next {
+            None => return Ok(objects),
+            Some(next) if Some(&next) == position.as_ref() => {
+                return Err(StorageRequestError::AnswerInvalid);
+            }
+            Some(next) => position = Some(next),
+        }
+    }
+}
+
 /// Returns whether a name is a file name on Linux, macOS and Windows alike,
 /// and steps out of no directory. It is not empty, `.` or `..`, and ends in
 /// no `.` or space. It contains no control character and none of

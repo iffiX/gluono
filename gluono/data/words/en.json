@@ -119,5 +119,6 @@
   "code.clean_partial_clone": "{folder} is a partial clone and lacks the pointer files of its history. Clean from a full clone.",
   "code.clean_history_replaced": "Grafts or replace refs change the history of {folder}. Clean from a clone without them.",
   "code.clean_remote_missing": "No remote of {folder} is {prefix}, the repository its .lfsconfig names. Clean from a clone of {prefix}.",
-  "code.clean_remote_incomplete": "git fetch --all leaves branches of remote {remote} out of {folder}. Fetch every branch with +refs/heads/*:refs/remotes/{remote}/*."
+  "code.clean_remote_incomplete": "git fetch --all leaves branches of remote {remote} out of {folder}. Fetch every branch with +refs/heads/*:refs/remotes/{remote}/*.",
+  "code.trash_object_missing": "The trash has no object {oid}, and the storage has none at its place."
 }

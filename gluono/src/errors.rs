@@ -109,6 +109,9 @@ refusal_codes! {
     /// `git fetch --all` leaves branches of a remote of the repository out.
     /// Parameters `folder` and `remote`.
     CleanRemoteIncomplete => "clean_remote_incomplete",
+    /// The trash has no object of that oid, and the object is not at its key
+    /// either. Parameter `oid`.
+    TrashObjectMissing => "trash_object_missing",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -393,6 +396,11 @@ impl Refusal {
         )
     }
 
+    /// Refuses a restore of an object the trash does not have.
+    pub fn trash_object_missing(oid: &str) -> Self {
+        Self::with_parameters(RefusalCode::TrashObjectMissing, &[("oid", oid)])
+    }
+
     fn with_folder(code: RefusalCode, folder: &Path) -> Self {
         Self::with_parameters(code, &[("folder", &folder.display().to_string())])
     }
@@ -647,6 +655,35 @@ pub enum UsageReadError {
     /// git failed to run in the local clone.
     #[error(transparent)]
     Git(#[from] ProgramRunError),
+}
+
+/// A failure to move an object into the trash or back out of it.
+#[derive(Debug, thiserror::Error)]
+pub enum ObjectMoveError {
+    /// A request to the storage failed at a step of the move.
+    #[error("the {step} of {key} failed")]
+    Request {
+        /// The step: `stat`, `copy`, `check` or `delete`.
+        step: &'static str,
+        /// The key the step acted on.
+        key: String,
+        /// The cause.
+        #[source]
+        source: StorageRequestError,
+    },
+    /// The copy's size differs from the source's, and the source stays.
+    #[error("the copy {key} has {found} bytes, the source {expected}")]
+    CopyMismatch {
+        /// The copy's key.
+        key: String,
+        /// The source's size.
+        expected: u64,
+        /// The copy's size.
+        found: u64,
+    },
+    /// Neither the object nor its copy is in the storage.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 #[cfg(test)]

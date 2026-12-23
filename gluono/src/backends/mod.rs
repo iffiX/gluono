@@ -11,12 +11,14 @@ mod s3_provider;
 mod s3_signature;
 mod s3_xml;
 
+pub use backend::list_every_object;
 pub use backend::{
     Backend, BackendFuture, ListPosition, ObjectInfo, ObjectKey, ObjectListPage, ObjectRange,
     SignedMethod, check_backend, is_portable_name, open_backend,
 };
 pub use directory::DirectoryBackend;
 pub use object_body::{ObjectBody, ObjectBodyParts};
+pub use object_layout::trash_root_list_prefix;
 pub use object_layout::{
     Oid, RepositoryPrefix, object_key, objects_list_prefix, oid_of_key, trash_key,
     trash_list_prefix,

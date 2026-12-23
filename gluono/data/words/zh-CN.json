@@ -119,5 +119,6 @@
   "code.clean_partial_clone": "{folder} 是部分克隆，缺少历史里的指针文件。请在完整的克隆里清理。",
   "code.clean_history_replaced": "grafts 或 replace 引用改变了 {folder} 的历史。请在没有它们的克隆里清理。",
   "code.clean_remote_missing": "{folder} 的远端里没有 {prefix}，也就是它的 .lfsconfig 写的仓库。请在 {prefix} 的克隆里清理。",
-  "code.clean_remote_incomplete": "git fetch --all 取不到远端 {remote} 的全部分支到 {folder}。用 +refs/heads/*:refs/remotes/{remote}/* 取全部分支。"
+  "code.clean_remote_incomplete": "git fetch --all 取不到远端 {remote} 的全部分支到 {folder}。用 +refs/heads/*:refs/remotes/{remote}/* 取全部分支。",
+  "code.trash_object_missing": "回收站里没有对象 {oid}，存储里它原来的位置也没有。"
 }
