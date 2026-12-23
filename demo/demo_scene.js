@@ -1,9 +1,18 @@
 // A scene from the address: ?page=storages opens a page, and &press=详情
 // presses the first button with that word, so a screenshot shows a dialog.
+// The scene waits for the page's first document.
+function when_drawn(then) {
+  if (state) then();
+  else setTimeout(() => when_drawn(then), 20);
+}
+
 window.addEventListener("load", () => {
   const query = new URLSearchParams(location.search);
-  setTimeout(() => {
-    if (query.get("theme")) document.documentElement.dataset.theme = query.get("theme");
+  when_drawn(() => {
+    if (query.get("theme")) {
+      DEMO_STATE.machine.theme = query.get("theme");
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
     if (query.get("page")) { view.page = query.get("page"); draw(); }
     if (query.get("repo")) {
       const [site, name] = query.get("repo").split(":");
@@ -27,5 +36,5 @@ window.addEventListener("load", () => {
         .find((node) => node.textContent.trim() === label);
       if (target) target.click();
     }
-  }, 50);
+  });
 });
