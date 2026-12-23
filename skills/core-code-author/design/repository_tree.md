@@ -1,88 +1,97 @@
 # Repository tree
 
-How the repository is arranged, and why each directory is the kind of thing it
-is. The rest of this standard governs what goes inside a package; this page
-governs the tree itself.
+The repository tree is the arrangement of Gluono's top-level directories and
+of the modules inside the crate `gluono`. This page gives the reason each is
+the kind of thing it is. What goes inside a file is the rest of this standard.
 
-## One package, one page, one Worker
+## Two crates, one page, one Worker
 
-The repository ships one Python distribution, `gluono`, which is the service,
-the command line, the window and the tray of one machine. The window's page is
-plain HTML, CSS and JavaScript with no toolchain, and the public download is
-one Cloudflare Worker in plain JavaScript. The three share no code: the page
-reaches the package over the local HTTP API, and the Worker and the package
-agree on the object layout of a storage, which is data.
+The repository is one Cargo workspace of two crates. `gluono` is a library
+and the program `gluono`: the service, the command line, and git's
+credential helper. `gluono_gui` is the program `gluono_gui`: the window and
+the tray on Tauri 2, which `gluono gui` starts. The window's page is plain
+HTML, CSS and JavaScript with no toolchain, and the public download is one
+Cloudflare Worker in plain JavaScript.
 
-The package is standard library alone, Python 3.9 and later, as the Neutrino
-client is. What the window draws through is imported by the shells alone, at
-the moment a window opens, and the packaging build vendors those per platform.
+The page reaches the service over the local HTTP API. The Worker and the
+service agree on the object layout of a storage, which is data. Neither
+shares code with the crates.
 
-```
-gluono/              The `gluono` distribution.
-  cli/               Every entry point behind `gluono`: entry.py, and one
-                     file per subcommand.
-  config/            The configuration document and the secrets file: their
-                     models, the reader and the writer.
-  sites/             One module per site kind (github.py, gitlab.py,
-                     gitea.py, cnb.py) behind the interface of site.py.
-  backends/          One module per storage kind (s3.py, directory.py,
-                     sftp.py) behind the interface of backend.py, and
-                     s3_signature.py, the SigV4 signer.
-  lfs/               The LFS side: batch.py the Batch API, pointer.py the
-                     pointer file, relay.py the transfers the service
-                     carries itself, usage.py what each ref uses,
-                     cleanup_plan.py what a clean moves, trash.py.
-  git_setup/         What Gluono writes into the person's git: renderer.py
-                     the lines of the global config, applier.py, and
-                     credential_helper.py, git's credential protocol.
-  system/            Wrappers around the programs Gluono invokes: git.py,
-                     git_lfs.py, package_manager.py.
-  platforms/         What differs between Linux, macOS and Windows: the
-                     roots, the service registration, the opener.
-  control/           The local HTTP server: server.py, routes.py the page's
-                     API, lfs_routes.py, page.py, state.py the state
-                     document.
-  public/            The public download: deploying the Worker and keeping
-                     its list of public prefixes.
-  gui/               The window's shells and the tray, one file per toolkit.
-  data/              Ships inside the package: gui/ the page, copied in at
-                     build time, services/ the unit templates, worker/ the
-                     Worker's file.
-  constants.py       Every constant of the package.
-  exceptions.py      Every exception kind of the package.
-  words.py           The catalog reader of the command line.
-frontend/            The window's page: index.html, style.css, app.js,
-                     locales/en.json and locales/zh-CN.json.
-worker/              The public download Worker: one JavaScript file and
-                     its wrangler.toml.
-demo/                The page over sample data, opened in a browser.
-tests/               Mirrors gluono/, one directory per package directory,
-                     and frontend/ and worker/ beside them.
-packaging/           build/ one script per release target, install/ the
-                     one-command install scripts, ci/ the post-install
-                     checks, lab/ the containers and the MinIO the
-                     experiments and the integration suite run against.
-skills/core-code-author/   Gluono's own design pages. The rule pages are
-                     Neutrino's, read in place (AGENTS.md).
-images/              Source artwork and README screenshots; packaging copies
-                     images/icons in at build time.
-tmp-docs/            Notes about this machine and the work in flight.
-                     Gitignored.
-pyproject.toml       The distribution: no dependencies, the `gluono` script.
+```text
+Cargo.toml             The workspace: the two crates, the shared lints, the
+                       release profile.
+rust-toolchain.toml    The pinned Rust version.
+gluono/                The crate `gluono`.
+  src/
+    main.rs            Calls cli::entry and nothing else.
+    lib.rs             Declares the modules.
+    cli/               entry.rs, and one file per subcommand.
+    config/            The configuration document and the secrets file:
+                       their types, the reader and the writer.
+    sites/             One module per site kind (github.rs, gitlab.rs,
+                       gitea.rs, cnb.rs) behind the trait of site.rs.
+    backends/          One module per storage kind (s3.rs, directory.rs,
+                       sftp.rs) behind the trait of backend.rs, and
+                       s3_signature.rs, the SigV4 signer.
+    lfs/               The LFS side: batch.rs the Batch API, pointer.rs the
+                       pointer file, relay.rs the transfers that pass
+                       through the service, usage.rs what each ref uses,
+                       cleanup_plan.rs what a clean moves, trash.rs.
+    git_setup/         What Gluono writes into the person's git: renderer.rs
+                       the lines of the global configuration, applier.rs,
+                       and credential_helper.rs, git's credential protocol.
+    system/            Wrappers around the programs Gluono starts: git.rs,
+                       git_lfs.rs, package_manager.rs.
+    platforms/         What differs between Linux, macOS and Windows: the
+                       roots, the service registration, the opener.
+    control/           The local HTTP server: server.rs, routes.rs the
+                       page's API, lfs_routes.rs, page.rs, state.rs the
+                       state document.
+    public/            The public download: deploying the Worker and keeping
+                       its list of public prefixes.
+    constants.rs       Every constant of the crate.
+    errors.rs          Every error kind of the crate.
+    words.rs           The catalog reader of the command line.
+  data/                Embedded at compile time: services/ the unit
+                       templates, words/ the command line's catalogs.
+  tests/               Tests that drive the library's public API or the
+                       built program.
+gui/                   The crate `gluono_gui`: the window and the tray on
+                       Tauri 2.
+frontend/              The window's page: index.html, style.css, app.js,
+                       locales/en.json and locales/zh-CN.json.
+worker/                The public download Worker: one JavaScript file and
+                       its wrangler.toml.
+demo/                  The page over sample data, opened in a browser.
+tests/                 frontend/ and worker/: the JavaScript tests, run with
+                       `node --test`.
+packaging/             build/ one script per release target, install/ the
+                       one-command install scripts, ci/ the post-install
+                       checks, lab/ the containers and the MinIO the
+                       experiments and the integration suite run against.
+skills/                core-code-author/ this standard, doc-author/ how
+                       every .md is written.
+images/                Source artwork and README screenshots; packaging
+                       copies images/icons in at build time.
+tmp-docs/              The work file of the version in flight, and notes
+                       about this machine. Gitignored.
 ```
 
 ## Why each directory is its kind
 
 | Rule | Reason |
 | --- | --- |
-| `gluono/cli/` holds all execution: `main()`, `argparse` and the wiring. Every other directory of the package is a library of classes and functions with explicit keywords. | The two-tier split of the standard's `coding_style/layout.md`: a library that runs things cannot be tested or reused. |
-| A site kind is one file in `sites/`, a storage kind one file in `backends/`, and neither is named anywhere else in the package but the one table that maps a kind's name to its class. | A kind is added by adding a file. A kind's name in a route or in the page is a second place to change. |
-| `git_setup/renderer.py` is pure: the configuration document in, the lines of the global git config out. `applier.py` is the only code that writes the person's git config. | Render and apply are separate, as in the standard's `design/architecture.md`: a dry run prints what an install changes, and an uninstall removes exactly the lines the renderer names. |
-| `lfs/cleanup_plan.py` is pure: the objects in a storage and the objects each ref uses in, the list of objects to move out. `trash.py` is the only code that moves or deletes an object. | The decision to delete data is the part that is tested hardest, and a pure function is tested without a storage. |
-| `system/` is the only directory that starts another program. | One place holds every command line Gluono builds, its timeout and its environment. |
-| `platforms/` is the only directory that asks which operating system this is. | A check of the platform spread through the package is a branch nobody tests. |
-| `frontend/` is outside the package, and the build copies it into `gluono/data/gui/`. | The page is edited and opened without building anything, as the Neutrino client's page is. |
-| `demo/` reads `frontend/` in place and adds one file that answers the page's API from sample data. | The demo shows the real page. A copy of the page drifts. |
-| `worker/` is outside the package, and the build copies its one file into `gluono/data/worker/`. | The Worker is deployed from an installed Gluono, which has no checkout. |
-| `tests/` mirrors the tree. | A reader finds a module's tests from its path, the mirror rule of the standard's `design/tests.md`. |
+| The workspace has two crates, and `gluono_gui` is the only one that links a web view. | git starts `gluono` as its credential helper on every operation, so it must start in milliseconds. It must also run on a machine with no display and no web view library. |
+| `cli/` holds all execution: `clap`, the dispatch, the reading of the environment and the exit. Every other module of `gluono` is a library of types and functions with explicit arguments. | The split of [../coding_style/layout.md](../coding_style/layout.md): a library that runs things cannot be tested or reused. |
+| A directory module is `<name>/mod.rs`. | A directory then holds the whole of its module. |
+| A site kind is one file in `sites/`, a storage kind one file in `backends/`, and neither is named anywhere else in the crate but the one table, in `site.rs` or `backend.rs`, that maps a kind's name to its type. | A kind is added by adding a file. A kind's name in a route or in the page is a second place to change. |
+| `git_setup/renderer.rs` is pure: the configuration document in, the lines of the global git configuration out. `applier.rs` is the only code that writes the person's git configuration. | Render and apply are separate ([architecture.md](architecture.md)): a dry run prints what an install changes, and an uninstall removes exactly the lines the renderer names. |
+| `lfs/cleanup_plan.rs` is pure: the objects in a storage and the objects each ref uses in, the objects to move out. `trash.rs` is the only code that moves or deletes an object. | The decision to delete data is the part tested hardest, and a pure function is tested without a storage. |
+| `system/` is the only module that starts another program. | One place holds every command line Gluono builds, its timeout and its environment. |
+| `platforms/` is the only module that asks which operating system this is. | A check of the platform spread through the crate is a branch nobody tests. |
+| `frontend/`, `worker/`, `gluono/data/services/` and `gluono/data/words/` are embedded into the program at compile time from where they lie. Nothing copies them, and no `data/gui/` exists. | One file has one place. The page a developer edits is the page the service serves, and an installed Gluono deploys the Worker with no checkout. |
+| `frontend/` is outside the crates. | The page is edited and opened without building anything, as the Neutrino client's page is. |
+| `demo/` reads `frontend/` in place and adds the files that answer the page's API from sample data. | The demo shows the real page. A copy of the page drifts. |
+| A unit test is in the `tests` module at the foot of the file it tests. `gluono/tests/` holds the tests that drive the public API or the built program. | A reader finds a module's tests from its path ([tests.md](tests.md)). |
+| The JavaScript tests are in `tests/frontend/` and `tests/worker/`. | The page and the Worker have no toolchain, and `node` alone runs their tests. |
 | `tmp-docs/` is gitignored. | It holds the work file of the version in flight and notes about one machine. A design that is settled moves into `skills/core-code-author/design/`. |
