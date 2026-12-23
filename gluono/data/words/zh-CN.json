@@ -273,5 +273,15 @@
   "code.export_passphrase_wrong": "口令打不开这段导出的文字。",
   "code.export_damaged": "导出的文字已损坏。从第一行到最后一行完整地重新复制一遍。",
   "code.export_invalid": "这段文字不是 Gluono 导出的。",
-  "code.export_newer": "这段文字由更新版本的 Gluono 导出，格式是 {version}。更新 Gluono 后再导入。"
+  "code.export_newer": "这段文字由更新版本的 Gluono 导出，格式是 {version}。更新 Gluono 后再导入。",
+  "export.passphrase": "口令：",
+  "export.passphrase_again": "再输一次口令：",
+  "export.passphrase_mismatch": "两次输入的口令不一致。没有导出。",
+  "export.site": "托管平台 {host}（{account}），带令牌。",
+  "export.site_signed_out": "托管平台 {host}（{account}），不带令牌：登录已失效。",
+  "export.storage_key": "存储 {name}（{address}），带密钥。",
+  "export.storage": "存储 {name}（{address}）。",
+  "export.written": "导出的文字已写入 {path}，只有这个账户能读这个文件。",
+  "failure.export_seal": "无法加密导出的文字：{error}",
+  "failure.passphrase_read": "无法读取口令：{error}"
 }

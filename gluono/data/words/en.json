@@ -285,5 +285,15 @@
   "code.export_passphrase_wrong": "The passphrase does not open this export.",
   "code.export_damaged": "The export is damaged. Copy the whole text again, from its first line to its last.",
   "code.export_invalid": "The text is no export of Gluono's.",
-  "code.export_newer": "A newer Gluono wrote this export, in format {version}. Update Gluono to import it."
+  "code.export_newer": "A newer Gluono wrote this export, in format {version}. Update Gluono to import it.",
+  "export.passphrase": "Passphrase: ",
+  "export.passphrase_again": "Passphrase again: ",
+  "export.passphrase_mismatch": "The two passphrases differ. Nothing was exported.",
+  "export.site": "Site {host} ({account}), with its token.",
+  "export.site_signed_out": "Site {host} ({account}), without a token: its sign-in expired.",
+  "export.storage_key": "Storage {name} at {address}, with its key.",
+  "export.storage": "Storage {name} at {address}.",
+  "export.written": "Wrote the export to {path}. Only this account reads the file.",
+  "failure.export_seal": "Cannot encrypt the export: {error}",
+  "failure.passphrase_read": "Cannot read the passphrase: {error}"
 }

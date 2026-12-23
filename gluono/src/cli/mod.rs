@@ -4,6 +4,7 @@
 
 mod credential;
 mod entry;
+mod export;
 mod gui;
 mod install;
 mod lfs;
