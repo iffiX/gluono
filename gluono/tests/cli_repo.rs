@@ -206,7 +206,10 @@ fn with_the_network_gone_the_last_list_is_printed_from_the_cache() {
         "{offline:?}"
     );
     let text = stdout_of(&offline);
-    assert!(text.contains("\n  The list from 0 min ago.\n"), "{text}");
+    assert!(
+        text.contains("\n  The list from 0 minutes ago.\n"),
+        "{text}"
+    );
     assert_eq!(
         row_of(&offline, "fake-account/atlas"),
         words("fake-account/atlas private storage r2-main no local folder")

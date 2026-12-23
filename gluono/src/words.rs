@@ -5,7 +5,10 @@
 use std::collections::BTreeMap;
 
 use crate::config::LanguageSetting;
-use crate::constants::{WORDS_CHINESE_CATALOG, WORDS_ENGLISH_CATALOG, WORDS_SIZE_UNITS};
+use crate::constants::{
+    WORDS_CHINESE_CATALOG, WORDS_COUNT_PARAMETER, WORDS_ENGLISH_CATALOG, WORDS_ONE_SUFFIX,
+    WORDS_SIZE_UNITS,
+};
 use crate::errors::Refusal;
 
 /// Returns a size in bytes as the page writes it: units of 1024, one decimal
@@ -107,16 +110,25 @@ impl Words {
 
     /// Returns the wording of a key with its placeholders filled. A key the
     /// language lacks is worded in English, and a key neither has is
-    /// returned as it is.
+    /// returned as it is. With a `count` of 1, the key's `_one` entry words
+    /// it where the language has one: English has two forms, Chinese one.
     ///
     /// # Arguments
     ///
     /// * `parameters` - The value of each `{name}` placeholder, by name.
     pub fn word(&self, key: &str, parameters: &[(&str, &str)]) -> String {
-        let mut text = self
-            .chosen
-            .get(key)
-            .or_else(|| self.english.get(key))
+        let is_one = parameters
+            .iter()
+            .any(|(name, value)| *name == WORDS_COUNT_PARAMETER && *value == "1");
+        let one_key = format!("{key}{WORDS_ONE_SUFFIX}");
+        let mut text = [&self.chosen, &self.english]
+            .into_iter()
+            .find_map(|catalog| {
+                is_one
+                    .then(|| catalog.get(&one_key))
+                    .flatten()
+                    .or_else(|| catalog.get(key))
+            })
             .cloned()
             .unwrap_or_else(|| key.to_owned());
         for (name, value) in parameters {
@@ -196,11 +208,29 @@ mod tests {
     }
 
     #[test]
-    fn both_catalogs_parse_and_have_the_same_keys() {
-        assert_eq!(
-            keys_of(WORDS_ENGLISH_CATALOG),
-            keys_of(WORDS_CHINESE_CATALOG)
-        );
+    fn a_key_of_one_catalog_is_in_the_other() {
+        let english = keys_of(WORDS_ENGLISH_CATALOG);
+        let chinese = keys_of(WORDS_CHINESE_CATALOG);
+        let ones: BTreeSet<String> = english
+            .iter()
+            .filter(|key| key.ends_with(WORDS_ONE_SUFFIX))
+            .cloned()
+            .collect();
+        for key in &ones {
+            let base = key.trim_end_matches(WORDS_ONE_SUFFIX);
+            assert!(english.contains(base), "{key} has no {base}");
+        }
+        let english_forms: BTreeSet<String> = english.difference(&ones).cloned().collect();
+        assert_eq!(english_forms, chinese);
+    }
+
+    #[test]
+    fn a_count_of_one_takes_the_english_form_of_one() {
+        let english = Words::new(Language::English);
+        assert_eq!(english.word("lfs.files", &[("count", "1")]), "1 file");
+        assert_eq!(english.word("lfs.files", &[("count", "2")]), "2 files");
+        let chinese = Words::new(Language::Chinese);
+        assert_eq!(chinese.word("lfs.files", &[("count", "1")]), "1 个文件");
     }
 
     #[test]

@@ -371,7 +371,10 @@ fn a_storage_clean_moves_every_local_repository_s_objects_after_one_question() {
         stdout.contains("acme/atlas: 2 obsolete objects"),
         "{stdout}"
     );
-    assert!(stdout.contains("acme/tide: 1 obsolete objects"), "{stdout}");
+    assert!(
+        stdout.contains("acme/tide: 1 obsolete object, 12 B"),
+        "{stdout}"
+    );
     assert!(stdout.contains("Total: 3 objects, 36 B"), "{stdout}");
     assert_eq!(scratch.names_under("_trash/acme/atlas/"), ["A1", "D1"]);
     assert_eq!(scratch.names_under("_trash/acme/tide/"), ["W1"]);

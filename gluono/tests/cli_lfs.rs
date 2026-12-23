@@ -760,8 +760,8 @@ fn a_dry_run_prints_the_plan_by_file_and_moves_nothing() {
     for line in [
         "Fetching every remote of ",
         "acme/atlas: 2 obsolete objects, 24 B",
-        "  model.bin: 1 versions, 12 B",
-        "  old.bin: 1 versions, 12 B",
+        "  model.bin: 1 version, 12 B",
+        "  old.bin: 1 version, 12 B",
         "Total: 2 objects, 24 B",
         "Nothing was moved: --dry-run.",
     ] {

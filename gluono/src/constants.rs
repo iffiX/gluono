@@ -316,6 +316,12 @@ pub const WORDS_CHINESE_CATALOG: &str = include_str!("../data/words/zh-CN.json")
 /// before. The page's `size` in `frontend/app.js` writes the same.
 pub const WORDS_SIZE_UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
 
+/// The parameter that counts the things a sentence names.
+pub const WORDS_COUNT_PARAMETER: &str = "count";
+
+/// The suffix of a key's English form for a count of 1.
+pub const WORDS_ONE_SUFFIX: &str = "_one";
+
 /// The characters of a commit's id the command line prints.
 pub const WORDS_COMMIT_ID_LENGTH: usize = 10;
 

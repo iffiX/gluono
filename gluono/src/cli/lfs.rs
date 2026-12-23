@@ -220,15 +220,6 @@ pub(super) fn print_git_error(words: &Words, error: &GitCommandError) {
     }
 }
 
-/// Returns the words of a count of files, as `1 file` or `12 files`.
-pub(super) fn describe_files(words: &Words, count: u64) -> String {
-    if count == 1 {
-        words.word("lfs.file_one", &[])
-    } else {
-        words.word("lfs.files", &[("count", &count.to_string())])
-    }
-}
-
 /// Returns the lines of a table, the cells of each column padded to the
 /// column's widest one, each line indented by two spaces.
 pub(super) fn table_lines(rows: &[Vec<String>]) -> Vec<String> {

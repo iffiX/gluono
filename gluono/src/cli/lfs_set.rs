@@ -11,9 +11,7 @@ use clap::Args;
 
 use crate::backends::RepositoryPrefix;
 use crate::cli::entry::{Invocation, ask_yes, open_machine, print_error, print_lines};
-use crate::cli::lfs::{
-    current_folder, describe_files, print_git_error, print_lfs_error, table_lines,
-};
+use crate::cli::lfs::{current_folder, print_git_error, print_lfs_error, table_lines};
 use crate::cli::status::describe_config_error;
 use crate::constants::LFS_ATTRIBUTES_FILE_NAME;
 use crate::errors::{GitCommandError, LocalFolderError, RepositoryLfsError};
@@ -154,9 +152,7 @@ fn apply(words: &Words, applier: &LfsConfigureApplier<'_>, plan: &LfsConfigurePl
                 return ExitCode::FAILURE;
             }
         };
-        if converted.len() == 1 {
-            print_lines(&[words.word("lfs.converted_one", &[("message", &plan.convert_message)])]);
-        } else if !converted.is_empty() {
+        if !converted.is_empty() {
             print_lines(&[words.word(
                 "lfs.converted",
                 &[
@@ -254,7 +250,7 @@ fn print_suggestions(words: &Words, suggestions: &[LfsSuggestion]) {
         .map(|suggestion| {
             vec![
                 suggestion.pattern.clone(),
-                describe_files(words, suggestion.count),
+                words.word("lfs.files", &[("count", &suggestion.count.to_string())]),
                 size_text(suggestion.size),
             ]
         })
