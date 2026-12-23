@@ -329,6 +329,29 @@ pub const ENV_GIT_INDEX_FILE: &str = "GIT_INDEX_FILE";
 /// Makes git read every pathspec as a literal path.
 pub const ENV_GIT_LITERAL_PATHSPECS: &str = "GIT_LITERAL_PATHSPECS";
 
+/// git's repository-local variables, as `git rev-parse --local-env-vars`
+/// lists them on git 2.34 and 2.56. Each one points git at a repository
+/// other than the folder it runs in, and every program Gluono starts has
+/// them removed.
+pub const ENV_GIT_LOCAL_VARIABLES: [&str; 16] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_INTERNAL_SUPER_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+];
+
 /// The base address of GitHub's API under `--dev`, for a test's fake.
 pub const ENV_DEV_GITHUB_API_ADDRESS: &str = "GLUONO_DEV_GITHUB_API_ADDRESS";
 

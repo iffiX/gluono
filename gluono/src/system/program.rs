@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::constants::SYSTEM_WAIT_STEP_MAX;
+use crate::constants::{ENV_GIT_LOCAL_VARIABLES, SYSTEM_WAIT_STEP_MAX};
 use crate::errors::ProgramRunError;
 
 /// Runs a program to its exit, and stops it when it runs past its timeout.
@@ -31,15 +31,11 @@ pub(crate) fn run_program(
     environment: &[(&str, &OsStr)],
     timeout: Duration,
 ) -> Result<ProgramOutput, ProgramRunError> {
-    let mut command = Command::new(program);
+    let mut command = program_command(program, arguments, environment);
     command
-        .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    for (name, value) in environment {
-        command.env(name, value);
-    }
     let mut child = command.spawn().map_err(|source| match source.kind() {
         io::ErrorKind::NotFound => ProgramRunError::NotInstalled {
             program: program.to_owned(),
@@ -99,18 +95,18 @@ pub(crate) fn run_attached(
     arguments: &[&OsStr],
     timeout: Duration,
 ) -> Result<(), ProgramRunError> {
-    let mut child = Command::new(program)
-        .args(arguments)
-        .spawn()
-        .map_err(|source| match source.kind() {
-            io::ErrorKind::NotFound => ProgramRunError::NotInstalled {
-                program: program.to_owned(),
-            },
-            _ => ProgramRunError::Start {
-                program: program.to_owned(),
-                source,
-            },
-        })?;
+    let mut child =
+        program_command(program, arguments, &[])
+            .spawn()
+            .map_err(|source| match source.kind() {
+                io::ErrorKind::NotFound => ProgramRunError::NotInstalled {
+                    program: program.to_owned(),
+                },
+                _ => ProgramRunError::Start {
+                    program: program.to_owned(),
+                    source,
+                },
+            })?;
     let waited = wait_with_timeout(&mut child, timeout);
     if !matches!(waited, Ok(Some(_))) {
         // The timeout's error is the one returned.
@@ -283,6 +279,22 @@ pub(crate) fn run_program_streamed(
     }))
 }
 
+/// Returns the command of a program: its arguments, and this process's
+/// environment without git's repository-local variables and with the
+/// variables given. A `GIT_DIR` set by a hook or by `git rebase --exec`
+/// would otherwise point git at a repository other than the folder it names.
+fn program_command(program: &str, arguments: &[&OsStr], environment: &[(&str, &OsStr)]) -> Command {
+    let mut command = Command::new(program);
+    command.args(arguments);
+    for name in ENV_GIT_LOCAL_VARIABLES {
+        command.env_remove(name);
+    }
+    for (name, value) in environment {
+        command.env(name, value);
+    }
+    command
+}
+
 /// Starts a program with its standard output and error piped.
 fn spawn_piped(
     program: &str,
@@ -290,15 +302,11 @@ fn spawn_piped(
     environment: &[(&str, &OsStr)],
     stdin: Stdio,
 ) -> Result<Child, ProgramRunError> {
-    let mut command = Command::new(program);
+    let mut command = program_command(program, arguments, environment);
     command
-        .args(arguments)
         .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    for (name, value) in environment {
-        command.env(name, value);
-    }
     command.spawn().map_err(|source| match source.kind() {
         io::ErrorKind::NotFound => ProgramRunError::NotInstalled {
             program: program.to_owned(),
@@ -447,8 +455,23 @@ impl ProgramBytesOutput {
 )]
 mod tests {
     use super::*;
+    use crate::constants::ENV_GIT_INDEX_FILE;
 
     const SLEEP_VARIABLE: &str = "GLUONO_TEST_SLEEP_SECONDS";
+
+    #[test]
+    fn git_s_local_variables_are_removed_and_the_given_ones_set_after() {
+        let command = program_command("git", &[], &[(ENV_GIT_INDEX_FILE, OsStr::new("index.tmp"))]);
+        let set: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
+        for name in ENV_GIT_LOCAL_VARIABLES {
+            let expected = (name == ENV_GIT_INDEX_FILE).then(|| OsStr::new("index.tmp"));
+            assert!(
+                set.contains(&(OsStr::new(name), expected)),
+                "{name}: {set:?}"
+            );
+        }
+        assert!(!set.iter().any(|(name, _)| *name == "GIT_CONFIG_GLOBAL"));
+    }
 
     /// Sleeps for the seconds the variable names. The tests below start this
     /// test binary as a program that runs long.

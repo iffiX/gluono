@@ -1466,7 +1466,11 @@ mod tests {
 
     /// Runs git in a scratch repository with the scratch global file.
     fn scratch_git(global_config: &Path, folder: &Path, arguments: &[&str]) {
-        let status = std::process::Command::new("git")
+        let mut command = std::process::Command::new("git");
+        for name in crate::constants::ENV_GIT_LOCAL_VARIABLES {
+            command.env_remove(name);
+        }
+        let status = command
             .arg("-C")
             .arg(folder)
             .args(arguments)

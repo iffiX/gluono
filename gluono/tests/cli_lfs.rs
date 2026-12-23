@@ -612,6 +612,45 @@ fn show_prints_the_storage_and_what_each_pattern_matches() {
 }
 
 #[test]
+fn git_s_variables_of_another_repository_leave_the_folder_s_answer() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let own = lab.repository("own");
+    let other = lab.repository("other");
+    for (repository, pattern) in [(&own, "*.bin"), (&other, "*.psd")] {
+        let set = lab.gluono(
+            repository,
+            &[
+                "lfs",
+                "set",
+                "--storage",
+                "lab-nas",
+                "--track",
+                pattern,
+                "--yes",
+            ],
+        );
+        assert!(set.status.success(), "{set:?}");
+    }
+    let output = gluono(lab.path())
+        .current_dir(&own)
+        .env("GIT_DIR", other.join(".git"))
+        .env("GIT_WORK_TREE", &other)
+        .args(["--dev", "lfs", "show"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = stdout_of(&output);
+    assert!(
+        stdout.starts_with(&format!("Repository: {FAKE_ACCOUNT}/own on github.com")),
+        "{stdout}"
+    );
+    assert!(stdout.contains("  *.bin  1 file  64.0 KiB"), "{stdout}");
+    assert!(!stdout.contains("*.psd"), "{stdout}");
+}
+
+#[test]
 fn site_lfs_pushes_the_current_branch_and_a_branch_with_no_upstream_fails() {
     let Some(lab) = Lab::new() else {
         return;

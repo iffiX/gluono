@@ -166,6 +166,10 @@ Every git that Gluono starts runs with `GIT_TERMINAL_PROMPT=0`. A git that
 needs a password then fails, and a person sees the failure in the command
 they ran.
 
+| Rule | Reason |
+| --- | --- |
+| Every program Gluono starts, git among them, runs without git's repository-local variables: the list `git rev-parse --local-env-vars` prints, kept as `ENV_GIT_LOCAL_VARIABLES` in `constants.rs`. A variable Gluono sets itself, as the conversion's `GIT_INDEX_FILE`, is set after the removal. | A hook or `git rebase --exec` exports `GIT_DIR` and `GIT_WORK_TREE`. git would then act on that repository, whatever folder Gluono names. A clean would compute its in-use set from the wrong history. |
+
 ## What status reads
 
 After the version lines, `gluono status` prints git setup:
