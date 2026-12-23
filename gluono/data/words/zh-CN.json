@@ -247,5 +247,21 @@
   "settings.set_language": "把语言设为“{language}”。",
   "settings.set_start_at_login_on": "打开服务的登录时启动。",
   "settings.set_start_at_login_off": "关闭服务的登录时启动。",
-  "settings.question": "更改这些设置？"
+  "settings.question": "更改这些设置？",
+  "storage.show_name": "存储：{name}",
+  "storage.show_kind": "类型：{kind}",
+  "storage.show_address": "地址：{address}",
+  "storage.show_state": "状态：{state}",
+  "storage.show_objects": "对象：{count}",
+  "storage.show_repository": "仓库：{prefix}",
+  "storage.show_by_pattern": "按规则：",
+  "storage.show_by_file": "按文件：",
+  "storage.show_pattern_none": "没有规则",
+  "storage.show_files": "{count} 个文件 · {size}",
+  "storage.show_in_use": "在用 {size}",
+  "storage.show_obsolete": "过时 {count} 个版本 · {size}",
+  "usage.in_use": "在用：{size}",
+  "usage.obsolete": "过时：{size}",
+  "usage.trash": "回收站：{size}",
+  "usage.total": "合计：{size}"
 }

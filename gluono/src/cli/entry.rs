@@ -447,7 +447,7 @@ enum Command {
     },
     /// Sign in to sites, list them and remove them.
     Site(site::SiteArguments),
-    /// Add, list, clean and forget the storages of this machine.
+    /// Add, list, show, clean and forget the storages of this machine.
     Storage {
         #[command(subcommand)]
         command: StorageCommand,

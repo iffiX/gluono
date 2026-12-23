@@ -25,6 +25,7 @@ mod storage_add;
 mod storage_clean;
 mod storage_forget;
 mod storage_list;
+mod storage_show;
 mod uninstall;
 mod update;
 mod version;

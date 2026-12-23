@@ -1,5 +1,6 @@
-//! Drives `gluono storage add`, `list`, `forget` and `clean` through the
-//! built program, against a scratch root and a scratch directory storage.
+//! Drives `gluono storage add`, `list`, `show`, `forget` and `clean`
+//! through the built program, against a scratch root and a scratch
+//! directory storage.
 
 // A test fails by panicking.
 #![allow(
@@ -17,7 +18,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Output;
 
-use fakes::{LFS_OLD, LfsScratch, build_e8, gluono, run_with_input};
+use fakes::{LFS_OLD, LfsScratch, build_e8, build_two_files, gluono, run_with_input};
 
 /// Runs `gluono --dev` with the arguments and the text on its standard
 /// input, in the scratch environment.
@@ -470,4 +471,87 @@ fn a_storage_clean_moves_every_local_repository_s_objects_after_one_question() {
         String::from_utf8(unknown.stderr.clone()).unwrap(),
         "This machine has no storage named r2-main. gluono storage list shows the storages.\n"
     );
+}
+
+#[test]
+fn show_prints_each_repository_s_usage_and_its_files_by_pattern_or_by_file() {
+    let Some(mut scratch) = LfsScratch::with_storage() else {
+        return;
+    };
+    let tide = build_two_files(&mut scratch, "acme/tide");
+    scratch.store("acme/other", "X1", LFS_OLD);
+    scratch.record_folders(&[("acme/tide", &tide)]);
+    let address = scratch.storage.display().to_string();
+    let shown = scratch.gluono(scratch.path(), &["storage", "show", "lab-nas"], "");
+    assert!(shown.status.success(), "{shown:?}");
+    assert_eq!(
+        stdout_of(&shown),
+        format!(
+            "Storage: lab-nas\nKind: directory\nAddress: {address}\nState: connected\nObjects: \
+             4\n\nRepository: acme/other\nTotal: 12 B\nTrash: 0\n\nRepository: acme/tide\nIn \
+             use: 24 B\nObsolete: 12 B\nTrash: 0\nBy pattern:\n  *.bin  2 files · 36 B  in use \
+             24 B  obsolete 1 version · 12 B\n"
+        )
+    );
+    let by_file = scratch.gluono(
+        scratch.path(),
+        &["storage", "show", "lab-nas", "--by", "file"],
+        "",
+    );
+    assert!(by_file.status.success(), "{by_file:?}");
+    assert!(
+        stdout_of(&by_file).ends_with(
+            "By file:\n  data.bin   24 B  in use 12 B  obsolete 1 version · 12 B\n  model.bin  \
+             12 B  in use 12 B  obsolete 0 versions · 0\n"
+        ),
+        "{by_file:?}"
+    );
+    let cleaned = scratch.gluono(
+        scratch.path(),
+        &["storage", "clean", "lab-nas", "--yes"],
+        "",
+    );
+    assert!(cleaned.status.success(), "{cleaned:?}");
+    let after = scratch.gluono(scratch.path(), &["storage", "show", "lab-nas"], "");
+    assert!(
+        stdout_of(&after).contains("In use: 24 B\nObsolete: 0\nTrash: 12 B\n"),
+        "{after:?}"
+    );
+    let chinese = run_with_input(
+        gluono(scratch.path())
+            .env("LC_ALL", "zh_CN.UTF-8")
+            .current_dir(scratch.path())
+            .args(["--dev", "storage", "show", "lab-nas"]),
+        "",
+    );
+    assert!(
+        stdout_of(&chinese).contains(
+            "仓库：acme/tide\n在用：24 B\n过时：0\n回收站：12 B\n按规则：\n  *.bin  2 个文件 · 24 \
+             B  在用 24 B  过时 0 个版本 · 0\n"
+        ),
+        "{chinese:?}"
+    );
+}
+
+#[test]
+fn show_refuses_an_unknown_storage_and_names_an_unreachable_one() {
+    let Some(scratch) = LfsScratch::with_storage() else {
+        return;
+    };
+    let unknown = scratch.gluono(scratch.path(), &["storage", "show", "r2-main"], "");
+    assert_eq!(unknown.status.code(), Some(1), "{unknown:?}");
+    assert_eq!(
+        stderr_of(&unknown),
+        "This machine has no storage named r2-main. gluono storage list shows the storages.\n"
+    );
+    fs::remove_dir_all(&scratch.storage).unwrap();
+    let gone = scratch.gluono(scratch.path(), &["storage", "show", "lab-nas"], "");
+    assert_eq!(gone.status.code(), Some(1), "{gone:?}");
+    let stdout = stdout_of(&gone);
+    assert!(
+        stdout.starts_with("Storage: lab-nas\nKind: directory\nAddress: "),
+        "{stdout}"
+    );
+    assert!(stdout.contains("\nState: unreachable: "), "{stdout}");
+    assert!(!stdout.contains("Objects:"), "{stdout}");
 }

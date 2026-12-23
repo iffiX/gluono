@@ -7,8 +7,7 @@ use tokio::task::JoinSet;
 
 use crate::backends::open_backend;
 use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
-use crate::cli::storage::{address_text, block_on, describe_request_error};
-use crate::config::StorageAddress;
+use crate::cli::storage::{address_text, block_on, describe_request_error, kind_text};
 use crate::constants::STORAGE_PROBE_TIMEOUT;
 use crate::errors::StorageRequestError;
 
@@ -71,10 +70,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
                 ),
                 Some(Err(None)) | None => words.word("storage.probe_timed_out", &[]),
             };
-            let kind = match &storage.address {
-                StorageAddress::S3(address) => format!("s3 {}", address.provider.facts().name),
-                StorageAddress::Directory(_) => "directory".to_owned(),
-            };
+            let kind = kind_text(&storage.address);
             words.word(
                 "storage.list_line",
                 &[

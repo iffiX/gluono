@@ -1211,6 +1211,25 @@ impl LfsScratch {
     }
 }
 
+/// Builds a clone `tide` of a repository, its prefix the repository's name:
+/// `data.bin` at W1 then W2 and `model.bin` at M1, pushed, with each object
+/// in the storage 10 days old. In use: W2 and M1. Obsolete: W1. Each object
+/// is 12 bytes.
+pub fn build_two_files(scratch: &mut LfsScratch, repository: &str) -> PathBuf {
+    scratch.new_remote(repository);
+    let work = scratch.new_clone("tide", repository, repository);
+    scratch.put_file(&work, "data.bin", "W1");
+    scratch.put_file(&work, "model.bin", "M1");
+    scratch.commit(&work, "W1");
+    scratch.put_file(&work, "data.bin", "W2");
+    scratch.commit(&work, "W2");
+    scratch.git(&work, &["push", "-q", "origin", "main"]);
+    for name in ["W1", "W2", "M1"] {
+        scratch.store(repository, name, LFS_OLD);
+    }
+    work
+}
+
 /// The history of experiment E8 on a scratch machine, pushed to the remote
 /// of `acme/atlas`, with every object in the storage.
 pub struct E8History {

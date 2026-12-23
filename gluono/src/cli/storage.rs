@@ -14,15 +14,18 @@ use crate::cli::storage_add::{self, StorageAddArguments};
 use crate::cli::storage_clean::{self, StorageCleanArguments};
 use crate::cli::storage_forget::{self, StorageForgetArguments};
 use crate::cli::storage_list;
+use crate::cli::storage_show::{self, StorageShowArguments};
 use crate::config::StorageAddress;
 use crate::errors::{ConfigFileError, StorageRequestError};
-use crate::words::Words;
+use crate::lfs::LfsPrefixFigures;
+use crate::words::{Words, size_text};
 
 /// Runs a storage subcommand.
 pub(super) fn run(invocation: &Invocation, command: &StorageCommand) -> ExitCode {
     match command {
         StorageCommand::Add(arguments) => storage_add::run(invocation, arguments),
         StorageCommand::List => storage_list::run(invocation),
+        StorageCommand::Show(arguments) => storage_show::run(invocation, arguments),
         StorageCommand::Forget(arguments) => storage_forget::run(invocation, arguments),
         StorageCommand::Clean(arguments) => storage_clean::run(invocation, arguments),
     }
@@ -103,6 +106,33 @@ pub(super) fn address_text(address: &StorageAddress) -> String {
     }
 }
 
+/// Returns a storage's kind as the command line prints it: `directory`, or
+/// `s3` and the provider's name.
+pub(super) fn kind_text(address: &StorageAddress) -> String {
+    match address {
+        StorageAddress::S3(address) => format!("s3 {}", address.provider.facts().name),
+        StorageAddress::Directory(_) => "directory".to_owned(),
+    }
+}
+
+/// Returns the lines of a repository's usage in its storage: in use,
+/// obsolete and trash, or the total and the trash of a repository with no
+/// local folder here.
+pub(super) fn describe_usage(words: &Words, prefix: &LfsPrefixFigures) -> Vec<String> {
+    let line = |key: &str, size: u64| words.word(key, &[("size", &size_text(size))]);
+    match (prefix.in_use, prefix.obsolete) {
+        (Some(in_use), Some(obsolete)) => vec![
+            line("usage.in_use", in_use),
+            line("usage.obsolete", obsolete),
+            line("usage.trash", prefix.trash),
+        ],
+        _ => vec![
+            line("usage.total", prefix.size),
+            line("usage.trash", prefix.trash),
+        ],
+    }
+}
+
 /// The storage subcommands, one file of `cli/` each.
 #[derive(Subcommand)]
 pub(super) enum StorageCommand {
@@ -110,6 +140,8 @@ pub(super) enum StorageCommand {
     Add(Box<StorageAddArguments>),
     /// Print each storage's name, kind, address and whether it is reachable.
     List,
+    /// Print a storage's state and objects, and what each repository in it holds in use, obsolete and in the trash.
+    Show(StorageShowArguments),
     /// Remove a storage and its key from this machine. Its objects stay in the storage.
     Forget(StorageForgetArguments),
     /// Move the obsolete objects of the storage's repositories with a local folder here to its trash.
