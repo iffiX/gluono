@@ -1,6 +1,6 @@
 //! What differs between Linux, macOS and Windows: the roots Gluono writes
-//! under, and a file only its owner reads. Each system's implementation is
-//! compiled on that system alone.
+//! under, a file only its owner reads, and the signals that stop the
+//! service. Each system's implementation is compiled on that system alone.
 
 mod environment;
 #[cfg(target_os = "linux")]
@@ -24,6 +24,10 @@ pub use linux::LinuxPlatform;
 pub use macos::MacosPlatform;
 pub use platform::Platform;
 pub use roots::Roots;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use unix::StopSignal;
+#[cfg(target_os = "windows")]
+pub use windows::StopSignal;
 #[cfg(target_os = "windows")]
 pub use windows::WindowsPlatform;
 

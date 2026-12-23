@@ -1,9 +1,12 @@
-//! Windows: the roots under the account's application data, and the
-//! owner-only file as an access list that grants this account alone.
+//! Windows: the roots under the account's application data, the
+//! owner-only file as an access list that grants this account alone, and
+//! the console events that stop the service.
 
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
+
+use tokio::signal::windows::{CtrlC, CtrlClose, ctrl_c, ctrl_close};
 
 use crate::constants::{
     ENV_USERNAME, ENV_USERPROFILE, PLATFORM_CACHE_DIR_NAME, PLATFORM_STATE_DIR_NAME,
@@ -101,6 +104,37 @@ impl Platform for WindowsPlatform {
 }
 
 /// Returns whether the file's access list has one entry, not inherited.
+/// The console events that stop the service on Windows: Ctrl+C and the
+/// console's closing.
+#[derive(Debug)]
+pub struct StopSignal {
+    interrupt: CtrlC,
+    close: CtrlClose,
+}
+
+impl StopSignal {
+    /// Installs the handlers of both events. It runs inside the async
+    /// runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`io::Error`] of a handler the system rejects.
+    pub fn install() -> io::Result<Self> {
+        Ok(Self {
+            interrupt: ctrl_c()?,
+            close: ctrl_close()?,
+        })
+    }
+
+    /// Waits for the first of the two events.
+    pub async fn received(mut self) {
+        tokio::select! {
+            _ = self.interrupt.recv() => {}
+            _ = self.close.recv() => {}
+        }
+    }
+}
+
 #[cfg(test)]
 pub(super) fn is_owner_only(path: &Path) -> bool {
     use crate::constants::{SYSTEM_ICACLS_PROGRAM, SYSTEM_PROGRAM_TIMEOUT};

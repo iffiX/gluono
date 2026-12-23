@@ -1,9 +1,12 @@
-//! The owner-only file of Linux and macOS: mode 600 from its creation.
+//! The owner-only file of Linux and macOS, mode 600 from its creation, and
+//! the signals that stop the service.
 
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+
+use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::constants::PLATFORM_OWNER_ONLY_MODE;
 
@@ -24,6 +27,37 @@ pub(super) fn create_owner_only(path: &Path) -> io::Result<File> {
 /// Returns a path's text, or `None` when it is no Unicode text.
 pub(super) fn git_path_text(path: &Path) -> Option<String> {
     path.to_str().map(str::to_owned)
+}
+
+/// The signals that stop the service on Linux and macOS: SIGTERM and
+/// SIGINT.
+#[derive(Debug)]
+pub struct StopSignal {
+    terminate: Signal,
+    interrupt: Signal,
+}
+
+impl StopSignal {
+    /// Installs the handlers of both signals. It runs inside the async
+    /// runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`io::Error`] of a handler the system rejects.
+    pub fn install() -> io::Result<Self> {
+        Ok(Self {
+            terminate: signal(SignalKind::terminate())?,
+            interrupt: signal(SignalKind::interrupt())?,
+        })
+    }
+
+    /// Waits for the first of the two signals.
+    pub async fn received(mut self) {
+        tokio::select! {
+            _ = self.terminate.recv() => {}
+            _ = self.interrupt.recv() => {}
+        }
+    }
 }
 
 /// Returns whether the file's mode is 600.
