@@ -41,6 +41,7 @@ LAB_KEY_ID="gluono"
 LAB_KEY_SECRET="12345678"
 BUCKET="gluono"
 READY_TIMEOUT=60
+DOWN_PASSES=3
 CPUS=()
 [[ -z "${GLUONO_LAB_CPUSET:-}" ]] || CPUS=(--cpuset-cpus "$GLUONO_LAB_CPUSET")
 
@@ -113,22 +114,38 @@ up() {
     echo "$p: m1, m2 and minio up, bucket $BUCKET"
 }
 
+# Prints the lab's containers, networks and volumes of a round and variant.
+lab_objects() {
+    local filter="label=gluono.lab=glu${1}" name="name=glu${1}-${2}"
+    docker ps -aq --filter "$filter" --filter "$name"
+    docker network ls -q --filter "$filter" --filter "$name"
+    docker volume ls -q --filter "$filter" --filter "$name"
+}
+
+# Removes the lab's containers, then its networks and volumes. A removal
+# that fails leaves the rest to the next of DOWN_PASSES passes, and the last
+# pass names what is left.
 down() {
     local round="$1" variant="${2:-}"
-    local filter="label=gluono.lab=glu${round}"
-    local containers
-    containers="$(docker ps -aq --filter "$filter" --filter "name=glu${round}-${variant}")"
-    if [[ -n "$containers" ]]; then
-        # shellcheck disable=SC2086
-        docker rm -f $containers >/dev/null
+    local filter="label=gluono.lab=glu${round}" name="name=glu${round}-${variant}"
+    local pass object
+    for ((pass = 1; pass <= DOWN_PASSES; pass++)); do
+        for object in $(docker ps -aq --filter "$filter" --filter "$name"); do
+            docker rm -f "$object" >/dev/null || true
+        done
+        for object in $(docker network ls -q --filter "$filter" --filter "$name"); do
+            docker network rm "$object" >/dev/null || true
+        done
+        for object in $(docker volume ls -q --filter "$filter" --filter "$name"); do
+            docker volume rm "$object" >/dev/null || true
+        done
+        [[ -n "$(lab_objects "$round" "$variant")" ]] || break
+        sleep 2
+    done
+    if [[ -n "$(lab_objects "$round" "$variant")" ]]; then
+        echo "glu${round}-${variant:-*}: left after $DOWN_PASSES passes:" $(lab_objects "$round" "$variant") >&2
+        return 1
     fi
-    local net vol
-    for net in $(docker network ls -q --filter "$filter" --filter "name=glu${round}-${variant}"); do
-        docker network rm "$net" >/dev/null
-    done
-    for vol in $(docker volume ls -q --filter "$filter" --filter "name=glu${round}-${variant}"); do
-        docker volume rm "$vol" >/dev/null
-    done
     echo "glu${round}-${variant:-*}: down"
 }
 
