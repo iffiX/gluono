@@ -77,6 +77,13 @@ pub const SITES_CACHE_DIR_NAME: &str = "sites";
 /// another shape is ignored.
 pub const SITES_CACHE_FORMAT_VERSION: u32 = 1;
 
+/// The age from which a cached list's age is counted in hours. A younger
+/// list's age is counted in minutes.
+pub const SITES_CACHE_AGE_IN_HOURS_FROM: Duration = Duration::from_secs(2 * 3600);
+
+/// The age from which a cached list's age is counted in days.
+pub const SITES_CACHE_AGE_IN_DAYS_FROM: Duration = Duration::from_secs(48 * 3600);
+
 // --- lfs ---
 
 /// The file that names a repository's LFS server.

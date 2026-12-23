@@ -3,12 +3,14 @@
 //! reached is listed from the cache.
 
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Args, Subcommand};
 
 use crate::cli::entry::{Invocation, print_error, print_lines};
 use crate::cli::site::{describe_site_error, open_machine};
 use crate::config::MachineConfig;
+use crate::constants::{SITES_CACHE_AGE_IN_DAYS_FROM, SITES_CACHE_AGE_IN_HOURS_FROM};
 use crate::errors::{SiteRequestError, SiteTokenError};
 use crate::lfs::LfsState;
 use crate::sites::{ListedRepository, RepositoryListing, fetch_site, list_repositories, site_of};
@@ -149,11 +151,13 @@ fn describe_age(words: &Words, fetched_at: u64) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
-    let minutes = now.saturating_sub(fetched_at) / 60;
-    let (key, count) = match minutes {
-        0..120 => ("repo.cached_minutes", minutes),
-        120..2880 => ("repo.cached_hours", minutes / 60),
-        _ => ("repo.cached_days", minutes / 1440),
+    let age = Duration::from_secs(now.saturating_sub(fetched_at));
+    let (key, count) = if age < SITES_CACHE_AGE_IN_HOURS_FROM {
+        ("repo.cached_minutes", age.as_secs() / 60)
+    } else if age < SITES_CACHE_AGE_IN_DAYS_FROM {
+        ("repo.cached_hours", age.as_secs() / 3600)
+    } else {
+        ("repo.cached_days", age.as_secs() / 86_400)
     };
     words.word(key, &[("count", &count.to_string())])
 }
