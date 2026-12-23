@@ -1,6 +1,7 @@
 //! What the tests of the built program share: the program and git, run
 //! with an environment that reaches nothing outside a scratch directory, a
-//! fake GitHub on a loopback port, and the files of a signed-in site.
+//! fake GitHub and a fake S3 on loopback ports, and the files of a
+//! signed-in site.
 
 // A test fails by panicking.
 #![allow(
@@ -710,6 +711,95 @@ fn decode_component(text: &str) -> String {
         index += 1;
     }
     String::from_utf8(decoded).unwrap()
+}
+
+/// A fake S3 bucket `gluono`, addressed by path. A HEAD of an object it
+/// holds returns the object's size, and of any other 404. Every request
+/// returns 403 from a refusing fake.
+pub struct FakeS3 {
+    address: String,
+    is_stopping: Arc<AtomicBool>,
+    acceptor: Option<JoinHandle<()>>,
+}
+
+impl FakeS3 {
+    /// Starts a fake on a port the system picks.
+    ///
+    /// # Arguments
+    ///
+    /// * `objects` - The keys it holds, with their sizes.
+    pub fn start(objects: &[(&str, u64)], is_refusing: bool) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let sizes: BTreeMap<String, u64> = objects
+            .iter()
+            .map(|(key, size)| (format!("/gluono/{key}"), *size))
+            .collect();
+        let is_stopping = Arc::new(AtomicBool::new(false));
+        let acceptor = {
+            let is_stopping = Arc::clone(&is_stopping);
+            thread::spawn(move || {
+                for stream in listener.incoming() {
+                    if is_stopping.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    let Ok(stream) = stream else { continue };
+                    serve_s3(stream, &sizes, is_refusing);
+                }
+            })
+        };
+        Self {
+            address,
+            is_stopping,
+            acceptor: Some(acceptor),
+        }
+    }
+
+    /// Returns the fake's endpoint.
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+}
+
+impl Drop for FakeS3 {
+    fn drop(&mut self) {
+        self.is_stopping.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect(self.address.trim_start_matches("http://"));
+        if let Some(acceptor) = self.acceptor.take() {
+            let _ = acceptor.join();
+        }
+    }
+}
+
+/// Answers one request of the fake S3 and closes the connection.
+fn serve_s3(stream: TcpStream, sizes: &BTreeMap<String, u64>, is_refusing: bool) {
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
+        return;
+    }
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim_end().is_empty() {
+            break;
+        }
+    }
+    let target = request_line.split_whitespace().nth(1).unwrap_or_default();
+    let path = target.split('?').next().unwrap_or_default();
+    let head = match (is_refusing, sizes.get(path)) {
+        (true, _) => "HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n".to_owned(),
+        (false, Some(size)) => format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {size}\r\n\
+             last-modified: Wed, 23 Dec 2026 12:00:00 GMT\r\n"
+        ),
+        (false, None) => "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n".to_owned(),
+    };
+    let mut stream = reader.into_inner();
+    let _ = stream.write_all(format!("{head}connection: close\r\n\r\n").as_bytes());
+    let _ = stream.flush();
 }
 
 // --- LFS histories ---

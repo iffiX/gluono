@@ -126,6 +126,17 @@ refusal_codes! {
     /// The trash has no object of that oid, and the object is not at its key
     /// either. Parameter `oid`.
     TrashObjectMissing => "trash_object_missing",
+    /// Gluono's service already listens on the port. Parameter `address`.
+    ServiceRunning => "service_running",
+    /// Another program held the service's port past the retries. Parameter
+    /// `address`.
+    ServicePortTaken => "service_port_taken",
+    /// A request to the service has no machine key.
+    MachineKeyMissing => "machine_key_missing",
+    /// A request to the service has a key other than the machine key.
+    MachineKeyWrong => "machine_key_wrong",
+    /// A request names a host other than the service's own address.
+    HostRefused => "host_refused",
     /// The storage could not be reached. Parameter `name`.
     StorageUnreachable => "storage_unreachable",
     /// The storage refused a request. Parameters `name`, `status` and
@@ -134,6 +145,8 @@ refusal_codes! {
     /// The storage answered in a shape Gluono does not read. Parameter
     /// `name`.
     StorageAnswerInvalid => "storage_answer_invalid",
+    /// A prefix that is no two plain names. Parameter `prefix`.
+    PrefixInvalid => "prefix_invalid",
     /// An LFS object id that is no 64 lowercase hex digits. Parameter `oid`.
     OidInvalid => "oid_invalid",
     /// The storage has no object of the oid. Parameters `name` and `oid`.
@@ -154,6 +167,8 @@ refusal_codes! {
     /// A batch request with a hash algorithm other than SHA-256. Parameter
     /// `hash_algo`.
     HashAlgoUnsupported => "hash_algo_unsupported",
+    /// The service cannot read `config.json` or `secrets.json`.
+    ServiceConfigUnreadable => "service_config_unreadable",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -486,6 +501,39 @@ impl Refusal {
 }
 
 impl Refusal {
+    /// Refuses to start a second service beside a running one.
+    ///
+    /// # Arguments
+    ///
+    /// * `address` - The service's address, as `127.0.0.1:47321`.
+    pub fn service_running(address: &str) -> Self {
+        Self::with_parameters(RefusalCode::ServiceRunning, &[("address", address)])
+    }
+
+    /// Refuses to start the service on a port another program holds.
+    ///
+    /// # Arguments
+    ///
+    /// * `address` - The service's address, as `127.0.0.1:47321`.
+    pub fn service_port_taken(address: &str) -> Self {
+        Self::with_parameters(RefusalCode::ServicePortTaken, &[("address", address)])
+    }
+
+    /// Refuses a request without the machine key.
+    pub fn machine_key_missing() -> Self {
+        Self::with_parameters(RefusalCode::MachineKeyMissing, &[])
+    }
+
+    /// Refuses a request with a key other than the machine key.
+    pub fn machine_key_wrong() -> Self {
+        Self::with_parameters(RefusalCode::MachineKeyWrong, &[])
+    }
+
+    /// Refuses a request that names another host.
+    pub fn host_refused() -> Self {
+        Self::with_parameters(RefusalCode::HostRefused, &[])
+    }
+
     /// Refuses a transfer to a storage that cannot be reached.
     pub fn storage_unreachable(name: &str) -> Self {
         Self::with_parameters(RefusalCode::StorageUnreachable, &[("name", name)])
@@ -511,6 +559,15 @@ impl Refusal {
     /// Refuses a transfer the storage answered in an unknown shape.
     pub fn storage_answer_invalid(name: &str) -> Self {
         Self::with_parameters(RefusalCode::StorageAnswerInvalid, &[("name", name)])
+    }
+
+    /// Refuses a prefix that is no two plain names.
+    ///
+    /// # Arguments
+    ///
+    /// * `prefix` - The prefix as the request named it, `<account>/<repository>`.
+    pub fn prefix_invalid(prefix: &str) -> Self {
+        Self::with_parameters(RefusalCode::PrefixInvalid, &[("prefix", prefix)])
     }
 
     /// Refuses an LFS object id that is no 64 lowercase hex digits.
@@ -576,6 +633,11 @@ impl Refusal {
             RefusalCode::HashAlgoUnsupported,
             &[("hash_algo", hash_algo)],
         )
+    }
+
+    /// Refuses a request while the service cannot read its configuration.
+    pub fn service_config_unreadable() -> Self {
+        Self::with_parameters(RefusalCode::ServiceConfigUnreadable, &[])
     }
 }
 
@@ -858,6 +920,26 @@ impl From<Refusal> for GitLfsRequestError {
             cause: None,
         }
     }
+}
+
+/// A failure to start the service.
+#[derive(Debug, thiserror::Error)]
+pub enum ServiceStartError {
+    /// Another service or program holds the port.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// The port could not be bound for another reason.
+    #[error("cannot listen on {address}")]
+    Bind {
+        /// The service's address.
+        address: String,
+        /// The cause.
+        #[source]
+        source: io::Error,
+    },
+    /// The stop signal could not be installed.
+    #[error("cannot install the stop signal")]
+    Signal(#[source] io::Error),
 }
 
 /// A failed step of the test `storage add` runs on a storage.

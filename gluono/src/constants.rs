@@ -26,6 +26,33 @@ pub const SERVICE_DEV_PORT: u16 = 47322;
 /// How long `status` waits for a connection to the service.
 pub const SERVICE_PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 
+/// The unauthenticated route that returns the program's name and version.
+pub const SERVICE_VERSION_PATH: &str = "/api/version";
+
+/// How long `serve` retries to bind a port another program holds.
+pub const SERVICE_BIND_RETRY_WINDOW: Duration = Duration::from_secs(60);
+
+/// The pause between two attempts to bind the port.
+pub const SERVICE_BIND_RETRY_STEP: Duration = Duration::from_secs(1);
+
+/// How long a stopping service lets running requests end before it exits.
+pub const SERVICE_STOP_GRACE: Duration = Duration::from_secs(30);
+
+/// The realm of the service's Basic authentication.
+pub const SERVICE_REALM: &str = "Gluono";
+
+/// The service's log in the state root.
+pub const SERVICE_LOG_FILE_NAME: &str = "service.log";
+
+/// The previous log, kept beside the current one after a rotation.
+pub const SERVICE_LOG_OLD_FILE_NAME: &str = "service.log.1";
+
+/// The size at which the log is rotated.
+pub const SERVICE_LOG_SIZE_MAX: u64 = 5 * 1024 * 1024;
+
+/// The characters of an oid a log line keeps.
+pub const SERVICE_LOG_OID_LENGTH: usize = 8;
+
 // --- sites ---
 
 /// The client id of the OAuth application Gluono signs in to GitHub with.
@@ -111,6 +138,9 @@ pub const LFS_POINTER_OID_PREFIX: &str = "oid sha256:";
 /// The start of a pointer file's size line.
 pub const LFS_POINTER_SIZE_PREFIX: &str = "size ";
 
+/// The media type of git-lfs's batch requests and answers.
+pub const LFS_MEDIA_TYPE: &str = "application/vnd.git-lfs+json";
+
 /// The transfer adapter the service offers.
 pub const LFS_TRANSFER_BASIC: &str = "basic";
 
@@ -123,6 +153,18 @@ pub const LFS_ACTION_LIFETIME: Duration = Duration::from_secs(3600);
 
 /// The objects of a batch the storage is asked about at once.
 pub const LFS_BATCH_STAT_CONCURRENCY: usize = 16;
+
+/// The largest batch request body, in bytes.
+pub const LFS_BATCH_BODY_MAX: usize = 2 * 1024 * 1024;
+
+/// The route of a batch request.
+pub const LFS_BATCH_ROUTE: &str = "/s/{storage}/{account}/{repository}/objects/batch";
+
+/// The route of an object the service relays.
+pub const LFS_OBJECT_ROUTE: &str = "/s/{storage}/{account}/{repository}/objects/{oid}";
+
+/// The route of the check after an upload.
+pub const LFS_VERIFY_ROUTE: &str = "/s/{storage}/{account}/{repository}/verify";
 
 // --- cleaning ---
 

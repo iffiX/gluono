@@ -1,5 +1,13 @@
-//! The local service on `127.0.0.1`.
+//! The local service on `127.0.0.1`: the server, its LFS routes, its
+//! configuration read again when it changes, its log, and the probe that
+//! finds it from another process.
 
+mod basic_auth;
+mod lfs_routes;
+mod server;
+mod service_config;
+mod service_log;
 mod service_probe;
 
-pub use service_probe::is_service_listening;
+pub use server::{ControlServer, ControlServerOptions};
+pub use service_probe::{ServiceProbe, is_service_listening, probe_service};

@@ -24,5 +24,6 @@ pub use object_layout::{
     trash_list_prefix,
 };
 pub use s3::{S3Backend, part_size_for};
+pub(crate) use s3_date::amz_stamps;
 pub use s3_provider::{S3Field, S3Fields, S3Provider, S3ProviderFacts, normalize_endpoint};
 pub use s3_signature::{S3HeaderSignature, S3SignedParts, S3Signer, sha256_hex, uri_encode};

@@ -7,7 +7,7 @@ use crate::constants::{S3_DAY_SECONDS, S3_MONTH_NAMES};
 
 /// Returns SigV4's stamps of a moment: the date `20130524` and the time
 /// `20130524T000000Z`.
-pub(super) fn amz_stamps(time: SystemTime) -> (String, String) {
+pub(crate) fn amz_stamps(time: SystemTime) -> (String, String) {
     let seconds = time
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs());
