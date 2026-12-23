@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["gluono"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Each crate named here is a row of skills/core-code-author/design/min_support.md.
+[workspace.dependencies]
+clap = { version = "4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
+
+[workspace.lints.rust]
+missing_docs = "deny"
+
+[workspace.lints.clippy]
+expect_used = "deny"
+indexing_slicing = "deny"
+missing_errors_doc = "deny"
+panic = "deny"
+todo = "deny"
+undocumented_unsafe_blocks = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+strip = "symbols"

@@ -1,0 +1,8 @@
+//! The command line: all of the program's execution. `entry.rs` parses the
+//! arguments and reads the environment, and each other file is one
+//! subcommand.
+
+mod entry;
+mod version;
+
+pub use entry::entry;

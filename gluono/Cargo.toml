@@ -1,0 +1,12 @@
+[package]
+name = "gluono"
+description = "Sets up the system's git so that a repository's large files live in a storage of the person's choice."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
