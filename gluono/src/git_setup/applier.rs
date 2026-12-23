@@ -411,6 +411,30 @@ impl GitConfigApplier {
         })
     }
 
+    /// Writes Gluono's own file again when it exists, and returns whether it
+    /// did. The person's file is left as it is. A machine where
+    /// `gluono install` never ran gets no file.
+    ///
+    /// # Arguments
+    ///
+    /// * `rendered` - The text of Gluono's file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GitConfigFileError::Write`] when the file cannot be written.
+    pub fn rewrite(&self, rendered: &str) -> Result<bool, GitConfigFileError> {
+        if !self.has_gluono_config() {
+            return Ok(false);
+        }
+        replace_file(&self.gluono_config, rendered.as_bytes()).map_err(|source| {
+            GitConfigFileError::Write {
+                path: self.gluono_config.clone(),
+                source,
+            }
+        })?;
+        Ok(true)
+    }
+
     /// Removes the include from the person's file and deletes Gluono's own
     /// file. A person's file that held the include alone since Gluono
     /// created it is deleted.
@@ -620,6 +644,22 @@ mod tests {
             fs::read(&person).unwrap(),
             b"[user]\n\tname = Sample\n[credential]\n\thelper = store\n"
         );
+    }
+
+    #[test]
+    fn a_rewrite_changes_gluono_s_file_alone_and_only_after_an_install() {
+        let scratch = tempfile::tempdir().unwrap();
+        let person = scratch.path().join("gitconfig");
+        let gluono = scratch.path().join("gluono.gitconfig");
+        let applier = GitConfigApplier::new(person.clone(), gluono.clone(), GLUONO_FILE);
+        fs::write(&person, b"[user]\n\tname = Sample\n").unwrap();
+        assert!(!applier.rewrite("[a]\n").unwrap());
+        assert!(!gluono.exists());
+        applier.install("[a]\n").unwrap();
+        let installed = fs::read(&person).unwrap();
+        assert!(applier.rewrite("[b]\n").unwrap());
+        assert_eq!(fs::read(&gluono).unwrap(), b"[b]\n");
+        assert_eq!(fs::read(&person).unwrap(), installed);
     }
 
     #[test]
