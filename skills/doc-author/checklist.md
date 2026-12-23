@@ -12,14 +12,14 @@ Run the greps from the repository root with the page path as `$P`.
 | No summary, recap, closing line or next-steps paragraph. | read the last section |
 | No em dash inside a sentence. `[grep]` | `grep -n '—' $P` |
 | Every ordered item is `1.`; no hand-numbered bold steps. `[grep]` | `grep -nE '^\s*([2-9]|[1-9][0-9])\.\s|^\*\*[0-9]+[.、]' $P` |
-| No alert follows another; at most one per section, three per page. `[grep]` | `grep -c '^::: ' $P` and `awk '/^:::$/{c=NR} /^::: /{if(c && NR-c<3) print FILENAME": "NR}' $P` |
+| No alert follows another; at most one per section, three per page. `[grep]` | `grep -c '^> \[!' $P` and `awk '/^> \[!/{if(e && NR-e<3) print FILENAME": "NR} /^>/{e=NR}' $P` |
 | No alert longer than four lines. | read each alert |
 | No heading ends in punctuation; none is bold; none deeper than H4. `[grep]` | `grep -nE '^#{1,4} .*[:.。：]$|^#{5,}|^#+ .*\*\*' $P` |
 | No skipped heading level, no lone child heading, no child repeating its parent. | `grep -n '^#' $P` and read the outline |
 | No `here` or `这里` as link text. `[grep]` | `grep -nE '\[(here|this page|这里|此处|点击这里)\]' $P` |
 | Every code block has a language tag; none shows a `$` prompt. `[grep]` | `grep -nE '^```$|^\$ ' $P` |
 | Placeholders appear only inside backticks. `[grep]` | `grep -nE '<[a-z]+(-[a-z]+)+>' $P` and check each hit is in code |
-| Every refusal code on the page is in inline code and appears in the product. | list the codes, grep the backend for each |
+| Every refusal code on the page is in inline code and appears in the product. | list the codes, grep `gluono/src/errors.rs` for each |
 | UI labels are bold and match the interface. | compare against the screen |
 | No security reassurance. `[grep]` | `grep -nEi 'never (leaves|sends|stores)|不会(离开|上传|发送)' $P` |
 | No future or past tense about the product. `[grep]` | `grep -nEi '\bwill\b|\bwould\b|planned|coming soon|used to|将会|即将|未来|计划' $P` |
@@ -27,11 +27,9 @@ Run the greps from the repository root with the page path as `$P`.
 | No counted lead-in before a list. `[grep]` | `grep -nEi '\b(two|three|four|five) (ways|things|steps|parts|reasons|kinds)|[两三四五]个(方面|部分|原因|步骤)|分[两三四五]步' $P` |
 | No contrastive pivot. `[grep]` | `grep -nEi '\bnot [^.]*, but\b|rather than|不是[^。]*而是|不在[^。]*而在' $P` |
 | No sentence pattern from the register file used more than once. | grep the page for the shape of each pattern used |
-| No opener shared across the site: the first sentence's first four words appear on no other page. `[grep]` | `for f in $(git ls-files 'docs/**.md'); do awk 'NF && !/^(---|#|!|:::|title:|description:)/{print substr($0,1,16); exit}' $f; done \| sort \| uniq -c \| sort -rn \| head` (every count is 1) |
+| No opener shared across the repository: the first sentence's first four words appear on no other page. `[grep]` | `for f in $(git ls-files '*.md'); do awk 'NF && !/^(---|#|!|>|name:|description:)/{print substr($0,1,16); exit}' $f; done \| sort \| uniq -c \| sort -rn \| head` (every count is 1) |
 | Product terms are the fixed ones of `design/product.md`. | compare each term with its names table |
-| A site page's frontmatter holds its search description, and an app page its search title, as `outline.md`, "Search title and description", says. `[grep]` | `python3 docs/check_pages.py` and `python3 docs/check_pages_en.py` |
 | The step budget holds: no procedure over nine items. | count each list |
-| Each step of installing and using has a picture, and the page meets the checks in `layout.md`. | open the page at 1920, 1440 and 390 px wide |
 | Each step has one verb and one action; a result sentence only where the outcome is invisible. | read each procedure |
 | Sentence length: English 25 words and two clauses; Chinese 20 characters per clause, 40 hard cap. | read each long line |
 | The two languages share headings one to one, and no sentence in one is a rendering of the other. | compare outlines |

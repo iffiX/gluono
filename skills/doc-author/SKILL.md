@@ -1,6 +1,6 @@
 ---
 name: doc-author
-description: Writing standard for every Markdown document in this repository, in English and in Chinese. It covers the README, the design pages and coding rules under skills/core-code-author/, and the work file in tmp-docs/. Load it before drafting, rewriting or reviewing any of these, whenever a request mentions a README, a guide, a reference, troubleshooting, a design page or the work file, and before any request to translate documentation, because the two languages are written independently from one outline and nothing is translated.
+description: Writing standard for every Markdown document in this repository, in English and in Chinese. It covers the README, AGENTS.md, the design pages and coding rules under skills/core-code-author/, and the work file in tmp-docs/. Load it before drafting, rewriting or reviewing any of these, whenever a request mentions a README, an index, a design page, a coding rule or the work file, and before any request to translate documentation, because the two languages are written independently from one outline and nothing is translated.
 ---
 
 # Writing a document
@@ -8,8 +8,7 @@ description: Writing standard for every Markdown document in this repository, in
 A document in this repository is one page of one kind, for one reader, in one
 language, written from an outline the user approved. This file is the gate
 before drafting and the check after it. The register of each language is in
-its own file; the site's outline and the shape of each kind of page are in
-`outline.md`, and how a finished page looks on screen is in `layout.md`.
+its own file, and the shape of each kind of page is in `outline.md`.
 
 ## Before the first sentence
 
@@ -38,14 +37,14 @@ are in `outline.md`.
 
 | Kind | Serves | Answers | What it refuses | Documents here |
 | --- | --- | --- | --- | --- |
-| Tutorial | action, learning | "Can you get me to a working X?" | choices, explanation, abstraction, options the learner does not need | quick start |
-| How-to guide | action, work | "How do I do X?" | teaching basics, explaining why, completeness, embedded reference lists | feature guides, troubleshooting, the install section of the README |
-| Reference | understanding, work | "What is X?" | instruction, explanation, opinion, marketing | CLI reference, state notes, the option tables inside guides |
-| Explanation | understanding, learning | "Why is X like this?" | steps, exhaustive detail, anything the reader must do | overview, design pages |
+| Tutorial | action, learning | "Can you get me to a working X?" | choices, explanation, abstraction, options the learner does not need | none |
+| How-to guide | action, work | "How do I do X?" | teaching basics, explaining why, completeness, embedded reference lists | the install section of the README |
+| Reference | understanding, work | "What is X?" | instruction, explanation, opinion, marketing | `AGENTS.md`, the tables of commands, routes and codes inside design pages, the work file |
+| Explanation | understanding, learning | "Why is X like this?" | steps, exhaustive detail, anything the reader must do | the design pages and coding rules |
 
-The landing README is a composite: a short explanation, one block per thing
-the reader gets, a comparison, an install how-to, and links. Its own section in `outline.md` says how much of each. The
-site home page, the overview pages and the app page are composites too, each with its section there.
+The README is a composite: a short explanation, one block per thing the
+reader gets, a comparison, an install how-to, and the licence. Its own section
+in `outline.md` says how much of each.
 
 ## Rules every document obeys
 
@@ -56,32 +55,30 @@ a rule without one gets negotiated away under deadline.
 | --- | --- |
 | Present tense throughout; nothing about what the product did or will do. | The page describes what exists now; a promise ages into a false statement. |
 | The reader is addressed directly (`you` in English, `你` in Chinese); the writer is absent: no `we`, `let's`, `us`, `我们`, `让我们`. | The writer is not beside the reader. |
-| The first paragraph says what the page is, or starts with the first step; it does not describe the state the reader has at the end. | The reader decides in one paragraph whether the page is theirs, and a promise of the end state became the same opening line on every page. |
+| The first paragraph says what the page is, or starts with the first step; it does not describe the state the reader has at the end. | The reader decides in one paragraph whether the page is theirs, and a promise of the end state becomes the same opening line on every page. |
 | The page has no summary, recap, closing line, or "next steps" paragraph. | A recap repeats the page; a closing line becomes a refrain stamped on every page. |
 | A machine does what it performs: returns, writes, starts, stops, rejects with a code. It never waits, wants, asks, answers, decides or refuses in prose. | Volition handed to a program hides which component acts and reads as machine-written prose. |
-| A backend refusal is quoted as its code in code font, with one short gloss, only on the troubleshooting page, whose tables hold every code. A guide section ends with one sentence pointing there; the overview names no code. | The reader searches the code where every code is, and a guide that lists codes reads as a reference. |
-| A UI label is bold, spelled as the interface shows it, in the page's language. A Chinese page adds the English in parentheses only where the window itself shows English; every other term is Chinese alone, and one site-wide glossary page maps the Chinese terms to the English labels. | The reader matches the page against the screen; English after a Chinese word the screen also shows in Chinese is noise that doubles the sentence. |
+| A refusal is quoted as its code in code font, such as `storage_unknown`, with one short gloss at most. | The code is the same in every language, and a search for it finds its catalog entries and the code that returns it. |
+| A UI label is bold and spelled as the window shows it, in the page's language. A Chinese page adds the English in parentheses only where the window itself shows English. | The reader matches the page against the screen; English after a Chinese word the screen also shows in Chinese is noise that doubles the sentence. |
 | A placeholder is `<kebab-case>` inside code only, defined at first use; prose names the thing instead. | Bare angle brackets in prose render as HTML tags, and an undefined placeholder is a guess. |
 | Every ordered list item is written `1.` and the renderer numbers it; a procedure has one action per item. | Hand numbering diverges between the two languages and breaks on edit. |
-| Headings use sentence case, end without punctuation, go no deeper than H4, skip no level, never stand as a lone child, and never repeat the parent's name. | Headings are the navigation; irregular ones break scanning and the sidebar. |
+| Headings use sentence case, end without punctuation, go no deeper than H4, skip no level, never stand as a lone child, and never repeat the parent's name. | Headings are the navigation; irregular ones break scanning and the outline GitHub shows beside a page. |
 | An alert follows no other alert, holds at most four lines, and a section has at most one. | Stacked alerts cancel each other. |
 | Link text is the target's title or subject in a sentence of its own; never `here`, `this page`, `这里`, `此处`. | The reader scans links out of context. |
 | A code block names its language, shows no `$` prompt, and shows output in a separate `text` block. | The reader copies the block; a prompt or mixed output breaks the paste. |
 | No em dash inside a sentence, in either language; a comma, a period or parentheses do the work. | The dash is the single strongest machine tell, and each authority here bans it. |
 | No security reassurance of the form "X never leaves the machine". | A claim stated as an absence is untestable by the reader and reads as marketing. |
-| Each sentence pattern from `english.md` or `chinese.md` appears at most once per page, and no two pages of the site open with the same sentence shape. | A pattern used twice is a template; used ten times it is the page; the same opener on every page is a refrain the reader stops reading. |
+| Each sentence pattern from `english.md` or `chinese.md` appears at most once per page, and no two pages of the repository open with the same sentence shape. | A pattern used twice is a template; used ten times it is the page; the same opener on every page is a refrain the reader stops reading. |
 | An outline line is a note, never a sentence: the opening states the page's outcome in words written for this page. | A note expanded word for word reads as a note. |
-| A finished guide page is detailed enough for a reader who knows nothing to finish the job from the page alone, in connected prose, with a picture for every step of installing and using. | The outline's brevity does not carry over: a short page the reader cannot follow is worth nothing. |
-| Pictures, rows, steps and enlarging follow `layout.md`, and a writer never sizes a picture by hand. | Pictures sized one by one were the reason a page was unreadable. |
+| A finished how-to is detailed enough for a reader who knows nothing to finish the job from the page alone, in connected prose. | The outline's brevity does not carry over: a short page the reader cannot follow is worth nothing. |
 | The two languages share the outline and nothing else; each is written from its own register file, never from the other language's text. | A sentence carried across languages keeps the source language's clause order. |
 | A Chinese page also follows the skill `humanizer-zh` (upstream `op7418/Humanizer-zh`), an English page the skill `humanizer:humanizer` (upstream `blader/humanizer`). Where one differs from this standard, the stricter rule holds. | The register files name single patterns; these passes read the whole page for what still sounds machine-written. |
 | Product terms are fixed: the names of [product.md](../core-code-author/design/product.md), "Names that are fixed", in both languages. The product is Gluono in every language, and 胶子 where a Chinese sentence needs a word. | One name per thing across every page. |
-| A site page names its search description in its frontmatter, written by hand with 微子中枢 or Neutrino Hub as its subject, and an app page also its title, `一键部署 <应用名>` or `One-click deploy <App>`, as `outline.md`, "Search title and description", says. | A search engine shows those two lines, and the searcher clicks on what the hub does for them, never on a definition taken from the first paragraph. |
 
 ## Budgets
 
 A budget is a per-page limit, so a reviewer can count it. Ratios observed across
-a site are not budgets.
+the repository are not budgets.
 
 | Item | Limit | Source |
 | --- | --- | --- |
@@ -93,12 +90,12 @@ a site are not budgets.
 | Alerts | one per section, three per page, four lines each, never consecutive | GitHub, GitLab, yikeke |
 | Links | two per section, each in its own sentence | GitHub |
 | Heading depth | H2 to H4 | GitLab, 阮一峰 标题 |
-| Any one sentence pattern | once per page | the old skill's refrain failure |
+| Any one sentence pattern | once per page | this standard |
 
 ## Before calling it done
 
-Run `checklist.md` line by line; half of it is a grep. Check the page against
-`layout.md`. Then run the reader test, which catches what a grep cannot:
+Run `checklist.md` line by line; half of it is a grep. Then run the reader
+test, which catches what a grep cannot:
 
 1. Write five questions the intended reader asks of this page, including one the
    page answers only by implication.
@@ -135,6 +132,5 @@ of these means the draft goes back through the register file before review.
 | --- | --- |
 | `english.md` | Writing any English page: register, step shape, banned words and shapes, sentence patterns. |
 | `chinese.md` | 写任何中文页面：语气、句子、排版、禁用词、禁用句式、句式范例。 |
-| `outline.md` | Shaping a page or the site: the guide's outline, the overview pages, and the reader, opening, structure, refusals and checks for each kind written here. |
-| `layout.md` | Placing pictures and laying out a finished page: the arrangements, capture rules, steps, enlarging and the rest of the reading experience. |
+| `outline.md` | Shaping a page: the reader, opening, structure, refusals and checks of each kind written here, the README and `AGENTS.md` among them. |
 | `checklist.md` | Finishing a page: the line-by-line check, with the grep for each mechanical item. |
