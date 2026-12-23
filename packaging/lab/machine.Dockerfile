@@ -1,5 +1,6 @@
 # A lab "machine": an ordinary person's Linux with git, git-lfs, curl and an
-# SSH client, one user named `user`, and no Gluono.
+# SSH client, one user named `user` whom sudo lets in with no password, and
+# no Gluono.
 #
 #   docker build -f machine.Dockerfile --build-arg VARIANT=old -t <tag> .
 #
@@ -12,7 +13,7 @@ ARG VARIANT=old
 FROM ubuntu:22.04 AS old
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        git git-lfs curl ca-certificates openssh-client \
+        git git-lfs curl ca-certificates openssh-client sudo \
     && rm -rf /var/lib/apt/lists/*
 
 FROM ubuntu:26.04 AS new
@@ -34,7 +35,7 @@ RUN apt-get update \
         > /etc/apt/sources.list.d/git-core.sources \
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        git openssh-client \
+        git openssh-client sudo \
     && rm -rf /var/lib/apt/lists/*
 RUN set -e; \
     arch="$(dpkg --print-architecture)"; \
@@ -51,6 +52,7 @@ FROM ${VARIANT}
 # /srv/git holds the lab's bare repositories, a volume both machines mount; a
 # new volume takes this directory's owner.
 RUN userdel -r ubuntu 2>/dev/null; useradd -m -u 1000 -s /bin/bash user \
+    && echo 'user ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/user && chmod 440 /etc/sudoers.d/user \
     && mkdir -p /srv/git && chown user:user /srv/git
 USER user
 WORKDIR /home/user

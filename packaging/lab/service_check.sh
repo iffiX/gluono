@@ -4,12 +4,16 @@
 # machines mount, with nothing standing in.
 #
 #   service_check.sh <NNN> <old|new>     build, bring the lab up, run, take it down
+#   service_check.sh <NNN> <old|new> <release directory> [<install.sh option>...]
 #
 # It builds the release program on this machine, starts the lab of round NNN
 # and variant, copies the program into m1 and m2, and on each runs
 # `gluono install --yes`, `gluono storage add` (MinIO as lab-minio, the
 # directory /srv/git/nas as lab-nas and again as lab-nas-down) and
-# `gluono serve`. The cases, each printed under its own heading:
+# `gluono serve`. Given a directory of a release's files, it builds nothing:
+# m1 and m2 install Gluono from that directory with its install.sh, --yes and
+# the options given, on a machine with a desktop. The cases, each printed
+# under its own heading:
 #
 #   purge         an object trashed 31 days ago in the directory is gone
 #                 after the services start, and one trashed now stays
@@ -45,7 +49,7 @@ PURGE_OLD=$(printf '1%.0s' $(seq 64))
 PURGE_YOUNG=$(printf '2%.0s' $(seq 64))
 
 usage() {
-    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -54,18 +58,25 @@ step() {
     echo "== $*"
 }
 
-[[ $# -eq 2 && "$1" =~ ^[0-9]{3}$ && ( "$2" == old || "$2" == new ) ]] || usage
+[[ $# -ge 2 && "$1" =~ ^[0-9]{3}$ && ( "$2" == old || "$2" == new ) ]] || usage
 round="$1"
 variant="$2"
+release="${3:-}"
+install_options=("${@:4}")
+[[ -z "$release" || -f "$release/SHA256SUMS" ]] || usage
 p="glu${round}-${variant}"
 m1="$p-m1"
 m2="$p-m2"
+
+# The PATH of every command on a machine. The headless package installs
+# gluono into ~/.local/bin.
+MACHINE_PATH=/home/user/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Runs a bash script on a machine as its user.
 on() {
     local machine="$1"
     shift
-    docker exec -i "$@" "$machine" bash -s
+    docker exec -i -e "PATH=$MACHINE_PATH" "$@" "$machine" bash -s
 }
 
 # Starts the service on a machine, with the environment given, and waits up
@@ -73,7 +84,7 @@ on() {
 start_service() {
     local machine="$1"
     shift
-    docker exec -d "$@" "$machine" sh -c 'echo $$ > /tmp/serve.pid; exec gluono serve >> /tmp/serve.out 2>&1'
+    docker exec -d -e "PATH=$MACHINE_PATH" "$@" "$machine" sh -c 'echo $$ > /tmp/serve.pid; exec gluono serve >> /tmp/serve.out 2>&1'
     on "$machine" <<'SCRIPT'
 for _ in $(seq 1 60); do
     starts=$(grep -c ' start 127.0.0.1:23245' /tmp/serve.out 2>/dev/null || true)
@@ -109,9 +120,11 @@ finish() {
     "$HERE/lab.sh" down "$round" "$variant" >/dev/null 2>&1 || true
 }
 
-step "build the release program"
-(cd "$CHECKOUT" && cargo build -q -p gluono --release)
-program="${CARGO_TARGET_DIR:-$CHECKOUT/target}/release/gluono"
+if [[ -z "$release" ]]; then
+    step "build the release program"
+    (cd "$CHECKOUT" && cargo build -q -p gluono --release)
+    program="${CARGO_TARGET_DIR:-$CHECKOUT/target}/release/gluono"
+fi
 
 step "lab up"
 trap finish EXIT
@@ -128,7 +141,16 @@ SCRIPT
 
 step "install, storages and service on m1 and m2"
 for machine in "$m1" "$m2"; do
-    docker cp "$program" "$machine:/usr/local/bin/gluono"
+    if [[ -z "$release" ]]; then
+        docker cp "$program" "$machine:/usr/local/bin/gluono"
+    else
+        docker cp "$release" "$machine:/tmp/release"
+        on "$machine" -e GLUONO_ASSET_DIR=/tmp/release -e XDG_CURRENT_DESKTOP=lab <<SCRIPT
+set -euo pipefail
+sh /tmp/release/install.sh --yes ${install_options[*]} | grep '^Install'
+echo "\$(hostname): \$(command -v gluono), \$(gluono version)"
+SCRIPT
+    fi
     on "$machine" <<SCRIPT
 set -euo pipefail
 git config --global user.name "Lab User"
