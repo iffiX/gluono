@@ -84,6 +84,7 @@ comment at least every 15 s.
 | --- | --- |
 | A document is checked as JSON and handed to `gluono_state` whole, in the order it arrived. | The page draws from one whole document ([window.md](window.md), "One state, pushed"). |
 | A stream that ends, fails or stays silent for 45 s is opened again after 2 s, for as long as the program runs. | A service restarted by its manager is followed with no action of the person's. |
+| A stream that cannot be opened turns the service's page into the unreachable screen. A stream that opens again turns that screen back into the page. | A page drawn from a stopped service shows a state nobody holds, and **Try again** is the one action that helps. |
 | The latest document is kept and handed again after each load of the page. | A reload draws at once, before the next document. |
 
 ## The tray

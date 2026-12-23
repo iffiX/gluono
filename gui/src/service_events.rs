@@ -1,6 +1,7 @@
 //! The stream of state documents, `GET /api/events`: one `state` event per
 //! change with the whole document on its `data:` line. The host follows it,
-//! delivers each document in order, and connects again when it ends.
+//! delivers each document in order, connects again when it ends, and says
+//! when the stream opens and when it cannot be opened.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -63,6 +64,18 @@ impl EventStreamParser {
     }
 }
 
+/// What the follower of the stream reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StreamChange {
+    /// The stream is open.
+    Opened,
+    /// A state document, as JSON text.
+    Document(String),
+    /// The stream could not be opened: nothing answers, or the answer is no
+    /// stream.
+    Unreachable,
+}
+
 /// The follower of the service's stream of state documents.
 #[derive(Debug, Clone)]
 pub struct ServiceEvents {
@@ -91,29 +104,33 @@ impl ServiceEvents {
         }
     }
 
-    /// Follows the stream for ever: delivers each document in order, and
-    /// connects again after the stream ends, fails or stays silent.
-    pub async fn follow(&self, mut deliver: impl FnMut(String)) {
+    /// Follows the stream for ever: reports each opening, each document in
+    /// order and each failed opening, and connects again after the stream
+    /// ends, fails or stays silent.
+    pub async fn follow(&self, mut report: impl FnMut(StreamChange)) {
         loop {
-            self.follow_once(&mut deliver).await;
+            self.follow_once(&mut report).await;
             tokio::time::sleep(self.reconnect_pause).await;
         }
     }
 
     /// Follows one connection of the stream until it ends.
-    async fn follow_once(&self, deliver: &mut impl FnMut(String)) {
-        let Ok(mut response) = self.client.open_events(HOST_EVENTS_PATH).await else {
-            return;
+    async fn follow_once(&self, report: &mut impl FnMut(StreamChange)) {
+        let response = match self.client.open_events(HOST_EVENTS_PATH).await {
+            Ok(response) if response.status().is_success() => response,
+            _ => {
+                report(StreamChange::Unreachable);
+                return;
+            }
         };
-        if !response.status().is_success() {
-            return;
-        }
+        report(StreamChange::Opened);
+        let mut response = response;
         let mut parser = EventStreamParser::default();
         while let Ok(Ok(Some(bytes))) =
             tokio::time::timeout(self.silence_max, response.chunk()).await
         {
             for document in parser.push(&bytes) {
-                deliver(document);
+                report(StreamChange::Document(document));
             }
         }
     }
@@ -165,7 +182,7 @@ mod tests {
 
     /// A fake stream: the first connection sends documents 1 to 3 and
     /// closes, the second sends 4 and stays open until a third connection
-    /// ends the fake.
+    /// ends the fake, which then listens no more.
     fn fake_stream() -> (u16, thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -211,25 +228,38 @@ mod tests {
         let (sender, mut received) = mpsc::unbounded_channel();
         let follower = tokio::spawn(async move {
             events
-                .follow(move |document| {
-                    let _ = sender.send(document);
+                .follow(move |change| {
+                    let _ = sender.send(change);
                 })
                 .await;
         });
-        let mut documents = Vec::new();
-        while documents.len() < 4 {
-            let document = tokio::time::timeout(Duration::from_secs(30), received.recv())
+        let mut changes = Vec::new();
+        let document = |n: u8| StreamChange::Document(format!("{{\"n\":{n}}}"));
+        while changes.last() != Some(&document(4)) {
+            let change = tokio::time::timeout(Duration::from_secs(30), received.recv())
                 .await
                 .unwrap()
                 .unwrap();
-            documents.push(document);
+            changes.push(change);
         }
-        follower.abort();
+        assert_eq!(
+            changes,
+            [
+                StreamChange::Opened,
+                document(1),
+                document(2),
+                document(3),
+                StreamChange::Opened,
+                document(4),
+            ]
+        );
         std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
         server.join().unwrap();
-        assert_eq!(
-            documents,
-            ["{\"n\":1}", "{\"n\":2}", "{\"n\":3}", "{\"n\":4}"]
-        );
+        let after = tokio::time::timeout(Duration::from_secs(30), received.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        follower.abort();
+        assert_eq!(after, StreamChange::Unreachable);
     }
 }

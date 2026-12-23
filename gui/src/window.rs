@@ -32,7 +32,7 @@ use crate::errors::{HostRefusal, WindowStartError};
 use crate::host_request::{HostAnswer, HostRequest, ServiceClient, service_origin};
 use crate::platforms::{is_reopen, screen_address};
 use crate::screen::{Screen, ScreenRenderer};
-use crate::service_events::ServiceEvents;
+use crate::service_events::{ServiceEvents, StreamChange};
 use crate::service_start::{ServiceReach, ServiceStarter};
 use crate::tray::{add_tray, show_window};
 use crate::window_words::{WindowLanguage, WindowWords};
@@ -239,13 +239,20 @@ fn setup(app: &AppHandle, state: &Arc<WindowState>) -> tauri::Result<()> {
     let events_state = Arc::clone(state);
     state.keep_task(async_runtime::spawn(async move {
         events
-            .follow(move |document| {
-                *events_state
-                    .latest_document
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = Some(document.clone());
-                if let Some(window) = events_app.get_webview_window(WINDOW_LABEL) {
-                    deliver_document(&window, &document);
+            .follow(move |change| {
+                let Some(window) = events_app.get_webview_window(WINDOW_LABEL) else {
+                    return;
+                };
+                match change {
+                    StreamChange::Document(document) => {
+                        *events_state
+                            .latest_document
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner) = Some(document.clone());
+                        deliver_document(&window, &document);
+                    }
+                    StreamChange::Opened => show_page_again(&window, &events_state),
+                    StreamChange::Unreachable => show_unreachable(&window, &events_state),
                 }
             })
             .await;
@@ -272,6 +279,29 @@ fn reach_service(app: &AppHandle, state: &Arc<WindowState>) {
             let _ = window.navigate(address);
         }
     }));
+}
+
+/// Shows the unreachable screen in place of the service's page. A window on
+/// a screen stays there.
+fn show_unreachable(window: &WebviewWindow, state: &WindowState) {
+    let is_on_page = window.url().is_ok_and(|url| state.is_service_address(&url));
+    if is_on_page && let Ok(address) = Url::parse(&screen_address(SCREEN_UNREACHABLE_PATH)) {
+        // A navigation the web view refuses leaves the page as it is.
+        let _ = window.navigate(address);
+    }
+}
+
+/// Shows the service's page again in place of the unreachable screen. A
+/// window on the page or on the waiting screen stays there.
+fn show_page_again(window: &WebviewWindow, state: &WindowState) {
+    let is_on_unreachable = window
+        .url()
+        .is_ok_and(|url| !state.is_service_address(&url) && url.path() == SCREEN_UNREACHABLE_PATH);
+    if is_on_unreachable {
+        // A navigation the web view refuses leaves the screen, whose button
+        // reaches the service again.
+        let _ = window.navigate(state.origin.clone());
+    }
 }
 
 /// Allows a navigation to the service's page and to the program's screens,
