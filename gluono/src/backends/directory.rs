@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use std::fs;
 use std::io::{self, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
@@ -96,15 +96,20 @@ impl DirectoryBackend {
         Ok(written?)
     }
 
-    /// Copies a file into a new temporary file beside the target and
-    /// renames it over the target.
+    /// Copies a file into a new temporary file beside the target, sets its
+    /// modification time to now, and renames it over the target. macOS
+    /// copies the source's time with its bytes.
     fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
         let partial = Self::partial_path_of(target)?;
         let copied = fs::copy(source, &partial)
-            .and_then(|_| fs::File::open(&partial)?.sync_all())
+            .and_then(|_| {
+                let file = fs::OpenOptions::new().write(true).open(&partial)?;
+                file.set_modified(SystemTime::now())?;
+                file.sync_all()
+            })
             .and_then(|()| fs::rename(&partial, target));
         if copied.is_err() {
             // The temporary file is removed. The first error is the one returned.
