@@ -46,6 +46,7 @@ change it in `skills/` and leave this file pointing at it.**
 | [design/files.md](skills/core-code-author/design/files.md) | Touching a path Gluono writes, `config/` or `platforms/`: the roots on each system, `config.json` and `secrets.json`, the `--dev` root. |
 | [design/git_setup.md](skills/core-code-author/design/git_setup.md) | Touching `git_setup/`, `system/` or `install`, `uninstall`, `credential`: the rendered file and its reasons, the include, the helper, the package managers. |
 | [design/sites.md](skills/core-code-author/design/sites.md) | Touching `sites/`, a site's token or a repository's LFS state: the interface of a site kind, the sign-in, the token's life and its lock, the local folder, the cache. |
+| [design/storage.md](skills/core-code-author/design/storage.md) | Touching `backends/` or a storage: the interface, the kinds, the S3 providers, the object layout, the stored moment, timeouts, retries and signed addresses. |
 | [coding_style/javascript.md](skills/core-code-author/coding_style/javascript.md) | Touching `frontend/`, `demo/` or `worker/`: the page's code and its tests. |
 | [design/window.md](skills/core-code-author/design/window.md) | Touching the window or the page: the one state document, the frame, the row, the buttons, the dialogs, each page as approved. |
 | [design/visual.md](skills/core-code-author/design/visual.md) | Touching `frontend/style.css`: the accent, the button tiers, frames, the colour variables. |

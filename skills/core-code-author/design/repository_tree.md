@@ -31,8 +31,11 @@ gluono/                The crate `gluono`.
     sites/             One module per site kind (github.rs, gitlab.rs,
                        gitea.rs, cnb.rs) behind the trait of site.rs.
     backends/          One module per storage kind (s3.rs, directory.rs,
-                       sftp.rs) behind the trait of backend.rs, and
-                       s3_signature.rs, the SigV4 signer.
+                       sftp.rs) behind the trait of backend.rs;
+                       object_body.rs an object's stream, object_layout.rs
+                       the keys; s3_signature.rs the SigV4 signer,
+                       s3_provider.rs the providers, s3_xml.rs and
+                       s3_date.rs what S3 writes and reads.
     lfs/               The LFS side: batch.rs the Batch API, pointer.rs the
                        pointer file, relay.rs the transfers that pass
                        through the service, usage.rs what each ref uses,
