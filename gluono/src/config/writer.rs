@@ -18,7 +18,7 @@ use crate::platforms::Platform;
 /// # Arguments
 ///
 /// * `create` - Creates the new file. It fails when the path exists.
-fn replace_file<T: Serialize>(
+pub(crate) fn replace_file<T: Serialize>(
     path: &Path,
     document: &T,
     create: impl Fn(&Path) -> io::Result<File>,

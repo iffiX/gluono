@@ -13,5 +13,6 @@ pub mod errors;
 pub mod git_setup;
 pub mod lfs;
 pub mod platforms;
+pub mod sites;
 pub mod system;
 pub mod words;

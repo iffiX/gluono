@@ -1,0 +1,472 @@
+//! The GitHub kind: the device sign-in, the refresh of an expiring token,
+//! the account's own repositories and one file of a repository, over
+//! GitHub's OAuth endpoints and its REST API.
+
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use reqwest::header::{ACCEPT, HeaderMap, LINK, RETRY_AFTER};
+use reqwest::{Client, Response, StatusCode};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+
+use crate::config::Secret;
+use crate::constants::{
+    GITHUB_API_VERSION, GITHUB_CLIENT_ID, GITHUB_DEVICE_GRANT_TYPE, GITHUB_HOST, GITHUB_KIND_NAME,
+    GITHUB_REPOSITORIES_PER_PAGE, GITHUB_SCOPE, GLUONO_COMMAND, GLUONO_VERSION,
+    SITES_REQUEST_TIMEOUT, SITES_SLOW_DOWN_STEP,
+};
+use crate::errors::{Refusal, SiteRequestError};
+use crate::sites::{
+    Site, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteTokenGrant,
+};
+
+/// Returns the wait between two polls after a `slow_down` answer: the
+/// interval the answer names, else the last one and five seconds more.
+fn next_poll_interval(current: Duration, named_seconds: Option<u64>) -> Duration {
+    match named_seconds {
+        Some(seconds) => Duration::from_secs(seconds).max(current),
+        None => current.saturating_add(SITES_SLOW_DOWN_STEP),
+    }
+}
+
+/// Returns the minutes until a rate limit resets, at least 1, or `None` when
+/// the answer is no rate limit.
+///
+/// # Arguments
+///
+/// * `remaining` - `x-ratelimit-remaining`.
+/// * `reset` - `x-ratelimit-reset`, in seconds since the Unix epoch.
+/// * `retry_after` - `retry-after`, in seconds.
+/// * `now` - The current time, in seconds since the Unix epoch.
+fn rate_limit_minutes(
+    remaining: Option<&str>,
+    reset: Option<&str>,
+    retry_after: Option<&str>,
+    now: u64,
+) -> Option<u64> {
+    let seconds = if remaining == Some("0") {
+        reset?.trim().parse::<u64>().ok()?.saturating_sub(now)
+    } else {
+        retry_after?.trim().parse::<u64>().ok()?
+    };
+    Some(seconds.div_ceil(60).max(1))
+}
+
+/// Returns the address of the `rel="next"` entry of a `Link` header.
+fn next_page_address(link: &str) -> Option<String> {
+    link.split(',').find_map(|entry| {
+        let (address, parameters) = entry.split_once(';')?;
+        let is_next = parameters
+            .split(';')
+            .any(|parameter| parameter.trim() == "rel=\"next\"");
+        let address = address.trim().strip_prefix('<')?.strip_suffix('>')?;
+        is_next.then(|| address.to_owned())
+    })
+}
+
+/// Returns a header's text, or `None` when it is absent or not text.
+fn header_text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name).and_then(|value| value.to_str().ok())
+}
+
+/// Returns the seconds since the Unix epoch.
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// Returns an answer's body as JSON of a type.
+///
+/// # Errors
+///
+/// * [`SiteRequestError::UnexpectedAnswer`] when the body is no JSON of the
+///   type.
+/// * [`SiteRequestError::Request`] when the body did not arrive.
+async fn read_json<T: DeserializeOwned>(response: Response) -> Result<T, SiteRequestError> {
+    let status = response.status().as_u16();
+    let bytes = response.bytes().await?;
+    serde_json::from_slice(&bytes).map_err(|_| SiteRequestError::UnexpectedAnswer { status })
+}
+
+/// GitHub, signed in to through the OAuth application Gluono.
+#[derive(Debug, Clone)]
+pub struct GithubSite {
+    client: Client,
+    api: String,
+    web: String,
+}
+
+impl GithubSite {
+    /// Returns GitHub at the base addresses.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`reqwest::Error`] of building the HTTP client.
+    pub fn new(addresses: &SiteAddresses) -> Result<Self, reqwest::Error> {
+        let client = Client::builder()
+            .user_agent(format!("{GLUONO_COMMAND}/{GLUONO_VERSION}"))
+            .timeout(SITES_REQUEST_TIMEOUT)
+            .build()?;
+        Ok(Self {
+            client,
+            api: addresses.api.trim_end_matches('/').to_owned(),
+            web: addresses.web.trim_end_matches('/').to_owned(),
+        })
+    }
+
+    /// Posts a form to an OAuth endpoint and returns the status and the
+    /// answer.
+    async fn post_oauth(
+        &self,
+        path: &str,
+        form: &[(&str, &str)],
+    ) -> Result<(u16, OauthAnswer), SiteRequestError> {
+        let response = self
+            .client
+            .post(format!("{}{path}", self.web))
+            .header(ACCEPT, "application/json")
+            .form(form)
+            .send()
+            .await?;
+        let status = response.status().as_u16();
+        Ok((status, read_json(response).await?))
+    }
+
+    /// Returns the token of a successful token answer.
+    fn grant_of(status: u16, answer: OauthAnswer) -> Result<SiteTokenGrant, SiteRequestError> {
+        if let Some(error) = answer.error {
+            return Err(SiteRequestError::Oauth { error });
+        }
+        let access_token = answer
+            .access_token
+            .ok_or(SiteRequestError::UnexpectedAnswer { status })?;
+        Ok(SiteTokenGrant {
+            access_token,
+            refresh_token: answer.refresh_token,
+            expires_in: answer.expires_in.map(Duration::from_secs),
+        })
+    }
+
+    /// Sends a GET to the API with a token. A rejected token and a rate limit
+    /// are returned as errors, and any other answer as it is.
+    async fn get_api(
+        &self,
+        token: &Secret,
+        address: &str,
+        accept: &str,
+    ) -> Result<Response, SiteRequestError> {
+        let response = self
+            .client
+            .get(address)
+            .bearer_auth(token.expose())
+            .header(ACCEPT, accept)
+            .header("X-GitHub-Api-Version", GITHUB_API_VERSION)
+            .send()
+            .await?;
+        match response.status() {
+            StatusCode::UNAUTHORIZED => Err(SiteRequestError::TokenRejected),
+            StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => {
+                let headers = response.headers();
+                let minutes = rate_limit_minutes(
+                    header_text(headers, "x-ratelimit-remaining"),
+                    header_text(headers, "x-ratelimit-reset"),
+                    header_text(headers, RETRY_AFTER.as_str()),
+                    unix_now(),
+                );
+                match minutes {
+                    Some(minutes) => Err(Refusal::site_rate_limited(GITHUB_HOST, minutes).into()),
+                    None => Err(SiteRequestError::UnexpectedAnswer {
+                        status: response.status().as_u16(),
+                    }),
+                }
+            }
+            _ => Ok(response),
+        }
+    }
+
+    /// Returns a successful API answer, and fails on any other.
+    async fn get_api_success(
+        &self,
+        token: &Secret,
+        address: &str,
+    ) -> Result<Response, SiteRequestError> {
+        let response = self
+            .get_api(token, address, "application/vnd.github+json")
+            .await?;
+        if response.status().is_success() {
+            Ok(response)
+        } else {
+            Err(SiteRequestError::UnexpectedAnswer {
+                status: response.status().as_u16(),
+            })
+        }
+    }
+
+    async fn request_device_code(&self) -> Result<SiteDeviceLogin, SiteRequestError> {
+        let (status, answer) = self
+            .post_oauth(
+                "/login/device/code",
+                &[("client_id", GITHUB_CLIENT_ID), ("scope", GITHUB_SCOPE)],
+            )
+            .await?;
+        if let Some(error) = answer.error {
+            return Err(SiteRequestError::Oauth { error });
+        }
+        match (
+            answer.device_code,
+            answer.user_code,
+            answer.verification_uri,
+            answer.expires_in,
+        ) {
+            (Some(device_code), Some(user_code), Some(verification_address), Some(expires_in)) => {
+                Ok(SiteDeviceLogin {
+                    user_code,
+                    verification_address,
+                    device_code,
+                    interval: Duration::from_secs(answer.interval.unwrap_or(0)),
+                    expires_in: Duration::from_secs(expires_in),
+                })
+            }
+            _ => Err(SiteRequestError::UnexpectedAnswer { status }),
+        }
+    }
+
+    async fn poll_token(
+        &self,
+        login: &SiteDeviceLogin,
+    ) -> Result<SiteTokenGrant, SiteRequestError> {
+        let started = Instant::now();
+        let mut interval = login.interval;
+        loop {
+            tokio::time::sleep(interval).await;
+            let (status, answer) = self
+                .post_oauth(
+                    "/login/oauth/access_token",
+                    &[
+                        ("client_id", GITHUB_CLIENT_ID),
+                        ("device_code", login.device_code.expose()),
+                        ("grant_type", GITHUB_DEVICE_GRANT_TYPE),
+                    ],
+                )
+                .await?;
+            match answer.error.as_deref() {
+                None => return Self::grant_of(status, answer),
+                Some("authorization_pending") => {}
+                Some("slow_down") => interval = next_poll_interval(interval, answer.interval),
+                Some("access_denied") => return Err(Refusal::sign_in_denied(GITHUB_HOST).into()),
+                Some("expired_token") => {
+                    return Err(Refusal::sign_in_code_expired(GITHUB_HOST).into());
+                }
+                Some(_) => return Self::grant_of(status, answer),
+            }
+            if started.elapsed() >= login.expires_in {
+                return Err(Refusal::sign_in_code_expired(GITHUB_HOST).into());
+            }
+        }
+    }
+
+    async fn refresh_token(
+        &self,
+        refresh_token: &Secret,
+    ) -> Result<SiteTokenGrant, SiteRequestError> {
+        let (status, answer) = self
+            .post_oauth(
+                "/login/oauth/access_token",
+                &[
+                    ("client_id", GITHUB_CLIENT_ID),
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", refresh_token.expose()),
+                ],
+            )
+            .await?;
+        if answer.error.is_some() {
+            return Err(Refusal::sign_in_expired(GITHUB_HOST, GITHUB_KIND_NAME).into());
+        }
+        Self::grant_of(status, answer)
+    }
+
+    async fn fetch_account(&self, token: &Secret) -> Result<String, SiteRequestError> {
+        let response = self
+            .get_api_success(token, &format!("{}/user", self.api))
+            .await?;
+        let answer: AccountAnswer = read_json(response).await?;
+        Ok(answer.login)
+    }
+
+    async fn fetch_repositories(
+        &self,
+        token: &Secret,
+    ) -> Result<Vec<SiteRepository>, SiteRequestError> {
+        let mut address = format!(
+            "{}/user/repos?affiliation=owner&per_page={GITHUB_REPOSITORIES_PER_PAGE}",
+            self.api
+        );
+        let mut repositories = Vec::new();
+        loop {
+            let response = self.get_api_success(token, &address).await?;
+            let next = header_text(response.headers(), LINK.as_str())
+                .and_then(next_page_address)
+                .filter(|next| next.starts_with(&self.api) && *next != address);
+            let page: Vec<RepositoryAnswer> = read_json(response).await?;
+            repositories.extend(page.into_iter().map(|repository| SiteRepository {
+                name: repository.full_name,
+                is_public: !repository.private,
+            }));
+            match next {
+                Some(next) => address = next,
+                None => return Ok(repositories),
+            }
+        }
+    }
+
+    async fn fetch_file(
+        &self,
+        token: &Secret,
+        repository: &str,
+        path: &str,
+    ) -> Result<Option<String>, SiteRequestError> {
+        let address = format!("{}/repos/{repository}/contents/{path}", self.api);
+        let response = self
+            .get_api(token, &address, "application/vnd.github.raw+json")
+            .await?;
+        match response.status() {
+            StatusCode::NOT_FOUND => Ok(None),
+            status if status.is_success() => {
+                let bytes = response.bytes().await?;
+                Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+            }
+            status => Err(SiteRequestError::UnexpectedAnswer {
+                status: status.as_u16(),
+            }),
+        }
+    }
+}
+
+impl Site for GithubSite {
+    fn host(&self) -> &str {
+        GITHUB_HOST
+    }
+
+    fn revoke_address(&self) -> String {
+        format!(
+            "{}/settings/connections/applications/{GITHUB_CLIENT_ID}",
+            self.web
+        )
+    }
+
+    fn start_sign_in(&self) -> SiteFuture<'_, Result<SiteDeviceLogin, SiteRequestError>> {
+        Box::pin(self.request_device_code())
+    }
+
+    fn finish_sign_in<'a>(
+        &'a self,
+        login: &'a SiteDeviceLogin,
+    ) -> SiteFuture<'a, Result<SiteTokenGrant, SiteRequestError>> {
+        Box::pin(self.poll_token(login))
+    }
+
+    fn refresh<'a>(
+        &'a self,
+        refresh_token: &'a Secret,
+    ) -> SiteFuture<'a, Result<SiteTokenGrant, SiteRequestError>> {
+        Box::pin(self.refresh_token(refresh_token))
+    }
+
+    fn account<'a>(
+        &'a self,
+        token: &'a Secret,
+    ) -> SiteFuture<'a, Result<String, SiteRequestError>> {
+        Box::pin(self.fetch_account(token))
+    }
+
+    fn repositories<'a>(
+        &'a self,
+        token: &'a Secret,
+    ) -> SiteFuture<'a, Result<Vec<SiteRepository>, SiteRequestError>> {
+        Box::pin(self.fetch_repositories(token))
+    }
+
+    fn file<'a>(
+        &'a self,
+        token: &'a Secret,
+        repository: &'a str,
+        path: &'a str,
+    ) -> SiteFuture<'a, Result<Option<String>, SiteRequestError>> {
+        Box::pin(self.fetch_file(token, repository, path))
+    }
+}
+
+/// An answer of GitHub's OAuth endpoints: a device code, a token, or an
+/// error. Its tokens are [`Secret`]s.
+#[derive(Deserialize)]
+struct OauthAnswer {
+    error: Option<String>,
+    device_code: Option<Secret>,
+    user_code: Option<String>,
+    verification_uri: Option<String>,
+    expires_in: Option<u64>,
+    interval: Option<u64>,
+    access_token: Option<Secret>,
+    refresh_token: Option<Secret>,
+}
+
+/// The fields of `GET /user` Gluono reads.
+#[derive(Deserialize)]
+struct AccountAnswer {
+    login: String,
+}
+
+/// The fields of a repository of `GET /user/repos` Gluono reads.
+#[derive(Deserialize)]
+struct RepositoryAnswer {
+    full_name: String,
+    private: bool,
+}
+
+#[cfg(test)]
+// A test fails by panicking.
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slow_down_takes_the_named_interval_else_five_seconds_more() {
+        let five = Duration::from_secs(5);
+        assert_eq!(next_poll_interval(five, Some(10)), Duration::from_secs(10));
+        assert_eq!(next_poll_interval(five, None), Duration::from_secs(10));
+        assert_eq!(next_poll_interval(five, Some(1)), five);
+    }
+
+    #[test]
+    fn a_rate_limit_counts_minutes_to_its_reset() {
+        assert_eq!(
+            rate_limit_minutes(Some("0"), Some("1000"), None, 1000 - 61),
+            Some(2)
+        );
+        assert_eq!(rate_limit_minutes(Some("0"), Some("10"), None, 20), Some(1));
+        assert_eq!(rate_limit_minutes(Some("12"), None, Some("90"), 0), Some(2));
+        assert_eq!(rate_limit_minutes(None, None, Some("5"), 0), Some(1));
+        assert_eq!(rate_limit_minutes(Some("12"), Some("1000"), None, 0), None);
+        assert_eq!(rate_limit_minutes(None, None, None, 0), None);
+    }
+
+    #[test]
+    fn the_next_page_is_read_from_the_link_header() {
+        let link = "<https://api.github.com/user/repos?page=2>; rel=\"next\", <https://api.github.com/user/repos?page=5>; rel=\"last\"";
+        assert_eq!(
+            next_page_address(link).as_deref(),
+            Some("https://api.github.com/user/repos?page=2")
+        );
+        let last = "<https://api.github.com/user/repos?page=1>; rel=\"prev\", <https://api.github.com/user/repos?page=1>; rel=\"first\"";
+        assert_eq!(next_page_address(last), None);
+        assert_eq!(next_page_address(""), None);
+    }
+}

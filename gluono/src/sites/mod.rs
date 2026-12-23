@@ -1,0 +1,24 @@
+//! Sites: the interface of a site kind and the GitHub kind, the sign-in and
+//! the token's life, the repositories with their LFS state, their local
+//! folders, and the cache of what each site answered.
+
+mod github;
+mod local_folder;
+mod repository_listing;
+mod site;
+mod site_cache;
+mod site_registry;
+mod site_token;
+
+pub use github::GithubSite;
+pub use local_folder::{choose_local_folder, is_remote_of};
+pub use repository_listing::{
+    ListedRepository, RepositoryListing, fetch_site, list_repositories, local_folder_of,
+};
+pub use site::{
+    Site, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteTokenGrant,
+    site_kind_host, site_kind_name, site_kind_of, site_of,
+};
+pub use site_cache::{CachedRepository, CachedSite, SiteCache};
+pub use site_registry::{SiteState, add_site, remove_site, site_state};
+pub use site_token::{site_token_after_rejection, site_token_for_host, usable_site_token};

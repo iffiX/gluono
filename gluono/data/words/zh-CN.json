@@ -47,5 +47,14 @@
   "code.home_unknown": "没有设置 {variable}。把它设成你的主目录。",
   "code.package_manager_unknown": "缺少 {programs}，也没有 Gluono 能用的包管理器。装好 {programs} 后再运行 gluono install。",
   "code.program_missing": "{program} 仍未安装。装好后再运行 gluono install。",
-  "code.path_not_unicode": "git 配置无法写出 {path}。把 Gluono 移到只含 Unicode 字符的路径下。"
+  "code.path_not_unicode": "git 配置无法写出 {path}。把 Gluono 移到只含 Unicode 字符的路径下。",
+  "code.site_kind_unknown": "没有叫 {kind} 的托管平台类型。可用的类型：github。",
+  "code.site_unknown": "这台机器上没有托管平台 {host}。gluono site list 列出已有的托管平台。",
+  "code.sign_in_denied": "在 {host} 的页面上拒绝了授权。",
+  "code.sign_in_code_expired": "{host} 的验证码在输入前过期了。重新登录。",
+  "code.sign_in_expired": "{host} 的登录已失效。用 gluono site add {kind} 重新登录。",
+  "code.site_rate_limited": "{host} 的请求次数已达上限。{minutes} 分钟后再试。",
+  "code.folder_missing": "文件夹 {folder} 不存在。",
+  "code.folder_not_repository": "{folder} 不是 git 仓库的顶层目录。",
+  "code.folder_remote_mismatch": "{folder} 的远端里没有 {repository}。"
 }

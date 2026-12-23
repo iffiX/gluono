@@ -1,12 +1,13 @@
-//! The git program: its version, the settings of its configuration and the
-//! paths of its global configuration.
+//! The git program: its version, the settings of its configuration, the
+//! paths of its global configuration, and the working tree and remotes of a
+//! local clone.
 
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::constants::{
     ENV_GIT_CONFIG_GLOBAL, ENV_GIT_TERMINAL_PROMPT, SYSTEM_GIT_CONFIG_ABSENT_CODE,
-    SYSTEM_GIT_PROGRAM, SYSTEM_PROGRAM_TIMEOUT,
+    SYSTEM_GIT_NOT_REPOSITORY_CODE, SYSTEM_GIT_PROGRAM, SYSTEM_PROGRAM_TIMEOUT,
 };
 use crate::errors::ProgramRunError;
 use crate::system::program::{ProgramOutput, run_program};
@@ -170,8 +171,63 @@ impl GitOperator {
         Ok(files)
     }
 
+    /// Returns the top folder of the working tree a folder is in, as git
+    /// prints it, or `None` when the folder is in no working tree.
+    ///
+    /// # Errors
+    ///
+    /// * [`ProgramRunError::NotInstalled`] when git is not on the `PATH`.
+    /// * Any other [`ProgramRunError`] when git failed to run.
+    pub fn top_level(&self, folder: &Path) -> Result<Option<PathBuf>, ProgramRunError> {
+        let output = self.run_in(folder, &["rev-parse", "--show-toplevel"])?;
+        if output.status.code() == Some(SYSTEM_GIT_NOT_REPOSITORY_CODE) {
+            return Ok(None);
+        }
+        let output = output.into_success(SYSTEM_GIT_PROGRAM)?;
+        Ok(output
+            .stdout
+            .lines()
+            .next()
+            .filter(|line| !line.is_empty())
+            .map(PathBuf::from))
+    }
+
+    /// Returns the addresses of a local clone's remotes, in the order of its
+    /// configuration.
+    ///
+    /// # Errors
+    ///
+    /// * [`ProgramRunError::NotInstalled`] when git is not on the `PATH`.
+    /// * Any other [`ProgramRunError`] when git failed to run.
+    pub fn remote_addresses(&self, folder: &Path) -> Result<Vec<String>, ProgramRunError> {
+        let output = self.run_in(
+            folder,
+            &["config", "--local", "--get-regexp", r"^remote\..*\.url$"],
+        )?;
+        if output.status.code() == Some(SYSTEM_GIT_CONFIG_ABSENT_CODE) {
+            return Ok(Vec::new());
+        }
+        let output = output.into_success(SYSTEM_GIT_PROGRAM)?;
+        Ok(output
+            .stdout
+            .lines()
+            .filter_map(|line| line.split_once(' ').map(|(_, address)| address.to_owned()))
+            .collect())
+    }
+
     fn run(&self, arguments: &[&str]) -> Result<ProgramOutput, ProgramRunError> {
         let arguments: Vec<&OsStr> = arguments.iter().map(OsStr::new).collect();
+        self.run_arguments(&arguments)
+    }
+
+    /// Runs git in a folder, as `git -C <folder>`.
+    fn run_in(&self, folder: &Path, arguments: &[&str]) -> Result<ProgramOutput, ProgramRunError> {
+        let mut all = vec![OsStr::new("-C"), folder.as_os_str()];
+        all.extend(arguments.iter().map(OsStr::new));
+        self.run_arguments(&all)
+    }
+
+    fn run_arguments(&self, arguments: &[&OsStr]) -> Result<ProgramOutput, ProgramRunError> {
         let mut environment: Vec<(&str, &OsStr)> = vec![(ENV_GIT_TERMINAL_PROMPT, OsStr::new("0"))];
         environment.extend(
             self.global_config
@@ -180,7 +236,7 @@ impl GitOperator {
         );
         run_program(
             SYSTEM_GIT_PROGRAM,
-            &arguments,
+            arguments,
             &environment,
             SYSTEM_PROGRAM_TIMEOUT,
         )

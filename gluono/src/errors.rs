@@ -50,6 +50,29 @@ refusal_codes! {
     /// no Unicode text, which git's configuration cannot name. Parameter
     /// `path`.
     PathNotUnicode => "path_not_unicode",
+    /// No site kind has the name. Parameter `kind`.
+    SiteKindUnknown => "site_kind_unknown",
+    /// No site of this machine has the host. Parameter `host`.
+    SiteUnknown => "site_unknown",
+    /// The person refused the sign-in on the site's page. Parameter `host`.
+    SignInDenied => "sign_in_denied",
+    /// The one-time code of a sign-in expired before the person entered it.
+    /// Parameter `host`.
+    SignInCodeExpired => "sign_in_code_expired",
+    /// The site refused the site's token and its refresh. The person signs in
+    /// again. Parameters `host` and `kind`.
+    SignInExpired => "sign_in_expired",
+    /// The site's rate limit is reached. Parameters `host` and `minutes`, the
+    /// minutes until the limit resets.
+    SiteRateLimited => "site_rate_limited",
+    /// The folder does not exist. Parameter `folder`.
+    FolderMissing => "folder_missing",
+    /// The folder is not the top folder of a git repository. Parameter
+    /// `folder`.
+    FolderNotRepository => "folder_not_repository",
+    /// No remote of the folder's repository is the repository. Parameters
+    /// `folder` and `repository`.
+    FolderRemoteMismatch => "folder_remote_mismatch",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -125,6 +148,82 @@ impl Refusal {
         }
     }
 
+    /// Refuses a site kind's name that names no kind.
+    pub fn site_kind_unknown(kind: &str) -> Self {
+        Self::with_parameters(RefusalCode::SiteKindUnknown, &[("kind", kind)])
+    }
+
+    /// Refuses a host that is no site of this machine.
+    pub fn site_unknown(host: &str) -> Self {
+        Self::with_parameters(RefusalCode::SiteUnknown, &[("host", host)])
+    }
+
+    /// Refuses a sign-in the person refused on the site's page.
+    pub fn sign_in_denied(host: &str) -> Self {
+        Self::with_parameters(RefusalCode::SignInDenied, &[("host", host)])
+    }
+
+    /// Refuses a sign-in whose one-time code expired.
+    pub fn sign_in_code_expired(host: &str) -> Self {
+        Self::with_parameters(RefusalCode::SignInCodeExpired, &[("host", host)])
+    }
+
+    /// Refuses the work of a site whose sign-in expired.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The site kind's name, as `github`.
+    pub fn sign_in_expired(host: &str, kind: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::SignInExpired,
+            &[("host", host), ("kind", kind)],
+        )
+    }
+
+    /// Refuses a request while the site's rate limit is reached.
+    ///
+    /// # Arguments
+    ///
+    /// * `minutes` - The minutes until the limit resets, at least 1.
+    pub fn site_rate_limited(host: &str, minutes: u64) -> Self {
+        Self::with_parameters(
+            RefusalCode::SiteRateLimited,
+            &[("host", host), ("minutes", &minutes.to_string())],
+        )
+    }
+
+    /// Refuses a local folder that does not exist.
+    pub fn folder_missing(folder: &Path) -> Self {
+        Self::with_parameters(
+            RefusalCode::FolderMissing,
+            &[("folder", &folder.display().to_string())],
+        )
+    }
+
+    /// Refuses a local folder that is not the top folder of a git repository.
+    pub fn folder_not_repository(folder: &Path) -> Self {
+        Self::with_parameters(
+            RefusalCode::FolderNotRepository,
+            &[("folder", &folder.display().to_string())],
+        )
+    }
+
+    /// Refuses a local folder whose repository has no remote of the
+    /// repository.
+    ///
+    /// # Arguments
+    ///
+    /// * `repository` - The repository on its site, as `owner/name`.
+    pub fn folder_remote_mismatch(folder: &Path, repository: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::FolderRemoteMismatch,
+            &[
+                ("folder", &folder.display().to_string()),
+                ("repository", repository),
+            ],
+        )
+    }
+
     /// Returns the refusal's code.
     pub fn code(&self) -> RefusalCode {
         self.code
@@ -139,6 +238,16 @@ impl Refusal {
         Self {
             code,
             parameters: vec![("file", file.display().to_string())],
+        }
+    }
+
+    fn with_parameters(code: RefusalCode, parameters: &[(&'static str, &str)]) -> Self {
+        Self {
+            code,
+            parameters: parameters
+                .iter()
+                .map(|(name, value)| (*name, (*value).to_owned()))
+                .collect(),
         }
     }
 }
@@ -242,6 +351,80 @@ pub enum GitConfigFileError {
         #[source]
         source: io::Error,
     },
+}
+
+/// A failure of a request to a site.
+#[derive(Debug, thiserror::Error)]
+pub enum SiteRequestError {
+    /// The site refused in a way the person acts on.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// The site rejected the token the request carried.
+    #[error("the site rejected the token")]
+    TokenRejected,
+    /// The site answered an OAuth request with an error code.
+    #[error("the site answered the OAuth error {error}")]
+    Oauth {
+        /// The OAuth error code, as `unsupported_grant_type`.
+        error: String,
+    },
+    /// The site answered with a status or a body of an unknown shape.
+    #[error("the site answered status {status} with a body of an unknown shape")]
+    UnexpectedAnswer {
+        /// The HTTP status.
+        status: u16,
+    },
+    /// The request did not reach the site, or its answer did not arrive.
+    #[error("the request to the site failed")]
+    Request(#[from] reqwest::Error),
+}
+
+/// A failure to read, refresh, store or drop a site's token.
+#[derive(Debug, thiserror::Error)]
+pub enum SiteTokenError {
+    /// The site's sign-in expired, or the site refused in another way the
+    /// person acts on.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// A request to the site failed.
+    #[error(transparent)]
+    Request(SiteRequestError),
+    /// `config.json` or `secrets.json` could not be read or written.
+    #[error(transparent)]
+    Config(#[from] ConfigFileError),
+    /// The lock of the configuration root could not be taken.
+    #[error("cannot lock the configuration root")]
+    Lock(#[source] io::Error),
+    /// The async runtime of a refresh could not be started.
+    #[error("cannot start the async runtime")]
+    Runtime(#[source] io::Error),
+}
+
+impl From<SiteRequestError> for SiteTokenError {
+    /// Lifts a refusal of the site to a refusal of the token.
+    fn from(error: SiteRequestError) -> Self {
+        match error {
+            SiteRequestError::Refused(refusal) => Self::Refused(refusal),
+            other => Self::Request(other),
+        }
+    }
+}
+
+/// A failure to choose a repository's local folder.
+#[derive(Debug, thiserror::Error)]
+pub enum LocalFolderError {
+    /// The folder is not a clone of the repository.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// git failed to run in the folder.
+    #[error(transparent)]
+    Git(#[from] ProgramRunError),
+    /// `config.json` could not be read or written.
+    #[error(transparent)]
+    Config(#[from] ConfigFileError),
+    /// The lock of the configuration root could not be taken.
+    #[error("cannot lock the configuration root")]
+    Lock(#[source] io::Error),
 }
 
 #[cfg(test)]

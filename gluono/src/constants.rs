@@ -32,6 +32,51 @@ pub const SERVICE_PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 /// It is no secret.
 pub const GITHUB_CLIENT_ID: &str = "Ov23liKdwbP389jYqFb4"; // gitleaks:allow
 
+/// The GitHub kind's name on the command line and in `config.json`.
+pub const GITHUB_KIND_NAME: &str = "github";
+
+/// GitHub's host.
+pub const GITHUB_HOST: &str = "github.com";
+
+/// The base address of GitHub's API.
+pub const GITHUB_API_ADDRESS: &str = "https://api.github.com";
+
+/// The base address of GitHub's web pages and of its OAuth endpoints.
+pub const GITHUB_WEB_ADDRESS: &str = "https://github.com";
+
+/// The OAuth scope Gluono asks for. It is the narrowest scope that clones
+/// and pushes a private repository.
+pub const GITHUB_SCOPE: &str = "repo";
+
+/// The REST API version every request names.
+pub const GITHUB_API_VERSION: &str = "2022-11-28";
+
+/// The repositories asked for in one page of `GET /user/repos`.
+pub const GITHUB_REPOSITORIES_PER_PAGE: u32 = 100;
+
+/// The grant type of a device sign-in's token request.
+pub const GITHUB_DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
+
+/// How long before its end a token is refreshed.
+pub const SITES_TOKEN_REFRESH_MARGIN: Duration = Duration::from_secs(30 * 60);
+
+/// How much longer the device sign-in waits between two polls after a
+/// `slow_down` answer that names no interval.
+pub const SITES_SLOW_DOWN_STEP: Duration = Duration::from_secs(5);
+
+/// How long a request to a site runs before it fails.
+pub const SITES_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The repositories whose LFS state is read from a site at once.
+pub const SITES_REQUEST_CONCURRENCY: usize = 8;
+
+/// The directory of the site cache inside the cache root.
+pub const SITES_CACHE_DIR_NAME: &str = "sites";
+
+/// The shape of a site cache file this Gluono reads and writes. A file of
+/// another shape is ignored.
+pub const SITES_CACHE_FORMAT_VERSION: u32 = 1;
+
 // --- lfs ---
 
 /// The file that names a repository's LFS server.
@@ -152,6 +197,9 @@ pub const SYSTEM_GIT_PROGRAM: &str = "git";
 
 /// The exit code of `git config --get-all` for a key with no value.
 pub const SYSTEM_GIT_CONFIG_ABSENT_CODE: i32 = 1;
+
+/// The exit code of git run in a folder that is in no git repository.
+pub const SYSTEM_GIT_NOT_REPOSITORY_CODE: i32 = 128;
 
 /// The git-lfs program.
 pub const SYSTEM_GIT_LFS_PROGRAM: &str = "git-lfs";

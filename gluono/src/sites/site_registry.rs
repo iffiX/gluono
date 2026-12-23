@@ -1,0 +1,203 @@
+//! The sites of this machine in `config.json` and their tokens in
+//! `secrets.json`: adding a signed-in site, removing one, and each one's
+//! state. Each change runs inside the lock of the configuration root.
+
+use std::path::Path;
+
+use serde::Serialize;
+
+use crate::config::{
+    ConfigLock, ConfigReader, ConfigWriter, MachineConfig, SecretsDocument, Site as SiteEntry,
+};
+use crate::errors::SiteTokenError;
+use crate::platforms::Platform;
+use crate::sites::SiteTokenGrant;
+use crate::sites::site_token::{is_token_of, token_of_grant, unix_now};
+
+/// Records a signed-in site and its token, and replaces a site of the same
+/// host. git's credential request names a host, and one token serves it.
+///
+/// # Arguments
+///
+/// * `platform` - Creates the secrets file owner-only.
+/// * `site` - The site, with the account the token signs in.
+/// * `grant` - The token the sign-in returned.
+///
+/// # Errors
+///
+/// * [`SiteTokenError::Config`] when a file cannot be read or written.
+/// * [`SiteTokenError::Lock`] when the lock cannot be taken.
+pub fn add_site(
+    config_root: &Path,
+    platform: &dyn Platform,
+    site: SiteEntry,
+    grant: SiteTokenGrant,
+) -> Result<(), SiteTokenError> {
+    let _lock = ConfigLock::acquire(config_root).map_err(SiteTokenError::Lock)?;
+    let reader = ConfigReader::new(config_root);
+    let writer = ConfigWriter::new(config_root, platform);
+    let mut machine = MachineConfig::open(&reader, &writer)?;
+    machine
+        .secrets
+        .sites
+        .retain(|stored| stored.host != site.host);
+    machine
+        .secrets
+        .sites
+        .push(token_of_grant(&site, grant, unix_now()));
+    writer.write_secrets(&machine.secrets)?;
+    match machine
+        .document
+        .sites
+        .iter_mut()
+        .find(|known| known.host == site.host)
+    {
+        Some(known) => *known = site,
+        None => machine.document.sites.push(site),
+    }
+    writer.write_document(&machine.document)?;
+    Ok(())
+}
+
+/// Removes a site and its token from this machine, and returns the site, or
+/// `None` when the host is no site of this machine. The token is dropped
+/// first, so an interrupted removal leaves a site whose sign-in expired.
+///
+/// # Arguments
+///
+/// * `platform` - Creates the secrets file owner-only.
+///
+/// # Errors
+///
+/// * [`SiteTokenError::Config`] when a file cannot be read or written.
+/// * [`SiteTokenError::Lock`] when the lock cannot be taken.
+pub fn remove_site(
+    config_root: &Path,
+    platform: &dyn Platform,
+    host: &str,
+) -> Result<Option<SiteEntry>, SiteTokenError> {
+    let _lock = ConfigLock::acquire(config_root).map_err(SiteTokenError::Lock)?;
+    let reader = ConfigReader::new(config_root);
+    let writer = ConfigWriter::new(config_root, platform);
+    let mut machine = MachineConfig::open(&reader, &writer)?;
+    let Some(index) = machine
+        .document
+        .sites
+        .iter()
+        .position(|site| site.host == host)
+    else {
+        return Ok(None);
+    };
+    let site = machine.document.sites.remove(index);
+    machine
+        .secrets
+        .sites
+        .retain(|stored| stored.host != site.host);
+    writer.write_secrets(&machine.secrets)?;
+    writer.write_document(&machine.document)?;
+    Ok(Some(site))
+}
+
+/// Returns the state of a site: signed in while its token is stored.
+pub fn site_state(secrets: &SecretsDocument, site: &SiteEntry) -> SiteState {
+    if secrets.sites.iter().any(|stored| is_token_of(stored, site)) {
+        SiteState::Ok
+    } else {
+        SiteState::SignInExpired
+    }
+}
+
+/// The state of a site's sign-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SiteState {
+    /// The site's token is stored.
+    Ok,
+    /// The site refused the token and its refresh, and the token was
+    /// dropped. Nothing retries until the person signs in again.
+    SignInExpired,
+}
+
+#[cfg(test)]
+// A test fails by panicking.
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::config::{Secret, SiteKind};
+    use crate::platforms::{self, PlatformEnvironment};
+
+    fn platform() -> Box<dyn Platform> {
+        platforms::current(PlatformEnvironment {
+            user_name: std::env::var("USERNAME").ok(),
+            user_domain: std::env::var("USERDOMAIN").ok(),
+            ..PlatformEnvironment::default()
+        })
+    }
+
+    fn site(account: &str) -> SiteEntry {
+        SiteEntry {
+            kind: SiteKind::Github,
+            host: "github.com".to_owned(),
+            account: account.to_owned(),
+        }
+    }
+
+    fn grant(value: &str) -> SiteTokenGrant {
+        SiteTokenGrant {
+            access_token: Secret::new(value.to_owned()),
+            refresh_token: Some(Secret::new(format!("{value}-refresh"))),
+            expires_in: Some(Duration::from_secs(28_800)),
+        }
+    }
+
+    #[test]
+    fn a_sign_in_adds_the_site_and_a_second_one_replaces_it() {
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path();
+        let platform = platform();
+        add_site(root, platform.as_ref(), site("first"), grant("token-one")).unwrap();
+        add_site(root, platform.as_ref(), site("second"), grant("token-two")).unwrap();
+        let reader = ConfigReader::new(root);
+        let document = reader.read_document().unwrap().unwrap();
+        let secrets = reader.read_secrets().unwrap().unwrap();
+        assert_eq!(document.sites, vec![site("second")]);
+        assert_eq!(secrets.sites.len(), 1);
+        assert_eq!(secrets.sites[0].token.expose(), "token-two");
+        assert!(secrets.sites[0].expires_at.is_some());
+        assert_eq!(site_state(&secrets, &site("second")), SiteState::Ok);
+        assert!(platforms::is_owner_only(&root.join("secrets.json")));
+    }
+
+    #[test]
+    fn a_removal_drops_the_site_and_its_token() {
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path();
+        let platform = platform();
+        add_site(root, platform.as_ref(), site("first"), grant("token-one")).unwrap();
+        assert_eq!(
+            remove_site(root, platform.as_ref(), "gitlab.com").unwrap(),
+            None
+        );
+        assert_eq!(
+            remove_site(root, platform.as_ref(), "github.com").unwrap(),
+            Some(site("first"))
+        );
+        let reader = ConfigReader::new(root);
+        assert!(reader.read_document().unwrap().unwrap().sites.is_empty());
+        let secrets = reader.read_secrets().unwrap().unwrap();
+        assert!(secrets.sites.is_empty());
+        assert_eq!(
+            site_state(&secrets, &site("first")),
+            SiteState::SignInExpired
+        );
+    }
+}
