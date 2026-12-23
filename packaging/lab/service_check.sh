@@ -11,6 +11,8 @@
 # directory /srv/git/nas as lab-nas and again as lab-nas-down) and
 # `gluono serve`. The cases, each printed under its own heading:
 #
+#   purge         an object trashed 31 days ago in the directory is gone
+#                 after the services start, and one trashed now stays
 #   minio, nas    push_repo.sh on m1 with a 1 MB and a 200 MB file, and
 #                 clone_check.sh on m2, timed
 #   wrong key     a push whose credential helper returns a wrong key, timed
@@ -31,6 +33,8 @@ SERVICE=http://127.0.0.1:47321
 NAS=/srv/git/nas
 LAB_KEY_ID="gluono"
 LAB_KEY_SECRET="12345678"
+PURGE_OLD=$(printf '1%.0s' $(seq 64))
+PURGE_YOUNG=$(printf '2%.0s' $(seq 64))
 
 usage() {
     sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2
@@ -105,6 +109,15 @@ step "lab up"
 trap finish EXIT
 "$HERE/lab.sh" up "$round" "$variant"
 
+step "purge: an object trashed 31 days ago and one trashed now, in the directory"
+on "$m1" <<SCRIPT
+set -euo pipefail
+mkdir -p $NAS/_trash/lab/r-old
+printf old > $NAS/_trash/lab/r-old/$PURGE_OLD
+touch -d '31 days ago' $NAS/_trash/lab/r-old/$PURGE_OLD
+printf young > $NAS/_trash/lab/r-old/$PURGE_YOUNG
+SCRIPT
+
 step "install, storages and service on m1 and m2"
 for machine in "$m1" "$m2"; do
     docker cp "$program" "$machine:/usr/local/bin/gluono"
@@ -125,6 +138,22 @@ SCRIPT
 done
 on "$m1" <<'SCRIPT'
 gluono status | sed -n '1,2p;7,8p'
+SCRIPT
+
+step "purge: the trash after the services start"
+for machine in "$m1" "$m2"; do
+    on "$machine" <<'SCRIPT'
+for _ in $(seq 1 50); do
+    [ "$(grep -c ' purge lab-nas' /tmp/serve.out)" -ge 2 ] && break
+    sleep 0.2
+done
+grep ' purge ' /tmp/serve.out | cut -d' ' -f2- | sed "s/^/$(hostname): /"
+SCRIPT
+done
+on "$m1" <<SCRIPT
+for name in $PURGE_OLD $PURGE_YOUNG; do
+    if [ -e $NAS/_trash/lab/r-old/\$name ]; then echo "\${name:0:8}: present"; else echo "\${name:0:8}: gone"; fi
+done
 SCRIPT
 
 for storage in lab-minio lab-nas; do
