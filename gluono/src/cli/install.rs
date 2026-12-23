@@ -12,11 +12,11 @@ use crate::cli::status::{
     describe_config_error, describe_git_config_error, describe_registration_error, place_text,
 };
 use crate::cli::storage::block_on;
-use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
+use crate::config::{ConfigReader, ConfigWriter, MachineConfig, Site};
 use crate::constants::{SERVICE_PROBE_TIMEOUT, SERVICE_SUBCOMMAND};
 use crate::control::{ServiceProbe, probe_service};
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
-use crate::git_setup::{GitConfigRenderer, IncludeState, helper_command};
+use crate::git_setup::{GitConfigRenderer, GitConfigRewriter, IncludeState, helper_command};
 use crate::platforms::ServiceUnitPlace;
 use crate::system::{
     GitLfsOperator, GitOperator, GitProgram, PackageManagerOperator, command_text,
@@ -345,10 +345,7 @@ fn install_programs(
 ///
 /// Returns a [`Refusal`] with the code `path_not_unicode` when a path is no
 /// Unicode text.
-pub(super) fn helper_command_of(
-    invocation: &Invocation,
-    program: &Path,
-) -> Result<String, Refusal> {
+fn helper_command_of(invocation: &Invocation, program: &Path) -> Result<String, Refusal> {
     let platform = &invocation.platform;
     let program_text = platform
         .git_path_text(program)
@@ -362,4 +359,45 @@ pub(super) fn helper_command_of(
         None => None,
     };
     Ok(helper_command(&program_text, dev_root_text.as_deref()))
+}
+
+/// Returns what writes Gluono's git configuration file again: the applier
+/// and the helper's command an install writes. A failure is printed and
+/// returned as the exit code.
+pub(super) fn git_config_rewriter(
+    invocation: &Invocation,
+    words: &Words,
+) -> Result<GitConfigRewriter, ExitCode> {
+    let program = std::env::current_exe().map_err(|error| {
+        print_error(&words.word("failure.program_path", &[("error", &error.to_string())]));
+        ExitCode::FAILURE
+    })?;
+    let refused = |refusal: Refusal| {
+        print_error(&words.refusal(&refusal));
+        ExitCode::FAILURE
+    };
+    let git = GitOperator::new(invocation.git_global_config.clone());
+    let applier = invocation.git_config_applier(&git).map_err(refused)?;
+    let helper_command = helper_command_of(invocation, &program).map_err(refused)?;
+    Ok(GitConfigRewriter {
+        applier,
+        helper_command,
+    })
+}
+
+/// Writes Gluono's git configuration file again from the sites, when
+/// `gluono install` wrote it, and returns whether it did. A failure is
+/// printed and returned as the exit code.
+pub(super) fn rewrite_git_setup(
+    invocation: &Invocation,
+    words: &Words,
+    sites: &[Site],
+) -> Result<bool, ExitCode> {
+    let rewriter = git_config_rewriter(invocation, words)?;
+    rewriter
+        .rewrite(sites, invocation.service_port)
+        .map_err(|error| {
+            print_error(&describe_git_config_error(words, &error));
+            ExitCode::FAILURE
+        })
 }

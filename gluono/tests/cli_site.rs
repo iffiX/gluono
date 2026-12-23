@@ -17,7 +17,10 @@ use std::fs;
 use std::path::Path;
 use std::process::{Output, Stdio};
 
-use fakes::{DeviceAnswer, FakeGithub, gluono_at, run_with_input, stored_token, write_signed_in};
+use fakes::{
+    DeviceAnswer, FakeGithub, git, gluono_at, has_git, run_with_input, stored_token,
+    write_signed_in,
+};
 
 fn run(scratch: &Path, fake: &FakeGithub, arguments: &[&str]) -> Output {
     gluono_at(scratch, fake.address())
@@ -131,6 +134,86 @@ fn a_token_that_does_not_expire_is_used_until_the_site_rejects_it() {
         stdout_of(&expired),
         "github.com · fake-account · sign-in expired\n"
     );
+}
+
+/// Returns the helpers git reads for an address, each after its origin.
+fn helper_origins(scratch: &Path, global_config: &Path, url: &str) -> Vec<String> {
+    let output = git(scratch, global_config)
+        .args([
+            "config",
+            "--show-origin",
+            "--get-all",
+            &format!("credential.{url}.helper"),
+        ])
+        .output()
+        .unwrap();
+    stdout_of(&output).lines().map(str::to_owned).collect()
+}
+
+#[test]
+fn a_site_added_or_removed_after_the_install_rewrites_gluono_s_file_alone() {
+    let scratch = tempfile::tempdir().unwrap();
+    if !has_git() {
+        return;
+    }
+    let fake = FakeGithub::start();
+    let dev_root = scratch.path().join("dev");
+    let gluono_config = dev_root.join("gluono.gitconfig");
+    fake.state().device_answers.push_back(DeviceAnswer::Grant);
+    let before_install = run(scratch.path(), &fake, &["site", "add", "github"]);
+    assert!(before_install.status.success(), "{before_install:?}");
+    assert!(!gluono_config.exists());
+    let removed = run(
+        scratch.path(),
+        &fake,
+        &["site", "remove", "github.com", "--yes"],
+    );
+    assert!(removed.status.success(), "{removed:?}");
+    assert!(!gluono_config.exists());
+
+    let global_config = dev_root.join("gitconfig");
+    fs::write(&global_config, b"[user]\n\tname = Sample\n").unwrap();
+    let install = run(scratch.path(), &fake, &["install", "--yes"]);
+    assert!(install.status.success(), "{install:?}");
+    let installed = fs::read(&global_config).unwrap();
+    assert!(
+        !fs::read_to_string(&gluono_config)
+            .unwrap()
+            .contains("github.com")
+    );
+
+    fake.state().device_answers.push_back(DeviceAnswer::Grant);
+    let added = run(scratch.path(), &fake, &["site", "add", "github"]);
+    assert!(added.status.success(), "{added:?}");
+    assert_eq!(fs::read(&global_config).unwrap(), installed);
+    let origins = helper_origins(scratch.path(), &global_config, "https://github.com");
+    assert_eq!(origins.len(), 2, "{origins:?}");
+    assert!(origins[1].contains("gluono.gitconfig"), "{origins:?}");
+    assert!(origins[1].contains("--dev credential"), "{origins:?}");
+    let filled = run_with_input(
+        git(scratch.path(), &global_config).args(["credential", "fill"]),
+        "protocol=https\nhost=github.com\n\n",
+    );
+    assert!(filled.status.success(), "{filled:?}");
+    let token = stored_token(&dev_root).unwrap();
+    assert!(
+        stdout_of(&filled).contains(&format!("password={token}\n")),
+        "{filled:?}"
+    );
+
+    let removed = run(
+        scratch.path(),
+        &fake,
+        &["site", "remove", "github.com", "--yes"],
+    );
+    assert!(removed.status.success(), "{removed:?}");
+    assert_eq!(fs::read(&global_config).unwrap(), installed);
+    assert!(
+        !fs::read_to_string(&gluono_config)
+            .unwrap()
+            .contains("github.com")
+    );
+    assert!(helper_origins(scratch.path(), &global_config, "https://github.com").is_empty());
 }
 
 #[test]

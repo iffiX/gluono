@@ -13,14 +13,11 @@ use tokio::task::JoinSet;
 use crate::backends::{check_backend, open_backend};
 use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
 use crate::cli::export::read_passphrase;
-use crate::cli::install::helper_command_of;
-use crate::cli::status::describe_git_config_error;
+use crate::cli::install::rewrite_git_setup;
 use crate::cli::storage::{address_text, block_on, describe_request_error, fail_config};
 use crate::config::{ConfigExport, ConfigImport, MachineConfig, Storage};
-use crate::constants::EXPORT_ARMOR_END;
-use crate::git_setup::GitConfigRenderer;
+use crate::constants::{EXPORT_ARMOR_END, GIT_SETUP_FILE_NAME};
 use crate::sites::site_kind_name;
-use crate::system::GitOperator;
 use crate::words::Words;
 
 /// Opens the export, asks, imports it and checks its storages.
@@ -68,10 +65,23 @@ pub(super) fn run(invocation: &Invocation, arguments: &ImportArguments) -> ExitC
         Err(error) => return fail_config(&words, &error),
     };
     let mut code = ExitCode::SUCCESS;
-    if !(import.added_sites.is_empty() && import.replaced_sites.is_empty())
-        && let Err(failed) = rewrite_git_setup(invocation, &words, &machine)
-    {
-        code = failed;
+    if !(import.added_sites.is_empty() && import.replaced_sites.is_empty()) {
+        match rewrite_git_setup(invocation, &words, &machine.document.sites) {
+            Ok(true) => print_lines(&[words.word(
+                "import.git_setup",
+                &[(
+                    "path",
+                    &invocation
+                        .roots
+                        .config_root
+                        .join(GIT_SETUP_FILE_NAME)
+                        .display()
+                        .to_string(),
+                )],
+            )]),
+            Ok(false) => {}
+            Err(failed) => code = failed,
+        }
     }
     for site in import.added_sites.iter().chain(&import.replaced_sites) {
         if export.site_token(site).is_none() {
@@ -156,40 +166,6 @@ fn describe_plan(words: &Words, plan: &ConfigImport) -> Vec<String> {
         }));
     }
     lines
-}
-
-/// Writes Gluono's git configuration file again from the machine's sites,
-/// when `gluono install` wrote it. A failure is printed and returned as
-/// the exit code.
-fn rewrite_git_setup(
-    invocation: &Invocation,
-    words: &Words,
-    machine: &MachineConfig,
-) -> Result<(), ExitCode> {
-    let fail = |line: String| {
-        print_error(&line);
-        ExitCode::FAILURE
-    };
-    let program = std::env::current_exe().map_err(|error| {
-        fail(words.word("failure.program_path", &[("error", &error.to_string())]))
-    })?;
-    let git = GitOperator::new(invocation.git_global_config.clone());
-    let (applier, helper) = invocation
-        .git_config_applier(&git)
-        .and_then(|applier| Ok((applier, helper_command_of(invocation, &program)?)))
-        .map_err(|refusal| fail(words.refusal(&refusal)))?;
-    let rendered =
-        GitConfigRenderer::new(&machine.document.sites, helper, invocation.service_port).render();
-    let is_rewritten = applier
-        .rewrite(&rendered)
-        .map_err(|error| fail(describe_git_config_error(words, &error)))?;
-    if is_rewritten {
-        print_lines(&[words.word(
-            "import.git_setup",
-            &[("path", &applier.gluono_config().display().to_string())],
-        )]);
-    }
-    Ok(())
 }
 
 /// Checks each storage the import wrote, all at once, as `storage add`

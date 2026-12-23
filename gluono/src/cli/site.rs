@@ -1,14 +1,15 @@
 //! `gluono site add`, `list` and `remove`: signs in to a site through the
 //! browser with a one-time code, lists the sites, and removes one from this
-//! machine.
+//! machine. An add and a remove write Gluono's git configuration file again.
 
 use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 
 use crate::cli::entry::{Invocation, confirm, error_chain, open_machine, print_error, print_lines};
+use crate::cli::install::rewrite_git_setup;
 use crate::cli::status::describe_config_error;
-use crate::config::{MachineConfig, Site as SiteEntry};
+use crate::config::{ConfigReader, MachineConfig, Site as SiteEntry};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
 use crate::sites::{
     SiteCache, SiteState, add_site, remove_site, site_kind_host, site_kind_of, site_of, site_state,
@@ -129,7 +130,24 @@ fn add(invocation: &Invocation, words: &Words, kind_name: &str) -> ExitCode {
         return ExitCode::FAILURE;
     }
     print_lines(&[words.word("site.signed_in", &[("host", host), ("account", &account)])]);
-    ExitCode::SUCCESS
+    rewrite_sites(invocation, words)
+}
+
+/// Writes Gluono's git configuration file again from this machine's sites,
+/// when `gluono install` wrote it, and returns the exit code.
+fn rewrite_sites(invocation: &Invocation, words: &Words) -> ExitCode {
+    let reader = ConfigReader::new(&invocation.roots.config_root);
+    let document = match reader.read_document() {
+        Ok(document) => document.unwrap_or_default(),
+        Err(error) => {
+            print_error(&describe_config_error(words, &error));
+            return ExitCode::FAILURE;
+        }
+    };
+    match rewrite_git_setup(invocation, words, &document.sites) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(code) => code,
+    }
 }
 
 /// Prints each site and the state of its sign-in.
@@ -203,7 +221,7 @@ fn remove(
         ));
     }
     print_lines(&lines);
-    ExitCode::SUCCESS
+    rewrite_sites(invocation, words)
 }
 
 /// The arguments of `gluono site`.
