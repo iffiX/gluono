@@ -113,7 +113,8 @@ attribute.
 | Request | Output on standard output |
 | --- | --- |
 | `get`, `protocol=http`, `host=127.0.0.1:<port>` of the service | `username=gluono` and `password=<machine key>` |
-| `get`, `protocol=https`, `host=<site host>` | `username=<account>` and `password=<token>` of the site whose account is the request's `username`. Without a `username`, of the first site on that host in `secrets.json`. |
+| `get`, `protocol=https`, `host=<site host>` | `username=<account>` and `password=<token>` of the site whose account is the request's `username`. Without a `username`, of the first site on that host in `secrets.json`. A token that ends within 30 minutes is refreshed first ([sites.md](sites.md)). |
+| `get` for a site whose sign-in expired, or whose refresh failed after its token ended | nothing, and the reason in one line on standard error |
 | `get` for any other address, a host with another port among them | nothing |
 | `store`, `erase` and any other operation | nothing |
 
@@ -123,7 +124,7 @@ refusal on standard error and exit code 1.
 
 | Rule | Reason |
 | --- | --- |
-| The helper reads `secrets.json` and no other file, starts no program, makes no request and starts no async runtime. | git starts it on every operation that needs a credential. Over 50 runs of the static program its start took 0.29 ms on average and 0.49 ms at worst. |
+| With no refresh due, the helper reads `config.json` and `secrets.json`, starts no program, makes no request and starts no async runtime. A refresh runs inside the configuration lock ([sites.md](sites.md), "The lock"). | git starts it on every operation that needs a credential. Over 50 runs of the static program its start took 0.29 ms on average and 0.49 ms at worst. A site's host took 0.51 ms on average, its token far from its end. |
 | It reads the secrets file while the service is stopped. | A clone or a push to a site needs the site's token whether the service runs or not. |
 | A token is printed on standard output for git, and nowhere else. `GitCredential` and `GitCredentialHelper` print a mask in `Debug`. | Standard output of a helper goes to git alone, and a log line is what a person pastes into an issue. |
 | `store` and `erase` change nothing. | The secrets file is written by Gluono alone. A `store` from git repeats what the helper returned. |

@@ -16,7 +16,7 @@ use crate::platforms::Platform;
 use crate::sites::{Site, SiteAddresses, SiteTokenGrant, site_kind_name, site_of};
 
 /// Returns the token git uses for a host now, or `None` when the host is no
-/// site of this machine. When the token ends within the margin, it is
+/// site of this machine. Hosts compare without case. When the token ends within the margin, it is
 /// refreshed first. Without a refresh this reads `config.json` and
 /// `secrets.json` alone, and starts no async runtime.
 ///
@@ -48,7 +48,11 @@ pub fn site_token_for_host(
     let Some(document) = reader.read_document()? else {
         return Ok(None);
     };
-    let Some(site) = document.sites.into_iter().find(|site| site.host == host) else {
+    let Some(site) = document
+        .sites
+        .into_iter()
+        .find(|site| site.host.eq_ignore_ascii_case(host))
+    else {
         return Ok(None);
     };
     let secrets = reader.read_secrets()?;

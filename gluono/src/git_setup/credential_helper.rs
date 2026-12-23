@@ -103,7 +103,6 @@ impl GitCredentialHelper {
                 })
             }
             "https" => {
-                // TODO: refresh an expired site token through sites/.
                 let token = self.site_tokens.iter().find(|token| {
                     token.host.eq_ignore_ascii_case(host)
                         && request
