@@ -3,7 +3,9 @@
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
-use crate::constants::{ENV_GIT_CONFIG_GLOBAL, SYSTEM_GIT_LFS_PROGRAM, SYSTEM_PROGRAM_TIMEOUT};
+use crate::constants::{
+    ENV_GIT_CONFIG_GLOBAL, ENV_GIT_TERMINAL_PROMPT, SYSTEM_GIT_LFS_PROGRAM, SYSTEM_PROGRAM_TIMEOUT,
+};
 use crate::errors::ProgramRunError;
 use crate::system::program::{ProgramOutput, run_program};
 
@@ -50,11 +52,12 @@ impl GitLfsOperator {
 
     fn run(&self, arguments: &[&str]) -> Result<ProgramOutput, ProgramRunError> {
         let arguments: Vec<&OsStr> = arguments.iter().map(OsStr::new).collect();
-        let environment: Vec<(&str, &OsStr)> = self
-            .global_config
-            .iter()
-            .map(|path| (ENV_GIT_CONFIG_GLOBAL, path.as_os_str()))
-            .collect();
+        let mut environment: Vec<(&str, &OsStr)> = vec![(ENV_GIT_TERMINAL_PROMPT, OsStr::new("0"))];
+        environment.extend(
+            self.global_config
+                .iter()
+                .map(|path| (ENV_GIT_CONFIG_GLOBAL, path.as_os_str())),
+        );
         run_program(
             SYSTEM_GIT_LFS_PROGRAM,
             &arguments,

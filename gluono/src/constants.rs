@@ -125,6 +125,9 @@ pub const ENV_LOCALE_VARIABLES: [&str; 3] = ["LC_ALL", "LC_MESSAGES", "LANG"];
 /// The file git reads as its global configuration in place of the person's.
 pub const ENV_GIT_CONFIG_GLOBAL: &str = "GIT_CONFIG_GLOBAL";
 
+/// Whether git may prompt on the terminal. Every git Gluono runs gets `0`.
+pub const ENV_GIT_TERMINAL_PROMPT: &str = "GIT_TERMINAL_PROMPT";
+
 // --- system ---
 
 /// The git program.
