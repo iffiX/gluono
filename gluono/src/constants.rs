@@ -195,3 +195,18 @@ pub const SYSTEM_GIT_PACKAGE: &str = "git";
 
 /// git-lfs's package for every other package manager.
 pub const SYSTEM_GIT_LFS_PACKAGE: &str = "git-lfs";
+
+// --- git setup ---
+
+/// Gluono's own git configuration file in the configuration root. The
+/// person's global git configuration includes it.
+pub const GIT_SETUP_FILE_NAME: &str = "gluono.gitconfig";
+
+/// The subcommand git runs as Gluono's credential helper.
+pub const GIT_SETUP_HELPER_SUBCOMMAND: &str = "credential";
+
+/// The user name the credential helper returns with the machine key.
+pub const GIT_SETUP_SERVICE_USERNAME: &str = "gluono";
+
+/// The account the SSH addresses of a site name, as in `git@github.com:`.
+pub const GIT_SETUP_SSH_USER: &str = "git";

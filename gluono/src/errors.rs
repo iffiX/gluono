@@ -183,6 +183,29 @@ pub enum ProgramRunError {
     },
 }
 
+/// A failure to read or write the person's git configuration or Gluono's own.
+#[derive(Debug, thiserror::Error)]
+pub enum GitConfigFileError {
+    /// The file could not be read.
+    #[error("cannot read {}", .path.display())]
+    Read {
+        /// The file.
+        path: PathBuf,
+        /// The cause.
+        #[source]
+        source: io::Error,
+    },
+    /// The file could not be written or deleted.
+    #[error("cannot write {}", .path.display())]
+    Write {
+        /// The file.
+        path: PathBuf,
+        /// The cause.
+        #[source]
+        source: io::Error,
+    },
+}
+
 #[cfg(test)]
 // A test fails by panicking.
 #[allow(
