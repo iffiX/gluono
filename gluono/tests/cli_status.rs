@@ -45,7 +45,7 @@ fn path_without_git_lfs(scratch: &Path) -> OsString {
 }
 
 #[test]
-fn a_first_run_creates_both_files_and_prints_eight_facts() {
+fn a_first_run_creates_both_files_and_prints_nine_facts() {
     let scratch = tempfile::tempdir().unwrap();
     let dev_root = scratch.path().join("dev");
     let output = gluono(scratch.path())
@@ -54,7 +54,7 @@ fn a_first_run_creates_both_files_and_prints_eight_facts() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let lines = stdout_lines(&output);
-    assert_eq!(lines.len(), 8, "{lines:?}");
+    assert_eq!(lines.len(), 9, "{lines:?}");
     assert_eq!(lines[0], format!("Gluono: {}", env!("CARGO_PKG_VERSION")));
     assert!(
         lines[1].starts_with("Service: 127.0.0.1:47322 · "),
@@ -68,14 +68,15 @@ fn a_first_run_creates_both_files_and_prints_eight_facts() {
     assert!(lines[3].starts_with("git: "), "{}", lines[3]);
     assert!(lines[4].starts_with("git-lfs: "), "{}", lines[4]);
     assert_eq!(lines[5], "git credential helper: not set");
+    assert_eq!(lines[6], "Registration: none under --dev");
     assert_eq!(
-        lines[6],
+        lines[7],
         format!(
             "Gluono's include in {}: missing",
             dev_root.join("gitconfig").display()
         )
     );
-    assert_eq!(lines[7], "Credentials for http://127.0.0.1:47322: not set");
+    assert_eq!(lines[8], "Credentials for http://127.0.0.1:47322: not set");
     let mut names: Vec<String> = fs::read_dir(&dev_root)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -226,6 +227,9 @@ fn without_dev_the_roots_are_under_the_home_directory() {
     assert!(config_root.join("config.json").is_file());
     assert!(config_root.join("secrets.json").is_file());
     assert!(!scratch.path().join("dev").exists());
+    if std::env::consts::OS != "windows" {
+        assert_eq!(lines[6], "Registration: none");
+    }
 }
 
 #[test]
@@ -246,9 +250,9 @@ fn after_an_install_git_uses_gluono_for_the_service() {
     assert!(output.status.success(), "{output:?}");
     let lines = stdout_lines(&output);
     assert!(lines[5].ends_with(" --dev credential"), "{}", lines[5]);
-    assert!(lines[6].ends_with("gitconfig: in place"), "{}", lines[6]);
-    assert_eq!(lines[7], "Credentials for http://127.0.0.1:47322: Gluono");
-    assert_eq!(lines.len(), 8, "{lines:?}");
+    assert!(lines[7].ends_with("gitconfig: in place"), "{}", lines[7]);
+    assert_eq!(lines[8], "Credentials for http://127.0.0.1:47322: Gluono");
+    assert_eq!(lines.len(), 9, "{lines:?}");
 }
 
 #[test]
@@ -274,18 +278,18 @@ fn a_generic_helper_after_the_include_is_warned_of() {
         .unwrap();
     let lines = stdout_lines(&output);
     assert!(
-        lines[6].ends_with("gitconfig: not the last section"),
-        "{}",
-        lines[6]
-    );
-    assert!(
-        lines[7].starts_with("Credentials for http://127.0.0.1:47322: "),
+        lines[7].ends_with("gitconfig: not the last section"),
         "{}",
         lines[7]
     );
-    assert!(lines[7].ends_with(", store"), "{}", lines[7]);
+    assert!(
+        lines[8].starts_with("Credentials for http://127.0.0.1:47322: "),
+        "{}",
+        lines[8]
+    );
+    assert!(lines[8].ends_with(", store"), "{}", lines[8]);
     assert_eq!(
-        lines[8],
+        lines[9],
         "Warning: git reads the credential helper store after Gluono's include. \
          It receives the machine key and every site's token."
     );

@@ -1,13 +1,16 @@
 //! `gluono uninstall`: removes the include of Gluono's git configuration
-//! from the person's global git configuration, and deletes Gluono's file.
-//! It prints what it changes and asks first.
+//! from the person's global git configuration, deletes Gluono's file, and
+//! stops and removes the service's registration. It prints what it changes
+//! and asks first.
 
 use std::process::ExitCode;
 
 use crate::cli::entry::{Invocation, ask_yes, print_error, print_lines};
-use crate::cli::status::describe_git_config_error;
+use crate::cli::status::{describe_git_config_error, describe_registration_error, place_text};
 use crate::config::ConfigReader;
+use crate::errors::ServiceRegistrationError;
 use crate::git_setup::IncludeState;
+use crate::platforms::ServiceUnitPlace;
 use crate::system::GitOperator;
 use crate::words::{Language, Words};
 
@@ -39,8 +42,19 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let (service, is_service_left) = match registered_place(invocation) {
+        Ok(service) => (service, false),
+        Err(ServiceRegistrationError::Refused(refusal)) => {
+            print_lines(&[words.refusal(&refusal)]);
+            (None, true)
+        }
+        Err(error) => {
+            print_error(&describe_registration_error(&words, &error));
+            return ExitCode::FAILURE;
+        }
+    };
     let has_gluono_config = applier.has_gluono_config();
-    if state == IncludeState::Missing && !has_gluono_config {
+    if state == IncludeState::Missing && !has_gluono_config && service.is_none() {
         print_lines(&[words.word("uninstall.nothing", &[])]);
         return ExitCode::SUCCESS;
     }
@@ -63,6 +77,9 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool) -> ExitCode {
             &[("path", &applier.gluono_config().display().to_string())],
         ));
     }
+    if let Some(place) = &service {
+        lines.push(words.word("uninstall.remove_service", &[("place", &place_text(place))]));
+    }
     print_lines(&lines);
     if !is_yes && !ask_yes(&words.word("uninstall.question", &[])) {
         print_lines(&[words.word("answer.cancelled", &[])]);
@@ -73,5 +90,37 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool) -> ExitCode {
         return ExitCode::FAILURE;
     }
     print_lines(&[words.word("uninstall.done", &[])]);
-    ExitCode::SUCCESS
+    if service.is_some() {
+        if let Err(error) = invocation.platform.unregister_service() {
+            print_error(&describe_registration_error(&words, &error));
+            return ExitCode::FAILURE;
+        }
+        print_lines(&[words.word("uninstall.service_removed", &[])]);
+    }
+    if is_service_left {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// Returns the place of the service's registration, or `None` when it is
+/// not registered or under `--dev`.
+///
+/// # Errors
+///
+/// Returns the [`ServiceRegistrationError`] of a registration that cannot be
+/// read.
+fn registered_place(
+    invocation: &Invocation,
+) -> Result<Option<ServiceUnitPlace>, ServiceRegistrationError> {
+    if invocation.dev_root.is_some() {
+        return Ok(None);
+    }
+    let platform = &invocation.platform;
+    let place = platform.service_unit_place()?;
+    Ok(platform
+        .service_registration()?
+        .is_registered
+        .then_some(place))
 }

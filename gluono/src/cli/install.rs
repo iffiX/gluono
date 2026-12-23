@@ -1,15 +1,23 @@
 //! `gluono install`: installs git and git-lfs when one is missing, writes
-//! Gluono's git configuration file, and includes it from the person's global
-//! git configuration. It prints what it changes before it changes it.
+//! Gluono's git configuration file, includes it from the person's global
+//! git configuration, and registers the service with the system's service
+//! manager. It prints what it changes before it changes it.
 
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::ExitCode;
 
 use crate::cli::entry::{Invocation, ask_yes, print_error, print_lines, print_refusal};
-use crate::cli::status::{describe_config_error, describe_git_config_error};
+use crate::cli::status::{
+    describe_config_error, describe_git_config_error, describe_registration_error, place_text,
+};
+use crate::cli::storage::block_on;
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
-use crate::errors::{ProgramRunError, Refusal};
+use crate::constants::{SERVICE_PROBE_TIMEOUT, SERVICE_SUBCOMMAND};
+use crate::control::{ServiceProbe, probe_service};
+use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::git_setup::{GitConfigRenderer, IncludeState, helper_command};
+use crate::platforms::ServiceUnitPlace;
 use crate::system::{
     GitLfsOperator, GitOperator, GitProgram, PackageManagerOperator, command_text,
 };
@@ -99,6 +107,25 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
                 .map(|line| format!("    {line}")),
         );
     }
+    let service = if invocation.dev_root.is_some() {
+        lines.push(words.word("install.dev_service", &[]));
+        None
+    } else {
+        match service_plan(invocation, &program) {
+            Ok(service) => {
+                lines.extend(describe_service_plan(
+                    &words,
+                    &service,
+                    document.is_start_at_login,
+                ));
+                Some(service)
+            }
+            Err(refusal) => {
+                print_error(&words.refusal(&refusal));
+                return ExitCode::FAILURE;
+            }
+        }
+    };
     print_lines(&lines);
     if is_dry_run {
         return ExitCode::SUCCESS;
@@ -113,7 +140,116 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
         return ExitCode::FAILURE;
     }
     print_lines(&[words.word("install.done", &[])]);
-    ExitCode::SUCCESS
+    match service {
+        Some(service) => register_service(
+            invocation,
+            &words,
+            &service,
+            &program,
+            document.is_start_at_login,
+        ),
+        None => ExitCode::SUCCESS,
+    }
+}
+
+/// The service's registration an install writes: where it goes and its
+/// text.
+struct ServicePlan {
+    place: ServiceUnitPlace,
+    unit: String,
+}
+
+/// Returns where the service's registration goes and its text.
+///
+/// # Arguments
+///
+/// * `program` - The absolute path of this program, which the service runs.
+///
+/// # Errors
+///
+/// Returns the [`Refusal`] of a place or a text the platform cannot make.
+fn service_plan(invocation: &Invocation, program: &Path) -> Result<ServicePlan, Refusal> {
+    let platform = &invocation.platform;
+    Ok(ServicePlan {
+        place: platform.service_unit_place()?,
+        unit: platform.render_service_unit(program)?,
+    })
+}
+
+/// Describes what an install changes in the service's registration.
+fn describe_service_plan(
+    words: &Words,
+    service: &ServicePlan,
+    is_start_at_login: bool,
+) -> Vec<String> {
+    let place = place_text(&service.place);
+    let key = match service.place {
+        ServiceUnitPlace::File(_) => "install.service_file",
+        ServiceUnitPlace::Task(_) => "install.service_task",
+    };
+    let mut lines = vec![words.word(key, &[("place", &place)])];
+    lines.extend(service.unit.lines().map(|line| format!("    {line}")));
+    let start_key = if is_start_at_login {
+        "install.service_start_at_login_on"
+    } else {
+        "install.service_start_at_login_off"
+    };
+    lines.push(words.word(start_key, &[]));
+    lines
+}
+
+/// Registers the service, sets its start at log in as `config.json` says,
+/// and starts it unless Gluono's service answers on its port already. A
+/// system with no session of its service manager is told and passed by.
+fn register_service(
+    invocation: &Invocation,
+    words: &Words,
+    service: &ServicePlan,
+    program: &Path,
+    is_start_at_login: bool,
+) -> ExitCode {
+    let platform = &invocation.platform;
+    let registered = platform
+        .register_service(&service.unit)
+        .and_then(|()| platform.set_service_start_at_login(is_start_at_login));
+    match registered {
+        Ok(()) => {}
+        Err(ServiceRegistrationError::Refused(refusal)) => {
+            print_lines(&[words.refusal(&refusal)]);
+            return ExitCode::SUCCESS;
+        }
+        Err(error) => {
+            print_error(&describe_registration_error(words, &error));
+            return ExitCode::FAILURE;
+        }
+    }
+    let probe = block_on(probe_service(
+        invocation.service_port,
+        SERVICE_PROBE_TIMEOUT,
+    ))
+    .unwrap_or(ServiceProbe::Nothing);
+    if matches!(probe, ServiceProbe::Gluono { .. }) {
+        print_lines(&[words.word("install.service_running", &[])]);
+        return ExitCode::SUCCESS;
+    }
+    let started = match platform.start_service() {
+        Ok(true) => Ok(()),
+        Ok(false) => platform
+            .start_detached(program, &[OsStr::new(SERVICE_SUBCOMMAND)], &[])
+            .map(drop)
+            .map_err(ServiceRegistrationError::from),
+        Err(error) => Err(error),
+    };
+    match started {
+        Ok(()) => {
+            print_lines(&[words.word("install.service_started", &[])]);
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            print_error(&describe_registration_error(words, &error));
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Returns git and git-lfs when they are missing from the `PATH`.

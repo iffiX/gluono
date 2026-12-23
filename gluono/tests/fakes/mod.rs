@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Returns a program's command without git's repository-local variables, as
 /// Gluono starts its programs. A test run from a hook or from
@@ -1283,4 +1283,112 @@ pub fn build_e8_of(scratch: &mut LfsScratch, repository: &str) -> E8History {
     scratch.store(repository, "U1", LFS_OLD);
     scratch.store("acme/other", "A1", LFS_OLD);
     E8History { work, commits }
+}
+
+/// A fake `systemctl --user` with its state in files of its directory:
+/// `no_session` makes it report no service manager, `enabled` and `active`
+/// are the unit's state, and `calls` lists every call.
+const FAKE_SYSTEMCTL: &str = r#"#!/bin/sh
+state="$(dirname "$0")"
+echo "$*" >> "$state/calls"
+[ "$1" = "--user" ] || exit 2
+shift
+case "$1" in
+  is-system-running)
+    if [ -e "$state/no_session" ]; then echo offline; exit 1; fi
+    echo running ;;
+  daemon-reload) ;;
+  enable) touch "$state/enabled" ;;
+  disable) rm -f "$state/enabled" ;;
+  is-enabled)
+    if [ -e "$state/enabled" ]; then echo enabled; else echo disabled; exit 1; fi ;;
+  start) touch "$state/active" ;;
+  stop) rm -f "$state/active" ;;
+  *) exit 3 ;;
+esac
+"#;
+
+/// A fake launchctl with its state in files of its directory, for the user
+/// id 501: `no_session` makes the GUI domain missing, `loaded`, `running`
+/// and `disabled` are the service's state, and `calls` lists every call.
+const FAKE_LAUNCHCTL: &str = r#"#!/bin/sh
+state="$(dirname "$0")"
+echo "$*" >> "$state/calls"
+label=com.gluono.service
+case "$1" in
+  print)
+    [ -e "$state/no_session" ] && exit 113
+    case "$2" in
+      gui/501) ;;
+      gui/501/$label) [ -e "$state/loaded" ] || exit 113 ;;
+      *) exit 113 ;;
+    esac ;;
+  print-disabled)
+    [ -e "$state/no_session" ] && exit 113
+    if [ -e "$state/disabled" ]; then echo "	\"$label\" => disabled"; fi ;;
+  bootstrap)
+    [ -e "$state/disabled" ] && exit 119
+    touch "$state/loaded" "$state/running" ;;
+  bootout) [ -e "$state/loaded" ] || exit 113; rm -f "$state/loaded" "$state/running" ;;
+  kickstart) [ -e "$state/loaded" ] || exit 113; touch "$state/running" ;;
+  enable) rm -f "$state/disabled" ;;
+  disable) touch "$state/disabled" ;;
+  *) exit 64 ;;
+esac
+"#;
+
+/// A fake id that prints the user id 501.
+const FAKE_ID: &str = "#!/bin/sh\necho 501\n";
+
+/// Writes fake `systemctl`, `launchctl` and `id` programs into
+/// `<scratch>/fake`, and returns the `PATH` that finds them first. The
+/// fakes keep their state in that directory. Windows finds its own
+/// programs before the `PATH`, and gets none.
+pub fn fake_service_managers(scratch: &Path) -> std::ffi::OsString {
+    let fake = scratch.join("fake");
+    fs::create_dir_all(&fake).unwrap();
+    for (name, text) in [
+        ("systemctl", FAKE_SYSTEMCTL),
+        ("launchctl", FAKE_LAUNCHCTL),
+        ("id", FAKE_ID),
+    ] {
+        write_program(&fake.join(name), text);
+    }
+    let _ = fs::remove_file(fake.join("calls"));
+    let mut paths = vec![fake];
+    paths.extend(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    ));
+    std::env::join_paths(paths).unwrap()
+}
+
+/// Writes a shell program and waits until it can run, as
+/// [`output_of_copied_program`] waits.
+pub fn write_program(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        output_of_copied_program(Command::new(path).arg("probe"));
+    }
+}
+
+/// Runs a program copied or written by this test. A test thread that starts
+/// a process while the file is being written leaves it open in that process
+/// until its exec, and Linux refuses to run a file open for writing. The
+/// start is tried again while that refusal lasts, up to 10 seconds.
+pub fn output_of_copied_program(command: &mut Command) -> Output {
+    let started = Instant::now();
+    loop {
+        match command.output() {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && started.elapsed() < Duration::from_secs(10) =>
+            {
+                std::thread::yield_now();
+            }
+            result => return result.unwrap(),
+        }
+    }
 }

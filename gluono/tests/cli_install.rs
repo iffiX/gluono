@@ -15,12 +15,12 @@ mod fakes;
 
 use std::env::consts::EXE_SUFFIX;
 use std::fs;
-use std::io;
 use std::path::Path;
-use std::process::{Command, Output};
-use std::time::{Duration, Instant};
 
-use fakes::{git, gluono, has_git, machine_key, run_with_input, scratch_command, stdout_lines};
+use fakes::{
+    fake_service_managers, git, gluono, has_git, machine_key, output_of_copied_program,
+    run_with_input, scratch_command, stdout_lines,
+};
 
 /// A person's global file with comments, odd spacing, CRLF line ends, an
 /// include of the person's own and no final newline.
@@ -245,12 +245,19 @@ fn an_uninstall_with_nothing_installed_changes_nothing() {
 #[test]
 fn without_dev_the_file_git_names_gets_the_include() {
     let scratch = tempfile::tempdir().unwrap();
-    if !has_git() {
+    // Windows finds its own schtasks before the PATH, and a test registers
+    // no task with the system.
+    if !has_git() || std::env::consts::OS == "windows" {
         return;
     }
+    let path = fake_service_managers(scratch.path());
     let global_config = scratch.path().join("gitconfig");
     fs::write(&global_config, HARD_FILE).unwrap();
-    let install = gluono(scratch.path()).arg("install").output().unwrap();
+    let install = gluono(scratch.path())
+        .env("PATH", &path)
+        .arg("install")
+        .output()
+        .unwrap();
     if !install.status.success() {
         let lines = stdout_lines(&install);
         assert!(
@@ -267,6 +274,7 @@ fn without_dev_the_file_git_names_gets_the_include() {
     let answer = credential_fill(scratch.path(), &global_config, "http", "127.0.0.1:47321");
     assert!(answer.contains("username=gluono\n"), "{answer}");
     let uninstall = gluono(scratch.path())
+        .env("PATH", &path)
         .args(["uninstall", "--yes"])
         .output()
         .unwrap();
@@ -275,21 +283,154 @@ fn without_dev_the_file_git_names_gets_the_include() {
     assert!(!scratch.path().join("dev").exists());
 }
 
-/// Runs a program copied by this test. A test thread that starts a process
-/// while the copy is being written leaves the copy open in that process until
-/// its exec, and Linux refuses to run a file open for writing. The start is
-/// tried again while that refusal lasts, up to 10 seconds.
-fn output_of_copied_program(command: &mut Command) -> Output {
-    let started = Instant::now();
-    loop {
-        match command.output() {
-            Err(error)
-                if error.kind() == io::ErrorKind::ExecutableFileBusy
-                    && started.elapsed() < Duration::from_secs(10) =>
-            {
-                std::thread::yield_now();
-            }
-            result => return result.unwrap(),
-        }
+/// Returns the path of the service's registration file in the scratch home
+/// on Linux and macOS.
+fn unit_path(scratch: &Path) -> std::path::PathBuf {
+    let home = scratch.join("home");
+    if std::env::consts::OS == "macos" {
+        home.join("Library/LaunchAgents/com.gluono.service.plist")
+    } else {
+        home.join(".config/systemd/user/gluono.service")
     }
+}
+
+#[test]
+fn an_install_registers_the_service_and_an_uninstall_removes_it() {
+    let scratch = tempfile::tempdir().unwrap();
+    if !has_git() || std::env::consts::OS == "windows" {
+        return;
+    }
+    let path = fake_service_managers(scratch.path());
+    let fake = scratch.path().join("fake");
+    let dry_run = gluono(scratch.path())
+        .env("PATH", &path)
+        .args(["install", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success(), "{dry_run:?}");
+    let lines = stdout_lines(&dry_run);
+    let unit = unit_path(scratch.path());
+    assert!(
+        lines.contains(&format!("Registers the service in {}:", unit.display())),
+        "{lines:?}"
+    );
+    assert!(lines.contains(&"Turns the service's start at login on.".to_owned()));
+    assert!(!unit.exists());
+    assert!(!fake.join("calls").exists());
+    let install = gluono(scratch.path())
+        .env("PATH", &path)
+        .args(["install", "--yes"])
+        .output()
+        .unwrap();
+    assert!(install.status.success(), "{install:?}");
+    let program = fs::canonicalize(env!("CARGO_BIN_EXE_gluono")).unwrap();
+    let text = fs::read_to_string(&unit).unwrap();
+    assert!(text.contains(program.to_str().unwrap()), "{text}");
+    let lines = stdout_lines(&install);
+    let is_running = lines.contains(&"Gluono's service runs already.".to_owned());
+    assert!(
+        is_running || lines.contains(&"Gluono's service is started.".to_owned()),
+        "{lines:?}"
+    );
+    let state = if std::env::consts::OS == "macos" {
+        ["running", "loaded"]
+    } else {
+        ["active", "enabled"]
+    };
+    assert!(is_running || fake.join(state[0]).exists());
+    if std::env::consts::OS != "macos" {
+        assert!(fake.join(state[1]).exists());
+    }
+    let status = gluono(scratch.path())
+        .env("PATH", &path)
+        .arg("status")
+        .output()
+        .unwrap();
+    let lines = stdout_lines(&status);
+    assert!(
+        lines.contains(&format!(
+            "Registration: {} · starts at login",
+            unit.display()
+        )),
+        "{lines:?}"
+    );
+    let uninstall = gluono(scratch.path())
+        .env("PATH", &path)
+        .args(["uninstall", "--yes"])
+        .output()
+        .unwrap();
+    assert!(uninstall.status.success(), "{uninstall:?}");
+    let lines = stdout_lines(&uninstall);
+    assert!(
+        lines.contains(&format!("Stops the service and removes {}", unit.display())),
+        "{lines:?}"
+    );
+    assert!(lines.contains(&"Gluono's service is stopped and removed.".to_owned()));
+    assert!(!unit.exists());
+    for file in state {
+        assert!(!fake.join(file).exists(), "{file}");
+    }
+    let again = gluono(scratch.path())
+        .env("PATH", &path)
+        .args(["uninstall", "--yes"])
+        .output()
+        .unwrap();
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(
+        stdout_lines(&again),
+        ["git's configuration has no line of Gluono's."]
+    );
+}
+
+#[test]
+fn an_install_with_no_user_session_goes_on_without_the_service() {
+    let scratch = tempfile::tempdir().unwrap();
+    if !has_git() || std::env::consts::OS == "windows" {
+        return;
+    }
+    let path = fake_service_managers(scratch.path());
+    fs::write(scratch.path().join("fake").join("no_session"), "").unwrap();
+    let install = gluono(scratch.path())
+        .env("PATH", &path)
+        .args(["install", "--yes"])
+        .output()
+        .unwrap();
+    assert!(install.status.success(), "{install:?}");
+    let lines = stdout_lines(&install);
+    let manager = if std::env::consts::OS == "macos" {
+        "launchd"
+    } else {
+        "systemd"
+    };
+    assert!(lines.contains(&"git is set up to use Gluono.".to_owned()));
+    assert_eq!(
+        lines.last().unwrap(),
+        &format!(
+            "This account has no {manager} session. Gluono's service cannot be registered or \
+             removed without one. Start the service with gluono serve."
+        )
+    );
+    assert!(!unit_path(scratch.path()).exists());
+    assert!(scratch.path().join("gitconfig").is_file());
+}
+
+#[test]
+fn a_dev_install_registers_no_service() {
+    let scratch = tempfile::tempdir().unwrap();
+    if !has_git() {
+        return;
+    }
+    let path = fake_service_managers(scratch.path());
+    let install = gluono(scratch.path())
+        .env("PATH", &path)
+        .args(["--dev", "install"])
+        .output()
+        .unwrap();
+    assert!(install.status.success(), "{install:?}");
+    assert!(
+        stdout_lines(&install)
+            .contains(&"--dev registers no service. Start it with gluono --dev serve.".to_owned())
+    );
+    assert!(!scratch.path().join("fake").join("calls").exists());
+    assert!(!scratch.path().join("home").exists());
 }

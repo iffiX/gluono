@@ -1,7 +1,8 @@
 //! `gluono status`: prints one fact per line, in the order of the window's
-//! About card, then git's setup: Gluono's include, the helper git uses for
-//! each of Gluono's addresses, and a generic helper read after the include.
-//! It exits 0 whenever it could read the configuration.
+//! About card, then the service's registration, then git's setup: Gluono's
+//! include, the helper git uses for each of Gluono's addresses, and a
+//! generic helper read after the include. It exits 0 whenever it could read
+//! the configuration.
 
 use std::net::SocketAddrV4;
 use std::process::ExitCode;
@@ -11,10 +12,13 @@ use crate::cli::storage::block_on;
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
 use crate::constants::{GLUONO_VERSION, SERVICE_HOST, SERVICE_PROBE_TIMEOUT};
 use crate::control::{ServiceProbe, probe_service};
-use crate::errors::{ConfigFileError, GitConfigFileError, ProgramRunError};
+use crate::errors::{
+    ConfigFileError, GitConfigFileError, ProgramRunError, ServiceRegistrationError,
+};
 use crate::git_setup::{
     GitConfigApplier, IncludeState, credential_helpers_for, credential_urls, generic_helpers_after,
 };
+use crate::platforms::ServiceUnitPlace;
 use crate::system::{GitConfigEntry, GitLfsOperator, GitOperator};
 use crate::words::{Language, Words};
 
@@ -74,9 +78,71 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
             Ok(helpers) => words.word("status.helper", &[("helper", &helpers.join(", "))]),
             Err(_) => words.word("status.helper_unknown", &[]),
         },
+        describe_registration(invocation, &words),
     ]);
     print_lines(&setup_lines);
     ExitCode::SUCCESS
+}
+
+/// Returns a registration's place as a line names it: the file's path, or
+/// the task's name.
+pub(super) fn place_text(place: &ServiceUnitPlace) -> String {
+    match place {
+        ServiceUnitPlace::File(path) => path.display().to_string(),
+        ServiceUnitPlace::Task(name) => name.clone(),
+    }
+}
+
+/// Describes a failure to register, change, read or remove the service's
+/// registration.
+pub(super) fn describe_registration_error(
+    words: &Words,
+    error: &ServiceRegistrationError,
+) -> String {
+    match error {
+        ServiceRegistrationError::Refused(refusal) => words.refusal(refusal),
+        ServiceRegistrationError::Program(source) => {
+            words.word("failure.service_manager", &[("error", &source.to_string())])
+        }
+        ServiceRegistrationError::File { path, source } => words.word(
+            "failure.write",
+            &[
+                ("file", &path.display().to_string()),
+                ("error", &source.to_string()),
+            ],
+        ),
+    }
+}
+
+/// Describes the service's registration: none under `--dev`, else its place
+/// and whether it starts at log in.
+fn describe_registration(invocation: &Invocation, words: &Words) -> String {
+    if invocation.dev_root.is_some() {
+        return words.word("status.registration_dev", &[]);
+    }
+    let platform = &invocation.platform;
+    let place = match platform.service_unit_place() {
+        Ok(place) => place_text(&place),
+        Err(refusal) => {
+            return words.word(
+                "status.registration_unknown",
+                &[("reason", &words.refusal(&refusal))],
+            );
+        }
+    };
+    match platform.service_registration() {
+        Ok(registration) if !registration.is_registered => {
+            words.word("status.registration_absent", &[])
+        }
+        Ok(registration) if registration.is_start_at_login => {
+            words.word("status.registration_on", &[("place", &place)])
+        }
+        Ok(_) => words.word("status.registration_off", &[("place", &place)]),
+        Err(error) => words.word(
+            "status.registration_unknown",
+            &[("reason", &describe_registration_error(words, &error))],
+        ),
+    }
 }
 
 /// Describes a failure to read or write the person's git configuration or
