@@ -212,6 +212,12 @@ function h(spec, attrs, ...children) {
   return node;
 }
 
+// A field a person types a name, a path, a pattern, a key or a message
+// into: the system changes no letter of it as it is typed.
+function text_input(attrs) {
+  return h("input", { autocapitalize: "off", autocorrect: "off", spellcheck: "false", ...attrs });
+}
+
 function button(look, key, onclick, attrs) {
   return h("button" + (look ? "." + look : ""), { type: "button", onclick, ...attrs },
     word(key));
@@ -351,7 +357,7 @@ function patterns_editor(draft, redraw) {
         h("span.count", null, "×"))))
       : h(".reason", null, word("configure.patterns_none")),
     h(".row", null,
-      h("input", { placeholder: word("configure.pattern_add"), value: draft.pattern_input,
+      text_input({ placeholder: word("configure.pattern_add"), value: draft.pattern_input,
         oninput: (event) => { draft.pattern_input = event.target.value; },
         onkeydown: (event) => { if (event.key === "Enter") add(); } }),
       button("bordered", "button.add", add)),
@@ -375,7 +381,7 @@ function default_message(draft, before) {
 function commit_block(draft, redraw, files, message, is_disabled) {
   const node = block(word("configure.commit"),
     field("configure.files", h(".sub", null, files.join("  "))),
-    field("configure.message", h("input", { disabled: Boolean(is_disabled),
+    field("configure.message", text_input({ disabled: Boolean(is_disabled),
       value: is_disabled ? "" : message,
       oninput: (event) => { draft.message = event.target.value; } })),
     draft.is_convert != null ? toggle(word("configure.convert"), draft.is_convert,
@@ -398,7 +404,7 @@ function is_refreshing(things) {
 }
 
 function repositories_page() {
-  const cards = [h("input", { placeholder: word("filter"), value: view.filter,
+  const cards = [text_input({ placeholder: word("filter"), value: view.filter,
     oninput: (event) => { view.filter = event.target.value; draw_rows(); } })];
   const holder = h("div", { style: "display:contents" });
   cards.push(holder);
@@ -1009,12 +1015,12 @@ function add_storage_dialog() {
       const frame = document.querySelector(".overlay:last-child .card.modal");
       if (frame) frame.classList.toggle("dirty", is_dirty());
     };
-    const name_input = h("input", { value: draft.name, placeholder: default_name(),
+    const name_input = text_input({ value: draft.name, placeholder: default_name(),
       oninput: (event) => { draft.name = event.target.value; frame_dirty(); } });
     const inputs = provider.fields.map(([key, label, is_secret, placeholder]) =>
       h(".field", null,
         h("label", null, word("add_storage." + label)),
-        h("input", { type: is_secret ? "password" : "text", placeholder: placeholder || "",
+        text_input({ type: is_secret ? "password" : "text", placeholder: placeholder || "",
           value: draft.values[key] || "", autocomplete: "off",
           oninput: (event) => {
             draft.values[key] = event.target.value;
@@ -1170,7 +1176,7 @@ function passphrase_fields(draft, on_input) {
     : h(".hint", null, word("export.passphrase_hint", { count: PASSPHRASE_LENGTH_MIN }));
   const mismatch = draft.repeated && draft.repeated !== draft.passphrase
     ? h(".err", null, word("export.mismatch")) : null;
-  const input = (key) => h("input", { type: "password", value: draft[key], autocomplete: "off",
+  const input = (key) => text_input({ type: "password", value: draft[key], autocomplete: "off",
     oninput: (event) => { draft[key] = event.target.value; on_input(); } });
   return [
     h(".field", null, h(".field_head", null, h("label", null, word("export.passphrase")), meter),
@@ -1307,7 +1313,7 @@ function import_dialog() {
         block(word("export.text"), h("textarea.armor", { rows: 6, spellcheck: "false",
           placeholder: "-----BEGIN AGE ENCRYPTED FILE-----",
           oninput: (event) => { draft.text = event.target.value; frame_dirty(); } }, draft.text)),
-        block(word("export.passphrase"), h("input", { type: "password", value: draft.passphrase,
+        block(word("export.passphrase"), text_input({ type: "password", value: draft.passphrase,
           autocomplete: "off",
           oninput: (event) => { draft.passphrase = event.target.value; frame_dirty(); } })),
         h(".block.block_switch", null,

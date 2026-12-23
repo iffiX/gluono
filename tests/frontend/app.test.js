@@ -1,6 +1,6 @@
 // The keys frontend/app.js words: each is in en.json, the families it
 // builds from the document among them, and every code the service returns.
-// Then a site card's rows, drawn over a fake document.
+// Then a site card's rows, drawn over a fake document, and the page's fields.
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -345,4 +345,12 @@ test("a configured repository's dialog adds the suggestion as a new repository's
   parts = configure_parts(overlay);
   assert.ok(!overlay.children[0].classList.contains("dirty"));
   assert.ok(parts.reasons.includes("configure.patterns_found"), parts.reasons.join(" "));
+});
+
+test("every field of the page is drawn with no letter changed as it is typed", () => {
+  assert.strictEqual(matches(APP, /(h\("input")/g).length, 1, "a field drawn without text_input");
+  const field = load_page().text_input({ value: "lab-nas", type: "password" });
+  assert.strictEqual(field.tagName, "INPUT");
+  assert.deepStrictEqual(field.attributes, { autocapitalize: "off", autocorrect: "off",
+    spellcheck: "false", value: "lab-nas", type: "password" });
 });
