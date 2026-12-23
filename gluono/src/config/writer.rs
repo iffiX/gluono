@@ -25,6 +25,36 @@ pub(crate) fn replace_file<T: Serialize>(
 ) -> io::Result<()> {
     let mut contents = serde_json::to_vec_pretty(document)?;
     contents.push(b'\n');
+    replace_bytes(path, &contents, create)
+}
+
+/// Replaces a file with a text only this account reads and writes. The
+/// text is written to a new file beside it, flushed to the disk, then
+/// renamed over the file.
+///
+/// # Arguments
+///
+/// * `platform` - Creates the new file owner-only.
+///
+/// # Errors
+///
+/// Returns the [`io::Error`] of creating, writing or renaming the file.
+pub fn write_owner_only(path: &Path, text: &str, platform: &dyn Platform) -> io::Result<()> {
+    replace_bytes(path, text.as_bytes(), |temporary| {
+        platform.create_owner_only(temporary)
+    })
+}
+
+/// Replaces a file with bytes, through a new file beside it.
+///
+/// # Arguments
+///
+/// * `create` - Creates the new file. It fails when the path exists.
+fn replace_bytes(
+    path: &Path,
+    contents: &[u8],
+    create: impl Fn(&Path) -> io::Result<File>,
+) -> io::Result<()> {
     let directory = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(directory)?;
     let mut temporary_name = path.file_name().unwrap_or_default().to_os_string();
@@ -35,7 +65,7 @@ pub(crate) fn replace_file<T: Serialize>(
         _ => {}
     }
     let written = create(&temporary).and_then(|mut file| {
-        file.write_all(&contents)?;
+        file.write_all(contents)?;
         file.sync_all()
     });
     let replaced = written.and_then(|()| fs::rename(&temporary, path));

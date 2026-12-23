@@ -25,5 +25,5 @@ pub use export_passphrase::{
 pub use machine_config::MachineConfig;
 pub use reader::ConfigReader;
 pub use secrets::{Secret, SecretsDocument, SiteToken, StorageKey};
-pub use writer::ConfigWriter;
 pub(crate) use writer::replace_file;
+pub use writer::{ConfigWriter, write_owner_only};
