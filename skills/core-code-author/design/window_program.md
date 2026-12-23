@@ -1,0 +1,147 @@
+# The window program
+
+The window program is `gluono_gui`, the crate in `gui/` on Tauri 2. It shows
+the service's page in a window, gives that page one host object, and puts
+Gluono in the tray. The service it shows is the program `gluono serve`, which
+the system's service manager starts at login. The page itself is
+[window.md](window.md), and the API it calls is the service's.
+
+## Two programs
+
+| Rule | Reason |
+| --- | --- |
+| `gluono_gui` depends on the library `gluono`. `gluono` never depends on `gluono_gui` and links no web view. | git starts `gluono` on every credential request, on machines with no display ([repository_tree.md](repository_tree.md)). |
+| `gluono gui` starts `gluono_gui` from the directory of its own program, as a process that outlives it. A missing program is refused with `window_program_missing`. Under `--dev` it passes `--dev`, `GLUONO_DEV_ROOT` and `GLUONO_DEV_SERVICE_PORT`. | The two programs are installed side by side, and a checkout's window shows the checkout's service. |
+| `gluono_gui` starts `gluono` from its own directory too, and reads the configuration through the library, with the roots of `cli::read_window_invocation`. | One set of roots and one port for both programs. |
+| One copy runs per account: a second start shows the first copy's window and exits (`tauri-plugin-single-instance`). Under `--dev` the program's identifier ends in `.dev`. | A checkout's window and an installed one then run side by side. |
+| Closing the window hides it. The tray's **Quit** ends the window program, and the service keeps running. | git needs the service whether a window is open or not. |
+| The window program does not start at login. | The Neutrino client registers no start at login for its window, and the service is the part a login needs. |
+
+## The window
+
+The window opens at 440 by 760 pixels on the waiting screen, an empty page in
+the page's background. The program then reaches the service and shows
+`http://127.0.0.1:<port>/`.
+
+1. It probes the port (`control::probe_service`).
+1. When Gluono's service listens on the port, the window shows its page.
+1. When another program listens there, the window shows the unreachable screen.
+1. When nothing listens, it starts the service through the service manager
+   when the service is registered, else as the detached process `gluono
+   serve`, which outlives the window program and has no manager to restart
+   it. On macOS and Windows a registration with start at login off counts
+   as none here: launchd loads no disabled service, and the Task Scheduler
+   runs no disabled task. Under `--dev` the start is always the detached
+   process `gluono --dev serve`. The program probes every 250 ms for 20 s,
+   then shows the page or the unreachable screen.
+
+The unreachable screen is one line, `service_unreachable` in the window's
+language, and one button, **Try again**, drawn with `frontend/style.css`.
+The button reaches the service again.
+
+| Rule | Reason |
+| --- | --- |
+| The screens are served by the program on its own scheme: `gluono://localhost/` on Linux and macOS, `http://gluono.localhost/` on Windows, where WebView2 serves a custom scheme. | A screen needs no service, and a file on disk is a file a person can change. |
+| The window navigates to the service's origin and to the screens alone. Every other navigation and every new window is refused. | The host object is given to one origin, and a page that moves elsewhere leaves it. |
+| The window's language and theme are read from `config.json` before the first screen, and fall back to the system's. | The screens appear before the service is reached. |
+
+## The host
+
+The program gives the page this object before the page's own scripts run:
+
+```js
+window.gluono_host = { request(method, path, body), pick_folder(), open_url(url) };
+window.gluono_state = function (document) {};
+```
+
+- `request` sends one request to the service and resolves `{status, body}`.
+  An unreachable service resolves `{status: 0, body: {code:
+  "service_unreachable", parameters: {}}}`.
+- `pick_folder` opens the system's folder dialog over the window and resolves
+  a path, or `null`.
+- `open_url` opens an http or https address in the system's browser and
+  resolves `null`. Any other address resolves the body of `host_url_refused`.
+- The page sets `gluono_state`. The program calls it with each state
+  document, and at once with the latest one when the page sets it late.
+
+| Rule | Reason |
+| --- | --- |
+| The object is defined on the service's origin alone. The script checks `location.origin`, and Tauri's capability `service_page` lets that origin alone call the three commands. | The service's page is the one page trusted with the machine key's use. |
+| `request` takes `GET` with no body and `POST` with a JSON body. The path starts with `/api/`, and still does after the address is resolved: `/api/../x` is refused. Every other call resolves `{status: 0, body: {code: "host_request_refused", parameters: {method, path}}}`. | The page reaches the API and nothing else of the service. |
+| The program reads the machine key from `secrets.json` at each request and sends it as the password of Basic authorization, user `gluono`. A key that cannot be read is left out, and the service returns 401. The program puts the key in no value it returns to the page, and in no log. | A key the page holds is a key any script of the page can read ([files.md](files.md)). |
+| A response body that is not JSON reaches the page as `null`. | The page draws from JSON alone. |
+| The commands reach Rust through Tauri's IPC, which works under the page's `default-src 'self'` policy. | The page's content security policy stays strict. |
+
+## The stream
+
+The program holds `GET /api/events` open with the machine key. The service
+sends each state document as an event `state` with one `data:` line, and a
+comment at least every 15 s.
+
+| Rule | Reason |
+| --- | --- |
+| A document is checked as JSON and handed to `gluono_state` whole, in the order it arrived. | The page draws from one whole document ([window.md](window.md), "One state, pushed"). |
+| A stream that ends, fails or stays silent for 45 s is opened again after 2 s, for as long as the program runs. | A service restarted by its manager is followed with no action of the person's. |
+| The latest document is kept and handed again after each load of the page. | A reload draws at once, before the next document. |
+
+## The tray
+
+The tray icon has a menu of **Open** and **Quit**, in the window's
+language. A press of the icon's left button shows the window, on the
+systems that report one. On Linux the tray needs the AppIndicator library.
+Without it the program runs with no tray, and a second start shows the
+window.
+
+## The service's registration
+
+The service is registered with the account's own service manager, and its
+start at login is that manager's on and off.
+
+| System | Manager | Registration | On and off | Start | Removal |
+| --- | --- | --- | --- | --- | --- |
+| Linux | systemd, user manager | `~/.config/systemd/user/gluono.service` (`$XDG_CONFIG_HOME` first) | `systemctl --user enable` and `disable` | `systemctl --user start` | `stop`, `disable`, delete, `daemon-reload` |
+| macOS | launchd, domain `gui/<uid>` | `~/Library/LaunchAgents/com.gluono.service.plist` | `launchctl enable` and `disable` | `bootstrap`, or `kickstart` when loaded | `bootout`, delete |
+| Windows | Task Scheduler | the task `Gluono_<account>`, at the account's log on | `schtasks /Change /ENABLE` and `/DISABLE` | `schtasks /Run` | `/End`, the stop of the `gluono` that listens on the port through PowerShell, `/Delete` |
+
+The unit files are templates in `gluono/data/services/`. The pure
+`platforms::ServiceUnitRenderer` fills in the program's path, and the account
+on Windows. `Platform::register_service` and the functions beside it apply
+the result, and every manager runs through `system/`.
+
+| Rule | Reason |
+| --- | --- |
+| The manager restarts the service after a crash and after nothing else: `Restart=on-abnormal`, and `KeepAlive` with `Crashed`. | A service that exits because another copy holds the port is not started again in a loop. |
+| On Windows the task runs `conhost.exe --headless "<gluono.exe>" serve`, with the account's interactive token and no time limit. | `gluono.exe` is a console program, and the service shows no console window. |
+| On Windows the removal stops the `gluono` process that listens on `127.0.0.1:47321`, after `/End`. | `/End` ends `conhost.exe`, and the service it started keeps running. |
+| An account with no systemd user manager is refused with `service_manager_missing`. | A container or a minimal system has no user manager, and git setup works without the service. |
+| `--dev` registers nothing. | A checkout changes nothing outside `gluono_dev_root/` ([development.md](development.md)). |
+
+## Install and uninstall
+
+`gluono install`, after git setup ([git_setup.md](git_setup.md)):
+
+1. It prints the registration's place and the rendered unit, and whether
+   start at login is turned on, from `is_start_at_login` of `config.json`.
+1. It writes the registration and turns start at login on or off.
+1. When nothing listens on the port, it starts the service as the window
+   program does.
+
+A `service_manager_missing` refusal in the second step ends the install
+there: git is set up, no registration is written and no service is started.
+The install prints the refusal and exits 0.
+
+`gluono uninstall` prints the registration it removes with the rest, then
+stops the service and removes the registration. A registration it cannot
+reach for `service_manager_missing` stays: the uninstall removes git setup,
+prints the refusal and exits 1. `gluono status` prints the
+registration's place and whether it starts at login, or `none`.
+
+## Where each part is checked
+
+| Part | Check |
+| --- | --- |
+| The rendered units | Unit tests of `service_unit.rs`, as text. |
+| The registration on each system | Unit tests in `platforms/` against a fake `systemctl`, `launchctl` and `schtasks`: registered, on, off, read back, removed, removed twice, no session. |
+| A real install and uninstall | `packaging/lab/install_check.sh`, in a container with systemd and in one without. `packaging/ci/service_check.sh` on each CI runner. |
+| The host and the stream, with no web view | Unit tests of `host_request.rs` and `service_events.rs` against a local server. |
+| The window in WebKitGTK | `gui/tests/window.rs` against a fake service, under a virtual display in the container of `packaging/lab/gui_check.sh`. |

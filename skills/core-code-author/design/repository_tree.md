@@ -46,9 +46,11 @@ gluono/                The crate `gluono`.
                        the lines of the global configuration, applier.rs,
                        and credential_helper.rs, git's credential protocol.
     system/            Wrappers around the programs Gluono starts: git.rs,
-                       git_lfs.rs, package_manager.rs.
+                       git_lfs.rs, package_manager.rs, systemctl.rs,
+                       launchctl.rs, schtasks.rs, powershell.rs.
     platforms/         What differs between Linux, macOS and Windows: the
-                       roots, the service registration, the opener.
+                       roots, the service registration, the opener;
+                       service_unit.rs the rendered unit of each system.
     control/           The local HTTP server: server.rs, routes.rs the
                        page's API, lfs_routes.rs, page.rs, state.rs the
                        state document.
@@ -62,7 +64,11 @@ gluono/                The crate `gluono`.
   tests/               Tests that drive the library's public API or the
                        built program.
 gui/                   The crate `gluono_gui`: the window and the tray on
-                       Tauri 2.
+                       Tauri 2. src/ with window.rs, host_request.rs the
+                       page's requests, service_events.rs the stream,
+                       service_start.rs, screen.rs, tray.rs, platforms/;
+                       data/ host.js and the screens' template; tests/ the
+                       window against a fake service.
 frontend/              The window's page: index.html, style.css, app.js,
                        locales/en.json and locales/zh-CN.json.
 worker/                The public download Worker: one JavaScript file and
@@ -73,7 +79,8 @@ tests/                 frontend/ and worker/: the JavaScript tests, run with
 packaging/             build/ one script per release target, install/ the
                        one-command install scripts, ci/ the post-install
                        checks, lab/ the containers and the MinIO the
-                       experiments and the integration suite run against.
+                       experiments and the integration suite run against,
+                       and the container that builds and checks the window.
 skills/                core-code-author/ this standard, doc-author/ how
                        every .md is written.
 images/                Source artwork and README screenshots; packaging
@@ -94,7 +101,7 @@ tmp-docs/              The work file of the version in flight, and notes
 | `lfs/cleanup_plan.rs` is pure: the objects in a storage and the objects each ref uses in, the objects to move out. `trash.rs` is the only code that moves or deletes an object. | The decision to delete data is the part tested hardest, and a pure function is tested without a storage. |
 | `system/` is the only module that starts another program. | One place holds every command line Gluono builds, its timeout and its environment. |
 | `platforms/` is the only module that asks which operating system this is. | A check of the platform spread through the crate is a branch nobody tests. |
-| `frontend/`, `worker/`, `gluono/data/services/` and `gluono/data/words/` are embedded into the program at compile time from where they lie. Nothing copies them, and no `data/gui/` exists. | One file has one place. The page a developer edits is the page the service serves, and an installed Gluono deploys the Worker with no checkout. |
+| `frontend/`, `worker/`, `gluono/data/services/`, `gluono/data/words/` and `gui/data/` are embedded into the program at compile time from where they lie. Nothing copies them, and no `data/gui/` exists. | One file has one place. The page a developer edits is the page the service serves, and an installed Gluono deploys the Worker with no checkout. |
 | `frontend/` is outside the crates. | The page is edited and opened without building anything, as the Neutrino client's page is. |
 | `demo/` reads `frontend/` in place and adds the files that answer the page's API from sample data. | The demo shows the real page. A copy of the page drifts. |
 | A unit test is in the `tests` module at the foot of the file it tests. `gluono/tests/` holds the tests that drive the public API or the built program. | A reader finds a module's tests from its path ([tests.md](tests.md)). |

@@ -52,6 +52,7 @@ change it in `skills/` and leave this file pointing at it.**
 | [design/configure.md](skills/core-code-author/design/configure.md) | Touching configuring a repository's LFS, `gluono lfs`, or cloning: the suggestion, the plan, the two commits, the push, what a failure leaves. |
 | [coding_style/javascript.md](skills/core-code-author/coding_style/javascript.md) | Touching `frontend/`, `demo/` or `worker/`: the page's code and its tests. |
 | [design/window.md](skills/core-code-author/design/window.md) | Touching the window or the page: the one state document, the frame, the row, the buttons, the dialogs, each page as approved. |
+| [design/window_program.md](skills/core-code-author/design/window_program.md) | Touching `gui/`, `gluono gui` or the service's registration: the host object, the stream, the tray, start at login on each system, what install and uninstall do to the service. |
 | [design/visual.md](skills/core-code-author/design/visual.md) | Touching `frontend/style.css`: the accent, the button tiers, frames, the colour variables. |
 | [design/ui_text.md](skills/core-code-author/design/ui_text.md) | Writing any word the window or the command line shows. |
 | [design/ui_behavior.md](skills/core-code-author/design/ui_behavior.md) | Adding an interaction: the idiom a screen reuses, effect timing, the two-press confirmation. |

@@ -21,6 +21,7 @@ itself into `gluono_dev_root/` at the top of the working copy, which
 | Logs and caches | the system's state directory | `gluono_dev_root/` |
 | The service's port | 47321 | 47322 |
 | The lines of git's global configuration | the person's global git configuration | a file in `gluono_dev_root/` |
+| The service's registration | the system's service manager | none: the service is started by hand |
 
 | Rule | Reason |
 | --- | --- |
@@ -34,9 +35,26 @@ rendered git lines, the logs and the caches of the checkout.
 ## The window from a checkout
 
 `gluono_gui` links a web view, and its build needs the web view's
-development files. A machine without them builds and checks `gluono_gui` in
-a container. The page alone opens with no build: `demo/index.html` in a
-browser shows it over sample data.
+development files. `gluono --dev gui` starts the `gluono_gui` built beside
+`gluono`, on the checkout's root and port:
+
+```bash
+cargo build -p gluono -p gluono_gui
+target/debug/gluono --dev gui
+```
+
+A machine without the development files builds and checks `gluono_gui` in a
+container. `packaging/lab/gui_check.sh` runs its `clippy`, its tests, the
+window under a virtual display, and `clippy` for Windows. It reads
+`RUSTUP_HOME` and `CARGO_HOME`, and its first argument is a three-digit
+number that names the image and the container:
+
+```bash
+packaging/lab/gui_check.sh 001 clippy test window windows build
+```
+
+The page alone opens with no build: `demo/index.html` in a browser shows it
+over sample data.
 
 ## The toolchain
 

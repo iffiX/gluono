@@ -80,6 +80,15 @@ The configuration root also holds `gluono.gitconfig`, Gluono's own git
 configuration file ([git_setup.md](git_setup.md)). It holds no key and no
 token.
 
+The service's registration is outside the roots, where each system's service
+manager reads it ([window_program.md](window_program.md)). `--dev` writes none.
+
+| System | Registration |
+| --- | --- |
+| Linux | `$XDG_CONFIG_HOME/systemd/user/gluono.service`, else `~/.config/systemd/user/gluono.service` |
+| macOS | `~/Library/LaunchAgents/com.gluono.service.plist` |
+| Windows | the scheduled task `Gluono_<account>`. `install` writes its definition to `service_task.xml` in the state root, and deletes the file once `schtasks /Create` has read it. |
+
 ## The `--dev` root
 
 `--dev` places every root inside one directory, the `--dev` root. The rest

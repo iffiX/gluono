@@ -141,6 +141,9 @@ changes it. `--dry-run` prints and stops.
    machine key.
 1. Gluono's file is written whole, and the include is appended when it is
    not already the last section.
+1. The service is registered with the system's service manager and
+   started. Its start at login is turned on or off as `config.json` says
+   ([window_program.md](window_program.md)).
 
 | System | Package manager | Command for git-lfs |
 | --- | --- | --- |
@@ -158,9 +161,11 @@ changes it. `--dry-run` prints and stops.
 | A system with none of these package managers is rejected with `package_manager_unknown`. Gluono installs no package manager. | Installing a package manager changes far more of a machine than git setup. |
 | `--dev` installs nothing. It names a missing program and goes on. | A checkout changes nothing outside `gluono_dev_root/`. |
 
-`gluono uninstall` prints the section it removes and the file it deletes,
-and reads a `y` before it changes anything, or none with `--yes`. It leaves
-`config.json` and `secrets.json` in place, and git and git-lfs installed.
+`gluono uninstall` prints the section it removes, the file it deletes and
+the service's registration it removes. It reads a `y` before it changes
+anything, or none with `--yes`. It then stops the service and removes its
+registration. It leaves `config.json` and `secrets.json` in place, and git
+and git-lfs installed.
 
 Every git that Gluono starts runs with `GIT_TERMINAL_PROMPT=0`. A git that
 needs a password then fails, and a person sees the failure in the command

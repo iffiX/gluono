@@ -36,7 +36,11 @@ a `Cargo.toml` names directly is a row of this table, with its job.
 | `quick-xml` | S3's list answers. |
 | `bytes`, `futures-core` | An object's body as a stream of chunks, the type `reqwest` sends and returns and `axum` serves. |
 | `rpassword` | The prompt with no echo for a storage's secret key. |
-| `tauri` and its plugins, in `gluono_gui` alone | The window, the tray, the folder dialog. |
+| `tauri` with `tray-icon`, and `tauri-build`, in `gluono_gui` alone | The window, its web view and the tray; the build's command list and the Windows icon. |
+| `tauri-plugin-single-instance`, in `gluono_gui` alone | One running copy of the window program per account. |
+| `tauri-plugin-dialog`, in `gluono_gui` alone | The system's folder dialog. |
+| `tauri-plugin-opener`, in `gluono_gui` alone | An address opened in the system's browser. |
+| `sys-locale`, in `gluono_gui` alone | The system's language for the window's own words, on systems with no `LANG`. |
 | `tempfile`, tests alone | Scratch directories. |
 
 | Rule | Reason |
