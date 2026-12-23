@@ -2,8 +2,11 @@
 //! arguments and reads the environment, and each other file is one
 //! subcommand.
 
+mod credential;
 mod entry;
+mod install;
 mod status;
+mod uninstall;
 mod version;
 
 pub use entry::entry;

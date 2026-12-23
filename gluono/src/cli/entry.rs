@@ -1,21 +1,23 @@
 //! Parses the command line, reads the environment and runs a subcommand.
 
 use std::env;
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use crate::cli::{status, version};
+use crate::cli::{credential, install, status, uninstall, version};
 use crate::constants::{
     DEV_GIT_CONFIG_FILE_NAME, DEV_ROOT_DIR_NAME, ENV_APPDATA, ENV_CARGO_MANIFEST_DIR, ENV_DEV_ROOT,
-    ENV_HOME, ENV_LOCALAPPDATA, ENV_LOCALE_VARIABLES, ENV_USERDOMAIN, ENV_USERNAME,
-    ENV_USERPROFILE, ENV_XDG_CACHE_HOME, ENV_XDG_CONFIG_HOME, ENV_XDG_STATE_HOME, GLUONO_COMMAND,
-    SERVICE_DEV_PORT, SERVICE_PORT,
+    ENV_GIT_CONFIG_GLOBAL, ENV_HOME, ENV_LOCALAPPDATA, ENV_LOCALE_VARIABLES, ENV_USERDOMAIN,
+    ENV_USERNAME, ENV_USERPROFILE, ENV_XDG_CACHE_HOME, ENV_XDG_CONFIG_HOME, ENV_XDG_STATE_HOME,
+    GIT_SETUP_FILE_NAME, GLUONO_COMMAND, SERVICE_DEV_PORT, SERVICE_PORT,
 };
 use crate::errors::Refusal;
+use crate::git_setup::{GitConfigApplier, choose_global_config, global_config_files};
 use crate::platforms::{self, Platform, PlatformEnvironment, Roots};
+use crate::system::GitOperator;
 use crate::words::{Language, Words};
 
 /// Runs `gluono` with this process's arguments and environment.
@@ -38,7 +40,45 @@ pub fn entry() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::Install { is_yes, is_dry_run } => match Invocation::read(arguments.is_dev) {
+            Ok(invocation) => install::run(&invocation, is_yes, is_dry_run),
+            Err(refusal) => print_refusal(&refusal),
+        },
+        Command::Uninstall { is_yes } => match Invocation::read(arguments.is_dev) {
+            Ok(invocation) => uninstall::run(&invocation, is_yes),
+            Err(refusal) => print_refusal(&refusal),
+        },
+        Command::Credential { operation } => match Invocation::read(arguments.is_dev) {
+            Ok(invocation) => credential::run(&invocation, &operation),
+            Err(refusal) => print_refusal(&refusal),
+        },
     }
+}
+
+/// Prints a refusal in the system's language to the standard error, and
+/// returns the failure exit code.
+pub(super) fn print_refusal(refusal: &Refusal) -> ExitCode {
+    let words = Words::new(Language::from_locale_tags(&read_locale_tags()));
+    print_error(&words.refusal(refusal));
+    ExitCode::FAILURE
+}
+
+/// Prints a question and returns whether the line the person types is `y`
+/// or `yes`. The end of the standard input is a no.
+pub(super) fn ask_yes(question: &str) -> bool {
+    let mut stdout = io::stdout().lock();
+    if write!(stdout, "{question}")
+        .and_then(|()| stdout.flush())
+        .is_err()
+    {
+        return false;
+    }
+    let mut answer = String::new();
+    if io::stdin().lock().read_line(&mut answer).is_err() {
+        return false;
+    }
+    let answer = answer.trim();
+    answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes")
 }
 
 /// Prints lines to the standard output. A closed output drops them.
@@ -94,6 +134,17 @@ fn read_dev_root() -> Result<PathBuf, Refusal> {
     Ok(std::path::absolute(&root).unwrap_or(root))
 }
 
+/// Returns the files git considers for its global configuration, read from
+/// the environment by git's own rule.
+fn read_git_global_files() -> Vec<PathBuf> {
+    let home = read_path(ENV_HOME).or_else(|| read_path(ENV_USERPROFILE));
+    global_config_files(
+        read_path(ENV_GIT_CONFIG_GLOBAL).as_deref(),
+        home.as_deref(),
+        read_path(ENV_XDG_CONFIG_HOME).as_deref(),
+    )
+}
+
 /// Returns an environment variable as a path, or `None` when it is unset or
 /// empty.
 fn read_path(name: &str) -> Option<PathBuf> {
@@ -123,6 +174,11 @@ pub(super) struct Invocation {
     /// The locale variables that are set, in the order that decides the
     /// language.
     pub(super) locale_tags: Vec<String>,
+    /// The `--dev` root, or `None` for an installed Gluono.
+    pub(super) dev_root: Option<PathBuf>,
+    /// The files git considers for its global configuration, from the
+    /// environment, for a git without `git var GIT_CONFIG_GLOBAL`.
+    pub(super) git_global_files: Vec<PathBuf>,
 }
 
 impl Invocation {
@@ -139,6 +195,8 @@ impl Invocation {
                 git_global_config: Some(dev_root.join(DEV_GIT_CONFIG_FILE_NAME)),
                 platform,
                 locale_tags,
+                dev_root: Some(dev_root),
+                git_global_files: Vec::new(),
             })
         } else {
             Ok(Self {
@@ -147,8 +205,44 @@ impl Invocation {
                 git_global_config: None,
                 platform,
                 locale_tags,
+                dev_root: None,
+                git_global_files: read_git_global_files(),
             })
         }
+    }
+
+    /// Returns the applier of Gluono's git configuration. The person's file
+    /// is the `--dev` file, or the global file git names.
+    ///
+    /// # Errors
+    ///
+    /// * A [`Refusal`] with the code `home_unknown` when neither git nor the
+    ///   environment names a global file.
+    /// * A [`Refusal`] with the code `path_not_unicode` when the path of
+    ///   Gluono's file is no Unicode text.
+    pub(super) fn git_config_applier(
+        &self,
+        git: &GitOperator,
+    ) -> Result<GitConfigApplier, Refusal> {
+        let person_config = match &self.git_global_config {
+            Some(file) => file.clone(),
+            None => {
+                let files = git
+                    .global_config_files()
+                    .unwrap_or_else(|_| self.git_global_files.clone());
+                choose_global_config(&files).ok_or_else(|| Refusal::home_unknown(ENV_HOME))?
+            }
+        };
+        let gluono_config = self.roots.config_root.join(GIT_SETUP_FILE_NAME);
+        let gluono_config_text = self
+            .platform
+            .git_path_text(&gluono_config)
+            .ok_or_else(|| Refusal::path_not_unicode(&gluono_config))?;
+        Ok(GitConfigApplier::new(
+            person_config,
+            gluono_config,
+            &gluono_config_text,
+        ))
     }
 }
 
@@ -171,4 +265,24 @@ enum Command {
     Status,
     /// Print Gluono's version.
     Version,
+    /// Install git and git-lfs when missing, and set git up to use Gluono.
+    Install {
+        /// Install missing programs without asking.
+        #[arg(long = "yes")]
+        is_yes: bool,
+        /// Print what would change, and change nothing.
+        #[arg(long = "dry-run")]
+        is_dry_run: bool,
+    },
+    /// Remove Gluono's lines from git's configuration.
+    Uninstall {
+        /// Remove without asking.
+        #[arg(long = "yes")]
+        is_yes: bool,
+    },
+    /// git's credential helper: git runs `gluono credential get`.
+    Credential {
+        /// The operation git asks for: get, store or erase.
+        operation: String,
+    },
 }

@@ -10,40 +10,14 @@
     clippy::indexing_slicing
 )]
 
+mod fakes;
+
 use std::env::consts::EXE_SUFFIX;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
 
-/// Returns `gluono` with an environment that reaches nothing outside the
-/// scratch directory: its home, its `--dev` root and git's global
-/// configuration are there, and its language is English.
-fn gluono(scratch: &Path) -> Command {
-    let home = scratch.join("home");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_gluono"));
-    command
-        .env_remove("CARGO_MANIFEST_DIR")
-        .env_remove("XDG_CONFIG_HOME")
-        .env_remove("XDG_STATE_HOME")
-        .env_remove("XDG_CACHE_HOME")
-        .env("GLUONO_DEV_ROOT", scratch.join("dev"))
-        .env("GIT_CONFIG_GLOBAL", scratch.join("gitconfig"))
-        .env("HOME", &home)
-        .env("USERPROFILE", &home)
-        .env("APPDATA", home.join("AppData").join("Roaming"))
-        .env("LOCALAPPDATA", home.join("AppData").join("Local"))
-        .env("LC_ALL", "C");
-    command
-}
-
-fn stdout_lines(output: &Output) -> Vec<String> {
-    String::from_utf8(output.stdout.clone())
-        .unwrap()
-        .lines()
-        .map(str::to_owned)
-        .collect()
-}
+use fakes::{gluono, stdout_lines};
 
 /// Returns the directory on the `PATH` that holds a program.
 fn directory_of(program: &str) -> Option<PathBuf> {

@@ -1,0 +1,77 @@
+//! `gluono uninstall`: removes the include of Gluono's git configuration
+//! from the person's global git configuration, and deletes Gluono's file.
+//! It prints what it changes and asks first.
+
+use std::process::ExitCode;
+
+use crate::cli::entry::{Invocation, ask_yes, print_error, print_lines};
+use crate::cli::status::describe_git_config_error;
+use crate::config::ConfigReader;
+use crate::git_setup::IncludeState;
+use crate::system::GitOperator;
+use crate::words::{Language, Words};
+
+/// Prints what an uninstall removes and, on the person's yes, removes it.
+///
+/// # Arguments
+///
+/// * `is_yes` - Whether the uninstall goes ahead without a question.
+pub(super) fn run(invocation: &Invocation, is_yes: bool) -> ExitCode {
+    let language = match ConfigReader::new(&invocation.roots.config_root).read_document() {
+        Ok(Some(document)) => {
+            Language::from_setting(document.appearance.language, &invocation.locale_tags)
+        }
+        _ => Language::from_locale_tags(&invocation.locale_tags),
+    };
+    let words = Words::new(language);
+    let git = GitOperator::new(invocation.git_global_config.clone());
+    let applier = match invocation.git_config_applier(&git) {
+        Ok(applier) => applier,
+        Err(refusal) => {
+            print_error(&words.refusal(&refusal));
+            return ExitCode::FAILURE;
+        }
+    };
+    let state = match applier.include_state() {
+        Ok(state) => state,
+        Err(error) => {
+            print_error(&describe_git_config_error(&words, &error));
+            return ExitCode::FAILURE;
+        }
+    };
+    let has_gluono_config = applier.has_gluono_config();
+    if state == IncludeState::Missing && !has_gluono_config {
+        print_lines(&[words.word("uninstall.nothing", &[])]);
+        return ExitCode::SUCCESS;
+    }
+    let mut lines = Vec::new();
+    if state != IncludeState::Missing {
+        lines.push(words.word(
+            "uninstall.remove_include",
+            &[("path", &applier.person_config().display().to_string())],
+        ));
+        lines.extend(
+            applier
+                .include_section()
+                .lines()
+                .map(|line| format!("    {line}")),
+        );
+    }
+    if has_gluono_config {
+        lines.push(words.word(
+            "uninstall.delete_file",
+            &[("path", &applier.gluono_config().display().to_string())],
+        ));
+    }
+    print_lines(&lines);
+    if !is_yes && !ask_yes(&words.word("uninstall.question", &[])) {
+        print_lines(&[words.word("answer.cancelled", &[])]);
+        return ExitCode::FAILURE;
+    }
+    if let Err(error) = applier.uninstall() {
+        print_error(&describe_git_config_error(&words, &error));
+        return ExitCode::FAILURE;
+    }
+    print_lines(&[words.word("uninstall.done", &[])]);
+    ExitCode::SUCCESS
+}

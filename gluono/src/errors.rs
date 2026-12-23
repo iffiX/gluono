@@ -40,6 +40,16 @@ refusal_codes! {
     /// The environment variable that places the home directory is not set.
     /// Parameter `variable`.
     HomeUnknown => "home_unknown",
+    /// No package manager Gluono drives is on this system, and a program is
+    /// missing. Parameter `programs`.
+    PackageManagerUnknown => "package_manager_unknown",
+    /// A program is still missing after its package was installed. Parameter
+    /// `program`.
+    ProgramMissing => "program_missing",
+    /// The path of the program `gluono` or of Gluono's git configuration is
+    /// no Unicode text, which git's configuration cannot name. Parameter
+    /// `path`.
+    PathNotUnicode => "path_not_unicode",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -84,6 +94,34 @@ impl Refusal {
         Self {
             code: RefusalCode::HomeUnknown,
             parameters: vec![("variable", variable.to_owned())],
+        }
+    }
+
+    /// Refuses to install missing programs without a package manager.
+    ///
+    /// # Arguments
+    ///
+    /// * `programs` - The missing programs, as `git, git-lfs`.
+    pub fn package_manager_unknown(programs: &str) -> Self {
+        Self {
+            code: RefusalCode::PackageManagerUnknown,
+            parameters: vec![("programs", programs.to_owned())],
+        }
+    }
+
+    /// Refuses to go on with a program still missing after its install.
+    pub fn program_missing(program: &str) -> Self {
+        Self {
+            code: RefusalCode::ProgramMissing,
+            parameters: vec![("program", program.to_owned())],
+        }
+    }
+
+    /// Refuses a path that git's configuration cannot name.
+    pub fn path_not_unicode(path: &Path) -> Self {
+        Self {
+            code: RefusalCode::PathNotUnicode,
+            parameters: vec![("path", path.display().to_string())],
         }
     }
 

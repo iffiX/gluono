@@ -8,7 +8,7 @@ use crate::cli::entry::{Invocation, print_error, print_lines};
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
 use crate::constants::{GLUONO_VERSION, SERVICE_HOST, SERVICE_PROBE_TIMEOUT};
 use crate::control::is_service_listening;
-use crate::errors::{ConfigFileError, ProgramRunError};
+use crate::errors::{ConfigFileError, GitConfigFileError, ProgramRunError};
 use crate::system::{GitLfsOperator, GitOperator};
 use crate::words::{Language, Words};
 
@@ -57,22 +57,24 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Describes a program's version, or that it is missing or failed.
-///
-/// # Arguments
-///
-/// * `key` - The line's key. `<key>_missing` and `<key>_failed` word the two
-///   failures.
-fn describe_version(words: &Words, key: &str, version: Result<String, ProgramRunError>) -> String {
-    match version {
-        Ok(version) => words.word(key, &[("version", &version)]),
-        Err(ProgramRunError::NotInstalled { .. }) => words.word(&format!("{key}_missing"), &[]),
-        Err(_) => words.word(&format!("{key}_failed"), &[]),
-    }
+/// Describes a failure to read or write the person's git configuration or
+/// Gluono's own.
+pub(super) fn describe_git_config_error(words: &Words, error: &GitConfigFileError) -> String {
+    let (key, path, source) = match error {
+        GitConfigFileError::Read { path, source } => ("failure.read", path, source),
+        GitConfigFileError::Write { path, source } => ("failure.write", path, source),
+    };
+    words.word(
+        key,
+        &[
+            ("file", &path.display().to_string()),
+            ("error", &source.to_string()),
+        ],
+    )
 }
 
 /// Describes a failure to read or write the configuration files.
-fn describe_config_error(words: &Words, error: &ConfigFileError) -> String {
+pub(super) fn describe_config_error(words: &Words, error: &ConfigFileError) -> String {
     match error {
         ConfigFileError::Refused(refusal) => words.refusal(refusal),
         ConfigFileError::Read { path, source } => words.word(
@@ -92,5 +94,19 @@ fn describe_config_error(words: &Words, error: &ConfigFileError) -> String {
         ConfigFileError::MachineKey(source) => {
             words.word("failure.machine_key", &[("error", &source.to_string())])
         }
+    }
+}
+
+/// Describes a program's version, or that it is missing or failed.
+///
+/// # Arguments
+///
+/// * `key` - The line's key. `<key>_missing` and `<key>_failed` word the two
+///   failures.
+fn describe_version(words: &Words, key: &str, version: Result<String, ProgramRunError>) -> String {
+    match version {
+        Ok(version) => words.word(key, &[("version", &version)]),
+        Err(ProgramRunError::NotInstalled { .. }) => words.word(&format!("{key}_missing"), &[]),
+        Err(_) => words.word(&format!("{key}_failed"), &[]),
     }
 }
