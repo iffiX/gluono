@@ -86,20 +86,33 @@ pub(super) fn is_owner_only(path: &Path) -> bool {
     use crate::constants::{SYSTEM_ICACLS_PROGRAM, SYSTEM_PROGRAM_TIMEOUT};
     use crate::system::program::run_program;
 
-    let Ok(output) = run_program(
+    let output = match run_program(
         SYSTEM_ICACLS_PROGRAM,
         &[path.as_os_str()],
         &[],
         SYSTEM_PROGRAM_TIMEOUT,
-    ) else {
-        return false;
+    ) {
+        Ok(output) => output,
+        Err(error) => {
+            eprintln!("icacls failed on {}: {error:?}", path.display());
+            return false;
+        }
     };
     let entries: Vec<&str> = output
         .stdout
         .lines()
         .filter(|line| line.contains(":("))
         .collect();
-    entries.len() == 1 && entries.iter().all(|entry| !entry.contains("(I)"))
+    let is_owner_only = entries.len() == 1 && entries.iter().all(|entry| !entry.contains("(I)"));
+    if !is_owner_only {
+        eprintln!(
+            "icacls status {:?}, access list of {}:\n{}",
+            output.status,
+            path.display(),
+            output.stdout
+        );
+    }
+    is_owner_only
 }
 
 #[cfg(test)]

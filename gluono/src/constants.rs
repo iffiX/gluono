@@ -139,6 +139,10 @@ pub const SYSTEM_GIT_LFS_PROGRAM: &str = "git-lfs";
 /// The program that sets a file's access list on Windows.
 pub const SYSTEM_ICACLS_PROGRAM: &str = "icacls";
 
+/// The accounts whose explicit entries icacls removes from an owner-only
+/// file, as icacls names a SID: SYSTEM and the Administrators group.
+pub const SYSTEM_ICACLS_REMOVED_SIDS: [&str; 2] = ["*S-1-5-18", "*S-1-5-32-544"];
+
 /// How long a short program runs before it is stopped: a version query, a
 /// setting's query, an access list's change.
 pub const SYSTEM_PROGRAM_TIMEOUT: Duration = Duration::from_secs(10);
