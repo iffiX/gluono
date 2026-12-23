@@ -5,11 +5,12 @@
 use std::process::ExitCode;
 
 use crate::cli::entry::{Invocation, open_machine, print_lines};
-use crate::cli::lfs::{current_folder, describe_files, print_lfs_error, size_text, table_lines};
+use crate::cli::lfs::{current_folder, describe_files, print_lfs_error, table_lines};
 use crate::errors::{GitCommandError, RepositoryLfsError};
 use crate::lfs::{LfsState, count_pattern_matches, top_folder};
 use crate::sites::repository_of_folder;
 use crate::system::GitOperator;
+use crate::words::size_text;
 
 /// Prints the repository's LFS.
 pub(super) fn run(invocation: &Invocation) -> ExitCode {

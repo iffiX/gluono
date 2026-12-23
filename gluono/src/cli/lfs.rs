@@ -16,7 +16,6 @@ use crate::cli::lfs_show;
 use crate::cli::lfs_versions::{self, LfsVersionsArguments};
 use crate::cli::storage::describe_request_error;
 use crate::config::{MachineConfig, Storage};
-use crate::constants::WORDS_SIZE_UNITS;
 use crate::errors::{
     GitCommandError, ObjectMoveError, ProgramRunError, Refusal, RepositoryLfsError,
 };
@@ -146,23 +145,6 @@ pub(super) fn repository_path(
         return Err(outside());
     }
     Ok(parts.join("/"))
-}
-
-/// Returns a size in bytes as a person reads it: `512 B`, `1.5 MiB`.
-pub(super) fn size_text(bytes: u64) -> String {
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    let mut value = bytes as f64;
-    let mut unit = "B";
-    for next in WORDS_SIZE_UNITS {
-        if value < 1024.0 {
-            break;
-        }
-        value /= 1024.0;
-        unit = next;
-    }
-    format!("{value:.1} {unit}")
 }
 
 /// Describes a git that failed to run.
@@ -311,15 +293,6 @@ pub(super) enum LfsCommand {
 )]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_size_is_written_in_the_largest_unit_under_1024() {
-        assert_eq!(size_text(0), "0 B");
-        assert_eq!(size_text(1023), "1023 B");
-        assert_eq!(size_text(1024), "1.0 KiB");
-        assert_eq!(size_text(1536 * 1024), "1.5 MiB");
-        assert_eq!(size_text(29_700_000_000), "27.7 GiB");
-    }
 
     #[test]
     fn a_prefix_is_two_names() {

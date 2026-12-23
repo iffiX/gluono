@@ -556,7 +556,7 @@ fn dry_run_prints_the_suggestion_and_the_plan_and_changes_nothing() {
         stdout.contains("Files over 10 MB that LFS does not track"),
         "{stdout}"
     );
-    assert!(stdout.contains("*.mov  1 file  10.5 MiB"), "{stdout}");
+    assert!(stdout.contains("*.mov  1 file  10.5 MB"), "{stdout}");
     assert!(stdout.contains("Tracked patterns: *.mov"), "{stdout}");
     assert!(stdout.contains("Writes .lfsconfig:"), "{stdout}");
     assert!(
@@ -609,8 +609,8 @@ fn show_prints_the_storage_and_what_each_pattern_matches() {
     assert!(output.status.success(), "{output:?}");
     let stdout = stdout_of(&output);
     assert!(stdout.contains("LFS: storage lab-nas"), "{stdout}");
-    assert!(stdout.contains("  *.bin  1 file   64.0 KiB"), "{stdout}");
-    assert!(stdout.contains("  *.psd  0 files  0 B"), "{stdout}");
+    assert!(stdout.contains("  *.bin  1 file   64 KB"), "{stdout}");
+    assert!(stdout.contains("  *.psd  0 files  0"), "{stdout}");
 }
 
 #[test]
@@ -648,7 +648,7 @@ fn git_s_variables_of_another_repository_leave_the_folder_s_answer() {
         stdout.starts_with(&format!("Repository: {FAKE_ACCOUNT}/own on github.com")),
         "{stdout}"
     );
-    assert!(stdout.contains("  *.bin  1 file  64.0 KiB"), "{stdout}");
+    assert!(stdout.contains("  *.bin  1 file  64 KB"), "{stdout}");
     assert!(!stdout.contains("*.psd"), "{stdout}");
 }
 

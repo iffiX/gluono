@@ -1,12 +1,41 @@
 //! The command line's words: the catalogs under `gluono/data/words/`, one
 //! flat JSON object per language, values whole sentences with `{name}`
-//! placeholders.
+//! placeholders, and the text of a size.
 
 use std::collections::BTreeMap;
 
 use crate::config::LanguageSetting;
-use crate::constants::{WORDS_CHINESE_CATALOG, WORDS_ENGLISH_CATALOG};
+use crate::constants::{WORDS_CHINESE_CATALOG, WORDS_ENGLISH_CATALOG, WORDS_SIZE_UNITS};
 use crate::errors::Refusal;
+
+/// Returns a size in bytes as the page writes it: units of 1024, one decimal
+/// under 100 and none from 100 up, no trailing `.0`, and `0` for nothing.
+/// A half rounds up, as JavaScript's `toFixed` rounds the page's.
+pub fn size_text(bytes: u64) -> String {
+    if bytes == 0 {
+        return "0".to_owned();
+    }
+    let mut divisor: u128 = 1;
+    let mut unit_index = 0;
+    while unit_index + 1 < WORDS_SIZE_UNITS.len() && u128::from(bytes) >= divisor * 1024 {
+        divisor *= 1024;
+        unit_index += 1;
+    }
+    let unit = WORDS_SIZE_UNITS
+        .get(unit_index)
+        .copied()
+        .unwrap_or_default();
+    let bytes = u128::from(bytes);
+    if unit_index == 0 || bytes >= divisor * 100 {
+        let whole = (2 * bytes + divisor) / (2 * divisor);
+        return format!("{whole} {unit}");
+    }
+    let tenths = (20 * bytes + divisor) / (2 * divisor);
+    match tenths % 10 {
+        0 => format!("{} {unit}", tenths / 10),
+        tenth => format!("{}.{tenth} {unit}", tenths / 10),
+    }
+}
 
 /// Returns a catalog's entries, or none when it does not parse.
 fn parse_catalog(text: &str) -> BTreeMap<String, String> {
@@ -127,6 +156,43 @@ mod tests {
     fn keys_of(text: &str) -> BTreeSet<String> {
         let catalog: BTreeMap<String, String> = serde_json::from_str(text).unwrap();
         catalog.into_keys().collect()
+    }
+
+    // Each size, and its text as the page's `size` in frontend/app.js
+    // writes it. tests/frontend/app.test.js checks the page against this
+    // table.
+    const SIZE_TEXTS: [(u64, &str); 24] = [
+        (0, "0"),
+        (1, "1 B"),
+        (1023, "1023 B"),
+        (1024, "1 KB"),
+        (1126, "1.1 KB"),
+        (1280, "1.3 KB"),
+        (1331, "1.3 KB"),
+        (10189, "10 KB"),
+        (10240, "10 KB"),
+        (102348, "99.9 KB"),
+        (102349, "100 KB"),
+        (102400, "100 KB"),
+        (1048063, "1023 KB"),
+        (1048064, "1024 KB"),
+        (1048576, "1 MB"),
+        (2726297, "2.6 MB"),
+        (11953766, "11.4 MB"),
+        (10485760, "10 MB"),
+        (536870912, "512 MB"),
+        (2791728742, "2.6 GB"),
+        (29700000000, "27.7 GB"),
+        (1099511627776, "1 TB"),
+        (1125899906842624, "1024 TB"),
+        (4503599627370496, "4096 TB"),
+    ];
+
+    #[test]
+    fn a_size_is_written_as_the_page_writes_it() {
+        for (bytes, text) in SIZE_TEXTS {
+            assert_eq!(size_text(bytes), text, "{bytes}");
+        }
     }
 
     #[test]

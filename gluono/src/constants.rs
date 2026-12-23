@@ -313,8 +313,8 @@ pub const WORDS_ENGLISH_CATALOG: &str = include_str!("../data/words/en.json");
 pub const WORDS_CHINESE_CATALOG: &str = include_str!("../data/words/zh-CN.json");
 
 /// The units of a size the command line prints, each 1024 of the one
-/// before, after bytes.
-pub const WORDS_SIZE_UNITS: [&str; 5] = ["KiB", "MiB", "GiB", "TiB", "PiB"];
+/// before. The page's `size` in `frontend/app.js` writes the same.
+pub const WORDS_SIZE_UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
 
 /// The characters of a commit's id the command line prints.
 pub const WORDS_COMMIT_ID_LENGTH: usize = 10;

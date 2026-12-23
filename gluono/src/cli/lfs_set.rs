@@ -12,7 +12,7 @@ use clap::Args;
 use crate::backends::RepositoryPrefix;
 use crate::cli::entry::{Invocation, ask_yes, open_machine, print_error, print_lines};
 use crate::cli::lfs::{
-    current_folder, describe_files, print_git_error, print_lfs_error, size_text, table_lines,
+    current_folder, describe_files, print_git_error, print_lfs_error, table_lines,
 };
 use crate::cli::status::describe_config_error;
 use crate::constants::LFS_ATTRIBUTES_FILE_NAME;
@@ -23,7 +23,7 @@ use crate::lfs::{
 };
 use crate::sites::{FolderRepository, choose_local_folder, repository_of_folder};
 use crate::system::GitOperator;
-use crate::words::Words;
+use crate::words::{Words, size_text};
 
 /// Plans the change, asks, and makes the commits and the push.
 pub(super) fn run(invocation: &Invocation, arguments: &LfsSetArguments) -> ExitCode {

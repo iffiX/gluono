@@ -10,12 +10,13 @@ use clap::Args;
 
 use crate::backends::{Oid, object_key, open_backend, trash_key};
 use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
-use crate::cli::lfs::{describe_program_error, open_local_clone, repository_path, size_text};
+use crate::cli::lfs::{describe_program_error, open_local_clone, repository_path};
 use crate::cli::storage::{block_on, describe_request_error};
 use crate::constants::WORDS_COMMIT_ID_LENGTH;
 use crate::errors::StorageRequestError;
 use crate::lfs::{LfsPointer, LfsUsage};
 use crate::system::GitOperator;
+use crate::words::size_text;
 
 /// Prints the versions of the file the arguments name.
 pub(super) fn run(invocation: &Invocation, arguments: &LfsVersionsArguments) -> ExitCode {

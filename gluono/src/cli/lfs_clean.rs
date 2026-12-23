@@ -11,7 +11,7 @@ use clap::Args;
 
 use crate::backends::{RepositoryPrefix, open_backend};
 use crate::cli::entry::{Invocation, ask_yes, open_machine, print_error, print_lines};
-use crate::cli::lfs::{describe_move_error, describe_program_error, open_local_clone, size_text};
+use crate::cli::lfs::{describe_move_error, describe_program_error, open_local_clone};
 use crate::cli::storage::{block_on, describe_request_error};
 use crate::config::{MachineConfig, Storage};
 use crate::errors::UsageReadError;
@@ -19,7 +19,7 @@ use crate::lfs::{
     LfsCleanupPlan, LfsObjectMove, LfsTrash, local_clones_of, plan_storage_clean, read_clean_usages,
 };
 use crate::system::GitOperator;
-use crate::words::Words;
+use crate::words::{Words, size_text};
 
 /// Plans the clean of the clone's repository, asks, then moves.
 pub(super) fn run(invocation: &Invocation, arguments: &LfsCleanArguments) -> ExitCode {
