@@ -14,6 +14,7 @@ mod site;
 mod status;
 mod storage;
 mod storage_add;
+mod storage_clean;
 mod storage_forget;
 mod storage_list;
 mod uninstall;

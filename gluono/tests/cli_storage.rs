@@ -17,7 +17,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Output;
 
-use fakes::{gluono, run_with_input};
+use fakes::{LFS_OLD, LfsScratch, build_e8, gluono, run_with_input};
 
 /// Runs `gluono --dev` with the arguments and the text on its standard
 /// input, in the scratch environment.
@@ -345,4 +345,37 @@ fn walk(directory: &Path) -> Vec<std::path::PathBuf> {
         paths.push(path);
     }
     paths
+}
+
+#[test]
+fn a_storage_clean_moves_every_local_repository_s_objects_after_one_question() {
+    let Some(mut scratch) = LfsScratch::with_storage() else {
+        return;
+    };
+    let atlas = build_e8(&mut scratch);
+    scratch.new_remote("acme/tide");
+    let tide = scratch.new_clone("tide", "acme/tide", "acme/tide");
+    scratch.put_file(&tide, "data.bin", "W1");
+    scratch.commit(&tide, "W1");
+    scratch.put_file(&tide, "data.bin", "W2");
+    scratch.commit(&tide, "W2");
+    scratch.git(&tide, &["push", "-q", "origin", "main"]);
+    scratch.store("acme/tide", "W1", LFS_OLD);
+    scratch.store("acme/tide", "W2", LFS_OLD);
+    scratch.record_folders(&[("acme/atlas", &atlas.work), ("acme/tide", &tide)]);
+    let output = scratch.gluono(scratch.path(), &["storage", "clean", "lab-nas"], "y\n");
+    let stdout = String::from_utf8(output.stdout.clone()).unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(stdout.matches("[y/N]").count(), 1, "{stdout}");
+    assert!(
+        stdout.contains("acme/atlas: 2 obsolete objects"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("acme/tide: 1 obsolete objects"), "{stdout}");
+    assert!(stdout.contains("Total: 3 objects, 36 B"), "{stdout}");
+    assert_eq!(scratch.names_under("_trash/acme/atlas/"), ["A1", "D1"]);
+    assert_eq!(scratch.names_under("_trash/acme/tide/"), ["W1"]);
+    assert_eq!(scratch.names_under("acme/tide/"), ["W2"]);
+    let unknown = scratch.gluono(scratch.path(), &["storage", "clean", "r2-main"], "");
+    assert_eq!(unknown.status.code(), Some(1), "{unknown:?}");
 }

@@ -137,6 +137,7 @@
   "clean.not_moved": "没有移动 {oid}：{error}",
   "clean.step_failed": "{key} 的 {step} 失败：{error}",
   "clean.copy_mismatch": "副本 {key} 有 {found} 字节，原对象有 {expected} 字节",
+  "clean.no_folder": "这台机器上没有哪个有本地目录的仓库在用 {name}。",
   "versions.line": "{commit}  {date}  {size}  {state}  {oid}",
   "versions.in_use": "在用",
   "versions.obsolete": "过时",

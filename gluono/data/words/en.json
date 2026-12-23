@@ -137,6 +137,7 @@
   "clean.not_moved": "Not moved: {oid}: {error}",
   "clean.step_failed": "the {step} of {key} failed: {error}",
   "clean.copy_mismatch": "the copy {key} has {found} bytes, the object {expected}",
+  "clean.no_folder": "No repository with a local folder on this machine uses {name}.",
   "versions.line": "{commit}  {date}  {size}  {state}  {oid}",
   "versions.in_use": "in use",
   "versions.obsolete": "obsolete",

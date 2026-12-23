@@ -11,6 +11,7 @@ use clap::Subcommand;
 use crate::cli::entry::{Invocation, print_error};
 use crate::cli::status::describe_config_error;
 use crate::cli::storage_add::{self, StorageAddArguments};
+use crate::cli::storage_clean::{self, StorageCleanArguments};
 use crate::cli::storage_forget::{self, StorageForgetArguments};
 use crate::cli::storage_list;
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig, StorageAddress};
@@ -23,6 +24,7 @@ pub(super) fn run(invocation: &Invocation, command: &StorageCommand) -> ExitCode
         StorageCommand::Add(arguments) => storage_add::run(invocation, arguments),
         StorageCommand::List => storage_list::run(invocation),
         StorageCommand::Forget(arguments) => storage_forget::run(invocation, arguments),
+        StorageCommand::Clean(arguments) => storage_clean::run(invocation, arguments),
     }
 }
 
@@ -146,4 +148,6 @@ pub(super) enum StorageCommand {
     List,
     /// Remove a storage and its key from this machine. Its objects stay in the storage.
     Forget(StorageForgetArguments),
+    /// Move the obsolete objects of every repository of a storage with a local folder here to its trash.
+    Clean(StorageCleanArguments),
 }
