@@ -111,6 +111,19 @@ pub const LFS_POINTER_OID_PREFIX: &str = "oid sha256:";
 /// The start of a pointer file's size line.
 pub const LFS_POINTER_SIZE_PREFIX: &str = "size ";
 
+/// The transfer adapter the service offers.
+pub const LFS_TRANSFER_BASIC: &str = "basic";
+
+/// The hash algorithm that names LFS objects.
+pub const LFS_HASH_ALGO: &str = "sha256";
+
+/// How long an action of a batch answer is valid, a signed address among
+/// them. It outlasts the transfers of the largest batch.
+pub const LFS_ACTION_LIFETIME: Duration = Duration::from_secs(3600);
+
+/// The objects of a batch the storage is asked about at once.
+pub const LFS_BATCH_STAT_CONCURRENCY: usize = 16;
+
 // --- cleaning ---
 
 /// Objects uploaded within this many days are never cleaned. The commit of

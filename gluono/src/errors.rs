@@ -126,6 +126,34 @@ refusal_codes! {
     /// The trash has no object of that oid, and the object is not at its key
     /// either. Parameter `oid`.
     TrashObjectMissing => "trash_object_missing",
+    /// The storage could not be reached. Parameter `name`.
+    StorageUnreachable => "storage_unreachable",
+    /// The storage refused a request. Parameters `name`, `status` and
+    /// `code`, the provider's S3 code.
+    StorageRefused => "storage_refused",
+    /// The storage answered in a shape Gluono does not read. Parameter
+    /// `name`.
+    StorageAnswerInvalid => "storage_answer_invalid",
+    /// An LFS object id that is no 64 lowercase hex digits. Parameter `oid`.
+    OidInvalid => "oid_invalid",
+    /// The storage has no object of the oid. Parameters `name` and `oid`.
+    ObjectMissing => "object_missing",
+    /// The stored object's size differs from the request's. Parameters
+    /// `oid`, `size` and `stored`.
+    ObjectSizeMismatch => "object_size_mismatch",
+    /// An upload's body is longer or shorter than the object's size.
+    /// Parameters `oid` and `size`.
+    UploadLengthMismatch => "upload_length_mismatch",
+    /// An upload's body hashes to another oid. Parameter `oid`.
+    UploadHashMismatch => "upload_hash_mismatch",
+    /// A batch request that is no batch of the Batch API.
+    BatchInvalid => "batch_invalid",
+    /// A batch request that offers no `basic` transfer. Parameter
+    /// `transfers`.
+    TransferUnsupported => "transfer_unsupported",
+    /// A batch request with a hash algorithm other than SHA-256. Parameter
+    /// `hash_algo`.
+    HashAlgoUnsupported => "hash_algo_unsupported",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -457,6 +485,100 @@ impl Refusal {
     }
 }
 
+impl Refusal {
+    /// Refuses a transfer to a storage that cannot be reached.
+    pub fn storage_unreachable(name: &str) -> Self {
+        Self::with_parameters(RefusalCode::StorageUnreachable, &[("name", name)])
+    }
+
+    /// Refuses a transfer the storage refused.
+    ///
+    /// # Arguments
+    ///
+    /// * `status` - The storage's HTTP status.
+    /// * `code` - The provider's S3 code, as `AccessDenied`.
+    pub fn storage_refused(name: &str, status: u16, code: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::StorageRefused,
+            &[
+                ("name", name),
+                ("status", &status.to_string()),
+                ("code", code),
+            ],
+        )
+    }
+
+    /// Refuses a transfer the storage answered in an unknown shape.
+    pub fn storage_answer_invalid(name: &str) -> Self {
+        Self::with_parameters(RefusalCode::StorageAnswerInvalid, &[("name", name)])
+    }
+
+    /// Refuses an LFS object id that is no 64 lowercase hex digits.
+    pub fn oid_invalid(oid: &str) -> Self {
+        Self::with_parameters(RefusalCode::OidInvalid, &[("oid", oid)])
+    }
+
+    /// Refuses a download of an object the storage lacks.
+    pub fn object_missing(name: &str, oid: &str) -> Self {
+        Self::with_parameters(RefusalCode::ObjectMissing, &[("name", name), ("oid", oid)])
+    }
+
+    /// Refuses the verification of an object stored with another size.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - The size the request names.
+    /// * `stored` - The stored object's size.
+    pub fn object_size_mismatch(oid: &str, size: u64, stored: u64) -> Self {
+        Self::with_parameters(
+            RefusalCode::ObjectSizeMismatch,
+            &[
+                ("oid", oid),
+                ("size", &size.to_string()),
+                ("stored", &stored.to_string()),
+            ],
+        )
+    }
+
+    /// Refuses an upload whose body is not the object's size.
+    pub fn upload_length_mismatch(oid: &str, size: u64) -> Self {
+        Self::with_parameters(
+            RefusalCode::UploadLengthMismatch,
+            &[("oid", oid), ("size", &size.to_string())],
+        )
+    }
+
+    /// Refuses an upload whose body hashes to another oid.
+    pub fn upload_hash_mismatch(oid: &str) -> Self {
+        Self::with_parameters(RefusalCode::UploadHashMismatch, &[("oid", oid)])
+    }
+
+    /// Refuses a request body that is no batch request.
+    pub fn batch_invalid() -> Self {
+        Self::with_parameters(RefusalCode::BatchInvalid, &[])
+    }
+
+    /// Refuses a batch request that offers no `basic` transfer.
+    ///
+    /// # Arguments
+    ///
+    /// * `transfers` - The transfers the request offers, joined by commas.
+    pub fn transfer_unsupported(transfers: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::TransferUnsupported,
+            &[("transfers", transfers)],
+        )
+    }
+
+    /// Refuses a batch request with a hash algorithm other than SHA-256.
+    pub fn hash_algo_unsupported(hash_algo: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::HashAlgoUnsupported,
+            &[("hash_algo", hash_algo)],
+        )
+    }
+}
+
 /// A failure to read or write `config.json` or `secrets.json`.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigFileError {
@@ -683,6 +805,59 @@ pub enum StorageRequestError {
     /// The storage's configuration is refused.
     #[error(transparent)]
     Refused(#[from] Refusal),
+}
+
+/// A failed request of git-lfs to the service: the refusal git-lfs prints,
+/// and the storage's failure behind it.
+#[derive(Debug, thiserror::Error)]
+#[error("{refusal}")]
+pub struct GitLfsRequestError {
+    /// The refusal the answer's message words.
+    pub refusal: Refusal,
+    /// The storage's failure, for the log.
+    #[source]
+    pub cause: Option<StorageRequestError>,
+}
+
+impl GitLfsRequestError {
+    /// Returns the failure of a storage's request, as the refusal of its
+    /// kind: a missing object, a provider's refusal, an answer of an unknown
+    /// shape, or a storage that cannot be reached.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The storage's name.
+    /// * `oid` - The object's oid, for a missing object.
+    pub fn of_storage(name: &str, oid: &str, cause: StorageRequestError) -> Self {
+        let refusal = match &cause {
+            StorageRequestError::ObjectMissing { .. } => Refusal::object_missing(name, oid),
+            StorageRequestError::Provider { status, code, .. } => {
+                Refusal::storage_refused(name, *status, code)
+            }
+            StorageRequestError::AnswerInvalid
+            | StorageRequestError::RangeInvalid { .. }
+            | StorageRequestError::SigningUnsupported
+            | StorageRequestError::LifetimeInvalid => Refusal::storage_answer_invalid(name),
+            StorageRequestError::Refused(refusal) => refusal.clone(),
+            StorageRequestError::RootMissing { .. }
+            | StorageRequestError::Transport(_)
+            | StorageRequestError::Io(_) => Refusal::storage_unreachable(name),
+        };
+        Self {
+            refusal,
+            cause: Some(cause),
+        }
+    }
+}
+
+impl From<Refusal> for GitLfsRequestError {
+    /// Returns the failure of a refusal with no storage's failure behind it.
+    fn from(refusal: Refusal) -> Self {
+        Self {
+            refusal,
+            cause: None,
+        }
+    }
 }
 
 /// A failed step of the test `storage add` runs on a storage.
