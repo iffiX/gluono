@@ -29,7 +29,10 @@ gluono/                The crate `gluono`.
     config/            The configuration document and the secrets file:
                        document.rs and secrets.rs their types, reader.rs,
                        writer.rs, machine_config.rs the two read together,
-                       config_lock.rs the lock between processes.
+                       config_lock.rs the lock between processes;
+                       config_export.rs an export of the sites and
+                       storages, config_import.rs its import,
+                       export_passphrase.rs the passphrase's rule.
     sites/             The site kinds behind the trait of site.rs, github.rs
                        the one kind; site_registry.rs the sites of this
                        machine, site_token.rs a token kept usable,
