@@ -12,7 +12,7 @@ use crate::constants::{
     LFS_ATTRIBUTES_FILE_NAME, LFS_CONFIG_FILE_NAME, LFS_CONVERT_INDEX_FILE_NAME,
 };
 use crate::errors::{GitCommandError, Refusal, RepositoryLfsError};
-use crate::lfs::{LfsCommittedFiles, LfsConfigurePlan, LfsPlannedFile};
+use crate::lfs::{LfsAttributeFiles, LfsCommittedFiles, LfsConfigurePlan, LfsPlannedFile};
 use crate::system::GitOperator;
 
 /// Returns a folder as its canonical path when it is the top folder of a
@@ -87,13 +87,22 @@ impl<'a> LfsConfigureApplier<'a> {
         &self.folder
     }
 
-    /// Returns `.lfsconfig` and `.gitattributes` of the commit at HEAD.
+    /// Returns `.lfsconfig` and `.gitattributes` of the commit at HEAD, and
+    /// the tracked patterns of every other attributes file git applies.
     ///
     /// # Errors
     ///
-    /// Returns [`RepositoryLfsError::Git`] when git failed.
+    /// * [`RepositoryLfsError::Git`] when git failed.
+    /// * [`RepositoryLfsError::File`] when an attributes file that exists
+    ///   cannot be read.
     pub fn committed_files(&self) -> Result<LfsCommittedFiles, RepositoryLfsError> {
+        let other_patterns = LfsAttributeFiles::read(self.git, &self.folder)?
+            .tracked_patterns()
+            .into_iter()
+            .filter(|pattern| !pattern.is_top())
+            .collect();
         Ok(LfsCommittedFiles {
+            other_patterns,
             lfs_config: self
                 .git
                 .committed_file(&self.folder, LFS_CONFIG_FILE_NAME)?,

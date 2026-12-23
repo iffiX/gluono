@@ -115,6 +115,7 @@ pub struct CachedRepository {
 )]
 mod tests {
     use super::*;
+    use crate::lfs::TrackedPattern;
 
     fn cached(host: &str) -> CachedSite {
         CachedSite {
@@ -126,7 +127,7 @@ mod tests {
                 name: "sample-account/atlas".to_owned(),
                 is_public: false,
                 lfs_state: Some(LfsState::SiteLfs {
-                    tracked_patterns: vec!["*.psd".to_owned()],
+                    tracked_patterns: vec![TrackedPattern::top("*.psd")],
                 }),
             }],
         }

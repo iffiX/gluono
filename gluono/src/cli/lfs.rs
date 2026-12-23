@@ -19,7 +19,7 @@ use crate::config::{MachineConfig, Storage};
 use crate::errors::{
     GitCommandError, ObjectMoveError, ProgramRunError, Refusal, RepositoryLfsError,
 };
-use crate::lfs::LfsState;
+use crate::lfs::{LfsStorageAddress, read_folder_storage};
 use crate::system::GitOperator;
 use crate::words::Words;
 
@@ -56,7 +56,7 @@ pub(super) fn open_local_clone(
         }
         Err(error) => return Err(fail(describe_program_error(words, &error))),
     };
-    let state = LfsState::read_folder(&folder, invocation.service_port).map_err(|error| {
+    let address = read_folder_storage(&folder, invocation.service_port).map_err(|error| {
         fail(words.word(
             "failure.read",
             &[
@@ -65,10 +65,7 @@ pub(super) fn open_local_clone(
             ],
         ))
     })?;
-    let LfsState::Storage {
-        storage, prefix, ..
-    } = state
-    else {
+    let Some(LfsStorageAddress { storage, prefix }) = address else {
         return Err(fail(words.refusal(&Refusal::lfs_storage_none(&folder))));
     };
     let Some(storage) = machine.document.storage(&storage) else {

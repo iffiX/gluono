@@ -27,9 +27,9 @@ use crate::control::update_check::{is_newer_version, latest_release};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
 use crate::git_setup::{GitConfigApplier, credential_helpers_for};
 use crate::lfs::{
-    LfsConfigureApplier, LfsConfigurePlan, LfsObjectMove, LfsState, LfsTrash,
+    LfsAttributeFiles, LfsConfigureApplier, LfsConfigurePlan, LfsObjectMove, LfsTrash,
     count_pattern_matches, local_clones_of, plan_storage_clean, read_clean_usages,
-    read_storage_figures, scan_suggestions,
+    read_folder_storage, read_storage_figures, scan_suggestions,
 };
 use crate::sites::{
     SiteState, add_site, clone_repository, fetch_site, https_clone_address, list_repositories,
@@ -201,8 +201,9 @@ async fn refresh_sites(store: &Arc<ControlStore>, document: &ConfigDocument, sit
             let site = site.clone();
             let folders = document.repositories.clone();
             let port = environment.port;
+            let git = environment.git.clone();
             tokio::task::spawn_blocking(move || {
-                list_repositories(&cache_root, &site, fetched, &folders, port)
+                list_repositories(&git, &cache_root, &site, fetched, &folders, port)
             })
             .await
         };
@@ -266,19 +267,15 @@ pub(super) async fn read_local_clone(
         if !folder.is_dir() {
             return None;
         }
-        let state = LfsState::read_folder(&folder, environment.port).ok()?;
-        let patterns = match &state {
-            LfsState::NoLfs => Vec::new(),
-            LfsState::SiteLfs { tracked_patterns }
-            | LfsState::Storage {
-                tracked_patterns, ..
-            } => tracked_patterns.clone(),
-        };
-        let matches =
-            count_pattern_matches(&environment.git, &folder, &patterns).unwrap_or_default();
-        let suggestions = match state {
-            LfsState::NoLfs => scan_suggestions(&environment.git, &folder).unwrap_or_default(),
-            _ => Vec::new(),
+        let git = &environment.git;
+        let files = LfsAttributeFiles::read(git, &folder).ok()?;
+        let matches = count_pattern_matches(git, &folder, &files).unwrap_or_default();
+        let is_no_lfs = files.tracked_patterns().is_empty()
+            && matches!(read_folder_storage(&folder, environment.port), Ok(None));
+        let suggestions = if is_no_lfs {
+            scan_suggestions(git, &folder).unwrap_or_default()
+        } else {
+            Vec::new()
         };
         Some((matches, suggestions))
     })
@@ -594,12 +591,13 @@ pub(super) async fn start_clone(
 pub(super) async fn refresh_storage_of_folder(store: &Arc<ControlStore>, folder: &Path) {
     let port = store.environment.port;
     let folder = folder.to_path_buf();
-    let state = tokio::task::spawn_blocking(move || LfsState::read_folder(&folder, port).ok())
+    let address = tokio::task::spawn_blocking(move || read_folder_storage(&folder, port).ok())
         .await
         .ok()
+        .flatten()
         .flatten();
-    if let Some(LfsState::Storage { storage, .. }) = state {
-        start_refresh_storage(store, &storage).await;
+    if let Some(address) = address {
+        start_refresh_storage(store, &address.storage).await;
     }
 }
 

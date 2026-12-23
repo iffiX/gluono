@@ -4,6 +4,7 @@
 //! pointer file, the objects each ref uses, what a clean moves, and the
 //! trash. git-lfs's Batch API and the transfers the service relays.
 
+mod attribute_files;
 mod batch;
 mod cleanup_plan;
 mod configure_applier;
@@ -20,6 +21,7 @@ mod storage_figures;
 mod trash;
 mod usage;
 
+pub use attribute_files::{LfsAttributeFiles, TrackedPattern, is_attributes_path};
 pub use batch::{
     LfsAction, LfsActions, LfsBatchRequest, LfsBatchResponse, LfsEndpoint, LfsObjectError,
     LfsObjectRequest, LfsObjectResponse, LfsOperation,
@@ -30,14 +32,13 @@ pub use configure_plan::{
     LfsCommittedFiles, LfsConfigureChoice, LfsConfigurePlan, LfsPlannedFile, LfsStorageChoice,
 };
 pub use git_attributes::parse_tracked_patterns;
-pub use git_attributes::tracked_pattern_of;
 pub use git_attributes::{
     is_trackable_pattern, line_pattern, rewrite_tracked_patterns, tracking_line,
 };
 pub use lfs_config::{LfsConfig, LfsStorageAddress};
-pub use lfs_state::LfsState;
+pub use lfs_state::{LfsState, read_folder_storage};
 pub use lfs_suggestion::{LfsSuggestion, scan_suggestions, suggest_patterns};
-pub use pattern_matches::{LfsPatternMatch, count_pattern_matches};
+pub use pattern_matches::{LfsPatternMatch, count_pattern_matches, patterns_of_paths};
 pub use pointer::LfsPointer;
 pub use relay::{LfsVerifyRequest, RelayedDownload, relay_download, relay_upload, verify_object};
 pub use storage_clean::{

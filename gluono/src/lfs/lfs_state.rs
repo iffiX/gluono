@@ -1,5 +1,6 @@
 //! The LFS state of a repository: no LFS, the site's own LFS, or a storage.
-//! It follows from the repository's `.lfsconfig` and `.gitattributes`.
+//! It follows from the repository's `.lfsconfig` and the tracked patterns of
+//! its attributes files.
 
 use std::fs;
 use std::io;
@@ -7,8 +8,10 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::constants::{LFS_ATTRIBUTES_FILE_NAME, LFS_CONFIG_FILE_NAME};
-use crate::lfs::{LfsConfig, parse_tracked_patterns};
+use crate::constants::LFS_CONFIG_FILE_NAME;
+use crate::errors::RepositoryLfsError;
+use crate::lfs::{LfsAttributeFiles, LfsConfig, LfsStorageAddress, TrackedPattern};
+use crate::system::GitOperator;
 
 /// Returns a file's text, or `None` when it does not exist.
 fn read_optional(path: &Path) -> io::Result<Option<String>> {
@@ -17,6 +20,26 @@ fn read_optional(path: &Path) -> io::Result<Option<String>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+/// Returns the storage a local clone's `.lfsconfig` names through the
+/// service, or `None` when it names none. It starts no git.
+///
+/// # Arguments
+///
+/// * `folder` - The clone's top folder.
+/// * `service_port` - The service's port, 23246 under `--dev`.
+///
+/// # Errors
+///
+/// Returns the [`io::Error`] of a `.lfsconfig` that exists and cannot be
+/// read.
+pub fn read_folder_storage(
+    folder: &Path,
+    service_port: u16,
+) -> io::Result<Option<LfsStorageAddress>> {
+    let lfs_config = read_optional(&folder.join(LFS_CONFIG_FILE_NAME))?;
+    Ok(lfs_config.and_then(|text| LfsConfig::parse(&text).storage_address(service_port)))
 }
 
 /// The LFS state of a repository.
@@ -30,8 +53,8 @@ pub enum LfsState {
     /// the service.
     #[serde(rename = "site")]
     SiteLfs {
-        /// The tracked patterns, in the order of `.gitattributes`.
-        tracked_patterns: Vec<String>,
+        /// The tracked patterns, in git's order of the attributes files.
+        tracked_patterns: Vec<TrackedPattern>,
     },
     /// A storage: `.lfsconfig` names it through the service.
     #[serde(rename = "storage")]
@@ -40,28 +63,25 @@ pub enum LfsState {
         storage: String,
         /// The repository's prefix in the storage.
         prefix: String,
-        /// The tracked patterns, in the order of `.gitattributes`.
-        tracked_patterns: Vec<String>,
+        /// The tracked patterns, in git's order of the attributes files.
+        tracked_patterns: Vec<TrackedPattern>,
     },
 }
 
 impl LfsState {
-    /// Returns the state of a repository's two files.
+    /// Returns the state of a repository's `.lfsconfig` and tracked
+    /// patterns.
     ///
     /// # Arguments
     ///
     /// * `lfs_config` - The text of `.lfsconfig`, or `None` without one.
-    /// * `git_attributes` - The text of `.gitattributes`, or `None` without
-    ///   one.
+    /// * `tracked_patterns` - The tracked patterns of every attributes file.
     /// * `service_port` - The service's port, 23246 under `--dev`.
-    pub fn from_files(
+    pub fn new(
         lfs_config: Option<&str>,
-        git_attributes: Option<&str>,
+        tracked_patterns: Vec<TrackedPattern>,
         service_port: u16,
     ) -> Self {
-        let tracked_patterns = git_attributes
-            .map(parse_tracked_patterns)
-            .unwrap_or_default();
         let address =
             lfs_config.and_then(|text| LfsConfig::parse(text).storage_address(service_port));
         match address {
@@ -75,24 +95,43 @@ impl LfsState {
         }
     }
 
-    /// Returns the state of a local clone, from the two files of its working
-    /// tree.
+    /// Returns the state of a local clone: its working tree's `.lfsconfig`,
+    /// and the tracked patterns of the attributes files git applies to it.
     ///
     /// # Arguments
     ///
+    /// * `folder` - The clone's top folder.
     /// * `service_port` - The service's port, 23246 under `--dev`.
     ///
     /// # Errors
     ///
-    /// Returns the [`io::Error`] of a file that exists and cannot be read.
-    pub fn read_folder(folder: &Path, service_port: u16) -> io::Result<Self> {
-        let lfs_config = read_optional(&folder.join(LFS_CONFIG_FILE_NAME))?;
-        let git_attributes = read_optional(&folder.join(LFS_ATTRIBUTES_FILE_NAME))?;
-        Ok(Self::from_files(
+    /// * [`RepositoryLfsError::Git`] when git failed.
+    /// * [`RepositoryLfsError::File`] when a file that exists cannot be read.
+    pub fn read_folder(
+        git: &GitOperator,
+        folder: &Path,
+        service_port: u16,
+    ) -> Result<Self, RepositoryLfsError> {
+        let path = folder.join(LFS_CONFIG_FILE_NAME);
+        let lfs_config =
+            read_optional(&path).map_err(|source| RepositoryLfsError::File { path, source })?;
+        let tracked_patterns = LfsAttributeFiles::read(git, folder)?.tracked_patterns();
+        Ok(Self::new(
             lfs_config.as_deref(),
-            git_attributes.as_deref(),
+            tracked_patterns,
             service_port,
         ))
+    }
+
+    /// Returns the tracked patterns, none for no LFS.
+    pub fn tracked_patterns(&self) -> &[TrackedPattern] {
+        match self {
+            Self::NoLfs => &[],
+            Self::SiteLfs { tracked_patterns }
+            | Self::Storage {
+                tracked_patterns, ..
+            } => tracked_patterns,
+        }
     }
 }
 
@@ -110,73 +149,70 @@ mod tests {
     use super::*;
 
     const LFS_CONFIG: &str = "[lfs]\n\turl = http://127.0.0.1:23245/s/r2-main/acme/atlas\n";
-    const GIT_ATTRIBUTES: &str = "*.blend filter=lfs diff=lfs merge=lfs -text\n";
+
+    fn blend() -> Vec<TrackedPattern> {
+        vec![TrackedPattern::top("*.blend")]
+    }
 
     #[test]
-    fn the_three_states_follow_from_the_two_files() {
-        assert_eq!(LfsState::from_files(None, None, 23245), LfsState::NoLfs);
+    fn the_three_states_follow_from_the_lfs_config_and_the_patterns() {
+        assert_eq!(LfsState::new(None, Vec::new(), 23245), LfsState::NoLfs);
         assert_eq!(
-            LfsState::from_files(None, Some("*.sh text\n"), 23245),
-            LfsState::NoLfs
-        );
-        assert_eq!(
-            LfsState::from_files(None, Some(GIT_ATTRIBUTES), 23245),
+            LfsState::new(None, blend(), 23245),
             LfsState::SiteLfs {
-                tracked_patterns: vec!["*.blend".to_owned()]
+                tracked_patterns: blend()
             }
         );
+        let state = LfsState::new(Some(LFS_CONFIG), blend(), 23245);
         assert_eq!(
-            LfsState::from_files(Some(LFS_CONFIG), Some(GIT_ATTRIBUTES), 23245),
+            state,
             LfsState::Storage {
                 storage: "r2-main".to_owned(),
                 prefix: "acme/atlas".to_owned(),
-                tracked_patterns: vec!["*.blend".to_owned()],
+                tracked_patterns: blend(),
             }
         );
+        assert_eq!(state.tracked_patterns(), blend());
+        assert!(LfsState::NoLfs.tracked_patterns().is_empty());
     }
 
     #[test]
     fn an_lfs_config_of_another_server_leaves_the_patterns_to_decide() {
         let other = "[lfs]\n\turl = https://lfs.example.com/acme/atlas\n";
         assert_eq!(
-            LfsState::from_files(Some(other), Some(GIT_ATTRIBUTES), 23245),
+            LfsState::new(Some(other), blend(), 23245),
             LfsState::SiteLfs {
-                tracked_patterns: vec!["*.blend".to_owned()]
+                tracked_patterns: blend()
             }
         );
         assert_eq!(
-            LfsState::from_files(Some(LFS_CONFIG), None, 23246),
+            LfsState::new(Some(LFS_CONFIG), Vec::new(), 23246),
             LfsState::NoLfs
         );
     }
 
     #[test]
-    fn a_folder_is_read_from_its_working_tree() {
+    fn a_folder_s_storage_is_read_from_its_lfs_config_alone() {
         let scratch = tempfile::tempdir().unwrap();
         let folder = scratch.path();
-        assert_eq!(
-            LfsState::read_folder(folder, 23245).unwrap(),
-            LfsState::NoLfs
-        );
-        fs::write(folder.join(".gitattributes"), GIT_ATTRIBUTES).unwrap();
-        assert!(matches!(
-            LfsState::read_folder(folder, 23245).unwrap(),
-            LfsState::SiteLfs { .. }
-        ));
+        assert_eq!(read_folder_storage(folder, 23245).unwrap(), None);
         fs::write(folder.join(".lfsconfig"), LFS_CONFIG).unwrap();
-        assert!(matches!(
-            LfsState::read_folder(folder, 23245).unwrap(),
-            LfsState::Storage { .. }
-        ));
+        let address = read_folder_storage(folder, 23245).unwrap().unwrap();
+        assert_eq!(
+            (address.storage.as_str(), address.prefix.as_str()),
+            ("r2-main", "acme/atlas")
+        );
+        assert_eq!(read_folder_storage(folder, 23246).unwrap(), None);
     }
 
     #[test]
     fn the_state_serializes_as_the_page_names_it() {
-        let state = LfsState::from_files(Some(LFS_CONFIG), Some(GIT_ATTRIBUTES), 23245);
+        let state = LfsState::new(Some(LFS_CONFIG), blend(), 23245);
         let json = serde_json::to_value(&state).unwrap();
         assert_eq!(json["lfs"], "storage");
         assert_eq!(json["storage"], "r2-main");
         assert_eq!(json["prefix"], "acme/atlas");
+        assert_eq!(json["tracked_patterns"][0]["file"], ".gitattributes");
         assert_eq!(
             serde_json::to_value(LfsState::NoLfs).unwrap()["lfs"],
             "none"

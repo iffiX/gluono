@@ -17,10 +17,10 @@ use crate::cli::entry::{
 use crate::cli::lfs::{current_folder, print_lfs_error, table_lines};
 use crate::cli::repo::describe_local_folder_error;
 use crate::constants::LFS_ATTRIBUTES_FILE_NAME;
-use crate::errors::{GitCommandError, RepositoryLfsError};
+use crate::errors::{GitCommandError, Refusal, RepositoryLfsError};
 use crate::lfs::{
     LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice, LfsSuggestion,
-    parse_tracked_patterns, scan_suggestions, tracking_line,
+    TrackedPattern, parse_tracked_patterns, scan_suggestions, tracking_line,
 };
 use crate::sites::{FolderRepository, check_signed_in, choose_local_folder, repository_of_folder};
 use crate::system::GitOperator;
@@ -63,6 +63,17 @@ pub(super) fn run(invocation: &Invocation, arguments: &LfsSetArguments) -> ExitC
         .as_deref()
         .map(|bytes| parse_tracked_patterns(&String::from_utf8_lossy(bytes)))
         .unwrap_or_default();
+    let fixed = arguments.untrack.iter().find_map(|pattern| {
+        let other = committed
+            .other_patterns
+            .iter()
+            .find(|other| other.pattern == *pattern)?;
+        (!current.contains(pattern)).then(|| Refusal::pattern_fixed(pattern, &other.file))
+    });
+    if let Some(refusal) = fixed {
+        print_error(&words.refusal(&refusal));
+        return ExitCode::FAILURE;
+    }
     let mut tracked_patterns = current.clone();
     if arguments.track.is_empty() && arguments.untrack.is_empty() {
         let suggestions = match scan_suggestions(&git, applier.folder()) {
@@ -272,10 +283,16 @@ fn describe_plan(
         None => words.word("repo.lfs_none", &[]),
     };
     lines.push(words.word("lfs.lfs", &[("lfs", &storage)]));
-    let patterns = if plan.tracked_patterns.is_empty() {
+    let patterns: Vec<String> = plan
+        .tracked_patterns
+        .iter()
+        .cloned()
+        .chain(plan.other_patterns.iter().map(TrackedPattern::label))
+        .collect();
+    let patterns = if patterns.is_empty() {
         words.word("lfs.patterns_none", &[])
     } else {
-        plan.tracked_patterns.join(", ")
+        patterns.join(", ")
     };
     lines.push(words.word("lfs.patterns", &[("patterns", &patterns)]));
     for file in &plan.files {

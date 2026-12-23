@@ -616,6 +616,64 @@ fn show_prints_the_storage_and_what_each_pattern_matches() {
 }
 
 #[test]
+fn a_sub_folder_s_pattern_is_shown_with_its_folder_kept_and_never_removed() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.repository("nested");
+    fs::create_dir_all(repository.join("assets")).unwrap();
+    fs::write(
+        repository.join("assets/.gitattributes"),
+        "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+    )
+    .unwrap();
+    fs::write(repository.join("assets/tex.bin"), "texture\n").unwrap();
+    lab.git(&repository, &["add", "-A"]);
+    lab.git(&repository, &["commit", "-q", "-m", "Assets."]);
+    let output = lab.gluono(&repository, &["lfs", "show"]);
+    assert!(output.status.success(), "{output:?}");
+    let stdout = stdout_of(&output);
+    assert!(stdout.contains("LFS: site LFS\n"), "{stdout}");
+    assert!(stdout.contains("  *.bin (assets/)  1 file  "), "{stdout}");
+    let untrack = lab.gluono(&repository, &["lfs", "set", "--untrack", "*.bin", "--yes"]);
+    assert!(!untrack.status.success(), "{untrack:?}");
+    assert!(
+        stderr_of(&untrack).contains("*.bin is tracked in assets/.gitattributes."),
+        "{untrack:?}"
+    );
+    let storage = lab.gluono(
+        &repository,
+        &[
+            "lfs",
+            "set",
+            "--storage",
+            "lab-nas",
+            "--track",
+            "*.psd",
+            "--yes",
+        ],
+    );
+    assert!(!storage.status.success(), "{storage:?}");
+    let before = lab.head(&repository);
+    let added = lab.gluono(
+        &repository,
+        &["lfs", "set", "--track", "*.psd", "--no-convert", "--yes"],
+    );
+    assert!(added.status.success(), "{added:?}");
+    let stdout = stdout_of(&added);
+    assert!(
+        stdout.contains("Tracked patterns: *.psd, *.bin (assets/)"),
+        "{stdout}"
+    );
+    assert_ne!(lab.head(&repository), before);
+    assert_eq!(lab.commit_paths(&repository, "HEAD"), [".gitattributes"]);
+    assert_eq!(
+        fs::read_to_string(repository.join("assets/.gitattributes")).unwrap(),
+        "*.bin filter=lfs diff=lfs merge=lfs -text\n"
+    );
+}
+
+#[test]
 fn git_s_variables_of_another_repository_leave_the_folder_s_answer() {
     let Some(lab) = Lab::new() else {
         return;

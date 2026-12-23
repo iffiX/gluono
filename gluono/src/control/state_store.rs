@@ -140,7 +140,8 @@ impl ControlStore {
             .iter()
             .filter(|record| record.folder.is_dir())
             .map(|record| {
-                let state = LfsState::read_folder(&record.folder, environment.port).ok();
+                let state =
+                    LfsState::read_folder(&environment.git, &record.folder, environment.port).ok();
                 (record.folder.clone(), state)
             })
             .collect();

@@ -1,6 +1,7 @@
 //! The plan of configuring a repository's LFS: from the two files of the
-//! commit at HEAD and what the person chose, the files to write with their
-//! bytes and the commits to make. It is pure.
+//! commit at HEAD, the tracked patterns of the other attributes files and
+//! what the person chose, the files to write with their bytes and the
+//! commits to make. It is pure.
 
 use crate::backends::RepositoryPrefix;
 use crate::constants::{
@@ -9,7 +10,8 @@ use crate::constants::{
 };
 use crate::errors::Refusal;
 use crate::lfs::{
-    LfsConfig, LfsState, is_trackable_pattern, parse_tracked_patterns, rewrite_tracked_patterns,
+    LfsConfig, LfsState, TrackedPattern, is_trackable_pattern, parse_tracked_patterns,
+    rewrite_tracked_patterns,
 };
 
 /// Returns the text of a pair of bytes the parsers read, invalid UTF-8
@@ -71,8 +73,8 @@ pub enum LfsStorageChoice {
 pub struct LfsConfigureChoice {
     /// The storage, or `None` to keep the repository's.
     pub storage: Option<LfsStorageChoice>,
-    /// Every pattern the repository tracks after, in the order new lines
-    /// are added.
+    /// Every pattern of the top folder's `.gitattributes` after, in the
+    /// order new lines are added.
     pub tracked_patterns: Vec<String>,
     /// Whether the files already committed are converted in a second commit.
     pub is_convert: bool,
@@ -82,13 +84,18 @@ pub struct LfsConfigureChoice {
     pub message: Option<String>,
 }
 
-/// The two files of a repository's commit at HEAD.
+/// The two files of a repository's commit at HEAD, and the tracked
+/// patterns of its other attributes files, which the plan leaves as they
+/// are.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LfsCommittedFiles {
     /// `.lfsconfig`, or `None` without one.
     pub lfs_config: Option<Vec<u8>>,
     /// `.gitattributes`, or `None` without one.
     pub git_attributes: Option<Vec<u8>>,
+    /// The tracked patterns of every attributes file but the top folder's
+    /// `.gitattributes`, in git's order.
+    pub other_patterns: Vec<TrackedPattern>,
 }
 
 /// A file the plan writes at the top of the working tree.
@@ -106,8 +113,10 @@ pub struct LfsPlannedFile {
 pub struct LfsConfigurePlan {
     /// Where the repository keeps its objects after, or `None` for no LFS.
     pub storage: Option<LfsStorageChoice>,
-    /// Every pattern the repository tracks after.
+    /// Every pattern of the top folder's `.gitattributes` after.
     pub tracked_patterns: Vec<String>,
+    /// The tracked patterns of the other attributes files, as before.
+    pub other_patterns: Vec<TrackedPattern>,
     /// The patterns the first commit starts to track, in order.
     pub added_patterns: Vec<String>,
     /// The patterns the first commit stops tracking, in order.
@@ -169,15 +178,16 @@ impl LfsConfigurePlan {
         let tracked_patterns = unique(&choice.tracked_patterns);
         let lfs_config_text = text_of(committed.lfs_config.as_deref());
         let attributes_text = text_of(committed.git_attributes.as_deref());
-        let state = LfsState::from_files(
-            lfs_config_text.as_deref(),
-            attributes_text.as_deref(),
-            service_port,
-        );
         let current_patterns = attributes_text
             .as_deref()
             .map(parse_tracked_patterns)
             .unwrap_or_default();
+        let every_pattern = current_patterns
+            .iter()
+            .map(|pattern| TrackedPattern::top(pattern))
+            .chain(committed.other_patterns.iter().cloned())
+            .collect();
+        let state = LfsState::new(lfs_config_text.as_deref(), every_pattern, service_port);
         let mut files = Vec::new();
         let storage = match (&state, &choice.storage) {
             (LfsState::Storage { storage, .. }, None) => {
@@ -263,6 +273,7 @@ impl LfsConfigurePlan {
         Ok(Self {
             storage,
             tracked_patterns,
+            other_patterns: committed.other_patterns.clone(),
             added_patterns,
             removed_patterns,
             files,
@@ -300,6 +311,7 @@ mod tests {
         LfsCommittedFiles {
             lfs_config: lfs_config.map(|text| text.as_bytes().to_vec()),
             git_attributes: git_attributes.map(|text| text.as_bytes().to_vec()),
+            other_patterns: Vec::new(),
         }
     }
 
@@ -355,17 +367,20 @@ mod tests {
             plan.convert_message,
             "LFS: convert the committed files of *.blend, *.psd"
         );
-        let state = LfsState::from_files(
-            Some(&text(&plan, ".lfsconfig")),
-            Some(&text(&plan, ".gitattributes")),
-            PORT,
-        );
+        let patterns = parse_tracked_patterns(&text(&plan, ".gitattributes"))
+            .iter()
+            .map(|pattern| TrackedPattern::top(pattern))
+            .collect();
+        let state = LfsState::new(Some(&text(&plan, ".lfsconfig")), patterns, PORT);
         assert_eq!(
             state,
             LfsState::Storage {
                 storage: "r2-main".to_owned(),
                 prefix: "acme/atlas".to_owned(),
-                tracked_patterns: vec!["*.blend".to_owned(), "*.psd".to_owned()],
+                tracked_patterns: vec![
+                    TrackedPattern::top("*.blend"),
+                    TrackedPattern::top("*.psd")
+                ],
             }
         );
     }
@@ -423,6 +438,27 @@ mod tests {
         let plan = plan(&site, &choice(None, &["*.bin", "*.iso"])).unwrap();
         assert_eq!(names(&plan), [".gitattributes"]);
         assert_eq!(plan.storage, Some(LfsStorageChoice::SiteLfs));
+    }
+
+    #[test]
+    fn a_sub_folder_s_pattern_makes_site_lfs_and_stays_out_of_the_top_file() {
+        let mut files = committed(None, Some("*.sh text\n"));
+        files.other_patterns = vec![TrackedPattern {
+            pattern: "*.bin".to_owned(),
+            file: "assets/.gitattributes".to_owned(),
+        }];
+        let refusal = plan(&files, &choice(storage("r2-main"), &[])).unwrap_err();
+        assert_eq!(refusal.code(), RefusalCode::SiteLfsFixed);
+        let kept = plan(&files, &choice(None, &[])).unwrap();
+        assert!(kept.files.is_empty());
+        assert_eq!(kept.storage, Some(LfsStorageChoice::SiteLfs));
+        assert_eq!(kept.other_patterns, files.other_patterns);
+        let added = plan(&files, &choice(None, &["*.psd"])).unwrap();
+        assert_eq!(
+            text(&added, ".gitattributes"),
+            "*.sh text\n*.psd filter=lfs diff=lfs merge=lfs -text\n"
+        );
+        assert_eq!(added.message, "LFS: track *.psd in site LFS");
     }
 
     #[test]

@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::backends::{ObjectInfo, Oid, RepositoryPrefix, oid_of_key, trash_key};
 use crate::constants::STORAGE_TRASH_DIR_NAME;
-use crate::lfs::{LfsUsage, tracked_pattern_of};
+use crate::lfs::LfsUsage;
 
 /// Returns the prefix and the oid of a listed key of the layout, and whether
 /// it is in the trash, or `None` for any other key.
@@ -34,8 +34,9 @@ pub struct LfsLocalRepository<'a> {
     pub prefix: &'a RepositoryPrefix,
     /// The sets of the clone.
     pub usage: &'a LfsUsage,
-    /// The clone's tracked patterns, in the order of `.gitattributes`.
-    pub tracked_patterns: &'a [String],
+    /// The tracked pattern of each path of the sets that has one, as
+    /// [`crate::lfs::patterns_of_paths`] gives it, by its label.
+    pub patterns: &'a BTreeMap<String, String>,
 }
 
 /// A storage's figures.
@@ -117,8 +118,8 @@ pub struct LfsPrefixFigures {
 pub struct LfsFileFigures {
     /// The file's path from the top folder.
     pub path: String,
-    /// The last tracked pattern that matches the path, or `None` when none
-    /// does.
+    /// The tracked pattern whose line gives the path to LFS, by its label,
+    /// or `None` when none does.
     pub pattern: Option<String>,
     /// The bytes of its versions in use.
     pub in_use: u64,
@@ -167,10 +168,7 @@ impl PrefixListing {
                     &clone.usage.obsolete
                 };
                 let path = set.get(oid)?.paths.first()?;
-                Some((
-                    path.clone(),
-                    tracked_pattern_of(clone.tracked_patterns, path),
-                ))
+                Some((path.clone(), clone.patterns.get(path)))
             });
             let is_obsolete = !is_in_use
                 && clones
@@ -186,7 +184,7 @@ impl PrefixListing {
             };
             let file = files.entry(path.clone()).or_insert_with(|| LfsFileFigures {
                 path,
-                pattern: pattern.map(str::to_owned),
+                pattern: pattern.cloned(),
                 in_use: 0,
                 obsolete_count: 0,
                 obsolete: 0,
@@ -265,13 +263,14 @@ mod tests {
             obsolete: [(oid(2), used("wolf/body.blend")), (oid(3), used("run.mp4"))].into(),
             tag_reached: BTreeSet::new(),
         };
-        let patterns = vec!["*.blend".to_owned()];
+        let patterns: BTreeMap<String, String> =
+            [("wolf/body.blend".to_owned(), "*.blend".to_owned())].into();
         let figures = LfsStorageFigures::new(
             &listing,
             &[LfsLocalRepository {
                 prefix: &atlas,
                 usage: &usage,
-                tracked_patterns: &patterns,
+                patterns: &patterns,
             }],
         );
         assert_eq!(figures.size, 328);
@@ -319,10 +318,11 @@ mod tests {
             in_use: [(oid(1), used("a.bin"))].into(),
             ..LfsUsage::default()
         };
+        let patterns = BTreeMap::new();
         let clone = |usage| LfsLocalRepository {
             prefix: &atlas,
             usage,
-            tracked_patterns: &[],
+            patterns: &patterns,
         };
         let figures = LfsStorageFigures::new(&listing, &[clone(&first), clone(&second)]);
         assert_eq!(figures.prefixes[0].in_use, Some(10));

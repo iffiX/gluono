@@ -86,6 +86,7 @@
   "code.package_manager_unknown": "{programs} missing, and no package manager to install them",
   "code.path_not_unicode": "git's configuration cannot name {path}",
   "code.pattern_invalid": "{pattern} cannot be a tracked pattern",
+  "code.pattern_fixed": "{pattern} is tracked in {file}",
   "code.prefix_invalid": "{prefix} is no prefix",
   "code.program_unavailable": "{program} is not installed or failed to run",
   "code.repository_unknown": "This folder is no clone of a repository of a site",

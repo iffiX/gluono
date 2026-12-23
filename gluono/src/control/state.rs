@@ -138,19 +138,14 @@ fn compose_repository(
         .repositories
         .get(&repository_key(host, full_name));
     let local = held.filter(|_| folder.is_some());
-    let (storage, prefix, patterns) = match state {
+    let (storage, prefix) = match state {
         Some(LfsState::Storage {
-            storage,
-            prefix,
-            tracked_patterns,
-        }) => (
-            Some(storage.clone()),
-            Some(prefix.clone()),
-            tracked_patterns.clone(),
-        ),
-        Some(LfsState::SiteLfs { tracked_patterns }) => (None, None, tracked_patterns.clone()),
-        Some(LfsState::NoLfs) | None => (None, None, Vec::new()),
+            storage, prefix, ..
+        }) => (Some(storage.clone()), Some(prefix.clone())),
+        Some(LfsState::SiteLfs { .. } | LfsState::NoLfs) | None => (None, None),
     };
+    let tracked = state.map(LfsState::tracked_patterns).unwrap_or_default();
+    let (top, other): (Vec<_>, Vec<_>) = tracked.iter().partition(|pattern| pattern.is_top());
     let usage = match (&storage, &prefix, folder) {
         (Some(storage), Some(prefix), Some(_)) => usage_of(inputs.model, storage, prefix),
         _ => None,
@@ -163,7 +158,8 @@ fn compose_repository(
         storage,
         prefix,
         folder: folder.map(|folder| folder.display().to_string()),
-        patterns,
+        patterns: top.iter().map(|pattern| pattern.pattern.clone()).collect(),
+        fixed_patterns: other.iter().map(|pattern| pattern.label()).collect(),
         matches: local.map(|held| held.matches.clone()).unwrap_or_default(),
         usage,
         suggestions: local
@@ -410,8 +406,12 @@ pub struct ControlRepository {
     pub prefix: Option<String>,
     /// The local folder, or `None`.
     pub folder: Option<String>,
-    /// The tracked patterns.
+    /// The tracked patterns of the top folder's `.gitattributes`, the ones
+    /// configuring LFS changes.
     pub patterns: Vec<String>,
+    /// The tracked patterns of every other attributes file, each shown with
+    /// its folder.
+    pub fixed_patterns: Vec<String>,
     /// What each tracked pattern matches in the local clone.
     pub matches: Vec<LfsPatternMatch>,
     /// The bytes in use, obsolete and in the trash, for a repository on a
@@ -589,7 +589,7 @@ mod tests {
         DirectoryAddress, Repository, S3Address, Secret, Site, SiteKind, SiteToken, StorageKey,
     };
     use crate::control::state_model::{SiteModel, StorageModel};
-    use crate::lfs::{LfsFileFigures, LfsStorageFigures};
+    use crate::lfs::{LfsFileFigures, LfsStorageFigures, TrackedPattern};
     use crate::sites::CachedRepository;
 
     const MACHINE_KEY: &str = "machine-key-planted-0123456789abcdef";
@@ -666,7 +666,13 @@ mod tests {
                         name: "sample-account/lantern".to_owned(),
                         is_public: true,
                         lfs_state: Some(LfsState::SiteLfs {
-                            tracked_patterns: vec!["*.png".to_owned()],
+                            tracked_patterns: vec![
+                                TrackedPattern::top("*.png"),
+                                TrackedPattern {
+                                    pattern: "*.bin".to_owned(),
+                                    file: "assets/.gitattributes".to_owned(),
+                                },
+                            ],
                         }),
                     },
                 ],
@@ -722,7 +728,7 @@ mod tests {
             Some(LfsState::Storage {
                 storage: "lab-nas".to_owned(),
                 prefix: "sample-account/atlas".to_owned(),
-                tracked_patterns: vec!["*.bin".to_owned()],
+                tracked_patterns: vec![TrackedPattern::top("*.bin")],
             }),
         );
         compose_state(&ControlInputs {
@@ -758,6 +764,8 @@ mod tests {
         );
         let lantern = &site.repositories[1];
         assert_eq!(lantern.lfs, "site");
+        assert_eq!(lantern.patterns, ["*.png"]);
+        assert_eq!(lantern.fixed_patterns, ["*.bin (assets/)"]);
         assert_eq!(lantern.folder, None);
         assert_eq!(lantern.usage, None);
     }

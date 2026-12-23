@@ -14,7 +14,8 @@ use crate::backends::{
 use crate::config::ConfigDocument;
 use crate::errors::{StorageRequestError, UsageReadError};
 use crate::lfs::{
-    LfsCleanupInput, LfsCleanupPlan, LfsLocalRepository, LfsState, LfsStorageFigures, LfsUsage,
+    LfsAttributeFiles, LfsCleanupInput, LfsCleanupPlan, LfsLocalRepository, LfsStorageFigures,
+    LfsUsage, patterns_of_paths, read_folder_storage,
 };
 use crate::system::GitOperator;
 
@@ -35,18 +36,13 @@ pub fn local_clones_of(
         .repositories
         .iter()
         .filter(|record| record.folder.is_dir())
-        .filter_map(
-            |record| match LfsState::read_folder(&record.folder, service_port).ok()? {
-                LfsState::Storage {
-                    storage: name,
-                    prefix,
-                    ..
-                } if name == storage => {
-                    Some((record.folder.clone(), RepositoryPrefix::parse(&prefix)?))
-                }
-                _ => None,
-            },
-        )
+        .filter_map(|record| {
+            let address = read_folder_storage(&record.folder, service_port).ok()??;
+            (address.storage == storage)
+                .then(|| RepositoryPrefix::parse(&address.prefix))
+                .flatten()
+                .map(|prefix| (record.folder.clone(), prefix))
+        })
         .collect()
 }
 
@@ -65,7 +61,7 @@ pub fn read_storage_figures(
     storage: &str,
     listing: &[ObjectInfo],
 ) -> LfsStorageFigures {
-    let read: Vec<(RepositoryPrefix, LfsUsage, Vec<String>)> =
+    let read: Vec<(RepositoryPrefix, LfsUsage, BTreeMap<String, String>)> =
         local_clones_of(document, service_port, storage)
             .into_iter()
             .filter(|(_, prefix)| {
@@ -78,12 +74,19 @@ pub fn read_storage_figures(
             })
             .filter_map(|(folder, prefix)| {
                 let usage = LfsUsage::read(git, &folder).ok()?;
-                let patterns = match LfsState::read_folder(&folder, service_port).ok()? {
-                    LfsState::Storage {
-                        tracked_patterns, ..
-                    } => tracked_patterns,
-                    _ => Vec::new(),
-                };
+                let paths: BTreeSet<String> = usage
+                    .in_use
+                    .values()
+                    .chain(usage.obsolete.values())
+                    .filter_map(|used| used.paths.first().cloned())
+                    .collect();
+                let paths: Vec<String> = paths.into_iter().collect();
+                let files = LfsAttributeFiles::read(git, &folder).ok()?;
+                let patterns = patterns_of_paths(git, &folder, &files, &paths)
+                    .ok()?
+                    .into_iter()
+                    .map(|(path, pattern)| (path, pattern.label()))
+                    .collect();
                 Some((prefix, usage, patterns))
             })
             .collect();
@@ -92,7 +95,7 @@ pub fn read_storage_figures(
         .map(|(prefix, usage, patterns)| LfsLocalRepository {
             prefix,
             usage,
-            tracked_patterns: patterns,
+            patterns,
         })
         .collect();
     LfsStorageFigures::new(listing, &local)

@@ -50,7 +50,9 @@ gluono/                The crate `gluono`.
                        pointer file, relay.rs the transfers that pass
                        through the service; lfs_config.rs `.lfsconfig`,
                        git_attributes.rs the LFS lines of `.gitattributes`,
-                       lfs_state.rs a repository's LFS state,
+                       attribute_files.rs every attributes file git applies
+                       and its tracked patterns, lfs_state.rs a
+                       repository's LFS state,
                        lfs_suggestion.rs the suggested patterns,
                        pattern_matches.rs what each pattern matches;
                        usage.rs what each ref uses, cleanup_plan.rs what a

@@ -6,7 +6,7 @@ use crate::config::{
 };
 use crate::constants::CONFIG_LOCK_FILE_NAME;
 use crate::errors::{ConfigFileError, Refusal};
-use crate::lfs::LfsState;
+use crate::lfs::read_folder_storage;
 
 /// Takes the lock of the reader's configuration root.
 fn lock_of(reader: &ConfigReader) -> Result<ConfigLock, ConfigFileError> {
@@ -221,8 +221,8 @@ impl MachineConfig {
         }
         let user = self.document.repositories.iter().find(|repository| {
             matches!(
-                LfsState::read_folder(&repository.folder, service_port),
-                Ok(LfsState::Storage { storage, .. }) if storage == name
+                read_folder_storage(&repository.folder, service_port),
+                Ok(Some(address)) if address.storage == name
             )
         });
         match user {

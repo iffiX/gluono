@@ -24,8 +24,8 @@ use std::process::{Child, Output, Stdio};
 use std::time::Duration;
 
 use fakes::{
-    DeviceAnswer, FakeGithub, LfsScratch, RateLimit, files_except_secrets, gluono_at, stored_token,
-    write_signed_in,
+    DeviceAnswer, FakeGithub, LfsScratch, RateLimit, files_except_secrets, git, gluono_at,
+    stored_token, write_signed_in,
 };
 
 const STORAGE_R2: &str = "[lfs]\n\turl = http://127.0.0.1:23246/s/r2-main/fake-account/atlas\n";
@@ -88,11 +88,23 @@ fn record_folders(dev_root: &Path, folders: &[(&str, &Path)]) {
 }
 
 /// Makes a folder with the files of a working tree.
+/// Returns a new git repository under the scratch directory, with files
+/// at paths from its top folder.
 fn folder_with(scratch: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
     let folder = scratch.join("work").join(name);
     fs::create_dir_all(&folder).unwrap();
+    let global_config = scratch.join("work").join("gitconfig");
+    fs::write(&global_config, "").unwrap();
+    let status = git(scratch, &global_config)
+        .args(["init", "-q"])
+        .current_dir(&folder)
+        .status()
+        .unwrap();
+    assert!(status.success());
     for (file, text) in files {
-        fs::write(folder.join(file), text).unwrap();
+        let path = folder.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
     }
     folder
 }
@@ -156,12 +168,18 @@ fn a_repository_with_a_local_folder_is_read_from_the_folder() {
         "field-notes",
         &[(".lfsconfig", STORAGE_NAS), (".gitattributes", TRACKED)],
     );
+    let sub_folder = folder_with(
+        scratch.path(),
+        "tide-gen",
+        &[("models/.gitattributes", "*.ckpt filter=lfs\n")],
+    );
     record_folders(
         &dev_root,
         &[
             ("fake-account/atlas", &none),
             ("fake-account/press-kit", &site),
             ("fake-account/field-notes", &storage),
+            ("fake-account/tide-gen", &sub_folder),
         ],
     );
     let output = run(scratch.path(), fake.address(), &["repo", "list"]);
@@ -185,10 +203,14 @@ fn a_repository_with_a_local_folder_is_read_from_the_folder() {
             &storage
         )
     );
+    assert_eq!(
+        row_of(&output, "fake-account/tide-gen"),
+        expected("fake-account/tide-gen", "private site LFS", &sub_folder)
+    );
     let state = fake.state();
     assert_eq!(state.count_of("GET /repos/fake-account/atlas/"), 0);
     assert_eq!(state.count_of("GET /repos/fake-account/field-notes/"), 0);
-    assert_eq!(state.count_of("GET /repos/"), 4);
+    assert_eq!(state.count_of("GET /repos/"), 2);
 }
 
 #[test]

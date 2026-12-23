@@ -15,13 +15,14 @@ use crate::constants::{
     SITES_REQUEST_CONCURRENCY,
 };
 use crate::errors::{RefusalCode, SiteRequestError, SiteTokenError};
-use crate::lfs::LfsState;
+use crate::lfs::{LfsState, TrackedPattern, parse_tracked_patterns};
 use crate::platforms::Platform;
 use crate::sites::site_token::unix_now;
 use crate::sites::{
     CachedRepository, CachedSite, Site, SiteCache, SiteState, site_token_after_rejection,
     usable_site_token,
 };
+use crate::system::GitOperator;
 
 /// Returns the local folder recorded for a repository of a host.
 pub fn local_folder_of<'a>(
@@ -154,12 +155,14 @@ pub async fn fetch_site(
 ///
 /// # Arguments
 ///
+/// * `git` - Reads the state of each local folder.
 /// * `cache_root` - The cache root.
 /// * `site` - The site, as `config.json` records it.
 /// * `fetched` - What [`fetch_site`] returned.
 /// * `folders` - The local folders of `config.json`.
 /// * `service_port` - The service's port, 23246 under `--dev`.
 pub fn list_repositories(
+    git: &GitOperator,
     cache_root: &Path,
     site: &SiteEntry,
     fetched: Result<CachedSite, SiteTokenError>,
@@ -197,7 +200,7 @@ pub fn list_repositories(
             let local_state = folder
                 .as_deref()
                 .filter(|folder| folder.is_dir())
-                .and_then(|folder| LfsState::read_folder(folder, service_port).ok());
+                .and_then(|folder| LfsState::read_folder(git, folder, service_port).ok());
             ListedRepository {
                 lfs_state: local_state.or(repository.lfs_state),
                 name: repository.name,
@@ -229,9 +232,16 @@ async fn read_site_lfs_state(
     let git_attributes = implementation
         .file(token, repository, LFS_ATTRIBUTES_FILE_NAME)
         .await?;
-    Ok(LfsState::from_files(
+    let tracked_patterns = git_attributes
+        .as_deref()
+        .map(parse_tracked_patterns)
+        .unwrap_or_default()
+        .iter()
+        .map(|pattern| TrackedPattern::top(pattern))
+        .collect();
+    Ok(LfsState::new(
         lfs_config.as_deref(),
-        git_attributes.as_deref(),
+        tracked_patterns,
         service_port,
     ))
 }

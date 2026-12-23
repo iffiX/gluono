@@ -2,7 +2,7 @@
 //! paths of its global configuration, and the working tree and remotes of a
 //! local clone. It also reads, commits, pushes and clones a repository.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -17,7 +17,8 @@ use crate::constants::{
     SYSTEM_GIT_CLONE_PHASES,
 };
 use crate::constants::{
-    LFS_POINTER_SIZE_MAX, SYSTEM_GIT_FETCH_TIMEOUT, SYSTEM_GIT_HISTORY_TIMEOUT,
+    LFS_ATTRIBUTES_PATHSPEC, LFS_POINTER_SIZE_MAX, SYSTEM_GIT_FETCH_TIMEOUT,
+    SYSTEM_GIT_HISTORY_TIMEOUT,
 };
 use crate::errors::{GitCommandError, ProgramRunError};
 use crate::system::program::{ProgramBytesOutput, run_program_streamed, run_program_with_input};
@@ -875,6 +876,30 @@ impl GitOperator {
         }
         let output = self.run_in_with_input(folder, &arguments, &[], &[], None)?;
         Ok(nul_fields(&succeeded("ls-files", output)?.stdout))
+    }
+
+    /// Returns the `.gitattributes` files git applies to a clone: those of
+    /// the index and the untracked ones no ignore rule names, as paths from
+    /// the folder, each once.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn attributes_files(&self, folder: &Path) -> Result<Vec<String>, GitCommandError> {
+        let arguments = [
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            LFS_ATTRIBUTES_PATHSPEC,
+        ];
+        let output = self.run_in_with_input(folder, &arguments, &[], &[], None)?;
+        let paths: BTreeSet<String> = nul_fields(&succeeded("ls-files", output)?.stdout)
+            .into_iter()
+            .collect();
+        Ok(paths.into_iter().collect())
     }
 
     /// Returns the regular files of the commit at HEAD, as paths from the

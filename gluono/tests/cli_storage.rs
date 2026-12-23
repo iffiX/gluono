@@ -534,6 +534,36 @@ fn show_prints_each_repository_s_usage_and_its_files_by_pattern_or_by_file() {
 }
 
 #[test]
+fn show_counts_a_file_under_its_sub_folder_s_pattern() {
+    let Some(mut scratch) = LfsScratch::with_storage() else {
+        return;
+    };
+    scratch.new_remote("acme/nested");
+    let work = scratch.new_clone("nested", "acme/nested", "acme/nested");
+    fs::create_dir_all(work.join("assets")).unwrap();
+    fs::write(work.join("assets/.gitattributes"), "*.npz filter=lfs\n").unwrap();
+    scratch.put_file(&work, "assets/w.npz", "N1");
+    scratch.put_file(&work, "assets/w.bin", "B1");
+    scratch.put_file(&work, "other/w.npz", "O1");
+    scratch.commit(&work, "N1");
+    for name in ["N1", "B1", "O1"] {
+        scratch.store("acme/nested", name, LFS_OLD);
+    }
+    scratch.record_folders(&[("acme/nested", &work)]);
+    let shown = scratch.gluono(scratch.path(), &["storage", "show", "lab-nas"], "");
+    assert!(shown.status.success(), "{shown:?}");
+    let stdout = stdout_of(&shown);
+    assert!(
+        stdout.ends_with(
+            "By pattern:\n  *.bin            1 file · 12 B  in use 12 B  obsolete 0 versions · 0\n  \
+             *.npz (assets/)  1 file · 12 B  in use 12 B  obsolete 0 versions · 0\n  no pattern       \
+             1 file · 12 B  in use 12 B  obsolete 0 versions · 0\n"
+        ),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn show_refuses_an_unknown_storage_and_names_an_unreachable_one() {
     let Some(scratch) = LfsScratch::with_storage() else {
         return;

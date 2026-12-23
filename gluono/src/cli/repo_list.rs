@@ -15,6 +15,7 @@ use crate::sites::{
     ListedRepository, RepositoryListing, SiteState, fetch_site, list_repositories, site_kind_name,
     site_of, site_state,
 };
+use crate::system::GitOperator;
 use crate::words::Words;
 
 /// Prints the repositories of every site. It exits 1 when a site's list
@@ -40,6 +41,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let git = GitOperator::new(invocation.git_global_config.clone());
     let mut is_failed = false;
     for site in &document.sites {
         let local_repositories: Vec<String> = document
@@ -64,6 +66,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
             Err(error) => Err(SiteTokenError::from(SiteRequestError::from(error))),
         };
         let listing = list_repositories(
+            &git,
             &invocation.roots.cache_root,
             site,
             fetched,

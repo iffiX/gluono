@@ -12,8 +12,10 @@ use crate::cli::entry::{Invocation, open_machine, print_lines};
 use crate::cli::lfs::{current_folder, print_lfs_error, table_lines};
 use crate::cli::storage::{block_on, describe_request_error, describe_usage};
 use crate::config::MachineConfig;
-use crate::errors::{GitCommandError, Refusal, RepositoryLfsError, StorageRequestError};
-use crate::lfs::{LfsState, count_pattern_matches, read_storage_figures, top_folder};
+use crate::errors::{GitCommandError, Refusal, StorageRequestError};
+use crate::lfs::{
+    LfsAttributeFiles, LfsState, count_pattern_matches, read_storage_figures, top_folder,
+};
 use crate::sites::repository_of_folder;
 use crate::system::GitOperator;
 use crate::words::{Words, size_text};
@@ -32,20 +34,9 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
     let shown = top_folder(&git, &folder).and_then(|top| {
         let repository =
             repository_of_folder(&machine.document, &git, &top).map_err(GitCommandError::from)?;
-        let state = LfsState::read_folder(&top, invocation.service_port).map_err(|source| {
-            RepositoryLfsError::File {
-                path: top.clone(),
-                source,
-            }
-        })?;
-        let patterns = match &state {
-            LfsState::NoLfs => Vec::new(),
-            LfsState::SiteLfs { tracked_patterns }
-            | LfsState::Storage {
-                tracked_patterns, ..
-            } => tracked_patterns.clone(),
-        };
-        let matches = count_pattern_matches(&git, &top, &patterns)?;
+        let state = LfsState::read_folder(&git, &top, invocation.service_port)?;
+        let files = LfsAttributeFiles::read(&git, &top)?;
+        let matches = count_pattern_matches(&git, &top, &files)?;
         Ok((repository, state, matches))
     });
     let (repository, state, matches) = match shown {

@@ -86,6 +86,7 @@
   "code.package_manager_unknown": "缺少 {programs}，也没有能用的包管理器",
   "code.path_not_unicode": "git 配置无法写出 {path}",
   "code.pattern_invalid": "{pattern} 不能当跟踪规则",
+  "code.pattern_fixed": "{pattern} 写在 {file} 里",
   "code.prefix_invalid": "{prefix} 不是前缀",
   "code.program_unavailable": "{program} 没有安装或者运行失败",
   "code.repository_unknown": "这个目录不是托管平台上仓库的克隆",

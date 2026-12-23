@@ -255,6 +255,16 @@ pub const LFS_PATTERN_ATTRIBUTES_FILE_NAME: &str = "gluono-patterns-";
 /// The attribute the temporary attributes file sets to a pattern's number.
 pub const LFS_PATTERN_ATTRIBUTE: &str = "gluono-pattern";
 
+/// The attributes file of a clone's git directory, as `git rev-parse
+/// --git-path` takes it.
+pub const LFS_INFO_ATTRIBUTES_NAME: &str = "info/attributes";
+
+/// The name a pattern of `.git/info/attributes` is shown with.
+pub const LFS_INFO_ATTRIBUTES_LABEL: &str = ".git/info/attributes";
+
+/// The pathspec of every `.gitattributes` under a folder, its own included.
+pub const LFS_ATTRIBUTES_PATHSPEC: &str = ":(glob)**/.gitattributes";
+
 // --- cleaning ---
 
 /// Objects uploaded within this many days are never cleaned. The commit of
