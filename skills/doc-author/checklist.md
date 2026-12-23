@@ -22,6 +22,7 @@ Run the greps from the repository root with the page path as `$P`.
 | Every refusal code on the page is in inline code and appears in the product. | list the codes, grep `gluono/src/errors.rs` for each |
 | UI labels are bold and match the interface. | compare against the screen |
 | No security reassurance. `[grep]` | `grep -nEi 'never (leaves|sends|stores)|不会(离开|上传|发送)' $P` |
+| No picture holds a real key, token, password or passphrase. | open each picture the page shows and read every field in it |
 | No future or past tense about the product. `[grep]` | `grep -nEi '\bwill\b|\bwould\b|planned|coming soon|used to|将会|即将|未来|计划' $P` |
 | No writer in the text. `[grep]` | `grep -nEi "\bwe\b|\bus\b|let's|\bour\b|我们|让我们|笔者" $P` |
 | No counted lead-in before a list. `[grep]` | `grep -nEi '\b(two|three|four|five) (ways|things|steps|parts|reasons|kinds)|[两三四五]个(方面|部分|原因|步骤)|分[两三四五]步' $P` |
