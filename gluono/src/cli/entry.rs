@@ -10,6 +10,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 
 use crate::cli::export::{self, ExportArguments};
+use crate::cli::import::{self, ImportArguments};
 use crate::cli::lfs::{self, LfsCommand};
 use crate::cli::repo::{self, RepoCommand};
 use crate::cli::settings::{self, SettingsCommand};
@@ -82,6 +83,9 @@ pub fn entry() -> ExitCode {
         }),
         Command::Export(export_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
             export::run(invocation, &export_arguments)
+        }),
+        Command::Import(import_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
+            import::run(invocation, &import_arguments)
         }),
         Command::Update => run_with_invocation(arguments.is_dev, update::run),
         Command::Serve => run_with_invocation(arguments.is_dev, serve::run),
@@ -468,6 +472,8 @@ enum Command {
     },
     /// Encrypt this machine's sites and storages, with their tokens and keys, into a text with a passphrase.
     Export(ExportArguments),
+    /// Add the sites and storages of an export to this machine. The passphrase is read from standard input when the export is in a file, or asked for with no echo.
+    Import(ImportArguments),
     /// Print Gluono's version, the service, the configuration directory and git's setup.
     Status,
     /// Print this machine's version and the latest release of Gluono on GitHub.

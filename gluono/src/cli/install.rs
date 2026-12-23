@@ -345,7 +345,10 @@ fn install_programs(
 ///
 /// Returns a [`Refusal`] with the code `path_not_unicode` when a path is no
 /// Unicode text.
-fn helper_command_of(invocation: &Invocation, program: &Path) -> Result<String, Refusal> {
+pub(super) fn helper_command_of(
+    invocation: &Invocation,
+    program: &Path,
+) -> Result<String, Refusal> {
     let platform = &invocation.platform;
     let program_text = platform
         .git_path_text(program)

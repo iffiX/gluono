@@ -295,5 +295,19 @@
   "export.storage": "Storage {name} at {address}.",
   "export.written": "Wrote the export to {path}. Only this account reads the file.",
   "failure.export_seal": "Cannot encrypt the export: {error}",
-  "failure.passphrase_read": "Cannot read the passphrase: {error}"
+  "failure.passphrase_read": "Cannot read the passphrase: {error}",
+  "import.paste": "Paste the export, from its first line to its last:",
+  "import.add_site": "Add site {host} ({account}).",
+  "import.replace_site": "Replace site {host} with the account {account}.",
+  "import.skip_site": "Skip site {host} ({account}): this machine has a site on {host}. --replace replaces it.",
+  "import.add_storage": "Add storage {name} at {address}.",
+  "import.replace_storage": "Replace storage {name} with {address}.",
+  "import.skip_storage": "Skip storage {name}: this machine has a storage of that name. --replace replaces it.",
+  "import.nothing": "Nothing to import: this machine has every site and storage of the export.",
+  "import.question": "Import these into this machine?",
+  "import.git_setup": "Wrote the sites into {path}.",
+  "import.site_signed_out": "Site {host} came without a token. Sign in with gluono site add {kind}.",
+  "import.storage_checked": "Storage {name} at {address}: connected.",
+  "import.storage_unreachable": "Imported storage {name}. Its check failed at {step}: {error}",
+  "import.done": "Imported."
 }

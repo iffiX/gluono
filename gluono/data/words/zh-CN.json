@@ -283,5 +283,19 @@
   "export.storage": "存储 {name}（{address}）。",
   "export.written": "导出的文字已写入 {path}，只有这个账户能读这个文件。",
   "failure.export_seal": "无法加密导出的文字：{error}",
-  "failure.passphrase_read": "无法读取口令：{error}"
+  "failure.passphrase_read": "无法读取口令：{error}",
+  "import.paste": "粘贴导出的文字，从第一行到最后一行：",
+  "import.add_site": "添加托管平台 {host}（{account}）。",
+  "import.replace_site": "替换托管平台 {host}，换成账户 {account}。",
+  "import.skip_site": "跳过托管平台 {host}（{account}）：这台机器已经有 {host}。--replace 会替换它。",
+  "import.add_storage": "添加存储 {name}（{address}）。",
+  "import.replace_storage": "替换存储 {name}，换成 {address}。",
+  "import.skip_storage": "跳过存储 {name}：这台机器已经有叫这个名字的存储。--replace 会替换它。",
+  "import.nothing": "没有要导入的：导出里的托管平台和存储这台机器都已经有了。",
+  "import.question": "把这些导入这台机器吗？",
+  "import.git_setup": "已把托管平台写入 {path}。",
+  "import.site_signed_out": "托管平台 {host} 没有带令牌。用 gluono site add {kind} 登录。",
+  "import.storage_checked": "存储 {name}（{address}）：已连接。",
+  "import.storage_unreachable": "已导入存储 {name}。检查时在 {step} 这一步失败：{error}",
+  "import.done": "导入完成。"
 }

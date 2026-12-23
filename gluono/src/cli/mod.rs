@@ -6,6 +6,7 @@ mod credential;
 mod entry;
 mod export;
 mod gui;
+mod import;
 mod install;
 mod lfs;
 mod lfs_clean;

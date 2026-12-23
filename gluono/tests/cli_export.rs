@@ -1,5 +1,5 @@
-//! Drives `gluono export` through the built program, against a scratch
-//! root.
+//! Drives `gluono export` and `gluono import` through the built program:
+//! one scratch root exports, another imports.
 
 // A test fails by panicking.
 #![allow(
@@ -17,8 +17,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use fakes::{FAKE_ACCOUNT, gluono, run_with_input, write_signed_in};
-use gluono::config::{ConfigExport, Secret};
+use fakes::{
+    FAKE_ACCOUNT, FakeGithub, files_except_secrets, gluono, gluono_at, has_git, run_with_input,
+    stored_token, write_signed_in,
+};
+use gluono::config::{ConfigExport, ExportPassphrase, Secret};
 
 const PASSPHRASE: &str = "Planted-Pass-77";
 const TOKEN: &str = "planted-site-token-4417";
@@ -73,6 +76,96 @@ fn write_source(scratch: &Path) -> PathBuf {
     ]);
     fs::write(root.join("secrets.json"), secrets.to_string()).unwrap();
     nas
+}
+
+/// Exports the source machine into a file and returns its path.
+fn export_file(scratch: &Path) -> PathBuf {
+    let path = scratch.join("machine.age");
+    let exported = run(
+        scratch,
+        &["export", "--output", path.to_str().unwrap()],
+        &format!("{PASSPHRASE}\n"),
+    );
+    assert!(exported.status.success(), "{exported:?}");
+    path
+}
+
+/// Asserts that no planted secret is in a text.
+fn assert_no_secret(text: &str) {
+    for planted in [PASSPHRASE, TOKEN, REFRESH, SECRET_KEY] {
+        assert!(!text.contains(planted), "{planted} in {text}");
+    }
+}
+
+#[test]
+fn an_export_imported_into_a_new_machine_carries_every_site_and_storage() {
+    let source = tempfile::tempdir().unwrap();
+    write_source(source.path());
+    let path = export_file(source.path());
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(
+        text.lines().next() == Some("-----BEGIN AGE ENCRYPTED FILE-----"),
+        "{text}"
+    );
+    assert_no_secret(&text);
+    assert!(!text.contains(KEY_ID), "{text}");
+
+    let target = tempfile::tempdir().unwrap();
+    let target_root = config_root(target.path());
+    if has_git() {
+        let installed = run(target.path(), &["install", "--yes"], "");
+        assert!(installed.status.success(), "{installed:?}");
+    }
+    let before = run(target.path(), &["status"], "");
+    assert!(before.status.success(), "{before:?}");
+    let machine_key = read_json(&target_root.join("secrets.json"))["machine_key"].clone();
+    let imported = run(
+        target.path(),
+        &["import", path.to_str().unwrap(), "--yes"],
+        &format!("{PASSPHRASE}\n"),
+    );
+    assert!(imported.status.success(), "{imported:?}");
+    let out = stdout_of(&imported);
+    assert!(
+        out.contains(&format!("Add site github.com ({FAKE_ACCOUNT}).")),
+        "{out}"
+    );
+    assert!(out.contains("Add storage lab-nas at "), "{out}");
+    assert!(
+        out.contains("Add storage far-s3 at http://127.0.0.1:9/gluono."),
+        "{out}"
+    );
+    assert!(out.contains("Storage lab-nas at "), "{out}");
+    assert!(out.contains(": connected."), "{out}");
+    assert!(
+        out.contains("Imported storage far-s3. Its check failed at put"),
+        "{out}"
+    );
+    assert!(out.ends_with("Imported.\n"), "{out}");
+    assert_no_secret(&out);
+    assert_no_secret(&stderr_of(&imported));
+
+    let source_root = config_root(source.path());
+    let source_config = read_json(&source_root.join("config.json"));
+    let source_secrets = read_json(&source_root.join("secrets.json"));
+    let config = read_json(&target_root.join("config.json"));
+    let secrets = read_json(&target_root.join("secrets.json"));
+    assert_eq!(config["sites"], source_config["sites"]);
+    assert_eq!(config["storages"], source_config["storages"]);
+    assert_eq!(secrets["sites"], source_secrets["sites"]);
+    assert_eq!(secrets["storages"], source_secrets["storages"]);
+    assert_eq!(secrets["machine_key"], machine_key);
+    assert_eq!(config["repositories"], serde_json::json!([]));
+    assert_eq!(config["appearance"]["theme"], "system");
+
+    if has_git() {
+        let gitconfig = fs::read_to_string(target_root.join("gluono.gitconfig")).unwrap();
+        assert!(
+            gitconfig.contains("[credential \"https://github.com\"]"),
+            "{gitconfig}"
+        );
+        assert!(out.contains("Wrote the sites into "), "{out}");
+    }
 }
 
 #[test]
@@ -137,5 +230,218 @@ fn an_empty_machine_has_nothing_to_export() {
     assert_eq!(
         stderr_of(&refused),
         "This machine has no site and no storage to export.\n"
+    );
+}
+
+/// Returns an export's text sealed by the library, with a payload's
+/// version changed.
+fn sealed_with_version(version: u32) -> String {
+    let export = ConfigExport {
+        format: "gluono-export".to_owned(),
+        version,
+        sites: Vec::new(),
+        storages: Vec::new(),
+        site_tokens: Vec::new(),
+        storage_keys: Vec::new(),
+    };
+    let passphrase = ExportPassphrase::new(Secret::new(PASSPHRASE.to_owned())).unwrap();
+    export.seal(&passphrase, Some(2)).unwrap()
+}
+
+#[test]
+fn each_unreadable_export_has_its_code_and_writes_nothing() {
+    let source = tempfile::tempdir().unwrap();
+    write_source(source.path());
+    let text = fs::read_to_string(export_file(source.path())).unwrap();
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let last = lines.len() - 2;
+    let first = if lines[last].starts_with('A') {
+        "B"
+    } else {
+        "A"
+    };
+    lines[last].replace_range(..1, first);
+    let damaged = lines.join("\n") + "\n";
+    let target = tempfile::tempdir().unwrap();
+    assert!(run(target.path(), &["status"], "").status.success());
+    let root = config_root(target.path());
+    let secrets = fs::read(root.join("secrets.json")).unwrap();
+    let files = files_except_secrets(&root);
+    for (input, passphrase, sentence) in [
+        (
+            text.clone(),
+            "Planted-Pass-78",
+            "The passphrase does not open this export.\n",
+        ),
+        (
+            damaged,
+            PASSPHRASE,
+            "The export is damaged. Copy the whole text again, from its first line to its last.\n",
+        ),
+        (
+            sealed_with_version(2),
+            PASSPHRASE,
+            "A newer Gluono wrote this export, in format 2. Update Gluono to import it.\n",
+        ),
+        (
+            "hello\n".to_owned(),
+            PASSPHRASE,
+            "The text is no export of Gluono's.\n",
+        ),
+    ] {
+        let file = target.path().join("input.age");
+        fs::write(&file, &input).unwrap();
+        let refused = run(
+            target.path(),
+            &["import", file.to_str().unwrap(), "--yes"],
+            &format!("{passphrase}\n"),
+        );
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        assert_eq!(stderr_of(&refused), sentence);
+        assert_eq!(stdout_of(&refused), "");
+        assert_eq!(fs::read(root.join("secrets.json")).unwrap(), secrets);
+        assert_eq!(files_except_secrets(&root), files);
+    }
+}
+
+#[test]
+fn names_the_machine_has_are_skipped_unless_replace_is_given() {
+    let source = tempfile::tempdir().unwrap();
+    write_source(source.path());
+    let path = export_file(source.path());
+    let target = tempfile::tempdir().unwrap();
+    let target_root = config_root(target.path());
+    write_signed_in(&target_root, "target-token", None, None);
+    let other = target.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let added = run(
+        target.path(),
+        &[
+            "storage",
+            "add",
+            "--yes",
+            "--kind",
+            "directory",
+            "--path",
+            other.to_str().unwrap(),
+            "--name",
+            "lab-nas",
+        ],
+        "",
+    );
+    assert!(added.status.success(), "{added:?}");
+    let config_before = read_json(&target_root.join("config.json"));
+
+    let declined = run(
+        target.path(),
+        &["import", path.to_str().unwrap()],
+        &format!("{PASSPHRASE}\nn\n"),
+    );
+    assert_eq!(declined.status.code(), Some(1), "{declined:?}");
+    assert!(
+        stdout_of(&declined).ends_with("Nothing was changed.\n"),
+        "{declined:?}"
+    );
+    assert_eq!(read_json(&target_root.join("config.json")), config_before);
+
+    let skipped = run(
+        target.path(),
+        &["import", path.to_str().unwrap(), "--yes"],
+        &format!("{PASSPHRASE}\n"),
+    );
+    assert!(skipped.status.success(), "{skipped:?}");
+    let out = stdout_of(&skipped);
+    assert!(out.contains(&format!(
+        "Skip site github.com ({FAKE_ACCOUNT}): this machine has a site on github.com. --replace replaces it.\n"
+    )), "{out}");
+    assert!(
+        out.contains("Skip storage lab-nas: this machine has a storage of that name."),
+        "{out}"
+    );
+    assert!(out.contains("Add storage far-s3 at "), "{out}");
+    let config = read_json(&target_root.join("config.json"));
+    assert_eq!(config["storages"][0], config_before["storages"][0]);
+    assert_eq!(config["storages"][1]["name"], "far-s3");
+    let secrets = read_json(&target_root.join("secrets.json"));
+    assert_eq!(secrets["sites"][0]["token"], "target-token");
+
+    let replaced = run(
+        target.path(),
+        &["import", path.to_str().unwrap(), "--replace", "--yes"],
+        &format!("{PASSPHRASE}\n"),
+    );
+    assert!(replaced.status.success(), "{replaced:?}");
+    let out = stdout_of(&replaced);
+    assert!(
+        out.contains(&format!(
+            "Replace site github.com with the account {FAKE_ACCOUNT}."
+        )),
+        "{out}"
+    );
+    assert!(out.contains("Replace storage lab-nas with "), "{out}");
+    let source_config = read_json(&config_root(source.path()).join("config.json"));
+    let config = read_json(&target_root.join("config.json"));
+    assert_eq!(config["storages"][0], source_config["storages"][0]);
+    let secrets = read_json(&target_root.join("secrets.json"));
+    assert_eq!(secrets["sites"][0]["token"], TOKEN);
+}
+
+#[test]
+fn a_token_with_no_expiry_moves_as_it_is_and_signs_git_in() {
+    let source = tempfile::tempdir().unwrap();
+    write_signed_in(&config_root(source.path()), TOKEN, None, None);
+    let path = export_file(source.path());
+    let target = tempfile::tempdir().unwrap();
+    let imported = run(
+        target.path(),
+        &["import", path.to_str().unwrap(), "--yes"],
+        &format!("{PASSPHRASE}\n"),
+    );
+    assert!(imported.status.success(), "{imported:?}");
+    let source_secrets = read_json(&config_root(source.path()).join("secrets.json"));
+    let secrets = read_json(&config_root(target.path()).join("secrets.json"));
+    assert_eq!(secrets["sites"], source_secrets["sites"]);
+    assert_eq!(
+        secrets["sites"][0],
+        serde_json::json!({ "host": "github.com", "account": FAKE_ACCOUNT, "token": TOKEN })
+    );
+    let credential = run(
+        target.path(),
+        &["credential", "get"],
+        "protocol=https\nhost=github.com\n\n",
+    );
+    assert_eq!(
+        stdout_of(&credential),
+        format!("username={FAKE_ACCOUNT}\npassword={TOKEN}\n")
+    );
+}
+
+#[test]
+fn an_imported_token_the_site_rejects_ends_the_sign_in_at_its_first_use() {
+    let source = tempfile::tempdir().unwrap();
+    write_signed_in(&config_root(source.path()), TOKEN, None, None);
+    let path = export_file(source.path());
+    let target = tempfile::tempdir().unwrap();
+    let imported = run(
+        target.path(),
+        &["import", path.to_str().unwrap(), "--yes"],
+        &format!("{PASSPHRASE}\n"),
+    );
+    assert!(imported.status.success(), "{imported:?}");
+    let fake = FakeGithub::start();
+    let listed = run_with_input(
+        gluono_at(target.path(), fake.address()).args(["--dev", "repo", "list"]),
+        "",
+    );
+    assert_eq!(listed.status.code(), Some(1), "{listed:?}");
+    assert_eq!(
+        stderr_of(&listed),
+        "The sign-in to github.com expired. Sign in again with gluono site add github.\n"
+    );
+    assert_eq!(stored_token(&config_root(target.path())), None);
+    let sites = run(target.path(), &["site", "list"], "");
+    assert_eq!(
+        stdout_of(&sites),
+        format!("github.com · {FAKE_ACCOUNT} · sign-in expired\n")
     );
 }
