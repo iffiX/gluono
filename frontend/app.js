@@ -77,9 +77,12 @@ document.addEventListener("focusout", () => setTimeout(settle, 0));
 const dialogs = [];
 
 // Takes a document: it becomes the state, and the page draws it when no
-// press runs and no field of the page is being typed in.
+// press runs and no field of the page is being typed in. A document older
+// than the state, as an action's answer that arrives after a later
+// document of the stream, is dropped.
 function present(next) {
   if (!next || !next.machine) return;
+  if (state && next.revision < state.revision) return;
   const text = JSON.stringify(next);
   if (text === state_text) return;
   state = next;

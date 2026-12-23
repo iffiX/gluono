@@ -28,6 +28,7 @@ use crate::sites::{
 pub(super) fn compose_state(inputs: &ControlInputs<'_>) -> ControlState {
     let model = inputs.model;
     ControlState {
+        revision: 0,
         machine: compose_machine(inputs),
         sites: inputs
             .document
@@ -302,6 +303,9 @@ pub(super) struct ControlInputs<'a> {
 /// The state document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ControlState {
+    /// The document's number: each document sent has a greater one than the
+    /// one before, so a page drops a document older than the one it drew.
+    pub revision: u64,
     /// This machine.
     pub machine: ControlMachine,
     /// The sites, in the order of `config.json`.

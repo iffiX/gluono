@@ -15,6 +15,7 @@ of this page. What the page draws from each field is in
 | The model holds what no file holds: what a site and a storage last returned, each running job, and each row's last code. | A file holds settings, and the model holds what the service saw since it started. |
 | `state_store.rs` composes the document again after each change of the model, and after `config.json` or `secrets.json` changes on disk, read once a second. | A `gluono` command in a terminal changes the files, and the window shows the change. |
 | A document equal to the last one sent is not sent again. | The page draws once per change. |
+| Each document sent has a `revision` one greater than the last, and documents are sent in the order they were composed. The page drops a document whose `revision` is lower than the one it drew. | An action's answer can arrive after a later document of the stream. |
 | The first request of the page starts the first refresh: git and git-lfs and the credential helper, every site and every storage. The service starts no network request before that. | A service with no window open fetches nothing. |
 | A site's repositories are read from the site cache until its first refresh. | The page shows the last list at once ([sites.md](sites.md), "The cache"). |
 | A storage's key, a site's token, its refresh token, the machine key and a signed address are in no field. | Anyone at the screen reads the page, and a screenshot of it is shared. |
@@ -26,6 +27,7 @@ nothing to show is `null`.
 
 | Part | Fields |
 | --- | --- |
+| the document | `revision`, `machine`, `sites[]`, `storages[]`, `sign_in` |
 | `machine` | `version`, `git`, `git_lfs`, `credential_helper` (each a version or a command, or `null` when absent), `port`, `config_dir`, `is_start_at_login`, `language` (`system`, `en`, `zh-CN`), `theme` (`system`, `light`, `dark`), `update`, `failure` |
 | `machine.update` | `checked_at`, `latest`, `address` (the release's page), `is_newer`, `job`, `failure` |
 | `sites[]` | `kind`, `label`, `host`, `account`, `state` (`ok`, `sign_in_expired`), `fetched_at`, `repositories[]`, `job`, `failure` |

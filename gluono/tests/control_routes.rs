@@ -411,24 +411,28 @@ async fn the_stream_sends_the_document_at_once_and_each_change_after() {
     let mut events = service.events().await;
     let first = events.next(Instant::now() + Duration::from_secs(5)).await;
     assert_eq!(first["machine"]["theme"], "system");
+    let mut revision = first["revision"].as_u64().unwrap();
+    assert!(revision >= 1);
     let answer = service
         .ask_ok("set_theme", json!({ "theme": "dark" }))
         .await;
     assert_eq!(answer["machine"]["theme"], "dark");
+    assert!(answer["revision"].as_u64().unwrap() > revision);
     let deadline = Instant::now() + WAIT;
-    loop {
-        let document = events.next(deadline).await;
-        if document["machine"]["theme"] == "dark" {
-            break;
+    for (field, value) in [("theme", "dark"), ("language", "zh-CN")] {
+        if field == "language" {
+            service
+                .ask_ok("set_language", json!({ "language": value }))
+                .await;
         }
-    }
-    service
-        .ask_ok("set_language", json!({ "language": "zh-CN" }))
-        .await;
-    loop {
-        let document = events.next(deadline).await;
-        if document["machine"]["language"] == "zh-CN" {
-            break;
+        loop {
+            let document = events.next(deadline).await;
+            let next = document["revision"].as_u64().unwrap();
+            assert!(next > revision, "{next} after {revision}");
+            revision = next;
+            if document["machine"][field] == value {
+                break;
+            }
         }
     }
     let config = fs::read_to_string(service.path().join("config").join("config.json")).unwrap();

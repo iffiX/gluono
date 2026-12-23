@@ -16,7 +16,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use crate::config::ConfigReader;
 use crate::constants::{CONFIG_FILE_NAME, CONTROL_CONFIG_POLL_INTERVAL, SECRETS_FILE_NAME};
 use crate::control::service_log::ServiceLog;
-use crate::control::state::{ControlInputs, compose_state};
+use crate::control::state::{ControlInputs, ControlState, compose_state};
 use crate::control::state_model::ControlModel;
 use crate::lfs::LfsState;
 use crate::platforms::Platform;
@@ -64,6 +64,10 @@ pub(super) struct ControlStore {
     pub(super) log: ServiceLog,
     model: Mutex<ControlModel>,
     published: watch::Sender<Option<Arc<str>>>,
+    /// The last document composed, with its revision 0, and its revision.
+    /// It is held from a compose to its send, so documents are sent in the
+    /// order they were composed.
+    last: Mutex<(String, u64)>,
     stamps: Mutex<[FileStamp; 2]>,
     jobs: Mutex<JoinSet<()>>,
     sign_in: Mutex<Option<AbortHandle>>,
@@ -81,6 +85,7 @@ impl ControlStore {
             log,
             model: Mutex::new(ControlModel::default()),
             published,
+            last: Mutex::new((String::new(), 0)),
             stamps: Mutex::new([None, None]),
             jobs: Mutex::new(JoinSet::new()),
             sign_in: Mutex::new(None),
@@ -137,28 +142,30 @@ impl ControlStore {
                 (record.folder.clone(), state)
             })
             .collect();
-        let text = {
+        let mut last = locked(&self.last);
+        let state = {
             let model = locked(&self.model);
-            let state = compose_state(&ControlInputs {
+            compose_state(&ControlInputs {
                 document: &document,
                 secrets: &secrets,
                 model: &model,
                 local_states: &local_states,
                 config_dir: &environment.config_root,
                 port: environment.port,
-            });
-            serde_json::to_string(&state)
+            })
         };
-        let Ok(text) = text else {
+        let Ok(body) = serde_json::to_string(&state) else {
             return;
         };
-        self.published.send_if_modified(|current| {
-            if current.as_deref() == Some(text.as_str()) {
-                return false;
-            }
-            *current = Some(Arc::from(text));
-            true
-        });
+        if body == last.0 {
+            return;
+        }
+        let revision = last.1 + 1;
+        let Ok(text) = serde_json::to_string(&ControlState { revision, ..state }) else {
+            return;
+        };
+        *last = (body, revision);
+        self.published.send_replace(Some(Arc::from(text)));
     }
 
     /// Returns the last document, as JSON text.
