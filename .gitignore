@@ -5,11 +5,6 @@ tmp-docs/
 # The root a working copy runs against under `--dev`.
 gluono_dev_root/
 
-__pycache__/
-*.egg-info/
-build/
-dist/
-.pytest_cache/
 node_modules/
 .playwright-mcp/
 
