@@ -77,23 +77,20 @@ impl DirectoryBackend {
             Ok(fs::create_dir_all(&parent)?)
         })
         .await?;
-        let partial = Self::partial_path_of(&path)?;
-        let written = async {
-            let mut file = tokio::fs::File::create_new(&partial).await?;
-            while let Some(chunk) = body.next_chunk().await {
-                file.write_all(&chunk?).await?;
-            }
-            file.flush().await?;
-            file.sync_all().await?;
-            drop(file);
-            tokio::fs::rename(&partial, &path).await
+        let mut partial = PartialFile {
+            path: Self::partial_path_of(&path)?,
+            is_renamed: false,
+        };
+        let mut file = tokio::fs::File::create_new(&partial.path).await?;
+        while let Some(chunk) = body.next_chunk().await {
+            file.write_all(&chunk?).await?;
         }
-        .await;
-        if written.is_err() {
-            // The temporary file is removed. The first error is the one returned.
-            let _ = tokio::fs::remove_file(&partial).await;
-        }
-        Ok(written?)
+        file.flush().await?;
+        file.sync_all().await?;
+        drop(file);
+        tokio::fs::rename(&partial.path, &path).await?;
+        partial.is_renamed = true;
+        Ok(())
     }
 
     /// Copies a file into a new temporary file beside the target, sets its
@@ -276,6 +273,22 @@ where
     tokio::task::spawn_blocking(work)
         .await
         .map_err(io::Error::other)?
+}
+
+/// The temporary file of a write, removed when it is dropped before its
+/// rename: after an error, or with the write's future.
+struct PartialFile {
+    path: PathBuf,
+    is_renamed: bool,
+}
+
+impl Drop for PartialFile {
+    fn drop(&mut self) {
+        if !self.is_renamed {
+            // A file that was never created, or is gone, leaves nothing to remove.
+            let _ = fs::remove_file(&self.path);
+        }
+    }
 }
 
 /// Returns `ObjectMissing` for a file that is not found, and the error
@@ -488,6 +501,54 @@ mod tests {
         assert!(matches!(error, StorageRequestError::Io(_)), "{error:?}");
         assert_eq!(read(&storage, "a/x", None).await, b"old");
         assert_eq!(all_keys(&storage, "").await, ["a/x"]);
+    }
+
+    #[tokio::test]
+    async fn a_put_dropped_in_its_body_leaves_no_partial_file() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = DirectoryBackend::new(scratch.path());
+        let (reached, is_reached) = tokio::sync::oneshot::channel();
+        let body = ObjectBody::new(
+            StalledAfterFirst {
+                first: Some(Bytes::from_static(b"part")),
+                reached: Some(reached),
+            },
+            10,
+        );
+        let key = key("a/x");
+        tokio::select! {
+            result = storage.put(&key, body) => panic!("{result:?}"),
+            _ = is_reached => {}
+        }
+        let names: Vec<_> = fs::read_dir(scratch.path().join("a"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert!(names.is_empty(), "{names:?}");
+    }
+
+    /// A body that yields one chunk, then says so on a channel and yields
+    /// nothing more.
+    struct StalledAfterFirst {
+        first: Option<Bytes>,
+        reached: Option<tokio::sync::oneshot::Sender<()>>,
+    }
+
+    impl futures_core::Stream for StalledAfterFirst {
+        type Item = io::Result<Bytes>;
+
+        fn poll_next(
+            mut self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Self::Item>> {
+            if let Some(first) = self.first.take() {
+                return std::task::Poll::Ready(Some(Ok(first)));
+            }
+            if let Some(reached) = self.reached.take() {
+                let _ = reached.send(());
+            }
+            std::task::Poll::Pending
+        }
     }
 
     #[tokio::test]
