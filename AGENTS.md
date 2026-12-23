@@ -3,12 +3,18 @@
 Gluono: a program for one person's machines that sets up the git already
 installed there, so that a repository's large files live in a storage the
 person chose (S3, R2, MinIO, a directory, SFTP) through standard Git LFS, and
-plain `git add`, `git commit` and `git push` keep working. One Python
-distribution, `gluono`: a service on `127.0.0.1:47321`, a command line, and a
-window with a tray. The window's page is plain HTML, CSS and JavaScript under
-`frontend/`, and the public download is one Cloudflare Worker under `worker/`.
+plain `git add`, `git commit` and `git push` keep working.
 
-This file is the index. It states no rule it does not point to.
+It is written in Rust, as one Cargo workspace of two crates. `gluono` is the
+program `gluono`: the service on `127.0.0.1:47321`, the command line, and
+git's credential helper. `gluono_gui` is the window and the tray on Tauri 2.
+The window's page is plain HTML, CSS and JavaScript under `frontend/`, and
+the public download is one Cloudflare Worker under `worker/`.
+
+Every agent working here follows the standard in
+[`skills/core-code-author/`](skills/core-code-author/SKILL.md). This file is
+the index. It states no rule it does not point to: **when a rule changes,
+change it in `skills/` and leave this file pointing at it.**
 
 ## Reading order
 
@@ -17,39 +23,75 @@ This file is the index. It states no rule it does not point to.
 | Document | What it settles |
 | --- | --- |
 | [design/product.md](skills/core-code-author/design/product.md) | What Gluono is, every settled decision with its reason, the fixed names, what it is not. |
-| [design/repository_tree.md](skills/core-code-author/design/repository_tree.md) | The tree, and why each directory is its kind. |
 | `tmp-docs/0.1.0.md` | The work file of the version in flight, in Chinese: the mechanisms drafted so far, the experiments to run first, the task list, and the decisions waiting for iffi. Gitignored, on this machine. |
+| [design/repository_tree.md](skills/core-code-author/design/repository_tree.md) | The tree, the two crates, and why each directory is its kind. |
+| [coding_style/layout.md](skills/core-code-author/coding_style/layout.md) | Where a file goes: `under_score`, no grab-bag modules, library modules versus `cli/`, one `constants.rs` and one `errors.rs` per crate. |
+| [design/architecture.md](skills/core-code-author/design/architecture.md) | Library versus `cli/`, the configuration document as the one source of truth, render versus apply. |
+| [coding_style/rust.md](skills/core-code-author/coding_style/rust.md) | `rustfmt` and `clippy`, no panics, no `unsafe` in `gluono`, owned tasks, where each effect happens, secrets, the order of a file, doc comments. |
+| [coding_style/error.md](skills/core-code-author/coding_style/error.md) | Existing error types first, the crate's own kinds in its one `errors.rs` with `thiserror`, a refusal as a code and its parameters. |
+| [coding_style/comment.md](skills/core-code-author/coding_style/comment.md) | A comment names the thing and stops. The sentence shapes, English only, no narrated reasoning anywhere, the smallest change. |
+| [design/development.md](skills/core-code-author/design/development.md) | Running from a checkout: `--dev` against `gluono_dev_root/`, port 47322, `GIT_CONFIG_GLOBAL`. |
+| [agent_work_rule/commit.md](skills/core-code-author/agent_work_rule/commit.md) | One answerable author, no agent `Co-Authored-By`, one line `Section: text`, the checks before a commit. |
+| [kill_on_sight.md](skills/core-code-author/kill_on_sight.md) | The self-check to run before you say you are done. |
 
-**The standard.** Gluono follows the Neutrino engineering standard, read in
-place and never edited from here: `/home/iffi/Projects/neutrino/skills/`.
-Gluono has no copy yet; a copy is a task iffi has not ordered. Until then:
+**Selective read, the one your change touches:**
 
-| Neutrino page | Holds for Gluono |
+| Document | Open it when |
 | --- | --- |
-| `core-code-author/coding_style/layout.md`, `naming.md`, `python.md`, `exception.md`, `comment.md` | In full, with `gluono/cli/` in the place of `neutrino_hub/cli/` and the command `gluono` in the place of `nhub`. |
-| `core-code-author/design/class_design.md`, `class_hierarchy.md` | The rules. The class families are Gluono's own, named as that page names them. |
-| `core-code-author/design/architecture.md` | The principles: library versus `cli/`, configuration as the one source of truth, render versus apply. |
-| `core-code-author/design/visual.md`, `ui_text.md`, `ui_behavior.md` | The general rules. Neutrino's page-by-page tables do not apply. |
-| `core-code-author/design/client.md` | "One state, pushed", the row, "The button rule", "Refresh" and the dialog rules of "The layout": Gluono's window is built as the Neutrino client's is. |
-| `core-code-author/design/tests.md`, `development.md`, `min_support.md` | The principles and the client's parts. |
-| `core-code-author/agent_work_rule/commit.md` | In full. |
-| `core-code-author/kill_on_sight.md` | In full. |
-| `doc-author/` | In full, for every `.md` written here. |
+| [SKILL.md](skills/core-code-author/SKILL.md) | You want the whole standard on one page, or where a rule came from. |
+| [coding_style/naming.md](skills/core-code-author/coding_style/naming.md) | Naming anything: Rust's casing, `is_` and `has_` booleans, constant prefixes, the product's fixed names. |
+| [design/type_design.md](skills/core-code-author/design/type_design.md) | Adding or naming a type: one concept per type, explicit construction, each module's family. |
+| [design/tests.md](skills/core-code-author/design/tests.md) | Writing or moving a test: the four blocks, parallel runs, the mirror rule, what a change owes. |
+| [design/min_support.md](skills/core-code-author/design/min_support.md) | Adding a crate or moving the toolchain: the dependency rule and its table. |
+| [coding_style/javascript.md](skills/core-code-author/coding_style/javascript.md) | Touching `frontend/`, `demo/` or `worker/`: the page's code and its tests. |
+| [design/window.md](skills/core-code-author/design/window.md) | Touching the window or the page: the one state document, the frame, the row, the buttons, the dialogs, each page as approved. |
+| [design/visual.md](skills/core-code-author/design/visual.md) | Touching `frontend/style.css`: the accent, the button tiers, frames, the colour variables. |
+| [design/ui_text.md](skills/core-code-author/design/ui_text.md) | Writing any word the window or the command line shows. |
+| [design/ui_behavior.md](skills/core-code-author/design/ui_behavior.md) | Adding an interaction: the idiom a screen reuses, effect timing, the two-press confirmation. |
+| [doc-author/](skills/doc-author/SKILL.md) | Writing any `.md`: the gate before drafting, the kind of page, the rules and budgets, each language's register, the checklist after. |
 
-Where a Neutrino page and a Gluono page disagree, Gluono's page holds.
+The Neutrino standard at `/home/iffi/Projects/neutrino/skills/` is the
+source most of these rules were carried from. It is read in place and never
+edited from here. When a Gluono page is silent, read the Neutrino page it was
+carried from. Where the two disagree, the Gluono page holds.
+
+## Commands
+
+```bash
+cargo run -p gluono -- --dev status   # a checkout, against gluono_dev_root/
+cargo run -p gluono -- --dev serve    # the service on 127.0.0.1:47322
+
+cargo fmt --all -- --check                          # REQUIRED before every commit
+cargo clippy -p gluono --all-targets -- -D warnings # REQUIRED before every commit
+cargo test -p gluono                                # REQUIRED before every commit
+node --test tests/                                  # REQUIRED before every commit
+gitleaks dir .                                      # REQUIRED before every commit
+```
+
+`gluono_gui` needs a web view's development files, which this machine lacks.
+Its `clippy` and its build run in a container and in CI. The page alone
+opens with no build: `demo/index.html` in a browser.
+
+The secret scan is a gate, not advice. A finding is either real and removed,
+or safe and marked `gitleaks:allow` on its line. Never narrow a rule to
+silence it.
 
 ## The tree
 
-```
-gluono/        The distribution: cli/, config/, sites/, backends/, lfs/,
-               git_setup/, system/, platforms/, control/, public/, gui/,
-               data/, constants.py, exceptions.py, words.py.
+```text
+Cargo.toml  rust-toolchain.toml
+gluono/        The crate `gluono`: src/ with main.rs, lib.rs, cli/,
+               config/, sites/, backends/, lfs/, git_setup/, system/,
+               platforms/, control/, public/, constants.rs, errors.rs,
+               words.rs; data/ the embedded unit templates and catalogs;
+               tests/ the tests of the public API and the built program.
+gui/           The crate `gluono_gui`: the window and the tray on Tauri 2.
 frontend/      The window's page: index.html, style.css, app.js.
 worker/        The public download Worker.
 demo/          The page over sample data: open demo/index.html.
-tests/         Mirrors the tree.
+tests/         frontend/ and worker/, the JavaScript tests.
 packaging/     build/, install/, ci/, lab/.
-skills/        Gluono's design pages.
+skills/        This standard, and doc-author/.
 tmp-docs/      The work file. Gitignored.
 ```
 
@@ -60,19 +102,58 @@ to it is asked first. Full tree:
 
 ## Conventions that bite
 
+These are the ones agents get wrong most often. Each is spelled out in the
+page named beside it.
+
 - **Never commit unasked.** When work looks done, ask. One answerable author,
-  no agent co-author trailer.
+  no agent co-author trailer. A round's agent commits finished work on its
+  own branch, and the lead merges and pushes only on iffi's word.
+  ([agent_work_rule/commit.md](skills/core-code-author/agent_work_rule/commit.md))
 - **English only** in code, comments and the design pages. The work file and
   reports to iffi are Chinese, in the plainest words.
+  ([coding_style/comment.md](skills/core-code-author/coding_style/comment.md))
+- **No panic outside tests.** No `unwrap`, `expect`, `panic!`, `todo!`,
+  `unimplemented!` or indexing that can panic; return the fault.
+  ([coding_style/rust.md](skills/core-code-author/coding_style/rust.md))
+- **One `errors.rs` per crate.** A kind is declared there with `thiserror`
+  and nowhere else. No `anyhow`, `Box<dyn Error>` or `String` as an error. A
+  refusal a person reads is a code and its parameters, never a sentence.
+  ([coding_style/error.md](skills/core-code-author/coding_style/error.md))
+- **One module per effect.** Only `system/` starts a program, only
+  `platforms/` has `cfg(target_os)`, only `cli/` reads arguments or the
+  environment or exits.
+  ([coding_style/rust.md](skills/core-code-author/coding_style/rust.md))
+- **Every task is owned, and nothing blocks an async thread.** No dropped
+  `JoinHandle`. A git process from async code is `tokio::process`, hashing
+  runs in `spawn_blocking`.
+  ([coding_style/rust.md](skills/core-code-author/coding_style/rust.md))
+- **`gluono` links no web view.** Window and tray code is in `gui/`, and
+  `gluono` never depends on `gluono_gui`.
+  ([coding_style/layout.md](skills/core-code-author/coding_style/layout.md))
+- **A new crate is a decision.** It is a row of the dependency table with its
+  job, and the round reports it.
+  ([design/min_support.md](skills/core-code-author/design/min_support.md))
+- **A unit test is the `tests` module at the foot of its file.** A test
+  listens on a port the system picks and sets no environment variable on its
+  own process. ([design/tests.md](skills/core-code-author/design/tests.md))
 - **Gluono never writes a developer's real git configuration from a
   checkout.** Development runs with `--dev` against `gluono_dev_root/`, and
   git reads the rendered lines through `GIT_CONFIG_GLOBAL`.
-- **Nothing deletes a stored object but `gluono/lfs/trash.py`.** What a clean
-  moves is decided by the pure `cleanup_plan.py`, and a tag's objects are
-  never in it.
+  ([design/development.md](skills/core-code-author/design/development.md))
+- **Nothing deletes a stored object but `gluono/src/lfs/trash.rs`.** What a
+  clean moves is decided by the pure `cleanup_plan.rs`, and a tag's objects
+  are never in it.
+  ([design/architecture.md](skills/core-code-author/design/architecture.md))
 - **A storage's key never enters a repository, a log or the state document
-  the page reads.**
+  the page reads.** A type that holds a key or a token has no `Debug` or
+  `Display` that shows it.
+  ([coding_style/rust.md](skills/core-code-author/coding_style/rust.md))
 - **A settled row of product.md is not reopened by an agent.** A change to it
   is asked of iffi first.
+  ([design/product.md](skills/core-code-author/design/product.md))
 - **UI names are the field's technical terms as nouns, and hints carry no
   filler.** The names are fixed in product.md.
+  ([design/ui_text.md](skills/core-code-author/design/ui_text.md))
+- **Documents open with a definition and never end with a summary.** No
+  "note that", no recap section, no em dash inside a sentence, no verb a
+  machine does not perform. ([doc-author/SKILL.md](skills/doc-author/SKILL.md))
