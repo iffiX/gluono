@@ -112,8 +112,10 @@ impl ServiceClient {
     ///
     /// Returns the [`reqwest::Error`] of a client the system cannot build.
     pub fn new(origin: Url, config_root: PathBuf) -> Result<Self, reqwest::Error> {
+        // A request with the machine key goes to the service's origin alone.
         let client = reqwest::Client::builder()
             .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(HOST_CONNECT_TIMEOUT)
             .build()?;
         Ok(Self {
@@ -257,8 +259,12 @@ mod tests {
     }
 
     /// Serves one request on a loopback port: returns what it received, and
-    /// answers with the status and body given.
-    fn serve_once(status: u16, body: &'static str) -> (u16, mpsc::Receiver<String>) {
+    /// answers with the status, the header lines and the body given.
+    fn serve_once(
+        status: u16,
+        headers: String,
+        body: &'static str,
+    ) -> (u16, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let (sender, received) = mpsc::channel();
@@ -283,7 +289,7 @@ mod tests {
             head.push_str(&String::from_utf8(request_body).unwrap());
             sender.send(head).unwrap();
             let answer = format!(
-                "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status} X\r\n{headers}content-length: {}\r\nconnection: close\r\n\r\n{body}",
                 body.len()
             );
             reader.into_inner().write_all(answer.as_bytes()).unwrap();
@@ -308,7 +314,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_key_is_added_and_the_answer_holds_status_and_body_alone() {
-        let (port, received) = serve_once(201, "{\"echo\": [1, 2]}");
+        let (port, received) = serve_once(201, String::new(), "{\"echo\": [1, 2]}");
         let (_scratch, client) = client_with_key(port);
         let request = HostRequest::check(
             &client.origin,
@@ -343,7 +349,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_body_that_is_no_json_is_null() {
-        let (port, _received) = serve_once(404, "not json");
+        let (port, _received) = serve_once(404, String::new(), "not json");
         let (_scratch, client) = client_with_key(port);
         let request = HostRequest::check(&client.origin, "GET", "/api/none", None).unwrap();
         assert_eq!(
@@ -352,6 +358,31 @@ mod tests {
                 status: 404,
                 body: Value::Null,
             }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_redirect_comes_back_as_it_is_and_is_not_followed() {
+        let elsewhere = TcpListener::bind("127.0.0.1:0").unwrap();
+        elsewhere.set_nonblocking(true).unwrap();
+        let target = format!(
+            "http://127.0.0.1:{}/api/elsewhere",
+            elsewhere.local_addr().unwrap().port()
+        );
+        let (port, received) = serve_once(302, format!("location: {target}\r\n"), "{}");
+        let (_scratch, client) = client_with_key(port);
+        let request = HostRequest::check(&client.origin, "GET", "/api/state", None).unwrap();
+        assert_eq!(
+            client.send(&request).await,
+            HostAnswer {
+                status: 302,
+                body: json!({}),
+            }
+        );
+        assert!(received.recv().unwrap().starts_with("GET /api/state "));
+        assert_eq!(
+            elsewhere.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
         );
     }
 
