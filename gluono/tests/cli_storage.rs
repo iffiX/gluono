@@ -69,7 +69,7 @@ fn a_directory_storage_is_checked_added_and_listed() {
     assert!(listed.status.success(), "{listed:?}");
     assert_eq!(
         stdout_of(&listed),
-        format!("lab-nas · directory · {} · reachable\n", storage.display())
+        format!("lab-nas · directory · {} · connected\n", storage.display())
     );
     let mut left: Vec<_> = walk(&storage);
     left.retain(|path| path.is_file());

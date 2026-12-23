@@ -112,6 +112,6 @@ pub(super) enum StorageCommand {
     List,
     /// Remove a storage and its key from this machine. Its objects stay in the storage.
     Forget(StorageForgetArguments),
-    /// Move the obsolete objects of every repository of a storage with a local folder here to its trash.
+    /// Move the obsolete objects of the storage's repositories with a local folder here to its trash.
     Clean(StorageCleanArguments),
 }

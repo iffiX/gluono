@@ -455,10 +455,7 @@ fn an_install_with_no_user_session_goes_on_without_the_service() {
     assert!(lines.contains(&"git is set up to use Gluono.".to_owned()));
     assert_eq!(
         lines.last().unwrap(),
-        &format!(
-            "This account has no {manager} session. Gluono's service cannot be registered or \
-             removed without one. Start the service with gluono serve."
-        )
+        &format!("This account has no {manager} session. Start the service with gluono serve.")
     );
     assert!(!unit_path(scratch.path()).exists());
     assert!(scratch.path().join("gitconfig").is_file());

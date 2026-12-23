@@ -261,7 +261,7 @@ pub(super) enum LfsCommand {
     Set(Box<LfsSetArguments>),
     /// Print the repository, its storage, and what each tracked pattern matches.
     Show,
-    /// Move the obsolete objects of this clone's repository to the trash of its storage.
+    /// Move the obsolete objects of the repository you are in to the trash of its storage.
     Clean(LfsCleanArguments),
     /// List each version of a file with its commit, its size and where it is.
     Versions(LfsVersionsArguments),

@@ -447,6 +447,16 @@ enum Command {
     },
     /// Sign in to sites, list them and remove them.
     Site(site::SiteArguments),
+    /// Add, list, clean and forget the storages of this machine.
+    Storage {
+        #[command(subcommand)]
+        command: StorageCommand,
+    },
+    /// Configure the LFS of the repository you are in, and clean, list and restore its large files.
+    Lfs {
+        #[command(subcommand)]
+        command: LfsCommand,
+    },
     /// Print or change the language and the service's start at login.
     Settings {
         #[command(subcommand)]
@@ -458,7 +468,7 @@ enum Command {
     Update,
     /// Print Gluono's version.
     Version,
-    /// Install git and git-lfs when missing, and set git up to use Gluono.
+    /// Install git and git-lfs when missing, set git up to use Gluono, and register the service.
     Install {
         /// Change without asking.
         #[arg(long = "yes")]
@@ -467,7 +477,7 @@ enum Command {
         #[arg(long = "dry-run")]
         is_dry_run: bool,
     },
-    /// Remove Gluono's lines from git's configuration.
+    /// Remove Gluono's lines from git's configuration, and stop and remove the service.
     Uninstall {
         /// Remove without asking.
         #[arg(long = "yes")]
@@ -480,16 +490,6 @@ enum Command {
     Credential {
         /// The operation git asks for: get, store or erase.
         operation: String,
-    },
-    /// Add, list and forget the storages of this machine.
-    Storage {
-        #[command(subcommand)]
-        command: StorageCommand,
-    },
-    /// Configure the LFS of the repository you are in, and clean, list and restore its large files.
-    Lfs {
-        #[command(subcommand)]
-        command: LfsCommand,
     },
     /// Run the service on 127.0.0.1 in the foreground, until Ctrl+C.
     Serve,

@@ -404,7 +404,7 @@ fn a_failing_pre_commit_hook_leaves_the_files_written_and_added_and_a_second_run
     );
     assert!(stderr.contains("lint: big.bin is too large"), "{stderr}");
     assert!(
-        stderr.contains("written, and no other file or index entry changed"),
+        stderr.contains("The files are written. Correct the cause"),
         "{stderr}"
     );
     assert_eq!(lab.head(&repository), head);
