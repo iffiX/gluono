@@ -263,7 +263,14 @@ document.getElementById("words").textContent = JSON.stringify({
   "passphrase.grade_strong": "Strong",
   "passphrase.grade_too_plain": "Too plain",
   "passphrase.grade_too_short": "Too short",
-  "passphrase.grade_weak": "Weak"
+  "passphrase.grade_weak": "Weak",
+  "import.added": "Added",
+  "import.replace": "Replace existing",
+  "import.replace_note": "Whether a site or storage of the same name takes the export's",
+  "import.replaced": "Replaced",
+  "import.skipped": "Skipped",
+  "import.title": "Import",
+  "job.import": "Importing"
  },
  "zh-CN": {
   "add_site.kind": "类型",
@@ -526,6 +533,13 @@ document.getElementById("words").textContent = JSON.stringify({
   "passphrase.grade_strong": "很强",
   "passphrase.grade_too_plain": "太单一",
   "passphrase.grade_too_short": "太短",
-  "passphrase.grade_weak": "弱"
+  "passphrase.grade_weak": "弱",
+  "import.added": "已添加",
+  "import.replace": "替换已有的",
+  "import.replace_note": "同名的托管平台和存储换成导出里的",
+  "import.replaced": "已替换",
+  "import.skipped": "已跳过",
+  "import.title": "导入",
+  "job.import": "正在导入"
  }
 });

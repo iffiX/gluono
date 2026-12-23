@@ -271,3 +271,11 @@ test("the passphrase fields show the strength and what the passphrase lacks", ()
   const [empty] = page.passphrase_fields({ passphrase: "", repeated: "" }, () => {});
   assert.ok(!empty.descendants().some((node) => node.classList.contains("meter")));
 });
+
+test("an import's result lists each site and storage by kind and name", () => {
+  const page = load_page();
+  const figures = page.import_figures([{ host: "github.com", account: "fake-account" }],
+    [{ name: "r2-main" }, { name: "lab-nas" }]);
+  assert.deepStrictEqual(figures.children.map(text_of), ["details.site",
+    "github.com · fake-account", "details.storage", "r2-main", "details.storage", "lab-nas"]);
+});

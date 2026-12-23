@@ -1132,7 +1132,7 @@ function settings_page() {
         h(".field", null, h("label", null, word("settings.transfer")),
           h(".row", null, h("span.reason", { style: "flex:1" }, word("settings.transfer_note")),
             button("bordered", "button.export", export_dialog),
-            button("bordered", "button.import"))))),
+            button("bordered", "button.import", import_dialog))))),
   ];
 }
 
@@ -1231,6 +1231,80 @@ function export_dialog() {
       body: [h(".block", null, fields), answer_line(draft.answer)],
       actions: [button("ghost", "button.cancel", close), commit],
       is_dirty: Boolean(draft.passphrase),
+    };
+  });
+}
+
+// The lines of what an import added, replaced or skipped: the kind at the
+// left and the name in mono at the right.
+function import_figures(sites, storages) {
+  return h(".figures", null,
+    ...sites.flatMap((site) => [h("span.muted", null, word("details.site")),
+      h("span.num", null, site.host + " · " + site.account)]),
+    ...storages.flatMap((storage) => [h("span.muted", null, word("details.storage")),
+      h("span.num", null, storage.name)]));
+}
+
+// Import, top to bottom: the text, its passphrase, whether what this machine
+// has is replaced, then what was added and what was skipped.
+function import_dialog() {
+  const draft = { text: "", passphrase: "", is_replace: false, is_sending: false,
+    answer: null, result: null };
+  dialog(word("import.title"), "", (close, redraw) => {
+    if (draft.result) {
+      const result = draft.result;
+      const groups = [
+        ["import.added", result.added_sites, result.added_storages],
+        ["import.replaced", result.replaced_sites, result.replaced_storages],
+        ["import.skipped", result.skipped_sites, result.skipped_storages],
+      ].filter(([, sites, storages]) => sites.length || storages.length);
+      return {
+        body: [
+          ...groups.map(([title, sites, storages]) =>
+            block(word(title), import_figures(sites, storages))),
+          ...result.unreachable.map((name) =>
+            h(".err", null, failure_word({ code: "storage_unreachable", parameters: { name } }))),
+        ],
+        actions: [button("ghost", "button.close", close)],
+      };
+    }
+    const is_dirty = () => Boolean(draft.text || draft.passphrase);
+    const commit = h("span", { style: "display:contents" });
+    const frame_dirty = () => {
+      const frame = commit.closest(".card.modal");
+      if (frame) frame.classList.toggle("dirty", is_dirty());
+      commit.replaceChildren(draft.is_sending
+        ? job_button("commit", "button.import", { kind: "import" })
+        : button("commit", "button.import", send,
+          { disabled: !draft.text.trim() || !draft.passphrase }));
+    };
+    async function send() {
+      draft.is_sending = true;
+      draft.answer = null;
+      redraw();
+      const answer = await ask_answer("import", { text: draft.text,
+        passphrase: draft.passphrase, is_replace: draft.is_replace });
+      draft.is_sending = false;
+      if (answer && answer.code) draft.answer = answer;
+      else draft.result = answer;
+      redraw();
+    }
+    frame_dirty();
+    return {
+      body: [
+        block(word("export.text"), h("textarea.armor", { rows: 6, spellcheck: "false",
+          placeholder: "-----BEGIN AGE ENCRYPTED FILE-----",
+          oninput: (event) => { draft.text = event.target.value; frame_dirty(); } }, draft.text)),
+        block(word("export.passphrase"), h("input", { type: "password", value: draft.passphrase,
+          autocomplete: "off",
+          oninput: (event) => { draft.passphrase = event.target.value; frame_dirty(); } })),
+        h(".block.block_switch", null,
+          toggle(word("import.replace"), draft.is_replace, word("import.replace_note"),
+            () => { draft.is_replace = !draft.is_replace; redraw(); })),
+        answer_line(draft.answer),
+      ],
+      actions: [button("ghost", "button.cancel", close), commit],
+      is_dirty: is_dirty(),
     };
   });
 }

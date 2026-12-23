@@ -259,5 +259,12 @@
   "passphrase.grade_strong": "Strong",
   "passphrase.grade_too_plain": "Too plain",
   "passphrase.grade_too_short": "Too short",
-  "passphrase.grade_weak": "Weak"
+  "passphrase.grade_weak": "Weak",
+  "import.added": "Added",
+  "import.replace": "Replace existing",
+  "import.replace_note": "Whether a site or storage of the same name takes the export's",
+  "import.replaced": "Replaced",
+  "import.skipped": "Skipped",
+  "import.title": "Import",
+  "job.import": "Importing"
 }
