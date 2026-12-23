@@ -1,0 +1,321 @@
+/* The two palettes, on the Neutrino client's token names and values. Every
+   rule below draws in tokens, and a derived colour is a color-mix of one. */
+[data-theme="dark"] {
+  --color-bg: #070809;
+  --color-surface: #0e1013;
+  --color-elevated: #15181c;
+  --color-border: #1c2026;
+  --color-border-strong: #2a3038;
+  --color-text: #e6edf3;
+  --color-text-muted: #8b96a5;
+  --color-text-faint: #5b6675;
+  --color-accent: #22d3ee;
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-error: #fb7185;
+  --color-signal-ok: var(--color-ok);
+  --color-signal-warn: var(--color-warn);
+  --color-signal-error: var(--color-error);
+  --color-overlay: rgb(5 8 12 / 72%);
+  --color-shadow: rgb(0 0 0 / 90%);
+  --color-series-1: #338ced;
+  --color-series-2: #e76624;
+  --color-scheme: dark;
+  --shadow-commit: 0 0 20px -8px var(--color-accent);
+}
+[data-theme="light"] {
+  --color-bg: #e8ebf0;
+  --color-surface: #f6f7f9;
+  --color-elevated: #dde2e8;
+  --color-border: #cdd4dc;
+  --color-border-strong: #b4bfcb;
+  --color-text: #0f172a;
+  --color-text-muted: #5b6675;
+  --color-text-faint: #7b8794;
+  --color-accent: #0c6a84;
+  --color-ok: #046a4d;
+  --color-warn: #a34a07;
+  --color-error: #b10f38;
+  --color-signal-ok: #10b981;
+  --color-signal-warn: #f59e0b;
+  --color-signal-error: #ef4444;
+  --color-overlay: rgb(15 23 42 / 45%);
+  --color-shadow: rgb(15 23 42 / 22%);
+  --color-series-1: #338ced;
+  --color-series-2: #e76624;
+  --color-scheme: light;
+  --shadow-commit:
+    0 6px 16px -8px color-mix(in srgb, var(--color-accent) 55%, transparent),
+    inset 0 1px 0 color-mix(in srgb, white 70%, transparent);
+}
+:root {
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, "Cascadia Mono", Consolas,
+    "DejaVu Sans Mono", "Courier New", "PingFang SC", "Microsoft YaHei",
+    "Noto Sans CJK SC", monospace;
+}
+html { color-scheme: var(--color-scheme); }
+body { margin: 0; padding: 0; background: var(--color-bg);
+       color: var(--color-text);
+       font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif; }
+/* The whole window: the head on top, the open page under it, and the bar of
+   pages along the bottom. */
+.wrap { position: relative; height: 100vh; display: grid;
+        grid-template-rows: auto 1fr auto; }
+h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.head { display: flex; align-items: center; justify-content: space-between;
+        gap: 12px; height: 53px; box-sizing: border-box; padding: 0 16px;
+        border-bottom: 1px solid var(--color-border); }
+.head_title { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: center; }
+.head_title h2 { min-width: 0; overflow: hidden; white-space: nowrap;
+                 text-overflow: ellipsis; }
+button.head_back { flex: none; padding: 4px 8px 4px 2px; border: none;
+                   background: none; color: var(--color-text-muted); font-size: 13px; }
+button.head_back:hover { color: var(--color-text); }
+button.head_back[hidden] { display: none; }
+button.refresh { min-width: 28px; padding: 6px 10px; font-size: 14px; line-height: 1.4; }
+#content { min-height: 0; overflow-y: auto; padding: 16px;
+           display: flex; flex-direction: column; gap: 16px; }
+/* The bar: the Neutrino client's sidebar laid flat. One entry per page, its
+   glyph before its name; the open one is in the accent and marked by a bar
+   along the top edge. */
+#tabs { display: flex; gap: 2px; padding: 6px 10px;
+        border-top: 1px solid var(--color-border); }
+button.tab { position: relative; flex: 1; display: flex; gap: 10px;
+             align-items: center; justify-content: center; padding: 9px 12px;
+             border: none; border-radius: 6px; background: none;
+             color: var(--color-text-muted); font-size: 13px; font-weight: 500; }
+button.tab:hover { color: var(--color-text); }
+button.tab.on { color: var(--color-accent); }
+button.tab.on::before { content: ""; position: absolute; top: -7px; left: 50%;
+                        width: 22px; height: 2px; border-radius: 999px;
+                        background: var(--color-accent);
+                        transform: translateX(-50%); }
+.icon { flex: none; }
+.card { border: 1px solid var(--color-border); border-radius: 12px;
+        background: var(--color-surface); padding: 14px 16px; }
+.card.dirty { border-color: var(--color-warn);
+              box-shadow: 0 0 26px -16px var(--color-warn); }
+.card_head { display: flex; gap: 8px; align-items: baseline;
+             border-bottom: 1px solid var(--color-border);
+             padding-bottom: 6px; margin-bottom: 4px; }
+.panel_title { color: var(--color-text-muted); font-size: 11px;
+               text-transform: uppercase; letter-spacing: .08em; }
+.card_head .sub { flex: 1; min-width: 0; }
+.row { display: flex; gap: 12px; align-items: center; }
+.sub { color: var(--color-text-muted); font-size: 12px;
+       font-family: var(--font-mono); overflow-wrap: anywhere; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.ok { background: var(--color-signal-ok);
+      box-shadow: 0 0 10px -1px var(--color-signal-ok); }
+.off { background: var(--color-text-muted); }
+.wait { background: var(--color-signal-warn);
+        box-shadow: 0 0 10px -1px var(--color-warn); }
+.bad { background: var(--color-signal-error);
+       box-shadow: 0 0 10px -1px var(--color-error); }
+input { box-sizing: border-box; width: 100%; padding: 9px 12px;
+        border: 1px solid var(--color-border); border-radius: 8px;
+        background: var(--color-bg); color: var(--color-text);
+        font-family: var(--font-mono); font-size: 13px; }
+input:disabled { opacity: .4; }
+/* The four looks: the accent, bordered, borderless and red. */
+button { padding: 8px 14px; border: 1px solid var(--color-accent);
+         border-radius: 8px;
+         background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+         color: var(--color-accent); font-size: 13px; cursor: pointer;
+         white-space: nowrap; flex: none; }
+button.bordered { border-color: var(--color-border-strong);
+                  background: var(--color-elevated); color: var(--color-text); }
+button.ghost { border-color: transparent; background: none;
+               color: var(--color-text-muted); }
+button.danger { border-color: var(--color-error); background: none;
+                color: var(--color-error); }
+button.commit:not(:disabled) { box-shadow: var(--shadow-commit); }
+/* A destructive button armed by its first press: filled red until the
+   second press or a press elsewhere. */
+button.danger.armed { border-color: var(--color-error); background: var(--color-error);
+                      color: var(--color-bg); }
+button:disabled { opacity: .4; cursor: not-allowed; }
+/* A row: the dot, the body of up to four lines, and its actions on a line
+   of their own under the body, at the right. */
+.feat { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-start;
+        padding: 12px 0; border-bottom: 1px solid var(--color-border); }
+.feat:last-child { border-bottom: none; padding-bottom: 2px; }
+.feat > .dot { margin-top: 7px; }
+.feat .body { flex: 1 1 200px; min-width: 0; }
+.feat .title { font-weight: 600; }
+.feat .title .badge { margin-left: 6px; font-weight: 400; vertical-align: middle; }
+.feat .note { color: var(--color-text-muted); font-size: 12px; }
+.reason { color: var(--color-text-faint); font-size: 12px; }
+.err { color: var(--color-error); font-size: 12px; }
+.row_actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px;
+               align-items: center; justify-content: flex-end; }
+.badge { padding: 0 6px; border: 1px solid var(--color-border-strong);
+         border-radius: 999px; color: var(--color-text-muted);
+         font-family: var(--font-mono); font-size: 10px; line-height: 16px;
+         white-space: nowrap; }
+.badge.warn { border-color: var(--color-warn); color: var(--color-warn); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; gap: 8px; align-items: center;
+        border: 1px solid var(--color-border); border-radius: 999px;
+        padding: 5px 12px; background: none; color: var(--color-text);
+        font-size: 13px; cursor: pointer; }
+.chip.on { border-color: var(--color-accent);
+           background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+           color: var(--color-accent); }
+.chip:disabled { opacity: .4; cursor: default; }
+.chip .count { color: var(--color-text-faint); font-family: var(--font-mono);
+               font-size: 11px; }
+/* A switch: its label and one description line, the track at the right. */
+button.switch { display: flex; width: 100%; gap: 12px; align-items: center;
+                justify-content: space-between; padding: 0; border: none;
+                background: none; color: var(--color-text); font: inherit;
+                text-align: left; }
+.switch_track { position: relative; flex: none; width: 28px; height: 16px;
+                border: 1px solid var(--color-border-strong); border-radius: 999px;
+                background: var(--color-bg); }
+.switch_thumb { position: absolute; top: 2px; left: 2px; width: 10px; height: 10px;
+                border-radius: 50%; background: var(--color-text-faint);
+                transition: transform .15s; }
+button.switch.on .switch_track { border-color: var(--color-accent);
+        background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
+button.switch.on .switch_thumb { background: var(--color-accent);
+                                 transform: translateX(12px); }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > label { color: var(--color-text-muted); font-size: 12px; }
+.field .hint { color: var(--color-text-faint); font-size: 12px; }
+.form { display: flex; flex-direction: column; gap: 14px; }
+.form_actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+                justify-content: flex-end; margin-top: 4px; }
+/* A block of a dialog: one step, framed on the page's ground, its name on
+   top. */
+.block { display: flex; flex-direction: column; gap: 10px; padding: 12px;
+         border: 1px solid var(--color-border); border-radius: 10px;
+         background: var(--color-bg); }
+/* A block with nothing to act on yet: drawn as a disabled control is. */
+.block.greyed { opacity: .4; }
+.block.greyed input:disabled { opacity: 1; }
+.block.greyed button.switch { cursor: not-allowed; }
+.block_title { color: var(--color-text); font-size: 13px; font-weight: 600; }
+.block .row input { flex: 1; }
+/* A table of figures: names at the left, numbers in mono at the right. */
+.figures { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px;
+           font-size: 13px; }
+.figures .num { min-width: 0; font-family: var(--font-mono); text-align: right;
+                overflow-wrap: anywhere; }
+.figures .muted { color: var(--color-text-muted); }
+.muted { color: var(--color-text-muted); }
+/* Every dialog: above every other layer, the page under it blurred. Its
+   title and its buttons stay in view, and its body scrolls. */
+.overlay { position: fixed; inset: 0; background: var(--color-overlay);
+           -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+           display: flex; align-items: center; justify-content: center;
+           z-index: 40; }
+.modal { width: calc(100% - 24px); max-width: 500px; max-height: calc(100% - 24px);
+         box-sizing: border-box; overflow: hidden; display: flex;
+         flex-direction: column; gap: 12px; }
+.modal > * { flex: none; }
+/* The one-time code of a sign-in, large enough to copy by eye. */
+.code { font-family: var(--font-mono); font-size: 22px; letter-spacing: .12em; }
+.modal > .modal_body { flex: 0 1 auto; min-height: 0; overflow-y: auto;
+                       overscroll-behavior: contain; }
+/* The tabs over a chart: the picked one in the text colour, underlined in
+   the accent. */
+.seg_line { display: flex; gap: 4px; margin: 10px 0 4px;
+            border-bottom: 1px solid var(--color-border); }
+button.seg { position: relative; padding: 8px 10px; border: none; border-radius: 0;
+             background: none; color: var(--color-text-muted); font-size: 13px; }
+button.seg:hover { color: var(--color-text); }
+button.seg.on { color: var(--color-text); font-weight: 600; }
+button.seg.on::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: -1px;
+                       height: 2px; border-radius: 999px; background: var(--color-accent); }
+.legend { display: flex; gap: 14px; padding: 4px 0; color: var(--color-text-muted);
+          font-size: 12px; }
+.swatch { display: inline-block; width: 10px; height: 3px; margin-right: 6px;
+          border-radius: 2px; vertical-align: middle; }
+.swatch.in_use, .bar_in_use { background: var(--color-series-1); }
+.swatch.obsolete, .bar_obsolete { background: var(--color-series-2); }
+/* A bar of a chart: its name and total on one line, the bar under it, in
+   use then obsolete. The breakdown shows over the row on hover. */
+.bars { display: flex; flex-direction: column; gap: 2px; }
+.bar_row { position: relative; display: flex; flex-direction: column; gap: 5px;
+           padding: 7px 8px; border-radius: 6px; }
+.bar_row:hover { background: var(--color-elevated); }
+.bar_head { display: flex; gap: 12px; align-items: baseline;
+            justify-content: space-between; font-size: 13px; }
+.bar_label { min-width: 0; overflow: hidden; white-space: nowrap;
+             text-overflow: ellipsis; font-family: var(--font-mono); }
+.bar_value { flex: none; color: var(--color-text-muted); font-family: var(--font-mono);
+             font-size: 12px; }
+.bar_track { display: flex; height: 8px; overflow: hidden; border-radius: 999px; }
+.bar_track > span { min-width: 2px; }
+.bar_tip { display: none; position: absolute; right: 8px; top: calc(100% - 4px); z-index: 5;
+           padding: 8px 10px; border: 1px solid var(--color-border-strong);
+           border-radius: 8px; background: var(--color-surface);
+           box-shadow: 0 12px 28px -12px var(--color-shadow); font-size: 12px;
+           white-space: nowrap; }
+.bar_row:hover .bar_tip { display: block; }
+.bar_tip .num { font-family: var(--font-mono); font-weight: 600; }
+/* The picker: a control shaped like an input, its caret at the right, over
+   a list laid on the window so no scrolling box clips it. Five rows show at
+   once; the row under the pointer and the chosen row lift and take the
+   accent. */
+button.picker_field { display: flex; width: 100%; align-items: center;
+                      justify-content: space-between; padding: 9px 12px;
+                      border: 1px solid var(--color-border); border-radius: 8px;
+                      background: var(--color-bg); color: var(--color-text);
+                      font-family: var(--font-mono); font-size: 13px; }
+.picker_caret { color: var(--color-text-muted); }
+.picker_panel { position: absolute; z-index: 50; box-sizing: border-box;
+                max-height: 190px; overflow-y: auto; padding: 4px;
+                border: 1px solid var(--color-border); border-radius: 8px;
+                background: var(--color-bg);
+                box-shadow: 0 12px 28px -12px var(--color-shadow); }
+button.picker_row { display: flex; width: 100%; height: 34px; align-items: center;
+                    justify-content: space-between; gap: 12px; padding: 0 10px;
+                    border: none; border-radius: 6px; background: none;
+                    color: var(--color-text); font-family: var(--font-mono);
+                    font-size: 12px; }
+.picker_row .detail { color: var(--color-text-faint); }
+button.picker_row:hover, button.picker_row.on { background: var(--color-elevated);
+                                                color: var(--color-accent); }
+.picker_rule { margin: 4px 0; border-top: 1px solid var(--color-border); }
+.block_head { display: flex; align-items: center; justify-content: space-between;
+              gap: 12px; }
+.block_head button { padding: 5px 10px; font-size: 12px; }
+/* A block that is one switch: the switch's name is the block's title. */
+.block_switch button.switch > span:first-child { font-size: 13px; font-weight: 600; }
+.block_switch button.switch .reason { font-weight: 400; }
+.sub.address { overflow-wrap: normal; word-break: keep-all; }
+/* A card's header, as the Neutrino client's: the title in the card-title
+   style, what it is about beside it in mono, the card's own action at its
+   right. */
+.card_header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+               justify-content: space-between; margin-bottom: 8px; }
+.card_header h2 { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.title_sub { min-width: 0; overflow-wrap: anywhere; color: var(--color-text-muted);
+             font-family: var(--font-mono); font-size: 12px; font-weight: 400; }
+/* Read-only facts, as the client's About: one row per fact, the label at the
+   left and the value in mono at the right. */
+.about { display: flex; flex-direction: column; }
+.about_row { display: flex; gap: 16px; align-items: baseline;
+             justify-content: space-between; padding: 8px 0;
+             border-bottom: 1px solid
+               color-mix(in srgb, var(--color-border) 60%, transparent); }
+.about_row:last-child { border-bottom: none; }
+.about_key { flex: none; color: var(--color-text-muted); font-size: 12px; }
+.about_value { min-width: 0; overflow-wrap: anywhere; text-align: right;
+               color: var(--color-text); font-family: var(--font-mono); font-size: 12.5px; }
+button.picker_field:disabled { opacity: .4; }
+.card .form { padding-top: 4px; }
+/* A group's small uppercase label inside About. */
+.section_label { margin: 4px 0 0; color: var(--color-text-muted); font-size: 11px;
+                 font-weight: 600; letter-spacing: .09em; text-transform: uppercase; }
+.about + .section_label { margin-top: 14px; }
+/* The update card, as the client's: the version row, the state line under
+   it, Check for updates at the bottom right. */
+.update_line { color: var(--color-text-muted); font-size: 13px; }
+.card .about_value { font-weight: 600; }
+/* A switch among a form's fields: its name in the fields' grey label. */
+.field_switch button.switch > span:first-child { color: var(--color-text-muted);
+                                                 font-size: 12px; }
+button.refresh[hidden] { display: none; }
