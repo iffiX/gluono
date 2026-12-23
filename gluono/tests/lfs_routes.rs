@@ -291,6 +291,34 @@ async fn the_version_needs_no_key() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_empty_machine_key_is_a_configuration_the_service_cannot_read() {
+    let service = nas_service().await;
+    let secrets_file = config_root(service.scratch.path()).join("secrets.json");
+    let mut secrets: Value =
+        serde_json::from_str(&fs::read_to_string(&secrets_file).unwrap()).unwrap();
+    secrets["machine_key"] = json!("");
+    fs::write(&secrets_file, secrets.to_string()).unwrap();
+    let response = service
+        .client
+        .post(format!("{}/objects/batch", service.prefix_url("lab-nas")))
+        .basic_auth("gluono", Some(""))
+        .body(json!({ "operation": "download", "objects": [] }).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        response.json_value().await["message"],
+        "Gluono's service cannot read its configuration. gluono status shows why."
+    );
+    let log = service.stop().await;
+    assert!(
+        log.contains("failure the machine key in secrets.json is empty"),
+        "{log}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn no_key_is_a_401_with_both_challenges_and_a_wrong_key_a_403() {
     let service = nas_service().await;
     let url = format!("{}/objects/batch", service.prefix_url("lab-nas"));

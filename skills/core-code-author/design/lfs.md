@@ -141,6 +141,7 @@ written to its standard error.
 | A port where Gluono's service returns `/api/version` is refused at once with `service_running`, and `serve` exits 1. | One service runs on each machine ([product.md](product.md)). |
 | Before each request, the service compares the modification time and the size of `config.json` and `secrets.json` with those of its last read. When either changed, it reads both files again and opens each storage's backend again. | A storage that `gluono storage add` writes is served at the next request. Two file stats per request cost microseconds. |
 | A file that cannot be read gives every authenticated request `service_config_unreadable`, and the log gets the cause. | The machine key is in `secrets.json`, so no request can be checked without it. |
+| An empty machine key in `secrets.json` is a file that cannot be read. | With an empty key, an empty password matches it. |
 | Under `--dev`, the port is 47322, or the port `GLUONO_DEV_SERVICE_PORT` names, `0` for one the system picks. | A test of the built program listens on a port the system picks ([tests.md](tests.md)). |
 
 A clone on a machine whose service is stopped prints, from git-lfs 3.8.1:

@@ -30,7 +30,8 @@ pub(super) struct ServiceConfig {
 
 impl ServiceConfig {
     /// Reads the two files of a configuration root. A file that cannot be
-    /// read gives a configuration with no machine key and no storage.
+    /// read, or an empty machine key, gives a configuration with no machine
+    /// key and no storage.
     ///
     /// # Arguments
     ///
@@ -47,6 +48,13 @@ impl ServiceConfig {
                 return Self::failed(LanguageSetting::System, locale_tags, failure);
             }
         };
+        if secrets.machine_key.expose().is_empty() {
+            return Self::failed(
+                document.appearance.language,
+                locale_tags,
+                format!("the machine key in {SECRETS_FILE_NAME} is empty"),
+            );
+        }
         let storages = document
             .storages
             .iter()
