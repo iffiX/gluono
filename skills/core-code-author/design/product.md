@@ -42,7 +42,7 @@ the product and is asked first.
 | Configuring a repository is one commit in the person's local clone, of `.lfsconfig` and `.gitattributes` alone, with a message the person can edit. | The commit carries the person's own identity, signature and hooks, on every site alike, and nothing else of the working tree rides in it. |
 | History is never rewritten. Files already committed are converted by a second, separate commit of their current versions when the person asks. | A rewritten history breaks every other clone. |
 | The window and the command line do the same things. | A headless machine is a full machine. |
-| The program is Python 3.9 and later, standard library alone, the page is plain HTML, CSS and JavaScript, and the Worker is plain JavaScript. | The Neutrino client's shells, tray, packaging and this standard carry over as they are. |
+| The program is Rust: one command-line program, `gluono`, that is the service and the command line, and one window program on Tauri 2. The page is plain HTML, CSS and JavaScript, and the Worker is plain JavaScript. | One program file runs on Linux, macOS and Windows with no interpreter to install. Rust is a native language with an official OpenHarmony target, a system iffi keeps in view. Tauri draws through the same three system web views (WebKitGTK, WebView2, WKWebView) and provides the tray, the installers and the update. |
 | There is no website and no domain. The README and GitHub Releases are the whole distribution. | A small tool. |
 
 ## Names that are fixed
