@@ -1,0 +1,127 @@
+# Gluono
+
+Gluono sets up the git already installed on your machine, so that a
+repository's large files are stored where you choose. The storage is
+Cloudflare R2, Amazon S3, MinIO, Backblaze B2 or a directory. The files move
+through standard Git LFS, and `git add`, `git commit` and `git push` stay
+the commands you run.
+
+![The Repositories page of the Gluono window](images/window.png)
+
+## Install
+
+Gluono runs on Linux, macOS and Windows. Open a terminal and paste the line
+for your system. The script downloads the package that fits the machine and
+checks it against the release's `SHA256SUMS`. It then installs the package
+and runs `gluono install`, which sets up git and starts the service.
+
+On Linux and macOS:
+
+```bash
+curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1 | iex
+```
+
+What each system gets:
+
+| System | Package | Administrator password |
+| --- | --- | --- |
+| Debian or Ubuntu with a desktop | the deb, through `apt-get` | once |
+| Fedora or RHEL with a desktop | the rpm, through `dnf` | once |
+| Any other Linux, or a server | `gluono` alone, in `~/.local/bin` | once when git or git-lfs is missing, for `apt-get` or `dnf` |
+| macOS | `Gluono.app` in `/Applications`, and `gluono` in `/usr/local/bin` | once |
+| Windows | Gluono for your account, in the Start menu | none |
+
+The script counts a Linux machine as one with a desktop when a graphical
+session runs or one can start. To install `gluono` alone on such a machine,
+add `--headless`:
+
+```bash
+curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh | sh -s -- --headless
+```
+
+## The first five minutes
+
+The window and the command line do the same things. Open the window from
+the list of programs, or run `gluono gui`. These steps take a repository on
+GitHub from no LFS to a clone with its large files on a second machine.
+
+1. Sign in to GitHub. In the window, select **Sign in**. On the command line, run `gluono site add github`. Both open GitHub's page, where you enter the one-time code that Gluono shows.
+1. Add a storage. In the window, open **Storages** and select **Add storage**. On the command line, run `gluono storage add` with the storage's kind and address. Gluono writes, reads and deletes a test object before it saves the storage.
+1. Configure the repository. In the window, select **Configure LFS** on its row. On the command line, run `gluono lfs set` in the repository's folder. Gluono commits `.lfsconfig` and `.gitattributes` alone, with a message you can edit.
+1. Push with `git push`. git-lfs sends the large files to your storage through the Gluono service on your machine.
+1. On a second machine, install Gluono, sign in to GitHub and add the same storage under the same name, with its address and keys. Then select **Clone** in the window, or run `gluono repo clone <account>/<repository>`. A plain `git clone` works too.
+
+A storage's name is what a repository's `.lfsconfig` records, together with
+the repository's prefix. Every machine of yours that clones the repository
+needs a storage of that name.
+
+An R2 storage on the command line, as an example. Replace `<account-id>`
+with the account ID from Cloudflare's dashboard, and `<bucket>` and
+`<key-id>` with the bucket and the API token's key ID. The command asks for
+the secret key with no echo.
+
+```bash
+gluono storage add --kind s3 --provider r2 --account <account-id> --bucket <bucket> --access-key-id <key-id> --name r2-main
+```
+
+## A machine without Gluono
+
+Each configured repository's `.lfsconfig` holds an address of the Gluono
+service at `127.0.0.1`, the machine that reads it. A machine with git-lfs
+and no running Gluono service fetches none of its large files. There,
+`git clone` of such a repository fails at the first large file it checks
+out. The working tree then holds only the files git checked out before
+that one.
+
+To clone such a repository with every large file left as a pointer, set
+`GIT_LFS_SKIP_SMUDGE`:
+
+```bash
+GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/<account>/<repository>.git
+```
+
+A repository without `.lfsconfig` uses its site's own LFS, and Gluono
+changes nothing in it.
+
+## Uninstall
+
+Run the install command with `--uninstall`. It prints what `gluono
+uninstall` removes from git's configuration, asks once, removes Gluono's
+lines and the service, and then removes the package.
+
+```bash
+curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh | sh -s -- --uninstall
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1))) --uninstall
+```
+
+The uninstall keeps `config.json` and `secrets.json`, git and git-lfs. An
+install later finds the same sites and storages. To remove the tokens and
+the keys as well, delete the folder that holds `secrets.json`, listed in
+the following section.
+
+## Where the data lies
+
+| What | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| `config.json`: sites, storages, local folders | `~/.config/gluono` | `~/Library/Application Support/Gluono` | `%APPDATA%\Gluono` |
+| `secrets.json`: site tokens, storage keys, and the machine key git signs in to the service with | `~/.config/gluono`, readable by your account alone | `~/Library/Application Support/Gluono` | `%APPDATA%\Gluono` |
+| `gluono.gitconfig`, included from your global git configuration | `~/.config/gluono` | `~/Library/Application Support/Gluono` | `%APPDATA%\Gluono` |
+| The service's log | `~/.local/state/gluono` | `~/Library/Logs/Gluono` | `%LOCALAPPDATA%\Gluono\state` |
+| The cache | `~/.cache/gluono` | `~/Library/Caches/Gluono` | `%LOCALAPPDATA%\Gluono\cache` |
+
+On Linux, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` move these
+folders when they are set. The large files themselves are in your storage,
+under `<account>/<repository>` of each repository.
+
+## Licence
+
+Gluono is released under the MIT licence, in [LICENSE](LICENSE).
