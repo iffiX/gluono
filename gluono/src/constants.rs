@@ -95,6 +95,9 @@ pub const LFS_ATTRIBUTES_FILE_NAME: &str = ".gitattributes";
 /// The path under the service's address where a storage's LFS routes start.
 pub const LFS_STORAGE_PATH_PREFIX: &str = "/s/";
 
+/// The size a pointer file stays under, in bytes.
+pub const LFS_POINTER_SIZE_MAX: u64 = 1024;
+
 // --- config ---
 
 /// The configuration document's file name.
@@ -233,6 +236,12 @@ pub const SYSTEM_WAIT_STEP_MAX: Duration = Duration::from_millis(20);
 
 /// How long a package manager runs before it is stopped.
 pub const SYSTEM_PACKAGE_INSTALL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+/// How long `git fetch --all --tags` runs before it is stopped.
+pub const SYSTEM_GIT_FETCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+/// How long a walk of a repository's history runs before it is stopped.
+pub const SYSTEM_GIT_HISTORY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// The program that runs a package manager with administrator rights on
 /// Linux.

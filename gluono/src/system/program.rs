@@ -1,8 +1,8 @@
 //! Runs a program with a timeout and collects its standard output.
 
 use std::ffi::OsStr;
-use std::io::{self, Read};
-use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::io::{self, Read, Write};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -133,6 +133,87 @@ pub(crate) fn run_attached(
     }
 }
 
+/// Runs a program to its exit with bytes on its standard input, and stops
+/// it when it runs past its timeout. Its standard error is discarded and its
+/// standard output is kept as bytes.
+///
+/// # Arguments
+///
+/// * `program` - The program's name, looked up on the `PATH`.
+/// * `environment` - Variables set for the program on top of this process's.
+/// * `input` - The bytes written to its standard input, which is then closed.
+///
+/// # Errors
+///
+/// * [`ProgramRunError::NotInstalled`] when no such program is on the `PATH`.
+/// * [`ProgramRunError::Start`] when it could not be started.
+/// * [`ProgramRunError::Wait`] when its exit or its output could not be read.
+/// * [`ProgramRunError::TimedOut`] when it ran past `timeout`.
+pub(crate) fn run_program_with_input(
+    program: &str,
+    arguments: &[&OsStr],
+    environment: &[(&str, &OsStr)],
+    input: &[u8],
+    timeout: Duration,
+) -> Result<ProgramBytesOutput, ProgramRunError> {
+    let mut command = Command::new(program);
+    command
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for (name, value) in environment {
+        command.env(name, value);
+    }
+    let mut child = command.spawn().map_err(|source| match source.kind() {
+        io::ErrorKind::NotFound => ProgramRunError::NotInstalled {
+            program: program.to_owned(),
+        },
+        _ => ProgramRunError::Start {
+            program: program.to_owned(),
+            source,
+        },
+    })?;
+    let stdin = child.stdin.take();
+    let stdout = child.stdout.take();
+    let (waited, read) = thread::scope(|scope| {
+        // A program that exits early closes its input, and the writer then returns.
+        let writer = scope.spawn(move || write_pipe(stdin, input));
+        let reader = scope.spawn(move || read_pipe(stdout));
+        let waited = wait_with_timeout(&mut child, timeout);
+        if !matches!(waited, Ok(Some(_))) {
+            // A killed program closes its pipes, and both threads then return.
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        // A failed write shows as the program's failure or its short output.
+        let _ = writer.join();
+        let read = reader
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("the output reader stopped")));
+        (waited, read)
+    });
+    let wait_error = |source| ProgramRunError::Wait {
+        program: program.to_owned(),
+        source,
+    };
+    let status = waited
+        .map_err(wait_error)?
+        .ok_or_else(|| ProgramRunError::TimedOut {
+            program: program.to_owned(),
+        })?;
+    let stdout = read.map_err(wait_error)?;
+    Ok(ProgramBytesOutput { status, stdout })
+}
+
+/// Writes bytes into a pipe and closes it.
+fn write_pipe(pipe: Option<ChildStdin>, input: &[u8]) -> io::Result<()> {
+    if let Some(mut pipe) = pipe {
+        pipe.write_all(input)?;
+    }
+    Ok(())
+}
+
 /// Returns the program's exit status, or `None` when it ran past the timeout.
 fn wait_with_timeout(child: &mut Child, timeout: Duration) -> io::Result<Option<ExitStatus>> {
     let started = Instant::now();
@@ -171,6 +252,33 @@ pub(crate) struct ProgramOutput {
 }
 
 impl ProgramOutput {
+    /// Returns the output when the program exited with success.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProgramRunError::Failed`] with the exit code otherwise.
+    pub(crate) fn into_success(self, program: &str) -> Result<Self, ProgramRunError> {
+        if self.status.success() {
+            Ok(self)
+        } else {
+            Err(ProgramRunError::Failed {
+                program: program.to_owned(),
+                code: self.status.code(),
+            })
+        }
+    }
+}
+
+/// What a program that ran to its exit left, its output as bytes.
+#[derive(Debug)]
+pub(crate) struct ProgramBytesOutput {
+    /// The exit status.
+    pub(crate) status: ExitStatus,
+    /// The standard output.
+    pub(crate) stdout: Vec<u8>,
+}
+
+impl ProgramBytesOutput {
     /// Returns the output when the program exited with success.
     ///
     /// # Errors
@@ -255,6 +363,44 @@ mod tests {
         .unwrap();
         assert!(output.status.success());
         assert!(output.stdout.contains("1 passed"), "{}", output.stdout);
+    }
+
+    const ECHO_VARIABLE: &str = "GLUONO_TEST_ECHO";
+
+    /// Copies its standard input to its standard output when the variable is
+    /// set. The test below starts this test binary as a program that reads.
+    #[test]
+    fn echoer() {
+        if std::env::var_os(ECHO_VARIABLE).is_some() {
+            let mut input = Vec::new();
+            io::stdin().read_to_end(&mut input).unwrap();
+            io::stdout().write_all(&input).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_program_reads_its_input_and_returns_its_output_as_bytes() {
+        let input: Vec<u8> = (0..2_000_000_u32).map(|n| (n % 251) as u8).collect();
+        let output = run_program_with_input(
+            &this_test_binary(),
+            &[
+                OsStr::new("--exact"),
+                OsStr::new("system::program::tests::echoer"),
+                OsStr::new("--nocapture"),
+            ],
+            &[(ECHO_VARIABLE, OsStr::new("1"))],
+            &input,
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        assert!(output.status.success());
+        assert!(
+            output
+                .stdout
+                .windows(input.len())
+                .any(|window| window == input.as_slice()),
+            "the input is not in the output"
+        );
     }
 
     #[test]
