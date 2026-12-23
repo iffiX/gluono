@@ -11,7 +11,15 @@ use crate::constants::{
 };
 use crate::errors::Refusal;
 use crate::platforms::{Platform, PlatformEnvironment, Roots};
-use crate::system::restrict_to_account;
+use crate::system::{PackageManagerKind, restrict_to_account};
+
+/// Returns a path's text with forward slashes and without the `\\?\` prefix,
+/// or `None` when it is no Unicode text.
+fn forward_slash_text(path: &Path) -> Option<String> {
+    let text = path.to_str()?;
+    let text = text.strip_prefix(r"\\?\").unwrap_or(text);
+    Some(text.replace('\\', "/"))
+}
 
 /// Windows.
 #[derive(Debug, Clone)]
@@ -77,6 +85,18 @@ impl Platform for WindowsPlatform {
             return Err(io::Error::other(error));
         }
         Ok(file)
+    }
+
+    fn package_managers(&self) -> &'static [PackageManagerKind] {
+        &[PackageManagerKind::Winget]
+    }
+
+    fn is_sudo_needed(&self) -> bool {
+        false
+    }
+
+    fn git_path_text(&self, path: &Path) -> Option<String> {
+        forward_slash_text(path)
     }
 }
 
@@ -177,6 +197,18 @@ mod tests {
         assert_eq!(
             refusal.parameters(),
             &[("variable", "USERPROFILE".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_git_path_has_forward_slashes() {
+        assert_eq!(
+            forward_slash_text(Path::new(r"C:\Program Files\Gluono\gluono.exe")).unwrap(),
+            "C:/Program Files/Gluono/gluono.exe"
+        );
+        assert_eq!(
+            forward_slash_text(Path::new(r"\\?\C:\Users\样例\gluono.exe")).unwrap(),
+            "C:/Users/样例/gluono.exe"
         );
     }
 

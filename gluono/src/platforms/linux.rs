@@ -1,12 +1,19 @@
 //! Linux: the roots under the XDG base directories.
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::constants::{ENV_HOME, PLATFORM_LINUX_DIR_NAME};
+use crate::constants::{ENV_HOME, PLATFORM_LINUX_DIR_NAME, PLATFORM_LINUX_PROCESS_STATUS};
 use crate::errors::Refusal;
 use crate::platforms::{Platform, PlatformEnvironment, Roots, unix};
+use crate::system::PackageManagerKind;
+
+/// Returns the effective user id in the text of `/proc/self/status`.
+fn effective_user_id(status: &str) -> Option<u32> {
+    let line = status.lines().find(|line| line.starts_with("Uid:"))?;
+    line.split_whitespace().nth(2)?.parse().ok()
+}
 
 /// Linux.
 #[derive(Debug, Clone)]
@@ -53,6 +60,24 @@ impl Platform for LinuxPlatform {
     fn create_owner_only(&self, path: &Path) -> io::Result<File> {
         unix::create_owner_only(path)
     }
+
+    fn package_managers(&self) -> &'static [PackageManagerKind] {
+        &[
+            PackageManagerKind::Apt,
+            PackageManagerKind::Dnf,
+            PackageManagerKind::Pacman,
+            PackageManagerKind::Zypper,
+        ]
+    }
+
+    fn is_sudo_needed(&self) -> bool {
+        let status = fs::read_to_string(PLATFORM_LINUX_PROCESS_STATUS).unwrap_or_default();
+        effective_user_id(&status) != Some(0)
+    }
+
+    fn git_path_text(&self, path: &Path) -> Option<String> {
+        unix::git_path_text(path)
+    }
 }
 
 #[cfg(test)]
@@ -97,6 +122,13 @@ mod tests {
         assert_eq!(roots.config_root, scratch.path().join("config/gluono"));
         assert_eq!(roots.state_root, scratch.path().join("state/gluono"));
         assert_eq!(roots.cache_root, scratch.path().join("home/.cache/gluono"));
+    }
+
+    #[test]
+    fn the_effective_user_id_is_the_second_of_four() {
+        let status = "Name:\tgluono\nUmask:\t0002\nUid:\t1000\t0\t1000\t1000\nGid:\t1000\n";
+        assert_eq!(effective_user_id(status), Some(0));
+        assert_eq!(effective_user_id("Name:\tgluono\n"), None);
     }
 
     #[test]

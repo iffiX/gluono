@@ -66,6 +66,9 @@ pub const PLATFORM_CACHE_DIR_NAME: &str = "cache";
 /// The mode of a file only its owner reads and writes, on Linux and macOS.
 pub const PLATFORM_OWNER_ONLY_MODE: u32 = 0o600;
 
+/// The file that holds this process's user ids on Linux.
+pub const PLATFORM_LINUX_PROCESS_STATUS: &str = "/proc/self/status";
+
 // --- words ---
 
 /// The command line's English catalog.

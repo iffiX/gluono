@@ -6,6 +6,7 @@ use std::path::Path;
 
 use crate::errors::Refusal;
 use crate::platforms::Roots;
+use crate::system::PackageManagerKind;
 
 /// What differs between Linux, macOS and Windows.
 pub trait Platform {
@@ -25,4 +26,16 @@ pub trait Platform {
     /// Returns the [`io::Error`] of the creation, with the kind
     /// `AlreadyExists` when the path exists, or of the restriction.
     fn create_owner_only(&self, path: &Path) -> io::Result<File>;
+
+    /// Returns the package managers that install git and git-lfs on this
+    /// system, in the order they are looked for.
+    fn package_managers(&self) -> &'static [PackageManagerKind];
+
+    /// Returns whether a package manager runs under sudo: on Linux, for an
+    /// account other than root.
+    fn is_sudo_needed(&self) -> bool;
+
+    /// Returns a path as git's configuration names it, with forward slashes on
+    /// Windows, or `None` when the path is no Unicode text.
+    fn git_path_text(&self, path: &Path) -> Option<String>;
 }

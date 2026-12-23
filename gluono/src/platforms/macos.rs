@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::constants::{ENV_HOME, PLATFORM_TITLE_DIR_NAME};
 use crate::errors::Refusal;
 use crate::platforms::{Platform, PlatformEnvironment, Roots, unix};
+use crate::system::PackageManagerKind;
 
 /// macOS.
 #[derive(Debug, Clone)]
@@ -45,6 +46,18 @@ impl Platform for MacosPlatform {
 
     fn create_owner_only(&self, path: &Path) -> io::Result<File> {
         unix::create_owner_only(path)
+    }
+
+    fn package_managers(&self) -> &'static [PackageManagerKind] {
+        &[PackageManagerKind::Homebrew]
+    }
+
+    fn is_sudo_needed(&self) -> bool {
+        false
+    }
+
+    fn git_path_text(&self, path: &Path) -> Option<String> {
+        unix::git_path_text(path)
     }
 }
 
