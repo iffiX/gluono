@@ -1,0 +1,179 @@
+# LFS service
+
+The LFS service is the part of `gluono serve` that git-lfs sends its
+requests to. It serves git-lfs's Batch API for every storage of the machine.
+It relays the transfers of a storage that signs no address, and checks an
+object after its upload. `gluono/src/lfs/batch.rs` builds a batch's answer,
+`lfs/relay.rs` relays a transfer, and `gluono/src/control/` holds the server,
+its routes, its configuration and its log.
+
+The protocol is the one git-lfs's documents at the tag `v3.8.1` define. The
+Batch API is in `docs/api/batch.md`, the basic transfers in
+`docs/api/basic-transfers.md`, and the credentials in
+`docs/api/authentication.md`. E1 to E4 and E9 are the experiments of the work
+file `tmp-docs/0.1.0.md`, run on git-lfs 3.0.2 and 3.8.1. The storages behind
+the service are in [storage.md](storage.md).
+
+## The routes
+
+The base of every LFS route is the address a repository's `.lfsconfig` names,
+`http://127.0.0.1:<port>/s/<storage>/<account>/<repository>`.
+
+| Method and path | Does |
+| --- | --- |
+| `POST <base>/objects/batch` | Returns the actions or the error of each object of a batch request. |
+| `PUT <base>/objects/<oid>?size=<size>` | Writes an upload the service relays into the storage. |
+| `GET <base>/objects/<oid>` | Reads an object the service relays, whole or one range. |
+| `POST <base>/verify` | Checks the size of an object after its upload. |
+| `GET /api/version` | Returns `{"name": "gluono", "version": "<version>"}`. |
+
+| Rule | Reason |
+| --- | --- |
+| git-lfs adds `/objects/batch` to the address of `.lfsconfig`, and the batch's actions name the other routes. | The Batch API document builds the batch address that way, and an action's `href` is any address. |
+| A path of no route returns 404 with no body. | git-lfs sends `POST <base>/locks/verify` before a push. After a 404 it writes `locksverify = false` into the repository's `.git/config` and pushes (E1). |
+| `/api/version` is the one route without the machine key. | `gluono status` and a second `gluono serve` tell Gluono's service from another program on the port by it. |
+| `control/server.rs` merges the routes of each file of `control/` into one router. | A route of the page is then one more file beside `lfs_routes.rs`. |
+
+## Who can call
+
+| Rule | Reason |
+| --- | --- |
+| The service listens on `127.0.0.1` alone. | A program on another machine reaches no port of it. |
+| Every route but `/api/version` takes Basic authentication with the machine key as its password. Its user name is not checked. | git's credential helper returns `gluono` and the machine key for the service's address ([git_setup.md](git_setup.md)). Another account of the machine cannot read `secrets.json`. |
+| A request with no `Authorization` returns 401 with `WWW-Authenticate` and `LFS-Authenticate`, both `Basic realm="Gluono"`. | git-lfs then asks git's credential helpers and sends the request again with the key (E2). |
+| A request with any other key returns 403. | E2: git-lfs 3.0.2 repeats a request refused with 401 with no end, 1,255 times in 60 s. Both versions stop at the first 403. |
+| The password and the machine key are each hashed with SHA-256, and every byte of the two hashes is compared. | The time of a refusal then depends on neither value. |
+| A request whose `Host` is other than `127.0.0.1:<port>` or `localhost:<port>` returns 403 on every route. | A web page that points a domain name at `127.0.0.1` sends that name as its `Host`. |
+
+## What a batch returns
+
+A batch stats each object in the storage, 16 at once, and returns one
+answer per object in the request's order.
+
+| Object | S3 kind | Directory kind |
+| --- | --- | --- |
+| download, stored | a signed GET | a GET of the service |
+| download, missing | the object's error 404, `object_missing` | the object's error 404, `object_missing` |
+| upload, stored with the request's size | no action | no action |
+| upload, missing, up to 5,000,000,000 bytes | a signed PUT and a verify | a PUT of the service and a verify |
+| upload, missing, over 5,000,000,000 bytes | a PUT of the service and a verify | a PUT of the service and a verify |
+| an oid of another shape | the object's error 422, `oid_invalid` | the object's error 422, `oid_invalid` |
+
+| Rule | Reason |
+| --- | --- |
+| Every action whose address is the service's has the batch request's `Authorization` in its `header`. | E2: without it git-lfs sends the transfer with no key, gets 401 and repeats with no end, 278,776 times in three minutes on 3.0.2. |
+| Every action has `expires_in`, and every object with actions has `authenticated` set. | git-lfs then asks git for no credential of the storage's host. A signed address is valid without one. |
+| An upload of an object with no action is one the storage holds with the same size. One of another size gets an upload. | The Batch API document has the server omit `actions` for an object it has, and git-lfs then skips it. |
+| An upload over one signed PUT is relayed, and the S3 kind writes it in parts ([storage.md](storage.md)). | A signed address covers one request, and a multipart upload is several. |
+| Every upload has a `verify`, which stats the object and compares its size. | A signed PUT leaves the service no other moment to see the object. |
+| A stat that fails for another reason than a missing object fails the whole batch. | A storage that cannot be reached for one object cannot be reached for the next. |
+| A batch request that offers no `basic` transfer is refused with `transfer_unsupported`, and a hash other than `sha256` with `hash_algo_unsupported`. | The service has the basic adapter alone, and an oid is a SHA-256. |
+
+## The lifetime of an action
+
+An action of a batch answer is valid 3,600 seconds, a signed address among
+them. A signed address is a credential for its lifetime, and git-lfs prints
+one it saw refused.
+
+| Rule | Reason |
+| --- | --- |
+| One hour outlasts the transfers of a batch. | git-lfs sends at most 100 objects in a batch and runs 8 transfers at once. In the lab, a push of 300 objects of 1 MB took three batches. Over two runs on each version, its last signed PUT started 11.5 to 27.9 s after the first batch answer. |
+| An expired address costs a new batch. | git-lfs asks for a new batch after a 403, and the lab saw it give up after 9 to 33 such batches ([storage.md](storage.md)). |
+
+## What the service checks
+
+| Check | Refusal |
+| --- | --- |
+| The storage's name is a storage name ([storage.md](storage.md), "Adding and forgetting"). | `storage_name_invalid`, 422 |
+| The storage is configured on this machine. | `storage_unknown`, 404 |
+| The prefix's account and repository are plain names, and the account is no `_trash`. | `prefix_invalid`, 422 |
+| An oid is 64 lowercase hex digits. | `oid_invalid`, 422 |
+| A relayed upload's body is the size its address names, and a `Content-Length` equals it. | `upload_length_mismatch`, 422 |
+| A relayed upload's SHA-256 is its oid. | `upload_hash_mismatch`, 422 |
+| A verified object has the size of the request. | `object_size_mismatch`, 422 |
+
+| Rule | Reason |
+| --- | --- |
+| A relayed upload streams to the storage. Its length and its SHA-256 are checked chunk by chunk, and a failed check fails the stream before its last bytes reach the storage. The PUT then returns the refusal with 422. | The directory kind then removes its temporary file, and the S3 kind sends an incomplete body the storage drops. The storage keeps nothing of a failed upload. |
+| The SHA-256 is updated on the request's task, one chunk at a time. | A chunk is at most a few hundred KiB. The SHA-256 of 256 KiB took 0.13 ms on the development machine. |
+| An upload of size 0 needs the oid of no bytes. | A body of no bytes reaches no check of the stream. |
+| A relayed download takes a `Range` of one span, `bytes=<start>-` or `bytes=<start>-<last>`, and returns 206 with its `Content-Range`. A range past the end returns 416. Any other `Range` gets the whole object. | git-lfs resumes an interrupted download with `bytes=<start>-`. |
+
+## The errors a person reads
+
+git-lfs prints a batch error's `message` as the service wrote it (E1). The
+message is the wording of a refusal code in the command line's catalog
+`gluono/data/words/`, in the configured language. A refusal of the storage
+behind the request is written to the log with its cause, and the message
+names the storage alone.
+
+| Refusal | Status |
+| --- | --- |
+| `storage_unknown`, and `object_missing` of a relayed GET or a verify | 404 |
+| `storage_name_invalid`, `prefix_invalid`, `oid_invalid`, `batch_invalid`, `transfer_unsupported`, `hash_algo_unsupported`, `upload_length_mismatch`, `upload_hash_mismatch`, `object_size_mismatch` | 422 |
+| `storage_unreachable`, `storage_refused`, `storage_answer_invalid` | 502 |
+| `storage_key_missing`, `service_config_unreadable` | 500 |
+| `machine_key_missing` | 401 |
+| `machine_key_wrong`, `host_refused` | 403 |
+
+| Rule | Reason |
+| --- | --- |
+| A message contains no key, no signed address and no path of this machine. | git-lfs prints it in a terminal, and a person pastes it into an issue. |
+| A storage that cannot be reached or that refuses returns 502. | git-lfs reads a 5xx answer as fatal and ends the whole transfer (`lfshttp/errors.go`). A second object of the batch fails the same way. |
+
+A push to a repository whose `.lfsconfig` names a storage this machine lacks
+prints, in English:
+
+```text
+batch response: This machine has no storage named no-such. gluono storage list shows the storages.
+error: failed to push some refs to 'file:///srv/git/r-unknown.git'
+```
+
+## Starting and stopping
+
+`gluono serve` runs the service in the foreground. Each log line is also
+written to its standard error.
+
+| Rule | Reason |
+| --- | --- |
+| SIGINT and SIGTERM stop it, and Ctrl+C or the console's closing on Windows. It takes no new connection, lets running requests end for 30 s, cuts the rest, and exits 0. | A service stopped at logout or by `systemctl` ends its transfers or reports them cut. |
+| A port another program holds is bound again every second for 60 s, then refused with `service_port_taken`. | E9: on Linux a loopback connection that used the port blocks the bind until 60 s after it closes. |
+| A port where Gluono's service returns `/api/version` is refused at once with `service_running`, and `serve` exits 1. | One service runs on each machine ([product.md](product.md)). |
+| Before each request, the service compares the modification time and the size of `config.json` and `secrets.json` with those of its last read. When either changed, it reads both files again and opens each storage's backend again. | A storage that `gluono storage add` writes is served at the next request. Two file stats per request cost microseconds. |
+| A file that cannot be read gives every authenticated request `service_config_unreadable`, and the log gets the cause. | The machine key is in `secrets.json`, so no request can be checked without it. |
+| Under `--dev`, the port is 47322, or the port `GLUONO_DEV_SERVICE_PORT` names, `0` for one the system picks. | A test of the built program listens on a port the system picks ([tests.md](tests.md)). |
+
+A clone on a machine whose service is stopped prints, from git-lfs 3.8.1:
+
+```text
+Cloning into '/tmp/stopped'...
+Downloading file1.bin (1.0 MB)
+Error downloading object: file1.bin (26499ae): Smudge error: Error downloading file1.bin (26499aeff673367fad5837a835ceb48a0439c442cc62a34055120af02009b4bd): batch response: Post "http://127.0.0.1:47321/s/lab-nas/lab/r-lab-nas/objects/batch": dial tcp 127.0.0.1:47321: connect: connection refused
+...
+fatal: file1.bin: smudge filter lfs failed
+warning: Clone succeeded, but checkout failed.
+```
+
+`git clone` exits 128, because `filter.lfs.required` is `true` (E1). The
+working tree has the files git checked out before the first large file, and
+none after it.
+
+## The log
+
+The log is `service.log` in the state root ([files.md](files.md)). Each line
+starts with the UTC moment, as `20261223T120005Z`, and is one of these:
+
+| Line | Written |
+| --- | --- |
+| `start 127.0.0.1:<port> gluono <version>` | when the service starts serving |
+| `<method> <path> <status> in <bytes> out <bytes> <ms> ms` | when a request's answer ends |
+| `port 127.0.0.1:<port> is taken, retried for 60 s` | at the first failed bind |
+| `failure <code>: <cause>` and `failure <cause>` | when a storage, a file or the server fails |
+| `stopping`, `stop` | at the stop signal, and when the service ends |
+
+| Rule | Reason |
+| --- | --- |
+| The path of a request line has each oid cut to its first 8 digits, and no query. | A line stays short, and an upload's query is no part of it. |
+| A line has no key, no `Authorization` and no signed address. A test searches the log for each. | A signed address is a credential for an hour, and a log is what a person pastes into an issue. |
+| At 5 MB the file is renamed `service.log.1`, replacing the old one, and a new file starts. | Two files bound the log to 10 MB. |
+| One task writes the file and the standard error, and every request sends its line to it through a channel. No logging crate is used. | The log has one line shape and one file. The dependency table has no row for logging ([min_support.md](min_support.md)). |
