@@ -49,6 +49,11 @@ impl ConfigReader {
         }
     }
 
+    /// Returns the configuration root the reader reads.
+    pub fn config_root(&self) -> &Path {
+        &self.config_root
+    }
+
     /// Returns the configuration document, or `None` when `config.json` does
     /// not exist.
     ///

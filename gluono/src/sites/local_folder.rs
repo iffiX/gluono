@@ -76,10 +76,10 @@ pub fn choose_local_folder(
         return Err(Refusal::folder_remote_mismatch(folder, repository).into());
     }
     let recorded = std::path::absolute(folder).unwrap_or(canonical);
-    let _lock = ConfigLock::acquire(config_root).map_err(LocalFolderError::Lock)?;
+    let lock = ConfigLock::acquire(config_root).map_err(LocalFolderError::Lock)?;
     let reader = ConfigReader::new(config_root);
     let writer = ConfigWriter::new(config_root, platform);
-    let mut machine = MachineConfig::open(&reader, &writer)?;
+    let mut machine = MachineConfig::open_in_lock(&reader, &writer, &lock)?;
     machine
         .document
         .repositories

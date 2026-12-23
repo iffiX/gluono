@@ -33,10 +33,10 @@ pub fn add_site(
     site: SiteEntry,
     grant: SiteTokenGrant,
 ) -> Result<(), SiteTokenError> {
-    let _lock = ConfigLock::acquire(config_root).map_err(SiteTokenError::Lock)?;
+    let lock = ConfigLock::acquire(config_root).map_err(SiteTokenError::Lock)?;
     let reader = ConfigReader::new(config_root);
     let writer = ConfigWriter::new(config_root, platform);
-    let mut machine = MachineConfig::open(&reader, &writer)?;
+    let mut machine = MachineConfig::open_in_lock(&reader, &writer, &lock)?;
     machine
         .secrets
         .sites
@@ -76,10 +76,10 @@ pub fn remove_site(
     platform: &dyn Platform,
     host: &str,
 ) -> Result<Option<SiteEntry>, SiteTokenError> {
-    let _lock = ConfigLock::acquire(config_root).map_err(SiteTokenError::Lock)?;
+    let lock = ConfigLock::acquire(config_root).map_err(SiteTokenError::Lock)?;
     let reader = ConfigReader::new(config_root);
     let writer = ConfigWriter::new(config_root, platform);
-    let mut machine = MachineConfig::open(&reader, &writer)?;
+    let mut machine = MachineConfig::open_in_lock(&reader, &writer, &lock)?;
     let Some(index) = machine
         .document
         .sites

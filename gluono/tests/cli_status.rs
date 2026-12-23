@@ -81,7 +81,7 @@ fn a_first_run_creates_both_files_and_prints_eight_facts() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     names.sort();
-    assert_eq!(names, ["config.json", "secrets.json"]);
+    assert_eq!(names, ["config.json", "config.lock", "secrets.json"]);
     assert!(!scratch.path().join("home").exists());
 }
 
