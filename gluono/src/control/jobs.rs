@@ -1,0 +1,795 @@
+//! The jobs of the page: the two refreshes, the probe of this machine's
+//! programs, a sign-in, a clone, a configure with its conversion and push,
+//! the plan of a clean and its moves, and the update check. A `start_`
+//! function writes its job into what the service holds and publishes it
+//! before the job runs, and drops a request for a job that runs.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use tokio::task::JoinSet;
+
+use crate::backends::{list_every_object, open_backend};
+use crate::config::{ConfigDocument, MachineConfig, Site as SiteEntry, SiteKind, Storage};
+use crate::config::{ConfigReader, ConfigWriter};
+use crate::constants::{GITHUB_API_ADDRESS, GLUONO_VERSION, STORAGE_PROBE_TIMEOUT};
+use crate::control::failure_codes::{
+    clone_refusal, config_refusal, lfs_refusal, site_request_refusal, site_token_refusal,
+    storage_refusal, usage_refusal,
+};
+use crate::control::state_model::{CleanModel, JobKind, repository_key};
+use crate::control::state_store::ControlStore;
+use crate::control::update_check::{is_newer_version, latest_release};
+use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
+use crate::lfs::{
+    LfsConfigureApplier, LfsConfigurePlan, LfsLocalRepository, LfsObjectMove, LfsState,
+    LfsStorageFigures, LfsTrash, LfsUsage, count_pattern_matches, local_clones_of,
+    plan_storage_clean, read_clean_usages, scan_suggestions,
+};
+use crate::sites::{
+    add_site, clone_repository, fetch_site, https_clone_address, list_repositories, site_kind_host,
+    site_of,
+};
+
+/// Returns the seconds since the Unix epoch.
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// Writes a job's failure to the log, and returns it.
+fn logged(store: &ControlStore, refusal: Refusal) -> Refusal {
+    store
+        .log
+        .write(&format!("failure {}", refusal.code().as_str()));
+    refusal
+}
+
+/// Reads this machine's two files on a blocking thread, creating the ones a
+/// new machine lacks.
+///
+/// # Errors
+///
+/// Returns the [`Refusal`] of a file that cannot be read or written.
+pub(super) async fn read_machine(store: &Arc<ControlStore>) -> Result<MachineConfig, Refusal> {
+    let store = Arc::clone(store);
+    tokio::task::spawn_blocking(move || {
+        let environment = &store.environment;
+        let reader = ConfigReader::new(&environment.config_root);
+        let writer = ConfigWriter::new(&environment.config_root, environment.platform.as_ref());
+        MachineConfig::open(&reader, &writer).map_err(|error| config_refusal(&error))
+    })
+    .await
+    .map_err(|_| Refusal::service_config_unreadable())?
+}
+
+/// Starts the first refresh of the page: this machine's programs, the
+/// sites and the storages.
+pub(super) async fn start_first_refresh(store: &Arc<ControlStore>) {
+    start_machine_probe(store);
+    if let Ok(machine) = read_machine(store).await {
+        start_refresh_repositories(store, &machine.document).await;
+        start_refresh_storages(store, &machine).await;
+    }
+}
+
+/// Starts the probe of git, git-lfs and the credential helper git runs for
+/// the service.
+pub(super) fn start_machine_probe(store: &Arc<ControlStore>) {
+    let probing = Arc::clone(store);
+    store.spawn(async move {
+        let reading = Arc::clone(&probing);
+        let probed = tokio::task::spawn_blocking(move || {
+            let environment = &reading.environment;
+            let url = format!("http://127.0.0.1:{}", environment.port);
+            let helpers = environment
+                .git
+                .credential_helpers(&url)
+                .ok()
+                .filter(|helpers| !helpers.is_empty())
+                .map(|helpers| helpers.join(", "));
+            (
+                environment.git.version().ok(),
+                environment.git_lfs.version().ok(),
+                helpers,
+            )
+        })
+        .await;
+        if let Ok((git, git_lfs, helper)) = probed {
+            probing.change(|model| {
+                model.machine.git = git;
+                model.machine.git_lfs = git_lfs;
+                model.machine.credential_helper = helper;
+            });
+            probing.publish().await;
+        }
+    });
+}
+
+/// Starts the refresh of every site: its repositories fetched again, and
+/// each local clone's files read again. It is dropped while one runs.
+pub(super) async fn start_refresh_repositories(
+    store: &Arc<ControlStore>,
+    document: &ConfigDocument,
+) {
+    let is_started = store.change(|model| {
+        if model.sites.values().any(|site| site.job.is_some()) {
+            return false;
+        }
+        for site in &document.sites {
+            let held = model.sites.entry(site.host.clone()).or_default();
+            held.job = Some(JobKind::Refresh);
+            held.failure = None;
+        }
+        for held in model.repositories.values_mut() {
+            held.failure = None;
+        }
+        true
+    });
+    if !is_started {
+        return;
+    }
+    store.publish().await;
+    let refreshing = Arc::clone(store);
+    let document = document.clone();
+    store.spawn(async move {
+        refresh_sites(&refreshing, &document).await;
+        read_local_clones(&refreshing, &document).await;
+        refreshing.publish().await;
+    });
+}
+
+/// Fetches each site of the document again, one after another.
+async fn refresh_sites(store: &Arc<ControlStore>, document: &ConfigDocument) {
+    let environment = &store.environment;
+    for site in &document.sites {
+        let local_repositories: Vec<String> = document
+            .repositories
+            .iter()
+            .filter(|record| record.host == site.host && record.folder.is_dir())
+            .map(|record| record.name.clone())
+            .collect();
+        let fetched = match site_of(site.kind, environment.site_addresses.as_ref()) {
+            Ok(implementation) => {
+                fetch_site(
+                    &environment.config_root,
+                    environment.platform.as_ref(),
+                    site,
+                    implementation,
+                    &local_repositories,
+                    environment.port,
+                )
+                .await
+            }
+            Err(error) => Err(SiteTokenError::from(SiteRequestError::from(error))),
+        };
+        let listing = {
+            let cache_root = environment.cache_root.clone();
+            let site = site.clone();
+            let folders = document.repositories.clone();
+            let port = environment.port;
+            tokio::task::spawn_blocking(move || {
+                list_repositories(&cache_root, &site, fetched, &folders, port)
+            })
+            .await
+        };
+        store.change(|model| {
+            let held = model.sites.entry(site.host.clone()).or_default();
+            held.job = None;
+            match listing {
+                Ok(listing) => {
+                    held.failure = listing.failure.as_ref().map(|failure| {
+                        logged(
+                            store,
+                            site_token_refusal(site.kind, &environment.config_root, failure),
+                        )
+                    });
+                    held.fetched_at = listing.fetched_at;
+                    held.repositories = listing
+                        .repositories
+                        .into_iter()
+                        .map(|repository| crate::sites::CachedRepository {
+                            name: repository.name,
+                            is_public: repository.is_public,
+                            lfs_state: repository.lfs_state,
+                        })
+                        .collect();
+                }
+                Err(_) => held.failure = Some(Refusal::site_unreachable(&site.host)),
+            }
+        });
+        store.publish().await;
+    }
+}
+
+/// Reads again what each tracked pattern of each local clone matches, and
+/// the suggestion of a clone with no LFS.
+pub(super) async fn read_local_clones(store: &Arc<ControlStore>, document: &ConfigDocument) {
+    for record in &document.repositories {
+        read_local_clone(store, &record.host, &record.name, &record.folder).await;
+    }
+}
+
+/// Reads again what each tracked pattern of a local clone matches, and its
+/// suggestion when it has no LFS.
+pub(super) async fn read_local_clone(
+    store: &Arc<ControlStore>,
+    host: &str,
+    full_name: &str,
+    folder: &Path,
+) {
+    let reading = Arc::clone(store);
+    let folder = folder.to_path_buf();
+    let read = tokio::task::spawn_blocking(move || {
+        let environment = &reading.environment;
+        if !folder.is_dir() {
+            return None;
+        }
+        let state = LfsState::read_folder(&folder, environment.port).ok()?;
+        let patterns = match &state {
+            LfsState::NoLfs => Vec::new(),
+            LfsState::SiteLfs { tracked_patterns }
+            | LfsState::Storage {
+                tracked_patterns, ..
+            } => tracked_patterns.clone(),
+        };
+        let matches =
+            count_pattern_matches(&environment.git, &folder, &patterns).unwrap_or_default();
+        let suggestions = match state {
+            LfsState::NoLfs => scan_suggestions(&environment.git, &folder).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        Some((matches, suggestions))
+    })
+    .await;
+    if let Ok(Some((matches, suggestions))) = read {
+        store.change(|model| {
+            let held = model
+                .repositories
+                .entry(repository_key(host, full_name))
+                .or_default();
+            held.matches = matches;
+            held.suggestions = suggestions;
+        });
+    }
+}
+
+/// Starts the refresh of every storage: each probed and listed again, with
+/// the sets of its local clones. It is dropped while one runs.
+pub(super) async fn start_refresh_storages(store: &Arc<ControlStore>, machine: &MachineConfig) {
+    let is_started = store.change(|model| {
+        if model.storages.values().any(|storage| storage.job.is_some()) {
+            return false;
+        }
+        for storage in &machine.document.storages {
+            let held = model.storages.entry(storage.name.clone()).or_default();
+            held.job = Some(JobKind::Refresh);
+            held.failure = None;
+        }
+        true
+    });
+    if !is_started {
+        return;
+    }
+    store.publish().await;
+    let refreshing = Arc::clone(store);
+    let machine = machine.clone();
+    store.spawn(async move {
+        let mut storages = JoinSet::new();
+        for storage in machine.document.storages.clone() {
+            let store = Arc::clone(&refreshing);
+            let machine = machine.clone();
+            storages.spawn(async move { refresh_storage(&store, &machine, &storage).await });
+        }
+        while storages.join_next().await.is_some() {}
+    });
+}
+
+/// Starts the refresh of one storage, unless a job runs on it.
+pub(super) async fn start_refresh_storage(store: &Arc<ControlStore>, name: &str) {
+    let Ok(machine) = read_machine(store).await else {
+        return;
+    };
+    let Some(storage) = machine.document.storage(name).cloned() else {
+        return;
+    };
+    let is_started = store.change(|model| {
+        let held = model.storages.entry(storage.name.clone()).or_default();
+        if held.job.is_some() {
+            return false;
+        }
+        held.job = Some(JobKind::Refresh);
+        true
+    });
+    if !is_started {
+        return;
+    }
+    store.publish().await;
+    let refreshing = Arc::clone(store);
+    store.spawn(async move { refresh_storage(&refreshing, &machine, &storage).await });
+}
+
+/// Probes a storage, lists every object and reads the sets of its local
+/// clones, then records its figures or its failure.
+async fn refresh_storage(store: &Arc<ControlStore>, machine: &MachineConfig, storage: &Storage) {
+    let name = storage.name.as_str();
+    let mut is_reachable = false;
+    let probed: Result<(), Refusal> = async {
+        let backend = open_backend(storage, machine.secrets.storage_key(name))
+            .map_err(|error| storage_refusal(name, error))?;
+        match tokio::time::timeout(STORAGE_PROBE_TIMEOUT, backend.probe()).await {
+            Err(_) => return Err(Refusal::storage_unreachable(name)),
+            Ok(Err(error)) => return Err(storage_refusal(name, error)),
+            Ok(Ok(())) => is_reachable = true,
+        }
+        let listing = list_every_object(backend.as_ref(), "")
+            .await
+            .map_err(|error| storage_refusal(name, error))?;
+        let reading = Arc::clone(store);
+        let document = machine.document.clone();
+        let storage_name = name.to_owned();
+        let figures = tokio::task::spawn_blocking(move || {
+            let environment = &reading.environment;
+            let clones = local_clones_of(&document, environment.port, &storage_name);
+            let read: Vec<_> = clones
+                .into_iter()
+                .filter_map(|(folder, prefix)| {
+                    let usage = LfsUsage::read(&environment.git, &folder).ok()?;
+                    let patterns = match LfsState::read_folder(&folder, environment.port).ok()? {
+                        LfsState::Storage {
+                            tracked_patterns, ..
+                        } => tracked_patterns,
+                        _ => Vec::new(),
+                    };
+                    Some((prefix, usage, patterns))
+                })
+                .collect();
+            let local: Vec<LfsLocalRepository<'_>> = read
+                .iter()
+                .map(|(prefix, usage, patterns)| LfsLocalRepository {
+                    prefix,
+                    usage,
+                    tracked_patterns: patterns,
+                })
+                .collect();
+            LfsStorageFigures::new(&listing, &local)
+        })
+        .await
+        .map_err(|_| Refusal::storage_unreachable(name))?;
+        store.change(|model| {
+            model.storages.entry(name.to_owned()).or_default().figures = Some(figures);
+        });
+        Ok(())
+    }
+    .await;
+    store.change(|model| {
+        let held = model.storages.entry(name.to_owned()).or_default();
+        held.job = None;
+        held.is_reachable = Some(is_reachable);
+        held.failure = probed.err().map(|refusal| logged(store, refusal));
+    });
+    store.publish().await;
+}
+
+/// Starts a sign-in to a site of a kind, unless one runs.
+pub(super) async fn start_sign_in(store: &Arc<ControlStore>, kind: SiteKind) {
+    let is_started = store.change(|model| {
+        if model
+            .sign_in
+            .as_ref()
+            .is_some_and(|sign_in| sign_in.is_running)
+        {
+            return false;
+        }
+        model.sign_in = Some(crate::control::state_model::SignInModel {
+            kind,
+            user_code: None,
+            address: None,
+            is_running: true,
+            failure: None,
+        });
+        true
+    });
+    if !is_started {
+        return;
+    }
+    store.publish().await;
+    let signing = Arc::clone(store);
+    let handle = store.spawn(async move {
+        let signed = sign_in(&signing, kind).await;
+        match signed {
+            Ok(()) => {
+                signing.change(|model| model.sign_in = None);
+                signing.publish().await;
+                if let Ok(machine) = read_machine(&signing).await {
+                    start_refresh_repositories(&signing, &machine.document).await;
+                }
+            }
+            Err(refusal) => {
+                signing.change(|model| {
+                    if let Some(sign_in) = &mut model.sign_in {
+                        sign_in.is_running = false;
+                        sign_in.failure = Some(logged(&signing, refusal));
+                    }
+                });
+                signing.publish().await;
+            }
+        }
+    });
+    store.set_sign_in_job(Some(handle));
+}
+
+/// Runs a sign-in: the one-time code, the wait for the person, the account
+/// and the record of the site with its token.
+async fn sign_in(store: &Arc<ControlStore>, kind: SiteKind) -> Result<(), Refusal> {
+    let environment = &store.environment;
+    let host = site_kind_host(kind);
+    let implementation = site_of(kind, environment.site_addresses.as_ref())
+        .map_err(|_| Refusal::site_unreachable(host))?;
+    let login = implementation
+        .start_sign_in()
+        .await
+        .map_err(|error| site_request_refusal(kind, &error))?;
+    store.change(|model| {
+        if let Some(sign_in) = &mut model.sign_in {
+            sign_in.user_code = Some(login.user_code.clone());
+            sign_in.address = Some(login.verification_address.clone());
+        }
+    });
+    store.publish().await;
+    let grant = implementation
+        .finish_sign_in(&login)
+        .await
+        .map_err(|error| site_request_refusal(kind, &error))?;
+    let account = implementation
+        .account(&grant.access_token)
+        .await
+        .map_err(|error| site_request_refusal(kind, &error))?;
+    let recording = Arc::clone(store);
+    let site = SiteEntry {
+        kind,
+        host: host.to_owned(),
+        account,
+    };
+    tokio::task::spawn_blocking(move || {
+        let environment = &recording.environment;
+        add_site(
+            &environment.config_root,
+            environment.platform.as_ref(),
+            site,
+            grant,
+        )
+        .map_err(|error| site_token_refusal(kind, &environment.config_root, &error))
+    })
+    .await
+    .map_err(|_| Refusal::site_unreachable(host))?
+}
+
+/// Cancels the sign-in in progress, and drops a failed one.
+pub(super) async fn cancel_sign_in(store: &Arc<ControlStore>) {
+    store.set_sign_in_job(None);
+    store.change(|model| model.sign_in = None);
+    store.publish().await;
+}
+
+/// Starts a clone of a repository into a parent folder, unless a job runs
+/// on the repository.
+pub(super) async fn start_clone(
+    store: &Arc<ControlStore>,
+    host: &str,
+    full_name: &str,
+    parent: PathBuf,
+) {
+    let key = repository_key(host, full_name);
+    let is_started = store.change(|model| {
+        let held = model.repositories.entry(key.clone()).or_default();
+        if held.job.is_some() {
+            return false;
+        }
+        held.job = Some((JobKind::Clone, Some(0)));
+        held.failure = None;
+        true
+    });
+    if !is_started {
+        return;
+    }
+    store.publish().await;
+    let cloning = Arc::clone(store);
+    let host = host.to_owned();
+    let full_name = full_name.to_owned();
+    store.spawn(async move {
+        let running = Arc::clone(&cloning);
+        let (host_name, repository) = (host.clone(), full_name.clone());
+        let cloned = tokio::task::spawn_blocking(move || {
+            let environment = &running.environment;
+            let cancel = running.stopping_flag();
+            let mut on_percent = |percent: u8| {
+                running.change(|model| {
+                    if let Some(held) = model
+                        .repositories
+                        .get_mut(&repository_key(&host_name, &repository))
+                    {
+                        held.job = Some((JobKind::Clone, Some(percent)));
+                    }
+                });
+                running.publish_blocking();
+            };
+            clone_repository(
+                &environment.config_root,
+                environment.platform.as_ref(),
+                &environment.git,
+                &host_name,
+                &repository,
+                &https_clone_address(&host_name, &repository),
+                &parent,
+                &mut on_percent,
+                &cancel,
+            )
+            .map_err(|error| clone_refusal(&environment.config_root, &error))
+        })
+        .await
+        .unwrap_or(Ok(None));
+        let folder = match cloned {
+            Ok(folder) => folder,
+            Err(refusal) => {
+                cloning.change(|model| {
+                    let held = model.repositories.entry(key.clone()).or_default();
+                    held.failure = Some(logged(&cloning, refusal));
+                });
+                None
+            }
+        };
+        if let Some(folder) = &folder {
+            read_local_clone(&cloning, &host, &full_name, folder).await;
+        }
+        cloning.change(|model| {
+            model.repositories.entry(key).or_default().job = None;
+        });
+        cloning.publish().await;
+        if let Some(folder) = folder {
+            refresh_storage_of_folder(&cloning, &folder).await;
+        }
+    });
+}
+
+/// Starts the refresh of the storage a local clone's `.lfsconfig` names.
+pub(super) async fn refresh_storage_of_folder(store: &Arc<ControlStore>, folder: &Path) {
+    let port = store.environment.port;
+    let folder = folder.to_path_buf();
+    let state = tokio::task::spawn_blocking(move || LfsState::read_folder(&folder, port).ok())
+        .await
+        .ok()
+        .flatten();
+    if let Some(LfsState::Storage { storage, .. }) = state {
+        start_refresh_storage(store, &storage).await;
+    }
+}
+
+/// Starts the commits, the conversion and the push of a configure's plan,
+/// unless a job runs on the repository.
+pub(super) async fn start_configure(
+    store: &Arc<ControlStore>,
+    host: &str,
+    full_name: &str,
+    folder: PathBuf,
+    plan: LfsConfigurePlan,
+) {
+    let key = repository_key(host, full_name);
+    let is_started = store.change(|model| {
+        let held = model.repositories.entry(key.clone()).or_default();
+        if held.job.is_some() {
+            return false;
+        }
+        held.job = Some((JobKind::Configure, None));
+        held.failure = None;
+        true
+    });
+    if !is_started {
+        return;
+    }
+    store.publish().await;
+    let configuring = Arc::clone(store);
+    let host = host.to_owned();
+    let full_name = full_name.to_owned();
+    store.spawn(async move {
+        let running = Arc::clone(&configuring);
+        let applying = folder.clone();
+        let applied = tokio::task::spawn_blocking(move || {
+            let git = &running.environment.git;
+            let applier = LfsConfigureApplier::new(git, &applying)?;
+            applier.commit_files(&plan)?;
+            if plan.is_convert {
+                applier.convert(&plan)?;
+            }
+            if plan.is_push {
+                applier.push(&mut |_| {})?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap_or(Ok(()));
+        read_local_clone(&configuring, &host, &full_name, &folder).await;
+        configuring.change(|model| {
+            let held = model.repositories.entry(key).or_default();
+            held.job = None;
+            held.failure = applied
+                .err()
+                .map(|error| logged(&configuring, lfs_refusal(&error)));
+        });
+        configuring.publish().await;
+        refresh_storage_of_folder(&configuring, &folder).await;
+    });
+}
+
+/// Starts the plan of a storage's clean: each local clone fetched and read,
+/// and the storage listed under each prefix. It is dropped while a job
+/// runs on the storage.
+pub(super) async fn start_plan_clean(
+    store: &Arc<ControlStore>,
+    machine: MachineConfig,
+    storage: Storage,
+) {
+    let name = storage.name.clone();
+    let is_started = store.change(|model| {
+        let held = model.storages.entry(name.clone()).or_default();
+        if held.job.is_some() {
+            return false;
+        }
+        held.job = Some(JobKind::PlanClean);
+        held.failure = None;
+        held.clean = None;
+        true
+    });
+    if !is_started {
+        return;
+    }
+    store.publish().await;
+    let planning = Arc::clone(store);
+    store.spawn(async move {
+        let planned = plan_clean(&planning, &machine, &storage).await;
+        planning.change(|model| {
+            let held = model.storages.entry(name).or_default();
+            held.job = None;
+            match planned {
+                Ok(clean) => held.clean = Some(clean),
+                Err(refusal) => held.failure = Some(logged(&planning, refusal)),
+            }
+        });
+        planning.publish().await;
+    });
+}
+
+/// Fetches and reads each local clone of a storage, and plans its clean.
+async fn plan_clean(
+    store: &Arc<ControlStore>,
+    machine: &MachineConfig,
+    storage: &Storage,
+) -> Result<CleanModel, Refusal> {
+    let name = storage.name.as_str();
+    let reading = Arc::clone(store);
+    let document = machine.document.clone();
+    let storage_name = name.to_owned();
+    let read = tokio::task::spawn_blocking(move || {
+        let environment = &reading.environment;
+        let clones = local_clones_of(&document, environment.port, &storage_name);
+        read_clean_usages(&environment.git, &clones, &mut |_| {})
+    })
+    .await
+    .map_err(|_| Refusal::storage_unreachable(name))?;
+    let backend = open_backend(storage, machine.secrets.storage_key(name))
+        .map_err(|error| storage_refusal(name, error))?;
+    let plan = plan_storage_clean(backend.as_ref(), &read.usages, SystemTime::now())
+        .await
+        .map_err(|error| storage_refusal(name, error))?;
+    Ok(CleanModel {
+        plan,
+        refused: read
+            .refused
+            .iter()
+            .map(|(_, prefix, error)| (prefix.as_str().to_owned(), usage_refusal(error)))
+            .collect(),
+    })
+}
+
+/// Starts the moves of a storage's planned clean into its trash. It is
+/// dropped while a job runs on the storage or with no plan.
+pub(super) async fn start_clean(
+    store: &Arc<ControlStore>,
+    machine: MachineConfig,
+    storage: Storage,
+) {
+    let name = storage.name.clone();
+    let plan = store.change(|model| {
+        let held = model.storages.entry(name.clone()).or_default();
+        if held.job.is_some() {
+            return None;
+        }
+        let clean = held.clean.take()?;
+        held.job = Some(JobKind::Clean);
+        held.failure = None;
+        Some(clean.plan)
+    });
+    let Some(plan) = plan else {
+        return;
+    };
+    store.publish().await;
+    let cleaning = Arc::clone(store);
+    store.spawn(async move {
+        let moved: Result<usize, Refusal> = async {
+            let backend = open_backend(&storage, machine.secrets.storage_key(&name))
+                .map_err(|error| storage_refusal(&name, error))?;
+            let trash = LfsTrash::new(backend.as_ref());
+            let mut failed = 0;
+            for cleanup in plan.repositories() {
+                for (_, result) in trash.move_cleanup(cleanup).await {
+                    if !matches!(
+                        result,
+                        Ok(LfsObjectMove::Moved { .. } | LfsObjectMove::AlreadyMoved)
+                    ) {
+                        failed += 1;
+                    }
+                }
+            }
+            Ok(failed)
+        }
+        .await;
+        cleaning.change(|model| {
+            let held = model.storages.entry(name.clone()).or_default();
+            held.job = None;
+            held.failure = match moved {
+                Ok(0) => None,
+                Ok(failed) => Some(logged(&cleaning, Refusal::clean_incomplete(&name, failed))),
+                Err(refusal) => Some(logged(&cleaning, refusal)),
+            };
+        });
+        cleaning.publish().await;
+        start_refresh_storage(&cleaning, &name).await;
+    });
+}
+
+/// Starts the update check, unless one runs.
+pub(super) async fn start_update_check(store: &Arc<ControlStore>) {
+    let is_started = store.change(|model| {
+        if model.update.job.is_some() {
+            return false;
+        }
+        model.update.job = Some(JobKind::CheckUpdate);
+        model.update.failure = None;
+        true
+    });
+    if !is_started {
+        return;
+    }
+    store.publish().await;
+    let checking = Arc::clone(store);
+    store.spawn(async move {
+        let api = checking
+            .environment
+            .site_addresses
+            .as_ref()
+            .map_or(GITHUB_API_ADDRESS, |addresses| addresses.api.as_str())
+            .to_owned();
+        let checked = latest_release(&api).await;
+        checking.change(|model| {
+            let update = &mut model.update;
+            update.job = None;
+            match checked {
+                Ok(release) => {
+                    update.checked_at = Some(unix_now());
+                    update.is_newer = release
+                        .as_ref()
+                        .is_some_and(|release| is_newer_version(&release.version, GLUONO_VERSION));
+                    update.latest = release.as_ref().map(|release| release.version.clone());
+                    update.address = release.map(|release| release.address);
+                }
+                Err(_) => {
+                    let refusal = Refusal::site_unreachable(site_kind_host(SiteKind::Github));
+                    update.failure = Some(logged(&checking, refusal));
+                }
+            }
+        });
+        checking.publish().await;
+    });
+}

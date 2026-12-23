@@ -30,12 +30,16 @@ use crate::constants::{
     SERVICE_PROBE_TIMEOUT, SERVICE_REALM, SERVICE_VERSION_PATH,
 };
 use crate::control::basic_auth::{basic_password, is_machine_key};
-use crate::control::lfs_routes;
 use crate::control::service_config::ServiceConfigSource;
 use crate::control::service_log::{ServiceLog, error_chain, log_path};
 use crate::control::service_probe::{ServiceProbe, probe_service};
+use crate::control::state_store::{ControlEnvironment, ControlStore};
 use crate::control::trash_purge::run_trash_purges;
+use crate::control::{lfs_routes, routes};
 use crate::errors::{Refusal, ServiceStartError};
+use crate::platforms::Platform;
+use crate::sites::SiteAddresses;
+use crate::system::{GitLfsOperator, GitOperator};
 
 /// Returns a JSON answer of one message, of the media type git-lfs reads.
 pub(super) fn message_response(status: StatusCode, message: &str) -> Response {
@@ -44,7 +48,7 @@ pub(super) fn message_response(status: StatusCode, message: &str) -> Response {
 }
 
 /// The values the server starts with.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ControlServerOptions {
     /// The port, or 0 for one the system picks.
     pub port: u16,
@@ -52,6 +56,14 @@ pub struct ControlServerOptions {
     pub config_root: PathBuf,
     /// The state root, where the log is written.
     pub state_root: PathBuf,
+    /// The cache root, where the sites' answers are kept.
+    pub cache_root: PathBuf,
+    /// The platform, which creates the secrets file owner-only.
+    pub platform: Arc<dyn Platform>,
+    /// The file git reads as its global configuration, set under `--dev`.
+    pub git_global_config: Option<PathBuf>,
+    /// The base addresses of a test's fake site, under `--dev` alone.
+    pub site_addresses: Option<SiteAddresses>,
     /// The locale variables that are set, in the order that decides the
     /// system's language.
     pub locale_tags: Vec<String>,
@@ -70,6 +82,7 @@ pub struct ControlServerOptions {
 pub struct ControlServer {
     listener: TcpListener,
     context: Arc<ServiceContext>,
+    store: Arc<ControlStore>,
     log_writer: JoinHandle<()>,
     stop_grace: Duration,
     purge_interval: Duration,
@@ -119,6 +132,16 @@ impl ControlServer {
                 return Err(error);
             }
         };
+        let environment = ControlEnvironment {
+            config_root: options.config_root.clone(),
+            cache_root: options.cache_root,
+            port,
+            platform: options.platform,
+            git: GitOperator::new(options.git_global_config.clone()),
+            git_lfs: GitLfsOperator::new(options.git_global_config),
+            site_addresses: options.site_addresses,
+        };
+        let store = ControlStore::start(environment, log.clone()).await;
         let context = Arc::new(ServiceContext {
             port,
             config: ServiceConfigSource::new(&options.config_root, options.locale_tags),
@@ -127,6 +150,7 @@ impl ControlServer {
         Ok(Self {
             listener,
             context,
+            store,
             log_writer,
             stop_grace: options.stop_grace,
             purge_interval: options.purge_interval,
@@ -153,6 +177,7 @@ impl ControlServer {
         let Self {
             listener,
             context,
+            store,
             log_writer,
             stop_grace,
             purge_interval,
@@ -162,12 +187,11 @@ impl ControlServer {
             "start {address} {GLUONO_COMMAND} {GLUONO_VERSION}"
         ));
         let (stop_sender, stop_receiver) = oneshot::channel::<()>();
-        let serve = axum::serve(listener, router(Arc::clone(&context))).with_graceful_shutdown(
-            async move {
+        let serve = axum::serve(listener, router(Arc::clone(&context), Arc::clone(&store)))
+            .with_graceful_shutdown(async move {
                 // A dropped sender also stops the server.
                 let _ = stop_receiver.await;
-            },
-        );
+            });
         let mut serving = tokio::spawn(serve.into_future());
         let (purge_stop_sender, purge_stop) = oneshot::channel::<()>();
         let mut purge_stop_sender = Some(purge_stop_sender);
@@ -184,6 +208,7 @@ impl ControlServer {
             joined = &mut serving => joined,
             () = stop => {
                 context.log.write("stopping");
+                store.end_streams();
                 if let Some(sender) = purge_stop_sender.take() {
                     // Purges that ended already have no receiver.
                     let _ = sender.send(());
@@ -209,6 +234,8 @@ impl ControlServer {
             Err(error) => Err(io::Error::other(error)),
         };
         drop(purge_stop_sender);
+        store.end_streams();
+        store.stop_jobs().await;
         if let Err(error) = purging.await {
             context
                 .log
@@ -277,11 +304,13 @@ async fn bind_with_retry(
     }
 }
 
-/// Returns the server's routes: the version, and the LFS routes.
-fn router(context: Arc<ServiceContext>) -> Router {
+/// Returns the server's routes: the version, the LFS routes and the
+/// page's API.
+fn router(context: Arc<ServiceContext>, store: Arc<ControlStore>) -> Router {
     Router::new()
         .route(SERVICE_VERSION_PATH, get(version))
         .merge(lfs_routes::routes())
+        .merge(routes::routes(store))
         .layer(middleware::from_fn_with_state(Arc::clone(&context), guard))
         .with_state(context)
 }
@@ -331,7 +360,8 @@ async fn admit(context: &ServiceContext, request: &mut Request) -> Result<(), Re
         .get(HOST)
         .and_then(|host| host.to_str().ok())
         .is_some_and(|host| is_own_host(host, context.port));
-    if is_own_host && request.uri().path() == SERVICE_VERSION_PATH {
+    let path = request.uri().path();
+    if is_own_host && path == SERVICE_VERSION_PATH {
         return Ok(());
     }
     let config = context.config.current().await;

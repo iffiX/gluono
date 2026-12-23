@@ -1,0 +1,784 @@
+//! Drives the page's API over HTTP: the state document, its stream and
+//! each action, on a server of the library on a port the system picks,
+//! against a fake GitHub, a fake S3 and directory storages in a scratch
+//! directory.
+
+// A test fails by panicking.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+
+mod fakes;
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use fakes::{DeviceAnswer, FAKE_ACCOUNT, FAKE_USER_CODE, FakeGithub, FakeS3};
+use gluono::control::{ControlServer, ControlServerOptions};
+use gluono::platforms::PlatformEnvironment;
+use gluono::sites::SiteAddresses;
+use reqwest::header::CONTENT_TYPE;
+use reqwest::{Client, RequestBuilder, Response, StatusCode};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+const MACHINE_KEY: &str = "6c8f1d2e4b7a90c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c";
+const S3_KEY_ID: &str = "planted-key-id-31c7";
+const S3_SECRET: &str = "planted-secret-58e2";
+const ADDED_SECRET: &str = "planted-added-secret-90d4";
+const WAIT: Duration = Duration::from_secs(30);
+
+/// What a machine of a test holds before its service starts.
+#[derive(Default)]
+struct Machine {
+    /// The site's token and refresh token, when the machine is signed in to
+    /// the fake.
+    token: Option<(String, Option<String>)>,
+    /// The storages' entries of `config.json`.
+    storages: Vec<Value>,
+    /// The storages' keys of `secrets.json`.
+    keys: Vec<Value>,
+}
+
+/// A service of the library, running on its own task.
+struct Service {
+    scratch: tempfile::TempDir,
+    port: u16,
+    client: Client,
+    stop: Option<oneshot::Sender<()>>,
+    task: Option<JoinHandle<io::Result<()>>>,
+}
+
+impl Service {
+    /// Starts a service on a machine, with GitHub at the fake.
+    async fn start(fake: &FakeGithub, machine: Machine) -> Self {
+        let scratch = tempfile::tempdir().unwrap();
+        Self::start_in(scratch, fake, machine).await
+    }
+
+    /// Starts a service in a scratch directory, whose `gitconfig` is the
+    /// service's git configuration.
+    async fn start_in(scratch: tempfile::TempDir, fake: &FakeGithub, machine: Machine) -> Self {
+        write_machine(&scratch.path().join("config"), machine);
+        let server = ControlServer::bind(ControlServerOptions {
+            port: 0,
+            config_root: scratch.path().join("config"),
+            state_root: scratch.path().join("state"),
+            cache_root: scratch.path().join("cache"),
+            platform: gluono::platforms::current(PlatformEnvironment::default()).into(),
+            git_global_config: Some(scratch.path().join("gitconfig")),
+            site_addresses: Some(SiteAddresses {
+                api: fake.address().to_owned(),
+                web: fake.address().to_owned(),
+            }),
+            locale_tags: Vec::new(),
+            bind_retry_window: Duration::from_secs(1),
+            stop_grace: Duration::from_secs(10),
+            purge_interval: Duration::from_secs(24 * 3600),
+            is_log_on_stderr: false,
+        })
+        .await
+        .unwrap();
+        let port = server.port();
+        let (stop, stop_receiver) = oneshot::channel::<()>();
+        let task = tokio::spawn(server.run(async move {
+            let _ = stop_receiver.await;
+        }));
+        Self {
+            scratch,
+            port,
+            client: Client::builder().no_proxy().build().unwrap(),
+            stop: Some(stop),
+            task: Some(task),
+        }
+    }
+
+    fn path(&self) -> &Path {
+        self.scratch.path()
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{path}", self.port)
+    }
+
+    fn with_key(&self, request: RequestBuilder) -> RequestBuilder {
+        request.basic_auth("gluono", Some(MACHINE_KEY))
+    }
+
+    /// Returns the state document.
+    async fn state(&self) -> Value {
+        let response = self
+            .with_key(self.client.get(self.url("/api/state")))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        json_of(response).await
+    }
+
+    /// Asks an action and returns the answer's status and body.
+    async fn ask(&self, action: &str, parameters: Value) -> (StatusCode, Value) {
+        let response = self
+            .with_key(
+                self.client
+                    .post(self.url(&format!("/api/actions/{action}"))),
+            )
+            .header(CONTENT_TYPE, "application/json")
+            .body(parameters.to_string())
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        (status, json_of(response).await)
+    }
+
+    /// Asks an action the service takes and returns the document it answers.
+    async fn ask_ok(&self, action: &str, parameters: Value) -> Value {
+        let (status, body) = self.ask(action, parameters).await;
+        assert_eq!(status, StatusCode::OK, "{action}: {body}");
+        body
+    }
+
+    /// Asks an action the service refuses and returns the answer's code.
+    async fn ask_refused(&self, action: &str, parameters: Value, status: StatusCode) -> String {
+        let (answered, body) = self.ask(action, parameters).await;
+        assert_eq!(answered, status, "{action}: {body}");
+        assert!(body["parameters"].is_object(), "{action}: {body}");
+        body["code"].as_str().unwrap().to_owned()
+    }
+
+    /// Opens the stream of state documents.
+    async fn events(&self) -> Events {
+        let response = self
+            .with_key(self.client.get(self.url("/api/events")))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[CONTENT_TYPE], "text/event-stream");
+        Events {
+            response,
+            text: String::new(),
+        }
+    }
+
+    /// Reads the stream until a document passes a check, and returns it.
+    async fn wait_for(&self, check: impl Fn(&Value) -> bool) -> Value {
+        let mut events = self.events().await;
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let document = events.next(deadline).await;
+            if check(&document) {
+                return document;
+            }
+        }
+    }
+
+    /// Stops the service and returns the text of its log.
+    async fn stop(mut self) -> String {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(task) = self.task.take() {
+            task.await.unwrap().unwrap();
+        }
+        fs::read_to_string(self.path().join("state").join("service.log")).unwrap()
+    }
+}
+
+/// The stream of state documents of one request.
+struct Events {
+    response: Response,
+    text: String,
+}
+
+impl Events {
+    /// Returns the next document, failing the test past a deadline.
+    async fn next(&mut self, deadline: Instant) -> Value {
+        loop {
+            while let Some(end) = self.text.find("\n\n") {
+                let event: String = self.text.drain(..end + 2).collect();
+                if let Some(data) = event.lines().find_map(|line| line.strip_prefix("data: ")) {
+                    assert!(event.starts_with("event: state\n"), "{event}");
+                    return serde_json::from_str(data).unwrap();
+                }
+            }
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .expect("no document passed the check in time");
+            let chunk = tokio::time::timeout(left, self.response.chunk())
+                .await
+                .expect("no document passed the check in time")
+                .unwrap()
+                .expect("the stream ended");
+            self.text.push_str(std::str::from_utf8(&chunk).unwrap());
+        }
+    }
+}
+
+async fn json_of(response: Response) -> Value {
+    let text = response.text().await.unwrap();
+    serde_json::from_str(&text).unwrap_or(Value::String(text))
+}
+
+/// Writes `config.json` and `secrets.json` of a machine.
+fn write_machine(config_root: &Path, machine: Machine) {
+    fs::create_dir_all(config_root).unwrap();
+    let sites = match &machine.token {
+        Some(_) => json!([{ "kind": "github", "host": "github.com", "account": FAKE_ACCOUNT }]),
+        None => json!([]),
+    };
+    let tokens = match machine.token {
+        Some((access, refresh)) => {
+            let mut token = json!({
+                "host": "github.com",
+                "account": FAKE_ACCOUNT,
+                "token": access,
+            });
+            if let Some(refresh) = refresh {
+                token["refresh_token"] = refresh.into();
+                token["expires_at"] = (fakes::unix_now() + 3600).into();
+            }
+            json!([token])
+        }
+        None => json!([]),
+    };
+    let config = json!({
+        "version": 1,
+        "sites": sites,
+        "storages": machine.storages,
+        "repositories": [],
+        "appearance": { "language": "en", "theme": "system" },
+        "is_start_at_login": false,
+    });
+    let secrets = json!({
+        "version": 1,
+        "machine_key": MACHINE_KEY,
+        "sites": tokens,
+        "storages": machine.keys,
+    });
+    fs::write(config_root.join("config.json"), config.to_string()).unwrap();
+    fs::write(config_root.join("secrets.json"), secrets.to_string()).unwrap();
+}
+
+fn directory_storage(name: &str, path: &Path) -> Value {
+    json!({ "name": name, "address": { "kind": "directory", "path": path } })
+}
+
+/// Returns the row of a repository of the document's one site.
+fn row<'a>(document: &'a Value, full_name: &str) -> &'a Value {
+    document["sites"][0]["repositories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|repository| repository["full_name"] == full_name)
+        .unwrap_or(&Value::Null)
+}
+
+/// Returns a storage's entry of the document.
+fn storage<'a>(document: &'a Value, name: &str) -> &'a Value {
+    document["storages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|storage| storage["name"] == name)
+        .unwrap_or(&Value::Null)
+}
+
+/// Returns whether git and git-lfs are installed.
+fn has_git_lfs() -> bool {
+    fakes::has_git()
+        && Command::new("git")
+            .args(["lfs", "version"])
+            .output()
+            .is_ok_and(|output| output.status.success())
+}
+
+/// Runs git in a folder with the scratch's git configuration.
+fn run_git(scratch: &Path, folder: &Path, arguments: &[&str]) {
+    let output = fakes::git(scratch, &scratch.join("gitconfig"))
+        .current_dir(folder)
+        .args(arguments)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {arguments:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stream_sends_the_document_at_once_and_each_change_after() {
+    let fake = FakeGithub::start();
+    let service = Service::start(&fake, Machine::default()).await;
+    let mut events = service.events().await;
+    let first = events.next(Instant::now() + Duration::from_secs(5)).await;
+    assert_eq!(first["machine"]["theme"], "system");
+    let answer = service
+        .ask_ok("set_theme", json!({ "theme": "dark" }))
+        .await;
+    assert_eq!(answer["machine"]["theme"], "dark");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let document = events.next(deadline).await;
+        if document["machine"]["theme"] == "dark" {
+            break;
+        }
+    }
+    service
+        .ask_ok("set_language", json!({ "language": "zh-CN" }))
+        .await;
+    loop {
+        let document = events.next(deadline).await;
+        if document["machine"]["language"] == "zh-CN" {
+            break;
+        }
+    }
+    let config = fs::read_to_string(service.path().join("config").join("config.json")).unwrap();
+    let config: Value = serde_json::from_str(&config).unwrap();
+    assert_eq!(
+        config["appearance"],
+        json!({ "language": "zh-CN", "theme": "dark" })
+    );
+    service.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_of_config_json_from_elsewhere_reaches_the_stream() {
+    let fake = FakeGithub::start();
+    let service = Service::start(&fake, Machine::default()).await;
+    let mut events = service.events().await;
+    let deadline = Instant::now() + WAIT;
+    events.next(deadline).await;
+    let file = service.path().join("config").join("config.json");
+    let mut config: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    config["appearance"]["theme"] = json!("light");
+    fs::write(&file, config.to_string()).unwrap();
+    loop {
+        if events.next(deadline).await["machine"]["theme"] == "light" {
+            break;
+        }
+    }
+    service.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_is_in_the_answer_and_a_second_request_is_dropped() {
+    let fake = FakeGithub::start();
+    let service = Service::start(&fake, Machine::default()).await;
+    let answer = service.ask_ok("sign_in", json!({ "kind": "github" })).await;
+    assert_eq!(answer["sign_in"]["is_running"], true);
+    assert_eq!(answer["sign_in"]["kind"], "github");
+    let second = service.ask_ok("sign_in", json!({ "kind": "github" })).await;
+    assert_eq!(second["sign_in"]["is_running"], true);
+    let shown = service
+        .wait_for(|document| document["sign_in"]["user_code"] == FAKE_USER_CODE)
+        .await;
+    assert_eq!(
+        shown["sign_in"]["address"],
+        format!("{}/login/device", fake.address())
+    );
+    assert_eq!(fake.state().count_of("POST /login/device/code"), 1);
+    fake.state().device_answers.push_back(DeviceAnswer::Grant);
+    let signed_in = service
+        .wait_for(|document| {
+            document["sign_in"].is_null()
+                && document["sites"][0]["repositories"]
+                    .as_array()
+                    .is_some_and(|repositories| repositories.len() == 5)
+        })
+        .await;
+    let site = &signed_in["sites"][0];
+    assert_eq!(site["host"], "github.com");
+    assert_eq!(site["account"], FAKE_ACCOUNT);
+    assert_eq!(site["state"], "ok");
+    assert_eq!(fake.state().count_of("POST /login/device/code"), 1);
+    service.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_and_a_cancelled_sign_in_end_in_the_document() {
+    let fake = FakeGithub::start();
+    let service = Service::start(&fake, Machine::default()).await;
+    fake.state().device_answers.push_back(DeviceAnswer::Denied);
+    service.ask_ok("sign_in", json!({ "kind": "github" })).await;
+    let refused = service
+        .wait_for(|document| document["sign_in"]["is_running"] == false)
+        .await;
+    assert_eq!(refused["sign_in"]["failure"]["code"], "sign_in_denied");
+    let answer = service.ask_ok("sign_in", json!({ "kind": "github" })).await;
+    assert_eq!(answer["sign_in"]["is_running"], true);
+    assert_eq!(answer["sign_in"]["failure"], Value::Null);
+    let answer = service.ask_ok("cancel_sign_in", json!({})).await;
+    assert_eq!(answer["sign_in"], Value::Null);
+    assert!(answer["sites"].as_array().unwrap().is_empty());
+    service.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_refusal_is_its_code_and_its_status() {
+    let fake = FakeGithub::start();
+    let token = fake.state().grant();
+    let scratch = tempfile::tempdir().unwrap();
+    let nas = scratch.path().join("nas");
+    fs::create_dir_all(&nas).unwrap();
+    let plain = scratch.path().join("plain");
+    fs::create_dir_all(&plain).unwrap();
+    let machine = Machine {
+        token: Some(token),
+        storages: vec![directory_storage("lab-nas", &nas)],
+        keys: Vec::new(),
+    };
+    let service = Service::start_in(scratch, &fake, machine).await;
+    let unprocessable = StatusCode::UNPROCESSABLE_ENTITY;
+    let cases = [
+        (
+            "open_door",
+            json!({}),
+            StatusCode::NOT_FOUND,
+            "action_unknown",
+        ),
+        (
+            "set_theme",
+            json!({ "theme": "purple" }),
+            unprocessable,
+            "action_invalid",
+        ),
+        (
+            "set_theme",
+            json!({ "theme": "dark", "x": 1 }),
+            unprocessable,
+            "action_invalid",
+        ),
+        ("plan_clean", json!({}), unprocessable, "action_invalid"),
+        (
+            "plan_clean",
+            json!({ "storage": "nope" }),
+            StatusCode::NOT_FOUND,
+            "storage_unknown",
+        ),
+        (
+            "clean_storage",
+            json!({ "storage": "nope" }),
+            StatusCode::NOT_FOUND,
+            "storage_unknown",
+        ),
+        (
+            "forget_storage",
+            json!({ "storage": "nope" }),
+            StatusCode::NOT_FOUND,
+            "storage_unknown",
+        ),
+        (
+            "sign_in",
+            json!({ "kind": "gitlab" }),
+            StatusCode::NOT_FOUND,
+            "site_kind_unknown",
+        ),
+        (
+            "clone_repository",
+            json!({ "host": "gitlab.com", "repository": "a/b", "parent": plain }),
+            StatusCode::NOT_FOUND,
+            "site_unknown",
+        ),
+        (
+            "configure_lfs",
+            json!({
+                "host": "github.com", "repository": "fake-account/atlas", "storage": "lab-nas",
+                "is_site_lfs": false, "patterns": ["*.bin"], "is_convert": false,
+                "is_push": false, "message": null,
+            }),
+            StatusCode::NOT_FOUND,
+            "repository_unknown",
+        ),
+        (
+            "add_storage",
+            json!({ "provider": "tape" }),
+            unprocessable,
+            "storage_field_invalid",
+        ),
+        (
+            "add_storage",
+            json!({ "provider": "directory", "path": nas, "name": "lab-nas" }),
+            unprocessable,
+            "storage_name_taken",
+        ),
+        (
+            "add_storage",
+            json!({ "provider": "minio", "endpoint": "http://127.0.0.1:9", "bucket": "gluono" }),
+            unprocessable,
+            "storage_field_missing",
+        ),
+        (
+            "set_start_at_login",
+            json!({ "is_on": true }),
+            unprocessable,
+            "start_at_login_unsupported",
+        ),
+    ];
+    for (action, parameters, status, code) in cases {
+        let answered = service.ask_refused(action, parameters, status).await;
+        assert_eq!(answered, code, "{action}");
+    }
+    let response = service
+        .with_key(service.client.post(service.url("/api/actions/set_theme")))
+        .body("{")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), unprocessable);
+    assert_eq!(json_of(response).await["code"], "action_invalid");
+    let document = service.state().await;
+    assert_eq!(
+        document["machine"]["failure"]["code"],
+        "start_at_login_unsupported"
+    );
+    assert_eq!(document["machine"]["is_start_at_login"], false);
+    service
+        .wait_for(|document| row(document, "fake-account/press-kit").is_object())
+        .await;
+    let code = service
+        .ask_refused(
+            "choose_local_folder",
+            json!({ "host": "github.com", "repository": "fake-account/press-kit", "folder": plain }),
+            unprocessable,
+        )
+        .await;
+    assert_eq!(code, "folder_not_repository");
+    let document = service.state().await;
+    let failure = &row(&document, "fake-account/press-kit")["failure"];
+    assert_eq!(failure["code"], "folder_not_repository");
+    service.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_document_the_stream_and_the_log_hold_no_key_and_no_token() {
+    let fake = FakeGithub::start();
+    let s3 = FakeS3::start(&[], false);
+    let (access, refresh) = fake.state().grant();
+    let machine = Machine {
+        token: Some((access.clone(), refresh.clone())),
+        storages: vec![json!({
+            "name": "lab-minio",
+            "address": {
+                "kind": "s3", "provider": "minio", "endpoint": s3.address(),
+                "bucket": "gluono", "region": "us-east-1", "is_path_style": true,
+            },
+        })],
+        keys: vec![json!({
+            "name": "lab-minio",
+            "access_key_id": S3_KEY_ID,
+            "secret_access_key": S3_SECRET,
+        })],
+    };
+    let service = Service::start(&fake, machine).await;
+    let mut events = service.events().await;
+    let first = events.next(Instant::now() + WAIT).await;
+    let settled = service
+        .wait_for(|document| {
+            !storage(document, "lab-minio")["state"].is_null()
+                && !document["sites"][0]["fetched_at"].is_null()
+        })
+        .await;
+    let (_, refused) = service
+        .ask(
+            "add_storage",
+            json!({
+                "provider": "minio", "endpoint": "http://127.0.0.1:9", "bucket": "gluono",
+                "access_key_id": S3_KEY_ID, "secret": ADDED_SECRET,
+            }),
+        )
+        .await;
+    assert_eq!(refused["code"], "storage_unreachable", "{refused}");
+    let state = service.state().await;
+    let log = service.stop().await;
+    let planted = [
+        MACHINE_KEY,
+        &access,
+        refresh.as_deref().unwrap(),
+        S3_KEY_ID,
+        S3_SECRET,
+        ADDED_SECRET,
+        "X-Amz-Signature",
+        "X-Amz-Credential",
+        "Signature=",
+    ];
+    for (name, text) in [
+        ("the first event", first.to_string()),
+        ("a later event", settled.to_string()),
+        ("the refusal", refused.to_string()),
+        ("the state", state.to_string()),
+        ("the log", log),
+    ] {
+        for value in planted {
+            assert!(!text.contains(value), "{name} holds {value}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_is_cloned_configured_and_its_storage_cleaned() {
+    if !has_git_lfs() {
+        return;
+    }
+    let fake = FakeGithub::start();
+    let token = fake.state().grant();
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().to_path_buf();
+    let remotes = root.join("remotes");
+    let remotes_text = fakes::slash_path(&remotes);
+    let address = if remotes_text.starts_with('/') {
+        format!("file://{remotes_text}/")
+    } else {
+        format!("file:///{remotes_text}/")
+    };
+    fs::write(
+        root.join("gitconfig"),
+        format!(
+            "[user]\n\tname = Lab\n\temail = lab@lab.invalid\n[init]\n\tdefaultBranch = main\n\
+             [url \"{address}\"]\n\tinsteadOf = https://github.com/\n[protocol \"file\"]\n\tallow = always\n"
+        ),
+    )
+    .unwrap();
+    let work = root.join("work");
+    fs::create_dir_all(&work).unwrap();
+    run_git(&root, &work, &["init", "-q"]);
+    fs::write(work.join("model.bin"), vec![7u8; 4096]).unwrap();
+    fs::write(work.join("notes.txt"), "notes\n").unwrap();
+    run_git(&root, &work, &["add", "-A"]);
+    run_git(&root, &work, &["commit", "-q", "-m", "Start."]);
+    fs::create_dir_all(remotes.join(FAKE_ACCOUNT)).unwrap();
+    run_git(
+        &root,
+        &root,
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            "work",
+            &fakes::slash_path(&remotes.join(FAKE_ACCOUNT).join("atlas.git")),
+        ],
+    );
+    let nas = root.join("nas");
+    fs::create_dir_all(&nas).unwrap();
+    let parent = root.join("clones");
+    fs::create_dir_all(&parent).unwrap();
+    let machine = Machine {
+        token: Some(token),
+        storages: vec![directory_storage("lab-nas", &nas)],
+        keys: Vec::new(),
+    };
+    let service = Service::start_in(scratch, &fake, machine).await;
+    service
+        .wait_for(|document| row(document, "fake-account/atlas").is_object())
+        .await;
+
+    let clone =
+        json!({ "host": "github.com", "repository": "fake-account/atlas", "parent": parent });
+    let answer = service.ask_ok("clone_repository", clone.clone()).await;
+    assert_eq!(row(&answer, "fake-account/atlas")["job"]["kind"], "clone");
+    service.ask_ok("clone_repository", clone).await;
+    let cloned = service
+        .wait_for(|document| {
+            let atlas = row(document, "fake-account/atlas");
+            atlas["job"].is_null() && atlas["folder"].is_string()
+        })
+        .await;
+    let atlas = row(&cloned, "fake-account/atlas");
+    assert_eq!(atlas["failure"], Value::Null);
+    assert_eq!(atlas["lfs"], "none");
+    let folder = PathBuf::from(atlas["folder"].as_str().unwrap());
+    assert_eq!(folder, parent.join("atlas"));
+
+    let answer = service
+        .ask_ok(
+            "configure_lfs",
+            json!({
+                "host": "github.com", "repository": "fake-account/atlas", "storage": "lab-nas",
+                "is_site_lfs": false, "patterns": ["*.bin"], "is_convert": true,
+                "is_push": false, "message": null,
+            }),
+        )
+        .await;
+    assert_eq!(
+        row(&answer, "fake-account/atlas")["job"]["kind"],
+        "configure"
+    );
+    let configured = service
+        .wait_for(|document| {
+            let atlas = row(document, "fake-account/atlas");
+            atlas["job"].is_null() && atlas["lfs"] == "storage"
+        })
+        .await;
+    let atlas = row(&configured, "fake-account/atlas");
+    assert_eq!(atlas["failure"], Value::Null);
+    assert_eq!(atlas["storage"], "lab-nas");
+    assert_eq!(atlas["patterns"], json!(["*.bin"]));
+    assert_eq!(atlas["prefix"], "fake-account/atlas");
+
+    let code = service
+        .ask_refused(
+            "forget_storage",
+            json!({ "storage": "lab-nas" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    assert_eq!(code, "storage_in_use");
+    let document = service.state().await;
+    assert_eq!(
+        storage(&document, "lab-nas")["failure"]["code"],
+        "storage_in_use"
+    );
+
+    service
+        .wait_for(|document| storage(document, "lab-nas")["job"].is_null())
+        .await;
+    let answer = service
+        .ask_ok("plan_clean", json!({ "storage": "lab-nas" }))
+        .await;
+    assert_eq!(storage(&answer, "lab-nas")["job"]["kind"], "plan_clean");
+    let planned = service
+        .wait_for(|document| storage(document, "lab-nas")["clean"].is_object())
+        .await;
+    assert_eq!(storage(&planned, "lab-nas")["clean"]["objects"], 0);
+    let answer = service
+        .ask_ok("clean_storage", json!({ "storage": "lab-nas" }))
+        .await;
+    let nas_entry = storage(&answer, "lab-nas");
+    assert!(nas_entry["clean"].is_null(), "{nas_entry}");
+    assert!(
+        nas_entry["job"].is_null() || nas_entry["job"]["kind"] == "clean",
+        "{nas_entry}"
+    );
+    service
+        .wait_for(|document| {
+            let nas = storage(document, "lab-nas");
+            nas["job"].is_null() && nas["clean"].is_null() && nas["state"] == "ok"
+        })
+        .await;
+
+    let other = root.join("other");
+    fs::create_dir_all(&other).unwrap();
+    let answer = service
+        .ask_ok(
+            "add_storage",
+            json!({ "provider": "directory", "path": other, "name": "" }),
+        )
+        .await;
+    assert!(storage(&answer, "dir-main").is_object(), "{answer}");
+    let answer = service
+        .ask_ok("forget_storage", json!({ "storage": "dir-main" }))
+        .await;
+    assert!(storage(&answer, "dir-main").is_null());
+    service.stop().await;
+}

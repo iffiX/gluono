@@ -652,3 +652,28 @@ pub const S3_DEFAULT_REGION: &str = "us-east-1";
 pub const S3_MONTH_NAMES: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
+
+// --- control ---
+
+/// The route of the whole state document.
+pub const CONTROL_STATE_PATH: &str = "/api/state";
+
+/// The route of the stream of the state document.
+pub const CONTROL_EVENTS_PATH: &str = "/api/events";
+
+/// The route of an action of the page.
+pub const CONTROL_ACTION_ROUTE: &str = "/api/actions/{action}";
+
+/// The largest body of an action, in bytes.
+pub const CONTROL_ACTION_BODY_MAX: usize = 64 * 1024;
+
+/// The longest time between two lines of the stream. A comment line is
+/// sent when no document was, so a dead connection shows.
+pub const CONTROL_EVENTS_KEEP_ALIVE: Duration = Duration::from_secs(15);
+
+/// The time between two checks of `config.json` and `secrets.json` for a
+/// change the document follows.
+pub const CONTROL_CONFIG_POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+/// The repository whose releases the update check reads.
+pub const CONTROL_RELEASES_REPOSITORY: &str = "iffiX/gluono";

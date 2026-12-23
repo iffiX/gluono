@@ -4,6 +4,7 @@ use std::env;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 
@@ -247,7 +248,7 @@ pub struct WindowInvocation {
 /// The values a subcommand runs with, read from the environment once.
 pub(super) struct Invocation {
     /// The system's platform.
-    pub(super) platform: Box<dyn Platform>,
+    pub(super) platform: Arc<dyn Platform>,
     /// The roots, the checkout's under `--dev`.
     pub(super) roots: Roots,
     /// The service's port, 47322 under `--dev` or the port
@@ -271,7 +272,7 @@ impl Invocation {
     /// Reads the environment, and places the roots of an installed Gluono or
     /// of `--dev`.
     fn read(is_dev: bool) -> Result<Self, Refusal> {
-        let platform = platforms::current(read_platform_environment());
+        let platform: Arc<dyn Platform> = platforms::current(read_platform_environment()).into();
         let locale_tags = read_locale_tags();
         if is_dev {
             let dev_root = read_dev_root()?;

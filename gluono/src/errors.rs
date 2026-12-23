@@ -199,6 +199,28 @@ refusal_codes! {
     ServiceUnreachable => "service_unreachable",
     /// The window program is not beside `gluono`. Parameter `path`.
     WindowProgramMissing => "window_program_missing",
+    /// A git command failed. Parameters `command` and `detail`, the last
+    /// line git or its hooks printed.
+    GitFailed => "git_failed",
+    /// A program is not installed or failed to run. Parameter `program`.
+    ProgramUnavailable => "program_unavailable",
+    /// A request to a site failed to reach it, or its answer was of an
+    /// unknown shape. Parameter `host`.
+    SiteUnreachable => "site_unreachable",
+    /// `config.json`, `secrets.json` or their lock could not be read or
+    /// written. Parameter `file`.
+    ConfigFileFailed => "config_file_failed",
+    /// The page asked for an action the service does not have. Parameter
+    /// `action`.
+    ActionUnknown => "action_unknown",
+    /// The parameters of an action are of a shape the action does not take.
+    /// Parameter `action`.
+    ActionInvalid => "action_invalid",
+    /// Start at login cannot be changed by this program.
+    StartAtLoginUnsupported => "start_at_login_unsupported",
+    /// A clean moved some objects of its plan and failed on others.
+    /// Parameters `count`, the objects not moved, and `name`.
+    CleanIncomplete => "clean_incomplete",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -753,6 +775,62 @@ impl Refusal {
         Self::with_parameters(
             RefusalCode::WindowProgramMissing,
             &[("path", &path.display().to_string())],
+        )
+    }
+
+    /// Reports a git command that failed.
+    ///
+    /// # Arguments
+    ///
+    /// * `command` - The git subcommand, as `push`.
+    /// * `detail` - The last line git or its hooks printed, or empty.
+    pub fn git_failed(command: &str, detail: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::GitFailed,
+            &[("command", command), ("detail", detail)],
+        )
+    }
+
+    /// Reports a program that is not installed or failed to run.
+    pub fn program_unavailable(program: &str) -> Self {
+        Self::with_parameters(RefusalCode::ProgramUnavailable, &[("program", program)])
+    }
+
+    /// Reports a request to a site that failed to reach it.
+    pub fn site_unreachable(host: &str) -> Self {
+        Self::with_parameters(RefusalCode::SiteUnreachable, &[("host", host)])
+    }
+
+    /// Reports a configuration file that could not be read or written.
+    pub fn config_file_failed(file: &Path) -> Self {
+        Self::with_file(RefusalCode::ConfigFileFailed, file)
+    }
+
+    /// Refuses an action the service does not have.
+    pub fn action_unknown(action: &str) -> Self {
+        Self::with_parameters(RefusalCode::ActionUnknown, &[("action", action)])
+    }
+
+    /// Refuses an action's parameters of a shape it does not take.
+    pub fn action_invalid(action: &str) -> Self {
+        Self::with_parameters(RefusalCode::ActionInvalid, &[("action", action)])
+    }
+
+    /// Refuses a change of start at login.
+    pub fn start_at_login_unsupported() -> Self {
+        Self::with_parameters(RefusalCode::StartAtLoginUnsupported, &[])
+    }
+
+    /// Reports a clean that left objects of its plan unmoved.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The storage's name.
+    /// * `count` - The objects not moved.
+    pub fn clean_incomplete(name: &str, count: usize) -> Self {
+        Self::with_parameters(
+            RefusalCode::CleanIncomplete,
+            &[("name", name), ("count", &count.to_string())],
         )
     }
 }

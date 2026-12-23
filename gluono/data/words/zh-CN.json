@@ -222,5 +222,13 @@
   "code.service_manager_missing": "这个账户没有 {manager} 会话，Gluono 的服务无法注册或删除。用 gluono serve 启动服务。",
   "code.account_unknown": "没有设置 {variable}。把它设成这个账户的名字。",
   "code.service_unreachable": "Gluono 的服务没有响应。",
-  "code.window_program_missing": "{path} 没有窗口程序。重新安装 Gluono。"
+  "code.window_program_missing": "{path} 没有窗口程序。重新安装 Gluono。",
+  "code.git_failed": "git {command} 失败：{detail}",
+  "code.program_unavailable": "{program} 没有安装或者运行失败。gluono install 会安装它。",
+  "code.site_unreachable": "连不上 {host}。",
+  "code.config_file_failed": "读写 {file} 失败。",
+  "code.action_unknown": "服务没有 {action} 这个动作。",
+  "code.action_invalid": "服务不接受动作 {action} 的参数。",
+  "code.start_at_login_unsupported": "这里不能更改登录时启动。",
+  "code.clean_incomplete": "存储 {name} 有 {count} 个对象没有移走。gluono storage clean {name} 会再试一次。"
 }

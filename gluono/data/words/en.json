@@ -222,5 +222,13 @@
   "code.service_manager_missing": "This account has no {manager} session. Gluono's service cannot be registered or removed without one. Start the service with gluono serve.",
   "code.account_unknown": "{variable} is not set. Set it to this account's name.",
   "code.service_unreachable": "Gluono's service does not answer.",
-  "code.window_program_missing": "The window program is not at {path}. Install Gluono again."
+  "code.window_program_missing": "The window program is not at {path}. Install Gluono again.",
+  "code.git_failed": "git {command} failed: {detail}",
+  "code.program_unavailable": "{program} is not installed or failed to run. gluono install installs it.",
+  "code.site_unreachable": "{host} cannot be reached.",
+  "code.config_file_failed": "Cannot read or write {file}.",
+  "code.action_unknown": "The service has no action {action}.",
+  "code.action_invalid": "The service refused the parameters of the action {action}.",
+  "code.start_at_login_unsupported": "Start at login cannot be changed here.",
+  "code.clean_incomplete": "{count} objects of storage {name} were not moved. gluono storage clean {name} tries them again."
 }

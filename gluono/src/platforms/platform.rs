@@ -11,7 +11,7 @@ use crate::platforms::{Roots, ServiceRegistration, ServiceUnitPlace};
 use crate::system::PackageManagerKind;
 
 /// What differs between Linux, macOS and Windows.
-pub trait Platform {
+pub trait Platform: Send + Sync {
     /// Returns the roots of an installed Gluono on this system.
     ///
     /// # Errors

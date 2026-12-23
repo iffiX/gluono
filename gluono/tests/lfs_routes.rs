@@ -27,6 +27,7 @@ use gluono::config::{
     StorageAddress, StorageKey,
 };
 use gluono::control::{ControlServer, ControlServerOptions};
+use gluono::platforms::PlatformEnvironment;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HOST, RANGE};
 use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{Value, json};
@@ -68,6 +69,10 @@ impl Service {
             port: 0,
             config_root: config_root(scratch.path()),
             state_root: scratch.path().join("state"),
+            cache_root: scratch.path().join("cache"),
+            platform: gluono::platforms::current(PlatformEnvironment::default()).into(),
+            git_global_config: Some(scratch.path().join("gitconfig")),
+            site_addresses: None,
             locale_tags: Vec::new(),
             bind_retry_window: Duration::from_secs(1),
             stop_grace,

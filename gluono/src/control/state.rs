@@ -1,0 +1,790 @@
+//! The state document the page draws, `ControlState`: the machine, the
+//! sites with their repositories, the storages and the sign-in in progress.
+//! It is composed whole by a pure function of the configuration, the
+//! secrets, the local clones' LFS states and what the service holds. No key,
+//! no token and no signed address is in it.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::backends::bucket_address;
+use crate::config::{
+    ConfigDocument, LanguageSetting, SecretsDocument, Storage, StorageAddress, Theme,
+};
+use crate::constants::GLUONO_VERSION;
+use crate::control::state_model::{
+    ControlModel, JobKind, RepositoryModel, SignInModel, StorageModel, repository_key,
+};
+use crate::errors::Refusal;
+use crate::lfs::{LfsPatternMatch, LfsPrefixFigures, LfsState, LfsSuggestion};
+use crate::sites::{
+    SiteState, local_folder_of, site_kind_host, site_kind_label, site_kind_name, site_state,
+};
+
+/// Returns the document of the configuration and of what the service
+/// holds.
+pub(super) fn compose_state(inputs: &ControlInputs<'_>) -> ControlState {
+    let model = inputs.model;
+    ControlState {
+        machine: compose_machine(inputs),
+        sites: inputs
+            .document
+            .sites
+            .iter()
+            .map(|site| {
+                let held = model.sites.get(&site.host);
+                ControlSite {
+                    kind: site_kind_name(site.kind),
+                    label: site_kind_label(site.kind),
+                    host: site.host.clone(),
+                    account: site.account.clone(),
+                    state: site_state(inputs.secrets, site),
+                    fetched_at: held.and_then(|held| held.fetched_at),
+                    repositories: held
+                        .map(|held| {
+                            held.repositories
+                                .iter()
+                                .map(|repository| {
+                                    compose_repository(
+                                        inputs,
+                                        &site.host,
+                                        &repository.name,
+                                        repository.is_public,
+                                        repository.lfs_state.as_ref(),
+                                    )
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    job: held.and_then(|held| held.job).map(ControlJob::of),
+                    failure: held
+                        .and_then(|held| held.failure.as_ref())
+                        .map(ControlFailure::of),
+                }
+            })
+            .collect(),
+        storages: inputs
+            .document
+            .storages
+            .iter()
+            .map(|storage| compose_storage(storage, model.storages.get(&storage.name)))
+            .collect(),
+        sign_in: model.sign_in.as_ref().map(compose_sign_in),
+    }
+}
+
+/// Returns the LFS state's word in the document: `none`, `site` or
+/// `storage`, and `unknown` without a state.
+fn lfs_word(state: Option<&LfsState>) -> &'static str {
+    match state {
+        Some(LfsState::NoLfs) => "none",
+        Some(LfsState::SiteLfs { .. }) => "site",
+        Some(LfsState::Storage { .. }) => "storage",
+        None => "unknown",
+    }
+}
+
+/// Returns the machine's part of the document.
+fn compose_machine(inputs: &ControlInputs<'_>) -> ControlMachine {
+    let held = &inputs.model.machine;
+    let update = &inputs.model.update;
+    ControlMachine {
+        version: GLUONO_VERSION,
+        git: held.git.clone(),
+        git_lfs: held.git_lfs.clone(),
+        credential_helper: held.credential_helper.clone(),
+        port: inputs.port,
+        config_dir: inputs.config_dir.display().to_string(),
+        is_start_at_login: false,
+        language: inputs.document.appearance.language,
+        theme: inputs.document.appearance.theme,
+        update: ControlUpdate {
+            checked_at: update.checked_at,
+            latest: update.latest.clone(),
+            address: update.address.clone(),
+            is_newer: update.is_newer,
+            job: update.job.map(ControlJob::of),
+            failure: update.failure.as_ref().map(ControlFailure::of),
+        },
+        failure: held.failure.as_ref().map(ControlFailure::of),
+    }
+}
+
+/// Returns a repository of a site. A repository with a local folder takes
+/// its LFS state from the folder, and any other the state the site gave.
+fn compose_repository(
+    inputs: &ControlInputs<'_>,
+    host: &str,
+    full_name: &str,
+    is_public: bool,
+    listed_state: Option<&LfsState>,
+) -> ControlRepository {
+    let folder = local_folder_of(&inputs.document.repositories, host, full_name);
+    let local_state = folder.and_then(|folder| inputs.local_states.get(folder));
+    let state = match local_state {
+        Some(state) => state.as_ref(),
+        None => listed_state,
+    };
+    let held = inputs
+        .model
+        .repositories
+        .get(&repository_key(host, full_name));
+    let local = held.filter(|_| folder.is_some());
+    let (storage, prefix, patterns) = match state {
+        Some(LfsState::Storage {
+            storage,
+            prefix,
+            tracked_patterns,
+        }) => (
+            Some(storage.clone()),
+            Some(prefix.clone()),
+            tracked_patterns.clone(),
+        ),
+        Some(LfsState::SiteLfs { tracked_patterns }) => (None, None, tracked_patterns.clone()),
+        Some(LfsState::NoLfs) | None => (None, None, Vec::new()),
+    };
+    let usage = match (&storage, &prefix, folder) {
+        (Some(storage), Some(prefix), Some(_)) => usage_of(inputs.model, storage, prefix),
+        _ => None,
+    };
+    ControlRepository {
+        name: full_name.rsplit('/').next().unwrap_or(full_name).to_owned(),
+        full_name: full_name.to_owned(),
+        is_public,
+        lfs: lfs_word(state),
+        storage,
+        prefix,
+        folder: folder.map(|folder| folder.display().to_string()),
+        patterns,
+        matches: local.map(|held| held.matches.clone()).unwrap_or_default(),
+        usage,
+        suggestions: local
+            .map(|held| held.suggestions.clone())
+            .unwrap_or_default(),
+        is_public_download: false,
+        job: held
+            .and_then(|held: &RepositoryModel| held.job)
+            .map(|(kind, percent)| ControlJob { kind, percent }),
+        failure: held
+            .and_then(|held| held.failure.as_ref())
+            .map(ControlFailure::of),
+    }
+}
+
+/// Returns a repository's usage from the figures of its storage, or `None`
+/// when the storage's figures lack the prefix's sets.
+fn usage_of(model: &ControlModel, storage: &str, prefix: &str) -> Option<ControlUsage> {
+    let figures = model.storages.get(storage)?.figures.as_ref()?;
+    let prefix = figures
+        .prefixes
+        .iter()
+        .find(|figures| figures.prefix == prefix)?;
+    Some(ControlUsage {
+        in_use: prefix.in_use?,
+        obsolete: prefix.obsolete?,
+        trash: prefix.trash,
+    })
+}
+
+/// Returns a storage.
+fn compose_storage(storage: &Storage, held: Option<&StorageModel>) -> ControlStorage {
+    let (kind, provider, address) = match &storage.address {
+        StorageAddress::S3(address) => (
+            "s3",
+            Some(address.provider.facts().key),
+            bucket_address(address),
+        ),
+        StorageAddress::Directory(address) => {
+            ("directory", None, address.path.display().to_string())
+        }
+    };
+    let figures = held.and_then(|held| held.figures.as_ref());
+    let prefixes = figures
+        .map(|figures| figures.prefixes.clone())
+        .unwrap_or_default();
+    ControlStorage {
+        name: storage.name.clone(),
+        kind,
+        provider,
+        state: held.and_then(|held| held.is_reachable).map(|is_reachable| {
+            if is_reachable { "ok" } else { "unreachable" }
+        }),
+        address,
+        size: figures.map_or(0, |figures| figures.size),
+        objects: figures.map_or(0, |figures| figures.objects),
+        trash: figures.map_or(0, |figures| figures.trash),
+        obsolete: prefixes.iter().filter_map(|prefix| prefix.obsolete).sum(),
+        public_url: None,
+        prefixes,
+        clean: held
+            .and_then(|held| held.clean.as_ref())
+            .map(|clean| ControlClean {
+                repositories: clean
+                    .plan
+                    .repositories()
+                    .iter()
+                    .map(|repository| {
+                        let mut files: BTreeMap<String, ControlCleanFile> = BTreeMap::new();
+                        for object in repository.objects() {
+                            let path = object
+                                .paths
+                                .first()
+                                .cloned()
+                                .unwrap_or_else(|| object.oid.as_str().to_owned());
+                            let file = files.entry(path.clone()).or_insert(ControlCleanFile {
+                                path,
+                                count: 0,
+                                size: 0,
+                            });
+                            file.count += 1;
+                            file.size += object.size;
+                        }
+                        let mut files: Vec<ControlCleanFile> = files.into_values().collect();
+                        files.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
+                        ControlCleanRepository {
+                            prefix: repository.prefix().as_str().to_owned(),
+                            size: repository.bytes(),
+                            files,
+                        }
+                    })
+                    .collect(),
+                refused: clean
+                    .refused
+                    .iter()
+                    .map(|(prefix, refusal)| ControlCleanRefusal {
+                        prefix: prefix.clone(),
+                        failure: ControlFailure::of(refusal),
+                    })
+                    .collect(),
+                size: clean.plan.bytes(),
+                objects: clean.plan.object_count(),
+            }),
+        job: held.and_then(|held| held.job).map(ControlJob::of),
+        failure: held
+            .and_then(|held| held.failure.as_ref())
+            .map(ControlFailure::of),
+    }
+}
+
+/// Returns the sign-in in progress, or the one that failed.
+fn compose_sign_in(held: &SignInModel) -> ControlSignIn {
+    ControlSignIn {
+        kind: site_kind_name(held.kind),
+        label: site_kind_label(held.kind),
+        host: site_kind_host(held.kind),
+        user_code: held.user_code.clone(),
+        address: held.address.clone(),
+        is_running: held.is_running,
+        failure: held.failure.as_ref().map(ControlFailure::of),
+    }
+}
+
+/// What the document is composed of.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ControlInputs<'a> {
+    /// The configuration document.
+    pub(super) document: &'a ConfigDocument,
+    /// The secrets. Only whether a site has a token is read.
+    pub(super) secrets: &'a SecretsDocument,
+    /// What the service holds.
+    pub(super) model: &'a ControlModel,
+    /// The LFS state of each local folder of `document`, keyed by the folder
+    /// as recorded, `None` for a folder that cannot be read.
+    pub(super) local_states: &'a BTreeMap<PathBuf, Option<LfsState>>,
+    /// The configuration root.
+    pub(super) config_dir: &'a Path,
+    /// The service's port.
+    pub(super) port: u16,
+}
+
+/// The state document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlState {
+    /// This machine.
+    pub machine: ControlMachine,
+    /// The sites, in the order of `config.json`.
+    pub sites: Vec<ControlSite>,
+    /// The storages, in the order of `config.json`.
+    pub storages: Vec<ControlStorage>,
+    /// The sign-in in progress, or the one that failed, or `None`.
+    pub sign_in: Option<ControlSignIn>,
+}
+
+/// This machine: Gluono, git and the settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlMachine {
+    /// Gluono's version.
+    pub version: &'static str,
+    /// git's version, or `None` when git does not run.
+    pub git: Option<String>,
+    /// git-lfs's version, or `None` when git-lfs does not run.
+    pub git_lfs: Option<String>,
+    /// The credential helpers git runs for the service's address.
+    pub credential_helper: Option<String>,
+    /// The service's port.
+    pub port: u16,
+    /// The configuration root.
+    pub config_dir: String,
+    /// Whether the service starts when the person logs in.
+    pub is_start_at_login: bool,
+    /// The language the person chose.
+    pub language: LanguageSetting,
+    /// The theme the person chose.
+    pub theme: Theme,
+    /// The last update check.
+    pub update: ControlUpdate,
+    /// The failure of the last change of a setting.
+    pub failure: Option<ControlFailure>,
+}
+
+/// The last update check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlUpdate {
+    /// When the check ended, in seconds since the Unix epoch.
+    pub checked_at: Option<u64>,
+    /// The latest release's version.
+    pub latest: Option<String>,
+    /// The latest release's page.
+    pub address: Option<String>,
+    /// Whether the latest release is newer than this program.
+    pub is_newer: bool,
+    /// The check running.
+    pub job: Option<ControlJob>,
+    /// The failure of the last check.
+    pub failure: Option<ControlFailure>,
+}
+
+/// A site and its repositories.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlSite {
+    /// The kind's name, as `github`.
+    pub kind: &'static str,
+    /// The kind's name the window shows, as `GitHub`.
+    pub label: &'static str,
+    /// The host.
+    pub host: String,
+    /// The account.
+    pub account: String,
+    /// The state of the sign-in.
+    pub state: SiteState,
+    /// When the site answered last, in seconds since the Unix epoch.
+    pub fetched_at: Option<u64>,
+    /// The repositories, in the site's order.
+    pub repositories: Vec<ControlRepository>,
+    /// The refresh running.
+    pub job: Option<ControlJob>,
+    /// The failure of the last refresh.
+    pub failure: Option<ControlFailure>,
+}
+
+/// A repository of a site.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlRepository {
+    /// The repository's name, without its owner.
+    pub name: String,
+    /// The repository, as `owner/name`.
+    pub full_name: String,
+    /// Whether anyone can read the repository.
+    pub is_public: bool,
+    /// The LFS state: `none`, `site`, `storage` or `unknown`.
+    pub lfs: &'static str,
+    /// The storage, for the state `storage`.
+    pub storage: Option<String>,
+    /// The prefix in the storage, for the state `storage`.
+    pub prefix: Option<String>,
+    /// The local folder, or `None`.
+    pub folder: Option<String>,
+    /// The tracked patterns.
+    pub patterns: Vec<String>,
+    /// What each tracked pattern matches in the local clone.
+    pub matches: Vec<LfsPatternMatch>,
+    /// The bytes in use, obsolete and in the trash, for a repository on a
+    /// storage with a local folder.
+    pub usage: Option<ControlUsage>,
+    /// The patterns the scan of the local clone's large files suggests.
+    pub suggestions: Vec<LfsSuggestion>,
+    /// Whether anyone with git-lfs downloads the repository's objects.
+    pub is_public_download: bool,
+    /// The job running on the repository.
+    pub job: Option<ControlJob>,
+    /// The failure of the last action on the repository.
+    pub failure: Option<ControlFailure>,
+}
+
+/// A repository's bytes in its storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ControlUsage {
+    /// The bytes in use.
+    pub in_use: u64,
+    /// The bytes obsolete.
+    pub obsolete: u64,
+    /// The bytes in the trash.
+    pub trash: u64,
+}
+
+/// A storage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlStorage {
+    /// The storage's name.
+    pub name: String,
+    /// The kind: `s3` or `directory`.
+    pub kind: &'static str,
+    /// The provider of an S3 storage, as `r2`.
+    pub provider: Option<&'static str>,
+    /// `ok` or `unreachable`, or `None` before the first probe.
+    pub state: Option<&'static str>,
+    /// The address: the bucket's or the directory.
+    pub address: String,
+    /// The bytes of every object, the trash's among them.
+    pub size: u64,
+    /// The number of objects, the trash's among them.
+    pub objects: u64,
+    /// The bytes in the trash.
+    pub trash: u64,
+    /// The bytes obsolete of every prefix.
+    pub obsolete: u64,
+    /// The public download's address, or `None`.
+    pub public_url: Option<String>,
+    /// Each prefix with an object or a trash entry, in prefix order.
+    pub prefixes: Vec<LfsPrefixFigures>,
+    /// The clean planned last, or `None`.
+    pub clean: Option<ControlClean>,
+    /// The job running on the storage.
+    pub job: Option<ControlJob>,
+    /// The failure of the last action on the storage.
+    pub failure: Option<ControlFailure>,
+}
+
+/// A planned clean of a storage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlClean {
+    /// Each repository with objects to move, in prefix order.
+    pub repositories: Vec<ControlCleanRepository>,
+    /// Each repository left out, with why.
+    pub refused: Vec<ControlCleanRefusal>,
+    /// The bytes the clean frees.
+    pub size: u64,
+    /// The number of objects the clean moves.
+    pub objects: usize,
+}
+
+/// A repository's part of a planned clean.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlCleanRepository {
+    /// The prefix, as `<account>/<repository>`.
+    pub prefix: String,
+    /// The bytes the repository's objects free.
+    pub size: u64,
+    /// Each file with obsolete versions, largest first.
+    pub files: Vec<ControlCleanFile>,
+}
+
+/// A file's obsolete versions in a planned clean.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlCleanFile {
+    /// The file's path from the top folder.
+    pub path: String,
+    /// The number of its versions the clean moves.
+    pub count: u64,
+    /// Their bytes.
+    pub size: u64,
+}
+
+/// A repository a planned clean left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlCleanRefusal {
+    /// The prefix, as `<account>/<repository>`.
+    pub prefix: String,
+    /// Why it is left out.
+    pub failure: ControlFailure,
+}
+
+/// A sign-in in progress, or one that failed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlSignIn {
+    /// The kind's name, as `github`.
+    pub kind: &'static str,
+    /// The kind's name the window shows.
+    pub label: &'static str,
+    /// The host.
+    pub host: &'static str,
+    /// The one-time code, once the site gave it.
+    pub user_code: Option<String>,
+    /// The page where the person enters the code.
+    pub address: Option<String>,
+    /// Whether the sign-in waits for the person.
+    pub is_running: bool,
+    /// Why the sign-in ended without a token.
+    pub failure: Option<ControlFailure>,
+}
+
+/// A job running on a thing of the document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ControlJob {
+    /// The job's kind.
+    pub kind: JobKind,
+    /// How far the job is, from 0 to 100, for a job that tells.
+    pub percent: Option<u8>,
+}
+
+impl ControlJob {
+    /// Returns a job of a kind that tells no percentage.
+    fn of(kind: JobKind) -> Self {
+        Self {
+            kind,
+            percent: None,
+        }
+    }
+}
+
+/// The code an action ended in, with its parameters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlFailure {
+    /// The code, as `folder_remote_mismatch`.
+    pub code: &'static str,
+    /// The code's parameters, by name.
+    pub parameters: BTreeMap<&'static str, String>,
+}
+
+impl ControlFailure {
+    /// Returns the failure of a refusal.
+    pub fn of(refusal: &Refusal) -> Self {
+        Self {
+            code: refusal.code().as_str(),
+            parameters: refusal.parameters().iter().cloned().collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+// A test fails by panicking.
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use super::*;
+    use crate::backends::S3Provider;
+    use crate::config::{
+        DirectoryAddress, Repository, S3Address, Secret, Site, SiteKind, SiteToken, StorageKey,
+    };
+    use crate::control::state_model::{SiteModel, StorageModel};
+    use crate::lfs::{LfsFileFigures, LfsStorageFigures};
+    use crate::sites::CachedRepository;
+
+    const MACHINE_KEY: &str = "machine-key-planted-0123456789abcdef";
+    const TOKEN: &str = "token-planted-0123456789";
+    const REFRESH_TOKEN: &str = "refresh-planted-0123456789";
+    const KEY_ID: &str = "key-id-planted-0123456789";
+    const SECRET: &str = "secret-planted-0123456789";
+
+    fn document() -> ConfigDocument {
+        ConfigDocument {
+            sites: vec![Site {
+                kind: SiteKind::Github,
+                host: "github.com".to_owned(),
+                account: "sample-account".to_owned(),
+            }],
+            storages: vec![
+                Storage {
+                    name: "r2-main".to_owned(),
+                    address: StorageAddress::S3(S3Address {
+                        provider: S3Provider::Aws,
+                        endpoint: "https://s3.eu-west-1.amazonaws.com".to_owned(),
+                        bucket: "gluono-main".to_owned(),
+                        region: "eu-west-1".to_owned(),
+                        is_path_style: false,
+                    }),
+                },
+                Storage {
+                    name: "lab-nas".to_owned(),
+                    address: StorageAddress::Directory(DirectoryAddress {
+                        path: PathBuf::from("/srv/nas"),
+                    }),
+                },
+            ],
+            repositories: vec![Repository {
+                host: "github.com".to_owned(),
+                name: "sample-account/atlas".to_owned(),
+                folder: PathBuf::from("/work/atlas"),
+            }],
+            ..ConfigDocument::default()
+        }
+    }
+
+    fn secrets() -> SecretsDocument {
+        SecretsDocument {
+            version: 1,
+            machine_key: Secret::new(MACHINE_KEY.to_owned()),
+            sites: vec![SiteToken {
+                host: "github.com".to_owned(),
+                account: "sample-account".to_owned(),
+                token: Secret::new(TOKEN.to_owned()),
+                refresh_token: Some(Secret::new(REFRESH_TOKEN.to_owned())),
+                expires_at: Some(1_800_000_000),
+            }],
+            storages: vec![StorageKey {
+                name: "r2-main".to_owned(),
+                access_key_id: KEY_ID.to_owned(),
+                secret_access_key: Secret::new(SECRET.to_owned()),
+            }],
+        }
+    }
+
+    fn model() -> ControlModel {
+        let mut model = ControlModel::default();
+        model.sites.insert(
+            "github.com".to_owned(),
+            SiteModel {
+                repositories: vec![
+                    CachedRepository {
+                        name: "sample-account/atlas".to_owned(),
+                        is_public: false,
+                        lfs_state: None,
+                    },
+                    CachedRepository {
+                        name: "sample-account/lantern".to_owned(),
+                        is_public: true,
+                        lfs_state: Some(LfsState::SiteLfs {
+                            tracked_patterns: vec!["*.png".to_owned()],
+                        }),
+                    },
+                ],
+                fetched_at: Some(1_700_000_000),
+                job: None,
+                failure: None,
+            },
+        );
+        model.storages.insert(
+            "lab-nas".to_owned(),
+            StorageModel {
+                is_reachable: Some(true),
+                figures: Some(LfsStorageFigures {
+                    size: 300,
+                    objects: 3,
+                    trash: 50,
+                    prefixes: vec![LfsPrefixFigures {
+                        prefix: "sample-account/atlas".to_owned(),
+                        size: 250,
+                        objects: 2,
+                        trash: 50,
+                        in_use: Some(100),
+                        obsolete: Some(150),
+                        files: vec![LfsFileFigures {
+                            path: "a.bin".to_owned(),
+                            pattern: Some("*.bin".to_owned()),
+                            in_use: 100,
+                            obsolete_count: 1,
+                            obsolete: 150,
+                        }],
+                    }],
+                }),
+                ..StorageModel::default()
+            },
+        );
+        model.storages.insert(
+            "r2-main".to_owned(),
+            StorageModel {
+                is_reachable: Some(false),
+                failure: Some(Refusal::storage_unreachable("r2-main")),
+                job: Some(JobKind::Refresh),
+                ..StorageModel::default()
+            },
+        );
+        model
+    }
+
+    fn compose(model: &ControlModel, secrets: &SecretsDocument) -> ControlState {
+        let document = document();
+        let mut local_states = BTreeMap::new();
+        local_states.insert(
+            PathBuf::from("/work/atlas"),
+            Some(LfsState::Storage {
+                storage: "lab-nas".to_owned(),
+                prefix: "sample-account/atlas".to_owned(),
+                tracked_patterns: vec!["*.bin".to_owned()],
+            }),
+        );
+        compose_state(&ControlInputs {
+            document: &document,
+            secrets,
+            model,
+            local_states: &local_states,
+            config_dir: Path::new("/config"),
+            port: 47322,
+        })
+    }
+
+    #[test]
+    fn a_repository_with_a_local_folder_takes_its_state_and_usage_from_there() {
+        let state = compose(&model(), &secrets());
+        let site = &state.sites[0];
+        assert_eq!(site.label, "GitHub");
+        assert_eq!(site.state, SiteState::Ok);
+        let atlas = &site.repositories[0];
+        assert_eq!(atlas.name, "atlas");
+        assert_eq!(atlas.full_name, "sample-account/atlas");
+        assert_eq!(atlas.lfs, "storage");
+        assert_eq!(atlas.storage.as_deref(), Some("lab-nas"));
+        assert_eq!(atlas.folder.as_deref(), Some("/work/atlas"));
+        assert_eq!(atlas.patterns, ["*.bin"]);
+        assert_eq!(
+            atlas.usage,
+            Some(ControlUsage {
+                in_use: 100,
+                obsolete: 150,
+                trash: 50
+            })
+        );
+        let lantern = &site.repositories[1];
+        assert_eq!(lantern.lfs, "site");
+        assert_eq!(lantern.folder, None);
+        assert_eq!(lantern.usage, None);
+    }
+
+    #[test]
+    fn a_storage_shows_its_address_figures_state_job_and_failure() {
+        let state = compose(&model(), &secrets());
+        let r2 = &state.storages[0];
+        assert_eq!(r2.address, "https://gluono-main.s3.eu-west-1.amazonaws.com");
+        assert_eq!(r2.provider, Some("aws"));
+        assert_eq!(r2.state, Some("unreachable"));
+        assert_eq!(r2.job.map(|job| job.kind), Some(JobKind::Refresh));
+        assert_eq!(r2.failure.as_ref().unwrap().code, "storage_unreachable");
+        assert_eq!(r2.failure.as_ref().unwrap().parameters["name"], "r2-main");
+        let nas = &state.storages[1];
+        assert_eq!(nas.kind, "directory");
+        assert_eq!(nas.address, "/srv/nas");
+        assert_eq!(
+            (nas.size, nas.objects, nas.trash, nas.obsolete),
+            (300, 3, 50, 150)
+        );
+        assert_eq!(nas.state, Some("ok"));
+    }
+
+    #[test]
+    fn a_site_without_its_token_shows_an_expired_sign_in() {
+        let mut secrets = secrets();
+        secrets.sites.clear();
+        let state = compose(&model(), &secrets);
+        assert_eq!(state.sites[0].state, SiteState::SignInExpired);
+        let text = serde_json::to_string(&state).unwrap();
+        assert!(text.contains("\"state\":\"sign_in_expired\""), "{text}");
+    }
+
+    #[test]
+    fn the_document_holds_no_key_and_no_token() {
+        let text = serde_json::to_string(&compose(&model(), &secrets())).unwrap();
+        for planted in [MACHINE_KEY, TOKEN, REFRESH_TOKEN, KEY_ID, SECRET] {
+            assert!(!text.contains(planted), "{planted} in {text}");
+        }
+        assert!(text.contains("\"obsolete\":150"), "{text}");
+        assert!(!text.contains("\"old\""), "{text}");
+    }
+}

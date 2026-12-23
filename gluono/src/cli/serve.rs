@@ -3,6 +3,7 @@
 //! is also written to the standard error.
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use crate::cli::entry::{Invocation, print_error};
 use crate::cli::storage::open_machine;
@@ -33,6 +34,10 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
         port: invocation.service_port,
         config_root: invocation.roots.config_root.clone(),
         state_root: invocation.roots.state_root.clone(),
+        cache_root: invocation.roots.cache_root.clone(),
+        platform: Arc::clone(&invocation.platform),
+        git_global_config: invocation.git_global_config.clone(),
+        site_addresses: invocation.site_addresses.clone(),
         locale_tags: invocation.locale_tags.clone(),
         bind_retry_window: SERVICE_BIND_RETRY_WINDOW,
         stop_grace: SERVICE_STOP_GRACE,
