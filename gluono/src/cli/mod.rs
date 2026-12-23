@@ -5,6 +5,8 @@
 mod credential;
 mod entry;
 mod install;
+mod repo;
+mod site;
 mod status;
 mod uninstall;
 mod version;

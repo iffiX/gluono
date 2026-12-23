@@ -190,6 +190,12 @@ pub const ENV_GIT_CONFIG_GLOBAL: &str = "GIT_CONFIG_GLOBAL";
 /// Whether git may prompt on the terminal. Every git Gluono runs gets `0`.
 pub const ENV_GIT_TERMINAL_PROMPT: &str = "GIT_TERMINAL_PROMPT";
 
+/// The base address of GitHub's API under `--dev`, for a test's fake.
+pub const ENV_DEV_GITHUB_API_ADDRESS: &str = "GLUONO_DEV_GITHUB_API_ADDRESS";
+
+/// The base address of GitHub's web pages under `--dev`, for a test's fake.
+pub const ENV_DEV_GITHUB_WEB_ADDRESS: &str = "GLUONO_DEV_GITHUB_WEB_ADDRESS";
+
 // --- system ---
 
 /// The git program.

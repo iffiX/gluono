@@ -7,16 +7,20 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use crate::cli::{credential, install, status, uninstall, version};
+use crate::cli::{credential, install, repo, site, status, uninstall, version};
 use crate::constants::{
     DEV_GIT_CONFIG_FILE_NAME, DEV_ROOT_DIR_NAME, ENV_APPDATA, ENV_CARGO_MANIFEST_DIR, ENV_DEV_ROOT,
     ENV_GIT_CONFIG_GLOBAL, ENV_HOME, ENV_LOCALAPPDATA, ENV_LOCALE_VARIABLES, ENV_USERDOMAIN,
     ENV_USERNAME, ENV_USERPROFILE, ENV_XDG_CACHE_HOME, ENV_XDG_CONFIG_HOME, ENV_XDG_STATE_HOME,
     GIT_SETUP_FILE_NAME, GLUONO_COMMAND, SERVICE_DEV_PORT, SERVICE_PORT,
 };
+use crate::constants::{
+    ENV_DEV_GITHUB_API_ADDRESS, ENV_DEV_GITHUB_WEB_ADDRESS, GITHUB_API_ADDRESS, GITHUB_WEB_ADDRESS,
+};
 use crate::errors::Refusal;
 use crate::git_setup::{GitConfigApplier, choose_global_config, global_config_files};
 use crate::platforms::{self, Platform, PlatformEnvironment, Roots};
+use crate::sites::SiteAddresses;
 use crate::system::GitOperator;
 use crate::words::{Language, Words};
 
@@ -52,6 +56,12 @@ pub fn entry() -> ExitCode {
             Ok(invocation) => credential::run(&invocation, &operation),
             Err(refusal) => print_refusal(&refusal),
         },
+        Command::Site(site_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
+            site::run(invocation, &site_arguments)
+        }),
+        Command::Repo(repo_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
+            repo::run(invocation, &repo_arguments)
+        }),
     }
 }
 
@@ -79,6 +89,29 @@ pub(super) fn ask_yes(question: &str) -> bool {
     }
     let answer = answer.trim();
     answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes")
+}
+
+/// Reads the environment and runs a subcommand with it, or prints the
+/// refusal of an environment that places no root.
+fn run_with_invocation(is_dev: bool, run: impl FnOnce(&Invocation) -> ExitCode) -> ExitCode {
+    match Invocation::read(is_dev) {
+        Ok(invocation) => run(&invocation),
+        Err(refusal) => print_refusal(&refusal),
+    }
+}
+
+/// Returns the base addresses of a test's fake GitHub under `--dev`, or
+/// `None` when neither variable is set.
+fn read_dev_site_addresses() -> Option<SiteAddresses> {
+    let api = read_string(ENV_DEV_GITHUB_API_ADDRESS);
+    let web = read_string(ENV_DEV_GITHUB_WEB_ADDRESS);
+    if api.is_none() && web.is_none() {
+        return None;
+    }
+    Some(SiteAddresses {
+        api: api.unwrap_or_else(|| GITHUB_API_ADDRESS.to_owned()),
+        web: web.unwrap_or_else(|| GITHUB_WEB_ADDRESS.to_owned()),
+    })
 }
 
 /// Prints lines to the standard output. A closed output drops them.
@@ -179,6 +212,8 @@ pub(super) struct Invocation {
     /// The files git considers for its global configuration, from the
     /// environment, for a git without `git var GIT_CONFIG_GLOBAL`.
     pub(super) git_global_files: Vec<PathBuf>,
+    /// The base addresses of a test's fake site, read under `--dev` alone.
+    pub(super) site_addresses: Option<SiteAddresses>,
 }
 
 impl Invocation {
@@ -197,6 +232,7 @@ impl Invocation {
                 locale_tags,
                 dev_root: Some(dev_root),
                 git_global_files: Vec::new(),
+                site_addresses: read_dev_site_addresses(),
             })
         } else {
             Ok(Self {
@@ -207,6 +243,7 @@ impl Invocation {
                 locale_tags,
                 dev_root: None,
                 git_global_files: read_git_global_files(),
+                site_addresses: None,
             })
         }
     }
@@ -261,6 +298,10 @@ struct Arguments {
 /// The subcommands, one file of `cli/` each.
 #[derive(Subcommand)]
 enum Command {
+    /// List each site's repositories with their LFS state.
+    Repo(repo::RepoArguments),
+    /// Sign in to sites, list them and remove them.
+    Site(site::SiteArguments),
     /// Print Gluono's version, the service, the configuration directory and git's setup.
     Status,
     /// Print Gluono's version.

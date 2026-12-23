@@ -1,0 +1,240 @@
+//! Drives `gluono site add`, `list` and `remove` through the built program,
+//! against a scratch root and the fake GitHub.
+
+// A test fails by panicking.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+
+mod fakes;
+
+use std::fs;
+use std::path::Path;
+use std::process::{Output, Stdio};
+
+use fakes::{DeviceAnswer, FakeGithub, gluono_at, run_with_input, stored_token, write_signed_in};
+
+fn run(scratch: &Path, fake: &FakeGithub, arguments: &[&str]) -> Output {
+    gluono_at(scratch, fake.address())
+        .arg("--dev")
+        .args(arguments)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+fn answer(scratch: &Path, fake: &FakeGithub, arguments: &[&str], input: &str) -> Output {
+    run_with_input(
+        gluono_at(scratch, fake.address())
+            .arg("--dev")
+            .args(arguments),
+        input,
+    )
+}
+
+fn stdout_of(output: &Output) -> String {
+    String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+fn stderr_of(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).unwrap()
+}
+
+fn sites_in_config(dev_root: &Path) -> Vec<serde_json::Value> {
+    let text = fs::read_to_string(dev_root.join("config.json")).unwrap();
+    let config: serde_json::Value = serde_json::from_str(&text).unwrap();
+    config["sites"].as_array().unwrap().clone()
+}
+
+#[test]
+fn site_add_prints_the_code_waits_and_names_the_account() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    fake.state().device_answers.extend([
+        DeviceAnswer::Pending,
+        DeviceAnswer::SlowDown,
+        DeviceAnswer::Grant,
+    ]);
+    let output = run(scratch.path(), &fake, &["site", "add", "github"]);
+    assert!(output.status.success(), "{output:?}");
+    let lines: Vec<String> = stdout_of(&output).lines().map(str::to_owned).collect();
+    assert_eq!(
+        lines,
+        [
+            format!(
+                "Open {}/login/device and enter the code FAKE-1234.",
+                fake.address()
+            ),
+            "Waiting for authorization.".to_owned(),
+            "Signed in to github.com as fake-account.".to_owned(),
+        ]
+    );
+    let dev_root = scratch.path().join("dev");
+    assert_eq!(
+        sites_in_config(&dev_root),
+        [serde_json::json!({ "kind": "github", "host": "github.com", "account": "fake-account" })]
+    );
+    let issued = fake.state().issued.clone();
+    assert_eq!(stored_token(&dev_root).as_deref(), Some(issued[1].as_str()));
+}
+
+#[test]
+fn site_add_refused_by_the_person_records_nothing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    fake.state().device_answers.push_back(DeviceAnswer::Denied);
+    let output = run(scratch.path(), &fake, &["site", "add", "github"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stderr_of(&output).contains("The sign-in to github.com was refused on its page."),
+        "{output:?}"
+    );
+    assert!(sites_in_config(&scratch.path().join("dev")).is_empty());
+}
+
+#[test]
+fn site_add_with_an_expired_code_records_nothing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    fake.state().device_answers.push_back(DeviceAnswer::Expired);
+    let output = run(scratch.path(), &fake, &["site", "add", "github"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stderr_of(&output).contains("expired before it was entered"),
+        "{output:?}"
+    );
+    assert!(sites_in_config(&scratch.path().join("dev")).is_empty());
+}
+
+#[test]
+fn site_add_of_an_unknown_kind_is_refused_with_no_request() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    let output = run(scratch.path(), &fake, &["site", "add", "gitlab"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stderr_of(&output).contains("no site kind named gitlab"),
+        "{output:?}"
+    );
+    assert!(fake.state().requests.is_empty());
+}
+
+#[test]
+fn site_list_prints_each_site_and_its_state() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    let empty = run(scratch.path(), &fake, &["site", "list"]);
+    assert!(empty.status.success(), "{empty:?}");
+    assert_eq!(
+        stdout_of(&empty),
+        "No site. Sign in to one with gluono site add github.\n"
+    );
+    let dev_root = scratch.path().join("dev");
+    write_signed_in(&dev_root, "some-token", None, None);
+    let signed_in = run(scratch.path(), &fake, &["site", "list"]);
+    assert_eq!(
+        stdout_of(&signed_in),
+        "github.com · fake-account · signed in\n"
+    );
+    let secrets = dev_root.join("secrets.json");
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&secrets).unwrap()).unwrap();
+    value["sites"] = serde_json::json!([]);
+    fs::write(&secrets, value.to_string()).unwrap();
+    let expired = run(scratch.path(), &fake, &["site", "list"]);
+    assert_eq!(
+        stdout_of(&expired),
+        "github.com · fake-account · sign-in expired\n"
+    );
+    assert!(fake.state().requests.is_empty());
+}
+
+#[test]
+fn site_remove_asks_first_and_names_the_page_that_revokes_access() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    let dev_root = scratch.path().join("dev");
+    write_signed_in(&dev_root, "some-token", Some("some-refresh"), Some(3600));
+    let cache = dev_root.join("cache").join("sites").join("github.com.json");
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    fs::write(&cache, "{}").unwrap();
+
+    let declined = answer(
+        scratch.path(),
+        &fake,
+        &["site", "remove", "github.com"],
+        "n\n",
+    );
+    assert!(declined.status.success(), "{declined:?}");
+    assert_eq!(
+        stdout_of(&declined),
+        "Remove github.com (fake-account) and its token from this machine? [y/N] Nothing was removed.\n"
+    );
+    assert_eq!(sites_in_config(&dev_root).len(), 1);
+    assert_eq!(stored_token(&dev_root).as_deref(), Some("some-token"));
+
+    let closed = run(scratch.path(), &fake, &["site", "remove", "github.com"]);
+    assert!(closed.status.success(), "{closed:?}");
+    assert!(stdout_of(&closed).ends_with("Nothing was removed.\n"));
+
+    let accepted = answer(
+        scratch.path(),
+        &fake,
+        &["site", "remove", "github.com"],
+        "y\n",
+    );
+    assert!(accepted.status.success(), "{accepted:?}");
+    let text = stdout_of(&accepted);
+    assert!(
+        text.contains("Removed github.com and its token from this machine.\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "Revoke Gluono's access to fake-account at {}/settings/connections/applications/Ov23liKdwbP389jYqFb4", // gitleaks:allow
+            fake.address()
+        )),
+        "{text}"
+    );
+    assert!(sites_in_config(&dev_root).is_empty());
+    assert_eq!(stored_token(&dev_root), None);
+    assert!(!cache.exists());
+    assert!(fake.state().requests.is_empty());
+}
+
+#[test]
+fn site_remove_with_yes_asks_nothing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    let dev_root = scratch.path().join("dev");
+    write_signed_in(&dev_root, "some-token", None, None);
+    let output = run(
+        scratch.path(),
+        &fake,
+        &["site", "remove", "github.com", "--yes"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(stdout_of(&output).starts_with("Removed github.com"));
+    assert!(sites_in_config(&dev_root).is_empty());
+}
+
+#[test]
+fn site_remove_of_an_unknown_host_is_refused() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    let output = run(
+        scratch.path(),
+        &fake,
+        &["site", "remove", "gitlab.com", "--yes"],
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stderr_of(&output).contains("gitlab.com is no site of this machine."),
+        "{output:?}"
+    );
+}
