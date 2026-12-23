@@ -2,24 +2,22 @@
 //! file what a clean moves to the trash, and moves it after a `[y/N]`
 //! question. Another local folder of the same prefix joins the plan.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::SystemTime;
 
 use clap::Args;
 
-use crate::backends::{
-    ObjectInfo, RepositoryPrefix, list_every_object, objects_list_prefix, open_backend,
-};
+use crate::backends::{RepositoryPrefix, open_backend};
 use crate::cli::entry::{Invocation, ask_yes, print_error, print_lines};
-use crate::cli::lfs::{
-    describe_move_error, describe_program_error, open_local_clone, parse_prefix, size_text,
-};
+use crate::cli::lfs::{describe_move_error, describe_program_error, open_local_clone, size_text};
 use crate::cli::storage::{block_on, describe_request_error, open_machine};
 use crate::config::{MachineConfig, Storage};
 use crate::errors::UsageReadError;
-use crate::lfs::{LfsCleanupInput, LfsCleanupPlan, LfsObjectMove, LfsState, LfsTrash, LfsUsage};
+use crate::lfs::{
+    LfsCleanupPlan, LfsObjectMove, LfsTrash, local_clones_of, plan_storage_clean, read_clean_usages,
+};
 use crate::system::GitOperator;
 use crate::words::Words;
 
@@ -38,9 +36,13 @@ pub(super) fn run(invocation: &Invocation, arguments: &LfsCleanArguments) -> Exi
     let this_folder = canonical(&clone.folder);
     let mut clones = vec![(clone.folder.clone(), clone.prefix.clone())];
     clones.extend(
-        local_clones_of(&machine, invocation.service_port, &clone.storage.name)
-            .into_iter()
-            .filter(|(folder, prefix)| *prefix == clone.prefix && canonical(folder) != this_folder),
+        local_clones_of(
+            &machine.document,
+            invocation.service_port,
+            &clone.storage.name,
+        )
+        .into_iter()
+        .filter(|(folder, prefix)| *prefix == clone.prefix && canonical(folder) != this_folder),
     );
     clean_storage(
         &words,
@@ -51,32 +53,6 @@ pub(super) fn run(invocation: &Invocation, arguments: &LfsCleanArguments) -> Exi
         arguments.is_yes,
         arguments.is_dry_run,
     )
-}
-
-/// Returns each repository with a local folder on this machine whose
-/// `.lfsconfig` names a storage, with its folder and its prefix, in the
-/// order of `config.json`. A folder that cannot be read is left out.
-pub(super) fn local_clones_of(
-    machine: &MachineConfig,
-    service_port: u16,
-    storage: &str,
-) -> Vec<(PathBuf, RepositoryPrefix)> {
-    machine
-        .document
-        .repositories
-        .iter()
-        .filter(|record| record.folder.is_dir())
-        .filter_map(
-            |record| match LfsState::read_folder(&record.folder, service_port).ok()? {
-                LfsState::Storage {
-                    storage: name,
-                    prefix,
-                    ..
-                } if name == storage => Some((record.folder.clone(), parse_prefix(&prefix).ok()?)),
-                _ => None,
-            },
-        )
-        .collect()
 }
 
 /// Fetches and reads each local clone, plans one clean of their prefixes in
@@ -97,32 +73,24 @@ pub(super) fn clean_storage(
     is_yes: bool,
     is_dry_run: bool,
 ) -> ExitCode {
-    let mut refused: BTreeSet<String> = BTreeSet::new();
-    let mut usages: Vec<(RepositoryPrefix, LfsUsage)> = Vec::new();
-    for (folder, prefix) in clones {
+    let read = read_clean_usages(git, clones, &mut |folder| {
         print_lines(&[words.word(
             "clean.fetching",
             &[("folder", &folder.display().to_string())],
         )]);
-        match LfsUsage::read_for_clean(git, folder, prefix) {
-            Ok(usage) => usages.push((prefix.clone(), usage)),
-            Err(UsageReadError::Refused(refusal)) => {
-                print_error(&words.refusal(&refusal));
-                refused.insert(prefix.as_str().to_owned());
-            }
-            Err(UsageReadError::Git(error)) => {
-                print_error(&describe_program_error(words, &error));
-                refused.insert(prefix.as_str().to_owned());
-            }
+    });
+    for (_, _, error) in &read.refused {
+        match error {
+            UsageReadError::Refused(refusal) => print_error(&words.refusal(refusal)),
+            UsageReadError::Git(error) => print_error(&describe_program_error(words, error)),
         }
     }
-    usages.retain(|(prefix, _)| !refused.contains(prefix.as_str()));
-    let failed = if refused.is_empty() {
+    let failed = if read.refused.is_empty() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     };
-    if usages.is_empty() {
+    if read.usages.is_empty() {
         return failed;
     }
     let backend = match open_backend(storage, machine.secrets.storage_key(&storage.name)) {
@@ -132,20 +100,13 @@ pub(super) fn clean_storage(
             return ExitCode::FAILURE;
         }
     };
-    let prefixes: BTreeMap<&str, &RepositoryPrefix> = usages
-        .iter()
-        .map(|(prefix, _)| (prefix.as_str(), prefix))
-        .collect();
-    let listed = block_on(async {
-        let mut listings: BTreeMap<String, Vec<ObjectInfo>> = BTreeMap::new();
-        for prefix in prefixes.into_values() {
-            let listing = list_every_object(backend.as_ref(), &objects_list_prefix(prefix)).await?;
-            listings.insert(prefix.as_str().to_owned(), listing);
-        }
-        Ok(listings)
-    });
-    let listings = match listed {
-        Ok(Ok(listings)) => listings,
+    let planned = block_on(plan_storage_clean(
+        backend.as_ref(),
+        &read.usages,
+        SystemTime::now(),
+    ));
+    let plan = match planned {
+        Ok(Ok(plan)) => plan,
         Ok(Err(error)) => {
             print_error(&describe_request_error(words, &error));
             return ExitCode::FAILURE;
@@ -155,17 +116,6 @@ pub(super) fn clean_storage(
             return ExitCode::FAILURE;
         }
     };
-    let inputs: Vec<LfsCleanupInput<'_>> = usages
-        .iter()
-        .filter_map(|(prefix, usage)| {
-            Some(LfsCleanupInput {
-                prefix,
-                listing: listings.get(prefix.as_str())?,
-                usage,
-            })
-        })
-        .collect();
-    let plan = LfsCleanupPlan::new(&inputs, SystemTime::now());
     if plan.is_empty() {
         print_lines(&[words.word("clean.nothing", &[("name", &storage.name)])]);
         return failed;

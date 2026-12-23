@@ -6,9 +6,10 @@ use std::process::ExitCode;
 use clap::Args;
 
 use crate::cli::entry::{Invocation, print_error, print_lines};
-use crate::cli::lfs_clean::{clean_storage, local_clones_of};
+use crate::cli::lfs_clean::clean_storage;
 use crate::cli::storage::open_machine;
 use crate::errors::Refusal;
+use crate::lfs::local_clones_of;
 use crate::system::GitOperator;
 
 /// Plans the clean of the storage's repositories, asks, then moves.
@@ -21,7 +22,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageCleanArguments) ->
         print_error(&words.refusal(&Refusal::storage_unknown(&arguments.name)));
         return ExitCode::FAILURE;
     };
-    let clones = local_clones_of(&machine, invocation.service_port, &storage.name);
+    let clones = local_clones_of(&machine.document, invocation.service_port, &storage.name);
     if clones.is_empty() {
         print_lines(&[words.word("clean.no_folder", &[("name", &storage.name)])]);
         return ExitCode::SUCCESS;

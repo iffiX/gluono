@@ -1,0 +1,127 @@
+//! The clean of a storage's repositories with a local folder on this
+//! machine: the local clones of the storage, their sets read after a fetch,
+//! and one plan over every prefix. A prefix with a clone that cannot be read
+//! is left out of the plan.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::backends::{
+    Backend, ObjectInfo, RepositoryPrefix, list_every_object, objects_list_prefix,
+};
+use crate::config::ConfigDocument;
+use crate::errors::{StorageRequestError, UsageReadError};
+use crate::lfs::{LfsCleanupInput, LfsCleanupPlan, LfsState, LfsUsage};
+use crate::system::GitOperator;
+
+/// Returns each repository with a local folder on this machine whose
+/// `.lfsconfig` names a storage, with its folder and its prefix, in the
+/// order of `config.json`. A folder that cannot be read is left out.
+///
+/// # Arguments
+///
+/// * `service_port` - The service's port, 47322 under `--dev`.
+/// * `storage` - The storage's name.
+pub fn local_clones_of(
+    document: &ConfigDocument,
+    service_port: u16,
+    storage: &str,
+) -> Vec<(PathBuf, RepositoryPrefix)> {
+    document
+        .repositories
+        .iter()
+        .filter(|record| record.folder.is_dir())
+        .filter_map(
+            |record| match LfsState::read_folder(&record.folder, service_port).ok()? {
+                LfsState::Storage {
+                    storage: name,
+                    prefix,
+                    ..
+                } if name == storage => {
+                    Some((record.folder.clone(), RepositoryPrefix::parse(&prefix)?))
+                }
+                _ => None,
+            },
+        )
+        .collect()
+}
+
+/// Fetches each local clone and reads its sets for a clean. A prefix with a
+/// clone that is refused or that git fails to read has no sets in the
+/// result.
+///
+/// # Arguments
+///
+/// * `clones` - Each local clone's top folder and its prefix.
+/// * `on_clone` - Called with each clone's folder before its fetch.
+pub fn read_clean_usages(
+    git: &GitOperator,
+    clones: &[(PathBuf, RepositoryPrefix)],
+    on_clone: &mut dyn FnMut(&Path),
+) -> LfsCleanUsages {
+    let mut usages = Vec::new();
+    let mut refused = Vec::new();
+    for (folder, prefix) in clones {
+        on_clone(folder);
+        match LfsUsage::read_for_clean(git, folder, prefix) {
+            Ok(usage) => usages.push((prefix.clone(), usage)),
+            Err(error) => refused.push((folder.clone(), prefix.clone(), error)),
+        }
+    }
+    let refused_prefixes: BTreeSet<&str> = refused
+        .iter()
+        .map(|(_, prefix, _)| prefix.as_str())
+        .collect();
+    usages.retain(|(prefix, _)| !refused_prefixes.contains(prefix.as_str()));
+    LfsCleanUsages { usages, refused }
+}
+
+/// Lists the storage's objects under each prefix of the sets, and returns
+/// the plan that moves what every rule of a clean lets move.
+///
+/// # Arguments
+///
+/// * `usages` - Each prefix with the sets of a local clone of it.
+/// * `now` - The moment the objects' ages are counted to.
+///
+/// # Errors
+///
+/// Returns the [`StorageRequestError`] of a list that failed.
+pub async fn plan_storage_clean(
+    backend: &dyn Backend,
+    usages: &[(RepositoryPrefix, LfsUsage)],
+    now: SystemTime,
+) -> Result<LfsCleanupPlan, StorageRequestError> {
+    let prefixes: BTreeMap<&str, &RepositoryPrefix> = usages
+        .iter()
+        .map(|(prefix, _)| (prefix.as_str(), prefix))
+        .collect();
+    let mut listings: BTreeMap<String, Vec<ObjectInfo>> = BTreeMap::new();
+    for prefix in prefixes.into_values() {
+        let listing = list_every_object(backend, &objects_list_prefix(prefix)).await?;
+        listings.insert(prefix.as_str().to_owned(), listing);
+    }
+    let inputs: Vec<LfsCleanupInput<'_>> = usages
+        .iter()
+        .filter_map(|(prefix, usage)| {
+            Some(LfsCleanupInput {
+                prefix,
+                listing: listings.get(prefix.as_str())?,
+                usage,
+            })
+        })
+        .collect();
+    Ok(LfsCleanupPlan::new(&inputs, now))
+}
+
+/// The sets of the local clones of a storage's clean.
+#[derive(Debug, Default)]
+pub struct LfsCleanUsages {
+    /// Each prefix with the sets of a local clone of it, in the order of the
+    /// clones. No prefix of `refused` is in it.
+    pub usages: Vec<(RepositoryPrefix, LfsUsage)>,
+    /// Each clone that could not be read, with its folder, its prefix and
+    /// the failure.
+    pub refused: Vec<(PathBuf, RepositoryPrefix, UsageReadError)>,
+}
