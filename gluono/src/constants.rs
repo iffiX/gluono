@@ -282,6 +282,33 @@ pub const CONFIG_MACHINE_KEY_BYTES: usize = 32;
 /// The file a process locks to change `config.json` or `secrets.json`.
 pub const CONFIG_LOCK_FILE_NAME: &str = "config.lock";
 
+// --- export ---
+
+/// The fewest characters of an export's passphrase.
+pub const EXPORT_PASSPHRASE_LENGTH_MIN: usize = 8;
+
+/// The characters a lowercase letter adds to a guesser's pool.
+pub const EXPORT_PASSPHRASE_POOL_LOWERCASE: u32 = 26;
+
+/// The characters an uppercase letter adds to a guesser's pool.
+pub const EXPORT_PASSPHRASE_POOL_UPPERCASE: u32 = 26;
+
+/// The characters a digit adds to a guesser's pool.
+pub const EXPORT_PASSPHRASE_POOL_DIGIT: u32 = 10;
+
+/// The characters a symbol adds to a guesser's pool: the printable ASCII
+/// characters the other three classes leave.
+pub const EXPORT_PASSPHRASE_POOL_SYMBOL: u32 = 33;
+
+/// The estimated bits from which an accepted passphrase is fair.
+pub const EXPORT_PASSPHRASE_FAIR_BITS: u32 = 60;
+
+/// The estimated bits from which an accepted passphrase is good.
+pub const EXPORT_PASSPHRASE_GOOD_BITS: u32 = 80;
+
+/// The estimated bits from which an accepted passphrase is strong.
+pub const EXPORT_PASSPHRASE_STRONG_BITS: u32 = 100;
+
 // --- platforms ---
 
 /// The directory name of each root on Linux.

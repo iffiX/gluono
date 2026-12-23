@@ -276,5 +276,9 @@
   "usage.total": "Total: {size}",
   "usage.unknown": "Usage: cannot be read. {reason}",
   "storage.show_files_one": "1 file · {size}",
-  "storage.show_obsolete_one": "obsolete 1 version · {size}"
+  "storage.show_obsolete_one": "obsolete 1 version · {size}",
+  "code.passphrase_too_short": "The passphrase needs at least {count} characters.",
+  "code.passphrase_lowercase_missing": "The passphrase still needs a lowercase letter.",
+  "code.passphrase_uppercase_missing": "The passphrase still needs an uppercase letter.",
+  "code.passphrase_digit_missing": "The passphrase still needs a digit."
 }

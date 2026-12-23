@@ -237,7 +237,11 @@ document.getElementById("words").textContent = JSON.stringify({
   "code.account_unknown": "{variable} is not set",
   "code.window_program_missing": "The window program is not at {path}",
   "code.host_request_refused": "The window refused the request {method} {path}",
-  "code.host_url_refused": "The window opens no address {url}"
+  "code.host_url_refused": "The window opens no address {url}",
+  "code.passphrase_too_short": "At least {count} characters",
+  "code.passphrase_lowercase_missing": "Still needs a lowercase letter",
+  "code.passphrase_uppercase_missing": "Still needs an uppercase letter",
+  "code.passphrase_digit_missing": "Still needs a digit"
  },
  "zh-CN": {
   "add_site.kind": "类型",
@@ -474,6 +478,10 @@ document.getElementById("words").textContent = JSON.stringify({
   "code.account_unknown": "没有设置 {variable}",
   "code.window_program_missing": "{path} 没有窗口程序",
   "code.host_request_refused": "窗口拒绝了请求 {method} {path}",
-  "code.host_url_refused": "窗口不打开地址 {url}"
+  "code.host_url_refused": "窗口不打开地址 {url}",
+  "code.passphrase_too_short": "至少要 {count} 个字符",
+  "code.passphrase_lowercase_missing": "还缺小写字母",
+  "code.passphrase_uppercase_missing": "还缺大写字母",
+  "code.passphrase_digit_missing": "还缺数字"
  }
 });

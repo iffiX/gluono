@@ -216,6 +216,15 @@ refusal_codes! {
     /// A clean moved some objects of its plan and failed on others.
     /// Parameters `count`, the objects not moved, and `name`.
     CleanIncomplete => "clean_incomplete",
+    /// A passphrase of an export has fewer characters than the rule's
+    /// least. Parameter `count`, the least.
+    PassphraseTooShort => "passphrase_too_short",
+    /// A passphrase of an export has no lowercase letter.
+    PassphraseLowercaseMissing => "passphrase_lowercase_missing",
+    /// A passphrase of an export has no uppercase letter.
+    PassphraseUppercaseMissing => "passphrase_uppercase_missing",
+    /// A passphrase of an export has no digit.
+    PassphraseDigitMissing => "passphrase_digit_missing",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -811,6 +820,35 @@ impl Refusal {
             RefusalCode::CleanIncomplete,
             &[("name", name), ("count", &count.to_string())],
         )
+    }
+}
+
+impl Refusal {
+    /// Refuses a passphrase shorter than the rule's least.
+    ///
+    /// # Arguments
+    ///
+    /// * `count` - The fewest characters the rule takes.
+    pub fn passphrase_too_short(count: usize) -> Self {
+        Self::with_parameters(
+            RefusalCode::PassphraseTooShort,
+            &[("count", &count.to_string())],
+        )
+    }
+
+    /// Refuses a passphrase without a lowercase letter.
+    pub fn passphrase_lowercase_missing() -> Self {
+        Self::with_parameters(RefusalCode::PassphraseLowercaseMissing, &[])
+    }
+
+    /// Refuses a passphrase without an uppercase letter.
+    pub fn passphrase_uppercase_missing() -> Self {
+        Self::with_parameters(RefusalCode::PassphraseUppercaseMissing, &[])
+    }
+
+    /// Refuses a passphrase without a digit.
+    pub fn passphrase_digit_missing() -> Self {
+        Self::with_parameters(RefusalCode::PassphraseDigitMissing, &[])
     }
 }
 

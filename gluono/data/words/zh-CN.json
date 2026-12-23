@@ -264,5 +264,9 @@
   "usage.obsolete": "过时：{size}",
   "usage.trash": "回收站：{size}",
   "usage.total": "合计：{size}",
-  "usage.unknown": "占用：读不到。{reason}"
+  "usage.unknown": "占用：读不到。{reason}",
+  "code.passphrase_too_short": "口令至少要 {count} 个字符。",
+  "code.passphrase_lowercase_missing": "口令还缺小写字母。",
+  "code.passphrase_uppercase_missing": "口令还缺大写字母。",
+  "code.passphrase_digit_missing": "口令还缺数字。"
 }

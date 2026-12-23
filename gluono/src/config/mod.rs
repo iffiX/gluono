@@ -3,6 +3,7 @@
 
 mod config_lock;
 mod document;
+mod export_passphrase;
 mod machine_config;
 mod reader;
 mod secrets;
@@ -12,6 +13,9 @@ pub use config_lock::ConfigLock;
 pub use document::{
     Appearance, ConfigDocument, DirectoryAddress, LanguageSetting, Repository, S3Address, Site,
     SiteKind, Storage, StorageAddress, Theme, is_storage_name,
+};
+pub use export_passphrase::{
+    ExportPassphrase, PassphraseGrade, PassphraseShortfall, PassphraseStrength, passphrase_strength,
 };
 pub use machine_config::MachineConfig;
 pub use reader::ConfigReader;
