@@ -319,7 +319,7 @@ pub struct WindowInvocation {
     pub platform_environment: PlatformEnvironment,
     /// The roots, the checkout's under `--dev`.
     pub roots: Roots,
-    /// The service's port, 47322 under `--dev` or the port
+    /// The service's port, 23246 under `--dev` or the port
     /// `GLUONO_DEV_SERVICE_PORT` names.
     pub service_port: u16,
     /// The locale variables that are set, in the order that decides the
@@ -335,7 +335,7 @@ pub(super) struct Invocation {
     pub(super) platform: Arc<dyn Platform>,
     /// The roots, the checkout's under `--dev`.
     pub(super) roots: Roots,
-    /// The service's port, 47322 under `--dev` or the port
+    /// The service's port, 23246 under `--dev` or the port
     /// `GLUONO_DEV_SERVICE_PORT` names.
     pub(super) service_port: u16,
     /// The file git reads as its global configuration under `--dev`.
@@ -429,7 +429,7 @@ impl Invocation {
     about = "Large files of git repositories in your own storage, through Git LFS."
 )]
 struct Arguments {
-    /// Run against gluono_dev_root/ of the checkout and port 47322.
+    /// Run against gluono_dev_root/ of the checkout and port 23246.
     #[arg(long = "dev")]
     is_dev: bool,
 

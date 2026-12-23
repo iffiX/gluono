@@ -44,7 +44,7 @@ pub fn local_folder_of<'a>(
 /// * `implementation` - The site's kind.
 /// * `local_repositories` - The repositories whose state is read from their
 ///   local folder, as `owner/name`.
-/// * `service_port` - The service's port, 47322 under `--dev`.
+/// * `service_port` - The service's port, 23246 under `--dev`.
 ///
 /// # Errors
 ///
@@ -135,7 +135,7 @@ pub async fn fetch_site(
 /// * `site` - The site, as `config.json` records it.
 /// * `fetched` - What [`fetch_site`] returned.
 /// * `folders` - The local folders of `config.json`.
-/// * `service_port` - The service's port, 47322 under `--dev`.
+/// * `service_port` - The service's port, 23246 under `--dev`.
 pub fn list_repositories(
     cache_root: &Path,
     site: &SiteEntry,

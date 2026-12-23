@@ -731,7 +731,7 @@ mod tests {
             model,
             local_states: &local_states,
             config_dir: Path::new("/config"),
-            port: 47322,
+            port: 23246,
         })
     }
 

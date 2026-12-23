@@ -24,7 +24,7 @@ use crate::system::GitOperator;
 ///
 /// # Arguments
 ///
-/// * `service_port` - The service's port, 47322 under `--dev`.
+/// * `service_port` - The service's port, 23246 under `--dev`.
 /// * `storage` - The storage's name.
 pub fn local_clones_of(
     document: &ConfigDocument,
@@ -55,7 +55,7 @@ pub fn local_clones_of(
 ///
 /// # Arguments
 ///
-/// * `service_port` - The service's port, 47322 under `--dev`.
+/// * `service_port` - The service's port, 23246 under `--dev`.
 /// * `storage` - The storage's name.
 /// * `listing` - The objects of the storage, or of the prefixes asked for.
 pub fn read_storage_figures(

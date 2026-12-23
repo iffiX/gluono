@@ -13,7 +13,7 @@ use crate::constants::{GIT_SETUP_SERVICE_USERNAME, SERVICE_HOST};
 pub struct GitCredentialRequest {
     /// `protocol`, as `https`.
     pub protocol: Option<String>,
-    /// `host`, with its port when the address names one, as `127.0.0.1:47321`.
+    /// `host`, with its port when the address names one, as `127.0.0.1:23245`.
     pub host: Option<String>,
     /// `username`, when the address names one.
     pub username: Option<String>,
@@ -152,7 +152,7 @@ mod tests {
                     expires_at: None,
                 },
             ],
-            47321,
+            23245,
         )
     }
 
@@ -166,7 +166,7 @@ mod tests {
     #[test]
     fn the_service_s_address_gets_the_machine_key() {
         assert_eq!(
-            answer("protocol=http\nhost=127.0.0.1:47321\n\n").unwrap(),
+            answer("protocol=http\nhost=127.0.0.1:23245\n\n").unwrap(),
             "username=gluono\npassword=machine-key-sample\n"
         );
     }
@@ -175,8 +175,8 @@ mod tests {
     fn another_port_or_scheme_of_loopback_gets_nothing() {
         assert_eq!(answer("protocol=http\nhost=127.0.0.1:47399\n\n"), None);
         assert_eq!(answer("protocol=http\nhost=127.0.0.1\n\n"), None);
-        assert_eq!(answer("protocol=https\nhost=127.0.0.1:47321\n\n"), None);
-        assert_eq!(answer("protocol=http\nhost=localhost:47321\n\n"), None);
+        assert_eq!(answer("protocol=https\nhost=127.0.0.1:23245\n\n"), None);
+        assert_eq!(answer("protocol=http\nhost=localhost:23245\n\n"), None);
     }
 
     #[test]
@@ -207,12 +207,12 @@ mod tests {
     #[test]
     fn fields_come_in_any_order_and_unknown_ones_are_ignored() {
         let input = "capability[]=authtype\nwwwauth[]=Basic realm=\"x\"\npath=s/lab/e1\n\
-                     host=127.0.0.1:47321\nnot a field\nprotocol=http\n\nprotocol=https\n";
+                     host=127.0.0.1:23245\nnot a field\nprotocol=http\n\nprotocol=https\n";
         assert_eq!(
             GitCredentialRequest::parse(input),
             GitCredentialRequest {
                 protocol: Some("http".to_owned()),
-                host: Some("127.0.0.1:47321".to_owned()),
+                host: Some("127.0.0.1:23245".to_owned()),
                 username: None,
             }
         );

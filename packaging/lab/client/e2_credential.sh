@@ -3,7 +3,7 @@
 # for the service's address, and which other helpers does git ask?
 #
 #   e2_credential.sh <service> <machine-key>
-#   e2_credential.sh http://127.0.0.1:47321 12345678
+#   e2_credential.sh http://127.0.0.1:23245 12345678
 #
 # The service demands Basic authentication, user `gluono`. Each case below
 # runs with its own global configuration (GIT_CONFIG_GLOBAL) and

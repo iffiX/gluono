@@ -29,7 +29,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECKOUT="$(cd "$HERE/../.." && pwd)"
-SERVICE=http://127.0.0.1:47321
+SERVICE=http://127.0.0.1:23245
 NAS=/srv/git/nas
 LAB_KEY_ID="gluono"
 LAB_KEY_SECRET="12345678"
@@ -68,7 +68,7 @@ start_service() {
     docker exec -d "$@" "$machine" sh -c 'echo $$ > /tmp/serve.pid; exec gluono serve >> /tmp/serve.out 2>&1'
     on "$machine" <<'SCRIPT'
 for _ in $(seq 1 60); do
-    starts=$(grep -c ' start 127.0.0.1:47321' /tmp/serve.out 2>/dev/null || true)
+    starts=$(grep -c ' start 127.0.0.1:23245' /tmp/serve.out 2>/dev/null || true)
     stops=$(grep -c ' stop$' /tmp/serve.out 2>/dev/null || true)
     [ "$starts" -gt "$stops" ] && exit 0
     sleep 0.5
@@ -191,8 +191,8 @@ git add extra.bin
 git commit -q -m "Add one more file."
 start=$(date +%s%N)
 GIT_TERMINAL_PROMPT=0 timeout 60 git \
-    -c credential.http://127.0.0.1:47321.helper= \
-    -c 'credential.http://127.0.0.1:47321.helper=!f() { echo username=gluono; echo password=wrong; }; f' \
+    -c credential.http://127.0.0.1:23245.helper= \
+    -c 'credential.http://127.0.0.1:23245.helper=!f() { echo username=gluono; echo password=wrong; }; f' \
     push origin main 2>&1 | tail -n 4
 code=${PIPESTATUS[0]}
 echo "exit $code after $(( ($(date +%s%N) - start) / 1000000 )) ms"
@@ -268,7 +268,7 @@ awk '
         split(clock, part, ":")
         return part[1] * 3600 + part[2] * 60 + part[3]
     }
-    / trace git-lfs: HTTP: POST http:\/\/127\.0\.0\.1:47321\/.*\/objects\/batch\$/ { pending = 1; next }
+    / trace git-lfs: HTTP: POST http:\/\/127\.0\.0\.1:23245\/.*\/objects\/batch\$/ { pending = 1; next }
     pending && / trace git-lfs: HTTP: 200\$/ {
         if (first == "") first = seconds(\$1)
         pending = 0

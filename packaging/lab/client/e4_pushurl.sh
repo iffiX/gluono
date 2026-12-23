@@ -3,7 +3,7 @@
 # downloads through `lfs.url`?
 #
 #   e4_pushurl.sh <download-service> <upload-service>
-#   e4_pushurl.sh http://127.0.0.1:47331 http://127.0.0.1:47321
+#   e4_pushurl.sh http://127.0.0.1:47331 http://127.0.0.1:23245
 #
 # Makes repository e4 with both keys in .lfsconfig, plus one key git-lfs keeps
 # off its safe list (lfs.customtransfer.lab.path) as a control for the

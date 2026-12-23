@@ -94,7 +94,7 @@ check "second commit" "$(git show --name-only --format= HEAD | sort | tr '\n' ' 
 check "status" "$(git status --porcelain=v1)" "$before"
 check "pushed" "$(git --git-dir="$remote" rev-parse main)" "$(git rev-parse HEAD)"
 check "lfsconfig" "$(git show HEAD:.lfsconfig | sed -n 's/^\turl = //p')" \
-    "http://127.0.0.1:47321/s/$storage/lab/$repo"
+    "http://127.0.0.1:23245/s/$storage/lab/$repo"
 for file in $bins; do
     check "pointer $file" "$(git cat-file -p "HEAD:$file" | head -c 23)" "version https://git-lfs"
 done

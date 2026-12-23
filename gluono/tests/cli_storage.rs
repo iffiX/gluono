@@ -347,7 +347,7 @@ fn forget_is_refused_while_a_local_folder_uses_the_storage() {
     fs::create_dir_all(&folder).unwrap();
     fs::write(
         folder.join(".lfsconfig"),
-        "[lfs]\n\turl = http://127.0.0.1:47322/s/lab-nas/sample-account/atlas-assets\n",
+        "[lfs]\n\turl = http://127.0.0.1:23246/s/lab-nas/sample-account/atlas-assets\n",
     )
     .unwrap();
     let config_path = scratch.path().join("dev/config.json");

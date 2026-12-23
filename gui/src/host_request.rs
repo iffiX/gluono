@@ -199,7 +199,7 @@ mod tests {
     const KEY: &str = "4b6579206f66207468697320746573742e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e";
 
     fn origin() -> Url {
-        Url::parse("http://127.0.0.1:47321").unwrap()
+        Url::parse("http://127.0.0.1:23245").unwrap()
     }
 
     fn refused(method: &str, path: &str, body: Option<Value>) -> bool {
@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn get_and_post_under_the_api_pass() {
         let get = HostRequest::check(&origin(), "GET", "/api/state", None).unwrap();
-        assert_eq!(get.url.as_str(), "http://127.0.0.1:47321/api/state");
+        assert_eq!(get.url.as_str(), "http://127.0.0.1:23245/api/state");
         let post = HostRequest::check(
             &origin(),
             "POST",
@@ -223,7 +223,7 @@ mod tests {
         assert_eq!(post.method, Method::POST);
         assert_eq!(
             post.url.as_str(),
-            "http://127.0.0.1:47321/api/actions/refresh?page=storages"
+            "http://127.0.0.1:23245/api/actions/refresh?page=storages"
         );
     }
 

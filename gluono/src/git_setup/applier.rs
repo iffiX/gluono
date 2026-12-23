@@ -684,10 +684,10 @@ mod tests {
         let gluono = "file:/g/gluono.gitconfig";
         let entries = [
             entry("file:/h/.gitconfig", "credential.helper", "cache"),
-            entry(gluono, "credential.http://127.0.0.1:47321.helper", ""),
+            entry(gluono, "credential.http://127.0.0.1:23245.helper", ""),
             entry(
                 gluono,
-                "credential.http://127.0.0.1:47321.helper",
+                "credential.http://127.0.0.1:23245.helper",
                 "/g/gluono credential",
             ),
             entry(gluono, "credential.https://github.com.helper", ""),
@@ -708,7 +708,7 @@ mod tests {
                 .map(|entry| entry.origin.clone())
                 .collect()
         };
-        assert_eq!(origins("http://127.0.0.1:47321"), [gluono]);
+        assert_eq!(origins("http://127.0.0.1:23245"), [gluono]);
         assert_eq!(origins("https://github.com"), [gluono]);
         assert_eq!(
             origins("https://example.org"),

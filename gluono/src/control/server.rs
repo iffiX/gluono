@@ -530,18 +530,18 @@ mod tests {
 
     #[test]
     fn only_the_service_s_own_address_is_its_host() {
-        assert!(is_own_host("127.0.0.1:47321", 47321));
-        assert!(is_own_host("localhost:47321", 47321));
-        assert!(is_own_host("LocalHost:47321", 47321));
+        assert!(is_own_host("127.0.0.1:23245", 23245));
+        assert!(is_own_host("localhost:23245", 23245));
+        assert!(is_own_host("LocalHost:23245", 23245));
         for host in [
             "127.0.0.1",
-            "127.0.0.1:47322",
-            "evil.example:47321",
-            "127.0.0.1.evil.example:47321",
-            "[::1]:47321",
+            "127.0.0.1:23246",
+            "evil.example:23245",
+            "127.0.0.1.evil.example:23245",
+            "[::1]:23245",
             "",
         ] {
-            assert!(!is_own_host(host, 47321), "{host}");
+            assert!(!is_own_host(host, 23245), "{host}");
         }
     }
 

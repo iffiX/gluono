@@ -4,7 +4,7 @@
 # lab's shared remote file:///srv/git/<repo>.git.
 #
 #   push_repo.sh <service> <storage> <repo> <size-MB>...
-#   push_repo.sh http://127.0.0.1:47321 lab e1 1 5
+#   push_repo.sh http://127.0.0.1:23245 lab e1 1 5
 #
 # The prefix is lab/<repo>. The remote is made new; an old one is replaced.
 set -eu

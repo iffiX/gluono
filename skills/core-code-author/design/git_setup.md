@@ -43,7 +43,7 @@ on `github.com`, an installed Gluono at `/usr/local/bin/gluono` renders:
 	smudge = git-lfs smudge -- %f
 	process = git-lfs filter-process
 	required = true
-[credential "http://127.0.0.1:47321"]
+[credential "http://127.0.0.1:23245"]
 	helper =
 	helper = /usr/local/bin/gluono credential
 [credential "https://github.com"]

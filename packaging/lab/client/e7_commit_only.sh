@@ -22,7 +22,7 @@ root="$HOME/e7"
 rm -rf "$root"
 mkdir -p "$root"
 lfsconfig='[lfs]
-	url = http://127.0.0.1:47321/s/lab/lab/e7'
+	url = http://127.0.0.1:23245/s/lab/lab/e7'
 attributes='*.bin filter=lfs diff=lfs merge=lfs -text'
 
 start() {

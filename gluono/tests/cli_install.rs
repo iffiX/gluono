@@ -80,13 +80,13 @@ fn a_dev_install_is_read_by_git_and_an_uninstall_restores_the_bytes() {
     assert!(gluono_config.is_file());
     let installed = fs::read(&global_config).unwrap();
     assert!(installed.starts_with(HARD_FILE));
-    let origins = helper_origins(scratch.path(), &global_config, "http://127.0.0.1:47322");
+    let origins = helper_origins(scratch.path(), &global_config, "http://127.0.0.1:23246");
     assert_eq!(origins.len(), 2, "{origins:?}");
     for origin in &origins {
         assert!(origin.contains("gluono.gitconfig"), "{origin}");
     }
     assert!(origins[1].contains("--dev credential"), "{}", origins[1]);
-    let answer = credential_fill(scratch.path(), &global_config, "http", "127.0.0.1:47322");
+    let answer = credential_fill(scratch.path(), &global_config, "http", "127.0.0.1:23246");
     assert!(
         answer.contains(&format!(
             "username=gluono\npassword={}\n",
@@ -188,7 +188,7 @@ fn a_program_path_with_a_space_and_other_characters_is_run_by_git() {
         scratch.path(),
         &dev_root.join("gitconfig"),
         "http",
-        "127.0.0.1:47322",
+        "127.0.0.1:23246",
     );
     assert!(
         answer.contains(&format!("password={}\n", machine_key(&dev_root))),
@@ -323,7 +323,7 @@ fn without_dev_the_file_git_names_gets_the_include() {
     assert!(installed.ends_with("gluono.gitconfig\"\n"), "{installed}");
     let home = scratch.path().join("home");
     assert!(installed.contains(&home.display().to_string().replace('\\', "/")));
-    let answer = credential_fill(scratch.path(), &global_config, "http", "127.0.0.1:47321");
+    let answer = credential_fill(scratch.path(), &global_config, "http", "127.0.0.1:23245");
     assert!(answer.contains("username=gluono\n"), "{answer}");
     let uninstall = gluono(scratch.path())
         .env("PATH", &path)

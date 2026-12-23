@@ -111,7 +111,7 @@ the tracked patterns.
 | Rule | Reason |
 | --- | --- |
 | The state of a repository with a local folder on this machine is read from the folder's working tree. Any other repository's state is read from the site, at its default branch. | The local clone is what the person changes, and the site is the only copy of a repository with no clone. |
-| The port in the address is the port this Gluono serves, 47322 under `--dev`. An installed Gluono reads a repository configured from a checkout as site LFS or no LFS. | A repository configured from a checkout names the checkout's port, and is a draft. |
+| The port in the address is the port this Gluono serves, 23246 under `--dev`. An installed Gluono reads a repository configured from a checkout as site LFS or no LFS. | A repository configured from a checkout names the checkout's port, and is a draft. |
 | A tracked pattern is a `.gitattributes` line whose last filter is `filter=lfs`, set directly or through a macro. A later line of the same pattern that unsets the filter drops it. | git applies the last line that names an attribute. |
 
 ## The local folder

@@ -172,7 +172,7 @@ impl MachineConfig {
     ///
     /// # Arguments
     ///
-    /// * `service_port` - The service's port, 47322 under `--dev`.
+    /// * `service_port` - The service's port, 23246 under `--dev`.
     ///
     /// # Errors
     ///
@@ -201,7 +201,7 @@ impl MachineConfig {
     ///
     /// # Arguments
     ///
-    /// * `service_port` - The service's port, 47322 under `--dev`.
+    /// * `service_port` - The service's port, 23246 under `--dev`.
     ///
     /// # Errors
     ///

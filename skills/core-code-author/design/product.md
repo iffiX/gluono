@@ -32,7 +32,7 @@ the product and is asked first.
 | The transfer protocol is standard Git LFS. A repository's whole configuration is its committed `.lfsconfig` and `.gitattributes`. | Every site, editor and tool knows an LFS pointer, and a clone carries its own configuration. |
 | One service runs on each machine, on `127.0.0.1`. There is no central server, and machines do not synchronize. A new machine is set up again, by hand or from an export. | A central server is a machine that must stay on and reachable. iffi chose the local service over it. |
 | A storage's key is kept on each machine that uses it. | The cost of the row above, accepted: a lost machine means a new key at the storage's provider and an import on the other machines. |
-| `.lfsconfig` names a storage by its name and a prefix, `http://127.0.0.1:47321/s/<storage>/<prefix>`, and never an address, a bucket or a key. | The file is committed. A storage's name is the one thing every machine of the person holds equal, and an export carries it. |
+| `.lfsconfig` names a storage by its name and a prefix, `http://127.0.0.1:23245/s/<storage>/<prefix>`, and never an address, a bucket or a key. | The file is committed. A storage's name is the one thing every machine of the person holds equal, and an export carries it. |
 | A repository's storage is chosen once. No window and no command changes it. | Moving a repository's objects between storages is a migration nobody asked for, and the address in an old commit stays valid for ever. |
 | A repository with no `.lfsconfig` uses its site's own LFS. Gluono shows that and manages nothing there. | iffi keeps the public image repositories on GitHub LFS: text and a few pictures, far under the account's 10 GiB. |
 | A storage kind is anything that puts, gets, stats, lists and deletes an object by name. 0.1.0 has the S3 kind (R2, S3, MinIO, B2, COS, OSS) and the directory kind; SFTP follows. | The service is local, so a kind with no signed address is carried by the service itself. |
@@ -65,7 +65,7 @@ documents. The Chinese column is the page's wording.
 | trash | 回收站 | Where a cleaned object waits 30 days before it is deleted. |
 | public download | 公开下载 | The Worker that lets anyone fetch the objects of a public repository. |
 | forget | 忘记 | Dropping a storage's configuration and key from this machine. The storage's objects stay, and other machines are untouched. Gluono never deletes a storage's objects in use. |
-| service | 服务 | The process on `127.0.0.1:47321`. |
+| service | 服务 | The process on `127.0.0.1:23245`. |
 | export, import | 导出, 导入 | One passphrase-encrypted text that carries the sites and the storages to another machine. |
 
 The product's name is Gluono in every language, 胶子 where a Chinese

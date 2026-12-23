@@ -225,7 +225,7 @@ fn set_commits_the_two_files_then_the_converted_files_and_leaves_the_rest() {
     );
     assert_eq!(
         lab.git(&repository, &["show", "HEAD~1:.lfsconfig"]),
-        format!("[lfs]\n\turl = http://127.0.0.1:47322/s/lab-nas/{FAKE_ACCOUNT}/atlas\n")
+        format!("[lfs]\n\turl = http://127.0.0.1:23246/s/lab-nas/{FAKE_ACCOUNT}/atlas\n")
     );
     assert_eq!(
         lab.git(&repository, &["show", "HEAD~1:.gitattributes"]),

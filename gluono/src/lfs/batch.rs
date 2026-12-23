@@ -569,7 +569,7 @@ mod tests {
             mode,
             stats: Mutex::new(0),
         });
-        LfsEndpoint::new("lab-nas", prefix, backend, 47321)
+        LfsEndpoint::new("lab-nas", prefix, backend, 23245)
     }
 
     fn request(operation: &str, objects: &[(&str, u64)]) -> LfsBatchRequest {
@@ -607,7 +607,7 @@ mod tests {
     async fn a_relayed_upload_has_the_authorization_its_size_and_a_verify() {
         let endpoint = endpoint(&[], false, FakeMode::Answer);
         let answer = answer(&endpoint, &request("upload", &[(OID_A, 5)])).await;
-        let base = "http://127.0.0.1:47321/s/lab-nas/sample-account/atlas-assets";
+        let base = "http://127.0.0.1:23245/s/lab-nas/sample-account/atlas-assets";
         assert_eq!(
             answer,
             serde_json::json!({
@@ -639,7 +639,7 @@ mod tests {
         let download = &answer["objects"][0]["actions"]["download"];
         assert_eq!(
             download["href"],
-            format!("http://127.0.0.1:47321/s/lab-nas/sample-account/atlas-assets/objects/{OID_A}")
+            format!("http://127.0.0.1:23245/s/lab-nas/sample-account/atlas-assets/objects/{OID_A}")
         );
         assert_eq!(download["header"]["Authorization"], KEY);
         assert_eq!(download["expires_in"], 3600);
@@ -679,7 +679,7 @@ mod tests {
             upload["href"]
                 .as_str()
                 .unwrap()
-                .starts_with("http://127.0.0.1:47321/s/lab-nas/"),
+                .starts_with("http://127.0.0.1:23245/s/lab-nas/"),
             "{upload}"
         );
         assert!(

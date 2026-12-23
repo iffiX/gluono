@@ -43,7 +43,7 @@ named, how a file is laid out.
 | [design/architecture.md](design/architecture.md) | Library versus `cli/`, the configuration document as the one source of truth, render versus apply. |
 | [design/type_design.md](design/type_design.md) | One concept per type, explicit construction, the naming families of Gluono's types. |
 | [design/tests.md](design/tests.md) | The four blocks, parallel runs, the mirror rule, what cleaning's tests pin, what a change owes. |
-| [design/development.md](design/development.md) | Running from a checkout: `--dev` against `gluono_dev_root/`, port 47322, `GIT_CONFIG_GLOBAL`. |
+| [design/development.md](design/development.md) | Running from a checkout: `--dev` against `gluono_dev_root/`, port 23246, `GIT_CONFIG_GLOBAL`. |
 | [design/min_support.md](design/min_support.md) | The pinned toolchain, Tauri 2, the dependency rule and its table. |
 | [design/window.md](design/window.md) | The window: the one state document, the frame, the row, the buttons, the dialogs, refresh, and each page and dialog as approved. |
 | [design/visual.md](design/visual.md) | What the accent means, the button tiers, frames, the colour variables. |

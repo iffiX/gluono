@@ -58,7 +58,7 @@ Second pair, above `SERVICE_DEV_PORT` in `gluono/src/constants.rs`:
 // GOOD
 // The service's port under --dev. An installed service listens on
 // SERVICE_PORT.
-pub const SERVICE_DEV_PORT: u16 = 47322;
+pub const SERVICE_DEV_PORT: u16 = 23246;
 ```
 
 Two rules come out of that pair. `X is what does Y` is always `X does Y`, and

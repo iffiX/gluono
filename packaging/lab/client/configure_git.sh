@@ -3,7 +3,7 @@
 # (work file 3.3), with the lab's credential helper in the place of
 # `gluono credential`, and a lab identity for commits.
 #
-#   configure_git.sh <service>        configure_git.sh http://127.0.0.1:47321
+#   configure_git.sh <service>        configure_git.sh http://127.0.0.1:23245
 #
 # Run inside a lab machine, never on a developer's host.
 set -eu

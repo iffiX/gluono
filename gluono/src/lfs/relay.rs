@@ -291,7 +291,7 @@ mod tests {
             "lab-nas",
             RepositoryPrefix::new("sample-account", "atlas-assets").unwrap(),
             Arc::new(DirectoryBackend::new(root)),
-            47321,
+            23245,
         )
     }
 

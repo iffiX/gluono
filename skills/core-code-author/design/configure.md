@@ -52,7 +52,7 @@ person's to the two files is caught by the first commit's check.
 
 | Rule | Reason |
 | --- | --- |
-| `.lfsconfig` names the storage as `[lfs]`, then `url = http://127.0.0.1:<port>/s/<storage>/<account>/<repository>`. | The address shape is settled in [product.md](product.md). The port is 47322 under `--dev`. |
+| `.lfsconfig` names the storage as `[lfs]`, then `url = http://127.0.0.1:<port>/s/<storage>/<account>/<repository>`. | The address shape is settled in [product.md](product.md). The port is 23246 under `--dev`. |
 | The prefix is the owner and the name of the repository on its site. It comes from the folder recorded in `config.json`, else from the first remote that names a repository on a site's host. | A repository's prefix is fixed by its site ([storage.md](storage.md)). A clone the person never pointed at still has its remote. |
 | A storage is refused with `repository_unknown` when there is no prefix. Site LFS is chosen with or without one. | Only `.lfsconfig` holds the prefix. |
 | Site LFS chosen for a repository with no LFS writes `.gitattributes` alone. | A repository with no `.lfsconfig` uses its site's LFS ([product.md](product.md)). This case is open for iffi in row U1 of the work file `tmp-docs/0.1.0.md`. |

@@ -69,9 +69,9 @@ is a field of the configuration document, never a constant.
 ```rust
 // BAD: the port declared in two modules, free to drift
 // control/server.rs
-const PORT: u16 = 47321;
+const PORT: u16 = 23245;
 // git_setup/renderer.rs
-const SERVICE_PORT: u16 = 47321;
+const SERVICE_PORT: u16 = 23245;
 
 // GOOD: constants.rs declares it, both modules use it
 use crate::constants::SERVICE_PORT;

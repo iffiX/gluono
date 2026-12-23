@@ -53,7 +53,7 @@ impl LfsState {
     /// * `lfs_config` - The text of `.lfsconfig`, or `None` without one.
     /// * `git_attributes` - The text of `.gitattributes`, or `None` without
     ///   one.
-    /// * `service_port` - The service's port, 47322 under `--dev`.
+    /// * `service_port` - The service's port, 23246 under `--dev`.
     pub fn from_files(
         lfs_config: Option<&str>,
         git_attributes: Option<&str>,
@@ -80,7 +80,7 @@ impl LfsState {
     ///
     /// # Arguments
     ///
-    /// * `service_port` - The service's port, 47322 under `--dev`.
+    /// * `service_port` - The service's port, 23246 under `--dev`.
     ///
     /// # Errors
     ///
@@ -109,24 +109,24 @@ impl LfsState {
 mod tests {
     use super::*;
 
-    const LFS_CONFIG: &str = "[lfs]\n\turl = http://127.0.0.1:47321/s/r2-main/acme/atlas\n";
+    const LFS_CONFIG: &str = "[lfs]\n\turl = http://127.0.0.1:23245/s/r2-main/acme/atlas\n";
     const GIT_ATTRIBUTES: &str = "*.blend filter=lfs diff=lfs merge=lfs -text\n";
 
     #[test]
     fn the_three_states_follow_from_the_two_files() {
-        assert_eq!(LfsState::from_files(None, None, 47321), LfsState::NoLfs);
+        assert_eq!(LfsState::from_files(None, None, 23245), LfsState::NoLfs);
         assert_eq!(
-            LfsState::from_files(None, Some("*.sh text\n"), 47321),
+            LfsState::from_files(None, Some("*.sh text\n"), 23245),
             LfsState::NoLfs
         );
         assert_eq!(
-            LfsState::from_files(None, Some(GIT_ATTRIBUTES), 47321),
+            LfsState::from_files(None, Some(GIT_ATTRIBUTES), 23245),
             LfsState::SiteLfs {
                 tracked_patterns: vec!["*.blend".to_owned()]
             }
         );
         assert_eq!(
-            LfsState::from_files(Some(LFS_CONFIG), Some(GIT_ATTRIBUTES), 47321),
+            LfsState::from_files(Some(LFS_CONFIG), Some(GIT_ATTRIBUTES), 23245),
             LfsState::Storage {
                 storage: "r2-main".to_owned(),
                 prefix: "acme/atlas".to_owned(),
@@ -139,13 +139,13 @@ mod tests {
     fn an_lfs_config_of_another_server_leaves_the_patterns_to_decide() {
         let other = "[lfs]\n\turl = https://lfs.example.com/acme/atlas\n";
         assert_eq!(
-            LfsState::from_files(Some(other), Some(GIT_ATTRIBUTES), 47321),
+            LfsState::from_files(Some(other), Some(GIT_ATTRIBUTES), 23245),
             LfsState::SiteLfs {
                 tracked_patterns: vec!["*.blend".to_owned()]
             }
         );
         assert_eq!(
-            LfsState::from_files(Some(LFS_CONFIG), None, 47322),
+            LfsState::from_files(Some(LFS_CONFIG), None, 23246),
             LfsState::NoLfs
         );
     }
@@ -155,24 +155,24 @@ mod tests {
         let scratch = tempfile::tempdir().unwrap();
         let folder = scratch.path();
         assert_eq!(
-            LfsState::read_folder(folder, 47321).unwrap(),
+            LfsState::read_folder(folder, 23245).unwrap(),
             LfsState::NoLfs
         );
         fs::write(folder.join(".gitattributes"), GIT_ATTRIBUTES).unwrap();
         assert!(matches!(
-            LfsState::read_folder(folder, 47321).unwrap(),
+            LfsState::read_folder(folder, 23245).unwrap(),
             LfsState::SiteLfs { .. }
         ));
         fs::write(folder.join(".lfsconfig"), LFS_CONFIG).unwrap();
         assert!(matches!(
-            LfsState::read_folder(folder, 47321).unwrap(),
+            LfsState::read_folder(folder, 23245).unwrap(),
             LfsState::Storage { .. }
         ));
     }
 
     #[test]
     fn the_state_serializes_as_the_page_names_it() {
-        let state = LfsState::from_files(Some(LFS_CONFIG), Some(GIT_ATTRIBUTES), 47321);
+        let state = LfsState::from_files(Some(LFS_CONFIG), Some(GIT_ATTRIBUTES), 23245);
         let json = serde_json::to_value(&state).unwrap();
         assert_eq!(json["lfs"], "storage");
         assert_eq!(json["storage"], "r2-main");

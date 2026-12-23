@@ -73,7 +73,7 @@ store_tokens() {
     fi
 }
 
-/lab/configure_git.sh http://127.0.0.1:47321
+/lab/configure_git.sh http://127.0.0.1:23245
 
 echo "=== 1. device code"
 answer="$(curl -fsS -X POST -H 'Accept: application/json' \

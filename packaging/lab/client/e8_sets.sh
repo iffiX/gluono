@@ -105,7 +105,7 @@ git init -q --bare "$remote"
 work="$root/work"
 git init -q "$work"
 cd "$work" || exit 1
-printf '[lfs]\n\turl = http://127.0.0.1:47321/s/lab/lab/e8\n' > .lfsconfig
+printf '[lfs]\n\turl = http://127.0.0.1:23245/s/lab/lab/e8\n' > .lfsconfig
 echo '*.bin filter=lfs diff=lfs merge=lfs -text' > .gitattributes
 put model.bin "model 1" A1
 put tex.bin "texture 1" T1

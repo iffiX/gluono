@@ -6,7 +6,7 @@ person chose (S3, R2, MinIO, a directory, SFTP) through standard Git LFS, and
 plain `git add`, `git commit` and `git push` keep working.
 
 It is written in Rust, as one Cargo workspace of two crates. `gluono` is the
-program `gluono`: the service on `127.0.0.1:47321`, the command line, and
+program `gluono`: the service on `127.0.0.1:23245`, the command line, and
 git's credential helper. `gluono_gui` is the window and the tray on Tauri 2.
 The window's page is plain HTML, CSS and JavaScript under `frontend/`, and
 the public download is one Cloudflare Worker under `worker/`.
@@ -30,7 +30,7 @@ change it in `skills/` and leave this file pointing at it.**
 | [coding_style/rust.md](skills/core-code-author/coding_style/rust.md) | `rustfmt` and `clippy`, no panics, no `unsafe` in `gluono`, owned tasks, where each effect happens, secrets, the order of a file, doc comments. |
 | [coding_style/error.md](skills/core-code-author/coding_style/error.md) | Existing error types first, the crate's own kinds in its one `errors.rs` with `thiserror`, a refusal as a code and its parameters. |
 | [coding_style/comment.md](skills/core-code-author/coding_style/comment.md) | A comment names the thing and stops. The sentence shapes, English only, no narrated reasoning anywhere, the smallest change. |
-| [design/development.md](skills/core-code-author/design/development.md) | Running from a checkout: `--dev` against `gluono_dev_root/`, port 47322, `GIT_CONFIG_GLOBAL`. |
+| [design/development.md](skills/core-code-author/design/development.md) | Running from a checkout: `--dev` against `gluono_dev_root/`, port 23246, `GIT_CONFIG_GLOBAL`. |
 | [agent_work_rule/commit.md](skills/core-code-author/agent_work_rule/commit.md) | One answerable author, no agent `Co-Authored-By`, one line `Section: text`, the checks before a commit. |
 | [kill_on_sight.md](skills/core-code-author/kill_on_sight.md) | The self-check to run before you say you are done. |
 

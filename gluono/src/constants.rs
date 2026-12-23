@@ -22,11 +22,11 @@ pub const TIME_DAY_SECONDS: u64 = 86_400;
 pub const SERVICE_HOST: Ipv4Addr = Ipv4Addr::LOCALHOST;
 
 /// The service's port. Every committed `.lfsconfig` names it.
-pub const SERVICE_PORT: u16 = 47321;
+pub const SERVICE_PORT: u16 = 23245;
 
 /// The service's port under `--dev`. An installed service listens on
 /// `SERVICE_PORT`.
-pub const SERVICE_DEV_PORT: u16 = 47322;
+pub const SERVICE_DEV_PORT: u16 = 23246;
 
 /// How long `status` waits for a connection to the service.
 pub const SERVICE_PROBE_TIMEOUT: Duration = Duration::from_secs(1);

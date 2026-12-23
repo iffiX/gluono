@@ -10,7 +10,7 @@ use crate::constants::{
 };
 
 /// Returns the service's address as git's credential configuration names
-/// it, as `http://127.0.0.1:47321`.
+/// it, as `http://127.0.0.1:23245`.
 pub fn service_url(service_port: u16) -> String {
     format!("http://{SERVICE_HOST}:{service_port}")
 }
@@ -193,7 +193,7 @@ mod tests {
     }
 
     fn renderer(sites: &[Site]) -> GitConfigRenderer {
-        GitConfigRenderer::new(sites, helper_command("/usr/local/bin/gluono", None), 47321)
+        GitConfigRenderer::new(sites, helper_command("/usr/local/bin/gluono", None), 23245)
     }
 
     #[test]
@@ -201,7 +201,7 @@ mod tests {
         assert_eq!(
             renderer(&[]).render(),
             format!(
-                "{HEAD}[credential \"http://127.0.0.1:47321\"]\n\
+                "{HEAD}[credential \"http://127.0.0.1:23245\"]\n\
                  \thelper =\n\thelper = /usr/local/bin/gluono credential\n"
             )
         );
@@ -212,7 +212,7 @@ mod tests {
         assert_eq!(
             renderer(&[site("github.com", "sample-account")]).render(),
             format!(
-                "{HEAD}[credential \"http://127.0.0.1:47321\"]\n\
+                "{HEAD}[credential \"http://127.0.0.1:23245\"]\n\
                  \thelper =\n\thelper = /usr/local/bin/gluono credential\n\
                  [credential \"https://github.com\"]\n\
                  \thelper =\n\thelper = /usr/local/bin/gluono credential\n\
@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(
             renderer.credential_urls(),
             [
-                "http://127.0.0.1:47321",
+                "http://127.0.0.1:23245",
                 "https://github.com",
                 "https://git.example.org"
             ]

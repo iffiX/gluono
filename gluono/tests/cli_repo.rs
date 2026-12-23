@@ -27,9 +27,9 @@ use fakes::{
     write_signed_in,
 };
 
-const STORAGE_R2: &str = "[lfs]\n\turl = http://127.0.0.1:47322/s/r2-main/fake-account/atlas\n";
+const STORAGE_R2: &str = "[lfs]\n\turl = http://127.0.0.1:23246/s/r2-main/fake-account/atlas\n";
 const STORAGE_NAS: &str =
-    "[lfs]\n\turl = http://127.0.0.1:47322/s/lab-nas/fake-account/field-notes\n";
+    "[lfs]\n\turl = http://127.0.0.1:23246/s/lab-nas/fake-account/field-notes\n";
 const TRACKED: &str = "*.blend filter=lfs diff=lfs merge=lfs -text\n";
 
 fn run(scratch: &Path, fake_address: &str, arguments: &[&str]) -> Output {

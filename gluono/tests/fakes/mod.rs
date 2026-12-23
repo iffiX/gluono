@@ -948,7 +948,7 @@ pub fn http_get(port: u16, path: &str) -> (String, String) {
 
 /// The service's port under `--dev`, which a scratch clone's `.lfsconfig`
 /// names.
-pub const LFS_DEV_PORT: u16 = 47322;
+pub const LFS_DEV_PORT: u16 = gluono::constants::SERVICE_DEV_PORT;
 
 /// The directory storage of an [`LfsScratch`].
 pub const LFS_STORAGE: &str = "lab-nas";

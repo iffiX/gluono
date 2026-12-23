@@ -90,6 +90,6 @@ fn the_window_program_is_started_with_the_dev_root_and_the_port() {
     reader.join().unwrap();
     assert_eq!(
         text.trim_end(),
-        format!("--dev {} 47322", scratch.path().join("dev").display())
+        format!("--dev {} 23246", scratch.path().join("dev").display())
     );
 }

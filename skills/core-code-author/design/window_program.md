@@ -114,7 +114,7 @@ the result, and every manager runs through `system/`.
 | --- | --- |
 | The manager restarts the service after a crash and after nothing else: `Restart=on-abnormal`, and `KeepAlive` with `Crashed`. | A service that exits because another copy holds the port is not started again in a loop. |
 | On Windows the task runs `conhost.exe --headless "<gluono.exe>" serve`, with the account's interactive token and no time limit. | `gluono.exe` is a console program, and the service shows no console window. |
-| On Windows the removal stops the `gluono` process that listens on `127.0.0.1:47321`, after `/End`. | `/End` ends `conhost.exe`, and the service it started keeps running. |
+| On Windows the removal stops the `gluono` process that listens on `127.0.0.1:23245`, after `/End`. | `/End` ends `conhost.exe`, and the service it started keeps running. |
 | An account with no systemd user manager is refused with `service_manager_missing`. | A container or a minimal system has no user manager, and git setup works without the service. |
 | `--dev` registers nothing. | A checkout changes nothing outside `gluono_dev_root/` ([development.md](development.md)). |
 

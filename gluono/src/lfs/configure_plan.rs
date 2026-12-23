@@ -136,7 +136,7 @@ impl LfsConfigurePlan {
     /// * `prefix` - The repository's prefix, `<account>/<repository>` of its
     ///   site, or `None` when the folder is no clone of a site's repository.
     /// * `storages` - The names of this machine's storages.
-    /// * `service_port` - The service's port, 47322 under `--dev`.
+    /// * `service_port` - The service's port, 23246 under `--dev`.
     ///
     /// # Errors
     ///
@@ -293,8 +293,8 @@ mod tests {
     use super::*;
     use crate::errors::RefusalCode;
 
-    const PORT: u16 = 47321;
-    const LFS_CONFIG: &str = "[lfs]\n\turl = http://127.0.0.1:47321/s/r2-main/acme/atlas\n";
+    const PORT: u16 = 23245;
+    const LFS_CONFIG: &str = "[lfs]\n\turl = http://127.0.0.1:23245/s/r2-main/acme/atlas\n";
 
     fn committed(lfs_config: Option<&str>, git_attributes: Option<&str>) -> LfsCommittedFiles {
         LfsCommittedFiles {
@@ -486,7 +486,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             text(&plan, ".lfsconfig"),
-            "[lfs]\r\n\tfetchexclude = docs/**\r\n[lfs]\r\n\turl = http://127.0.0.1:47321/s/r2-main/acme/atlas\r\n"
+            "[lfs]\r\n\tfetchexclude = docs/**\r\n[lfs]\r\n\turl = http://127.0.0.1:23245/s/r2-main/acme/atlas\r\n"
         );
     }
 
@@ -498,12 +498,12 @@ mod tests {
             &choice(storage("lab-nas"), &[]),
             Some(&prefix),
             &["lab-nas".to_owned()],
-            47322,
+            23246,
         )
         .unwrap();
         assert_eq!(
             text(&plan, ".lfsconfig"),
-            "[lfs]\n\turl = http://127.0.0.1:47322/s/lab-nas/acme/atlas\n"
+            "[lfs]\n\turl = http://127.0.0.1:23246/s/lab-nas/acme/atlas\n"
         );
     }
 

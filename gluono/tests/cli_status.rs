@@ -57,7 +57,7 @@ fn a_first_run_creates_both_files_and_prints_nine_facts() {
     assert_eq!(lines.len(), 9, "{lines:?}");
     assert_eq!(lines[0], format!("Gluono: {}", env!("CARGO_PKG_VERSION")));
     assert!(
-        lines[1].starts_with("Service: 127.0.0.1:47322 · "),
+        lines[1].starts_with("Service: 127.0.0.1:23246 · "),
         "{}",
         lines[1]
     );
@@ -76,7 +76,7 @@ fn a_first_run_creates_both_files_and_prints_nine_facts() {
             dev_root.join("gitconfig").display()
         )
     );
-    assert_eq!(lines[8], "Credentials for http://127.0.0.1:47322: not set");
+    assert_eq!(lines[8], "Credentials for http://127.0.0.1:23246: not set");
     let mut names: Vec<String> = fs::read_dir(&dev_root)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -141,7 +141,7 @@ fn the_credential_helper_is_read_from_the_dev_git_configuration() {
     fs::create_dir_all(&dev_root).unwrap();
     fs::write(
         dev_root.join("gitconfig"),
-        "[credential \"http://127.0.0.1:47322\"]\n\thelper =\n\thelper = gluono credential\n",
+        "[credential \"http://127.0.0.1:23246\"]\n\thelper =\n\thelper = gluono credential\n",
     )
     .unwrap();
     let output = gluono(scratch.path())
@@ -259,7 +259,7 @@ fn without_dev_the_roots_are_under_the_home_directory() {
     assert!(output.status.success(), "{output:?}");
     let lines = stdout_lines(&output);
     assert!(
-        lines[1].starts_with("Service: 127.0.0.1:47321 · "),
+        lines[1].starts_with("Service: 127.0.0.1:23245 · "),
         "{}",
         lines[1]
     );
@@ -292,7 +292,7 @@ fn after_an_install_git_uses_gluono_for_the_service() {
     let lines = stdout_lines(&output);
     assert!(lines[5].ends_with(" --dev credential"), "{}", lines[5]);
     assert!(lines[7].ends_with("gitconfig: in place"), "{}", lines[7]);
-    assert_eq!(lines[8], "Credentials for http://127.0.0.1:47322: Gluono");
+    assert_eq!(lines[8], "Credentials for http://127.0.0.1:23246: Gluono");
     assert_eq!(lines.len(), 9, "{lines:?}");
 }
 
@@ -324,7 +324,7 @@ fn a_generic_helper_after_the_include_is_warned_of() {
         lines[7]
     );
     assert!(
-        lines[8].starts_with("Credentials for http://127.0.0.1:47322: "),
+        lines[8].starts_with("Credentials for http://127.0.0.1:23246: "),
         "{}",
         lines[8]
     );

@@ -316,7 +316,7 @@ impl GitOperator {
     ///
     /// # Arguments
     ///
-    /// * `url` - The address the helpers serve, as `http://127.0.0.1:47321`.
+    /// * `url` - The address the helpers serve, as `http://127.0.0.1:23245`.
     ///
     /// # Errors
     ///
@@ -1370,14 +1370,14 @@ mod tests {
         let scratch = tempfile::tempdir().unwrap();
         let global_config = scratch.path().join("gitconfig");
         let git = GitOperator::new(Some(global_config.clone()));
-        let url = "http://127.0.0.1:47322";
+        let url = "http://127.0.0.1:23246";
         if matches!(git.version(), Err(ProgramRunError::NotInstalled { .. })) {
             return;
         }
         assert!(git.credential_helpers(url).unwrap().is_empty());
         std::fs::write(
             &global_config,
-            "[credential \"http://127.0.0.1:47322\"]\n\thelper =\n\thelper = gluono credential\n",
+            "[credential \"http://127.0.0.1:23246\"]\n\thelper =\n\thelper = gluono credential\n",
         )
         .unwrap();
         assert_eq!(

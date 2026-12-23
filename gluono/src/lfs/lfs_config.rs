@@ -182,7 +182,7 @@ impl LfsConfig {
     ///
     /// # Arguments
     ///
-    /// * `service_port` - The service's port, 47322 under `--dev`.
+    /// * `service_port` - The service's port, 23246 under `--dev`.
     pub fn storage_address(&self, service_port: u16) -> Option<LfsStorageAddress> {
         [&self.push_url, &self.url]
             .into_iter()
@@ -207,7 +207,7 @@ impl LfsStorageAddress {
     ///
     /// # Arguments
     ///
-    /// * `service_port` - The service's port, 47322 under `--dev`.
+    /// * `service_port` - The service's port, 23246 under `--dev`.
     pub fn parse(address: &str, service_port: u16) -> Option<Self> {
         let base = format!("http://{SERVICE_HOST}:{service_port}{LFS_STORAGE_PATH_PREFIX}");
         let rest = address.strip_prefix(&base)?.trim_end_matches('/');
@@ -245,24 +245,24 @@ mod tests {
     #[test]
     fn the_file_gluono_commits_names_its_storage() {
         let config =
-            LfsConfig::parse("[lfs]\n\turl = http://127.0.0.1:47321/s/r2-main/acme/atlas\n");
+            LfsConfig::parse("[lfs]\n\turl = http://127.0.0.1:23245/s/r2-main/acme/atlas\n");
         assert_eq!(
             config.url.as_deref(),
-            Some("http://127.0.0.1:47321/s/r2-main/acme/atlas")
+            Some("http://127.0.0.1:23245/s/r2-main/acme/atlas")
         );
         assert_eq!(
-            config.storage_address(47321),
+            config.storage_address(23245),
             address("r2-main", "acme/atlas")
         );
-        assert_eq!(config.storage_address(47322), None);
+        assert_eq!(config.storage_address(23246), None);
     }
 
     #[test]
     fn the_push_address_of_a_public_download_names_the_storage() {
-        let text = "[lfs]\n  url = https://dl.example.workers.dev/s/r2-main/acme/atlas\n  pushurl = http://127.0.0.1:47321/s/r2-main/acme/atlas\n";
+        let text = "[lfs]\n  url = https://dl.example.workers.dev/s/r2-main/acme/atlas\n  pushurl = http://127.0.0.1:23245/s/r2-main/acme/atlas\n";
         let config = LfsConfig::parse(text);
         assert_eq!(
-            config.storage_address(47321),
+            config.storage_address(23245),
             address("r2-main", "acme/atlas")
         );
     }
@@ -272,11 +272,11 @@ mod tests {
         let text = concat!(
             "# a comment\r\n",
             "[core]\n",
-            "  url = http://127.0.0.1:47321/s/wrong/section\n",
-            "[LFS] URL = \"http://127.0.0.1:47321/s/lab-nas/acme/ti\\\n",
+            "  url = http://127.0.0.1:23245/s/wrong/section\n",
+            "[LFS] URL = \"http://127.0.0.1:23245/s/lab-nas/acme/ti\\\n",
             "de\" ; a comment\n",
             "[lfs \"https://other\"]\n",
-            "  url = http://127.0.0.1:47321/s/sub/section\n",
+            "  url = http://127.0.0.1:23245/s/sub/section\n",
             "[lfs]\n",
             "  locksverify\n",
             "  setlockablereadonly = false # trailing\n",
@@ -284,7 +284,7 @@ mod tests {
         let config = LfsConfig::parse(text);
         assert_eq!(
             config.url.as_deref(),
-            Some("http://127.0.0.1:47321/s/lab-nas/acme/tide")
+            Some("http://127.0.0.1:23245/s/lab-nas/acme/tide")
         );
         assert_eq!(config.push_url, None);
         let entries = parse_entries(text);
@@ -301,15 +301,15 @@ mod tests {
         assert!(entries.contains(&(
             "lfs.https://other".to_owned(),
             "url".to_owned(),
-            "http://127.0.0.1:47321/s/sub/section".to_owned()
+            "http://127.0.0.1:23245/s/sub/section".to_owned()
         )));
     }
 
     #[test]
     fn the_last_value_of_a_key_wins() {
-        let text = "[lfs]\nurl = http://127.0.0.1:47321/s/a/x/y\n[lfs]\nurl = http://127.0.0.1:47321/s/b/x/y\n";
+        let text = "[lfs]\nurl = http://127.0.0.1:23245/s/a/x/y\n[lfs]\nurl = http://127.0.0.1:23245/s/b/x/y\n";
         assert_eq!(
-            LfsConfig::parse(text).storage_address(47321),
+            LfsConfig::parse(text).storage_address(23245),
             address("b", "x/y")
         );
     }
@@ -318,15 +318,15 @@ mod tests {
     fn an_address_of_another_server_names_no_storage() {
         for url in [
             "https://lfs.example.com/s/r2-main/acme/atlas",
-            "http://localhost:47321/s/r2-main/acme/atlas",
-            "http://127.0.0.1:47321/s/r2-main",
-            "http://127.0.0.1:47321/s//acme/atlas",
-            "http://127.0.0.1:47321/objects/batch",
+            "http://localhost:23245/s/r2-main/acme/atlas",
+            "http://127.0.0.1:23245/s/r2-main",
+            "http://127.0.0.1:23245/s//acme/atlas",
+            "http://127.0.0.1:23245/objects/batch",
         ] {
-            assert_eq!(LfsStorageAddress::parse(url, 47321), None, "{url}");
+            assert_eq!(LfsStorageAddress::parse(url, 23245), None, "{url}");
         }
         assert_eq!(
-            LfsStorageAddress::parse("http://127.0.0.1:47321/s/r2-main/acme/atlas/", 47321),
+            LfsStorageAddress::parse("http://127.0.0.1:23245/s/r2-main/acme/atlas/", 23245),
             address("r2-main", "acme/atlas")
         );
     }

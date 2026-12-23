@@ -47,7 +47,7 @@ fn get_prints_the_machine_key_for_the_service() {
     let (code, stdout) = credential(
         scratch.path(),
         "get",
-        "protocol=http\nhost=127.0.0.1:47322\npath=s/lab/lab/e2\n\n",
+        "protocol=http\nhost=127.0.0.1:23246\npath=s/lab/lab/e2\n\n",
     );
     assert_eq!(code, Some(0));
     assert_eq!(stdout, format!("username=gluono\npassword={key}\n"));
@@ -58,9 +58,9 @@ fn get_prints_nothing_for_any_other_address() {
     let scratch = tempfile::tempdir().unwrap();
     set_up(scratch.path());
     for request in [
-        "protocol=http\nhost=127.0.0.1:47321\n\n",
+        "protocol=http\nhost=127.0.0.1:23245\n\n",
         "protocol=https\nhost=github.com\n\n",
-        "host=127.0.0.1:47322\n\n",
+        "host=127.0.0.1:23246\n\n",
     ] {
         assert_eq!(
             credential(scratch.path(), "get", request),
@@ -80,7 +80,7 @@ fn store_and_erase_print_nothing() {
         let (code, stdout) = credential(
             scratch.path(),
             operation,
-            "protocol=http\nhost=127.0.0.1:47322\nusername=gluono\npassword=other\n\n",
+            "protocol=http\nhost=127.0.0.1:23246\nusername=gluono\npassword=other\n\n",
         );
         assert_eq!((code, stdout.as_str()), (Some(0), ""), "{operation}");
     }
@@ -93,7 +93,7 @@ fn get_without_a_secrets_file_prints_nothing_and_writes_nothing() {
     let (code, stdout) = credential(
         scratch.path(),
         "get",
-        "protocol=http\nhost=127.0.0.1:47322\n\n",
+        "protocol=http\nhost=127.0.0.1:23246\n\n",
     );
     assert_eq!((code, stdout.as_str()), (Some(0), ""));
     assert!(!scratch.path().join("dev").exists());

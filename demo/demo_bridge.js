@@ -10,7 +10,7 @@ const DEMO_STATE = {
     git_lfs: "3.4.1",
     credential_helper: "gluono",
     clone_parent: "~/Projects",
-    port: 47321,
+    port: 23245,
     config_dir: "~/.config/gluono",
     is_start_at_login: true,
     language: "zh-CN",

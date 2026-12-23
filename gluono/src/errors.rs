@@ -590,7 +590,7 @@ impl Refusal {
     ///
     /// # Arguments
     ///
-    /// * `address` - The service's address, as `127.0.0.1:47321`.
+    /// * `address` - The service's address, as `127.0.0.1:23245`.
     pub fn service_running(address: &str) -> Self {
         Self::with_parameters(RefusalCode::ServiceRunning, &[("address", address)])
     }
@@ -599,7 +599,7 @@ impl Refusal {
     ///
     /// # Arguments
     ///
-    /// * `address` - The service's address, as `127.0.0.1:47321`.
+    /// * `address` - The service's address, as `127.0.0.1:23245`.
     pub fn service_port_taken(address: &str) -> Self {
         Self::with_parameters(RefusalCode::ServicePortTaken, &[("address", address)])
     }

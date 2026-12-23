@@ -58,7 +58,7 @@ start_service() {
     docker exec -d "$1" sh -c 'exec gluono serve >> /tmp/serve.out 2>&1'
     on "$1" <<'SCRIPT'
 for _ in $(seq 1 60); do
-    grep -q ' start 127.0.0.1:47321' /tmp/serve.out 2>/dev/null && exit 0
+    grep -q ' start 127.0.0.1:23245' /tmp/serve.out 2>/dev/null && exit 0
     sleep 0.5
 done
 echo "the service did not start" >&2
