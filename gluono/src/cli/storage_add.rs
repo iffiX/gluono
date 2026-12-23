@@ -7,12 +7,14 @@ use std::process::ExitCode;
 
 use clap::Args;
 
-use crate::backends::{S3Fields, S3Provider, check_backend, open_backend};
+use crate::backends::{
+    S3Fields, S3Provider, check_backend, directory_address, open_backend, s3_address,
+};
 use crate::cli::entry::{Invocation, print_error, print_lines};
 use crate::cli::storage::{
     address_text, block_on, describe_request_error, fail_config, open_machine,
 };
-use crate::config::{DirectoryAddress, Secret, Storage, StorageAddress, StorageKey};
+use crate::config::{Secret, Storage, StorageAddress, StorageKey};
 use crate::errors::Refusal;
 
 /// Tests the storage the arguments describe and adds it.
@@ -159,15 +161,7 @@ impl StorageAddArguments {
             if let Some((flag, _)) = s3_flags.iter().find(|(_, is_given)| *is_given) {
                 return Err(Refusal::storage_field_invalid(flag));
             }
-            let path = self
-                .path
-                .clone()
-                .ok_or_else(|| Refusal::storage_field_missing("path"))?;
-            if !path.is_absolute() {
-                return Err(Refusal::storage_field_invalid("path"));
-            }
-            let address = StorageAddress::Directory(DirectoryAddress { path });
-            return Ok((address, "dir-main".to_owned()));
+            return directory_address(self.path.as_deref());
         }
         if self.path.is_some() {
             return Err(Refusal::storage_field_invalid("path"));
@@ -178,14 +172,15 @@ impl StorageAddArguments {
             .ok_or_else(|| Refusal::storage_field_missing("provider"))?;
         let provider = S3Provider::from_key(provider)
             .ok_or_else(|| Refusal::storage_field_invalid("provider"))?;
-        let address = provider.address(&S3Fields {
-            account: self.account.clone(),
-            region: self.region.clone(),
-            endpoint: self.endpoint.clone(),
-            bucket: self.bucket.clone(),
-            is_path_style: self.is_path_style,
-        })?;
-        let default_name = format!("{}-{}", provider.facts().short_name, address.bucket);
-        Ok((StorageAddress::S3(address), default_name))
+        s3_address(
+            provider,
+            &S3Fields {
+                account: self.account.clone(),
+                region: self.region.clone(),
+                endpoint: self.endpoint.clone(),
+                bucket: self.bucket.clone(),
+                is_path_style: self.is_path_style,
+            },
+        )
     }
 }

@@ -14,7 +14,7 @@ mod s3_xml;
 pub use backend::list_every_object;
 pub use backend::{
     Backend, BackendFuture, ListPosition, ObjectInfo, ObjectKey, ObjectListPage, ObjectRange,
-    SignedMethod, check_backend, is_portable_name, open_backend,
+    SignedMethod, check_backend, directory_address, is_portable_name, open_backend, s3_address,
 };
 pub use directory::DirectoryBackend;
 pub use object_body::{ObjectBody, ObjectBodyParts};
@@ -25,5 +25,7 @@ pub use object_layout::{
 };
 pub use s3::{S3Backend, part_size_for};
 pub(crate) use s3_date::amz_stamps;
-pub use s3_provider::{S3Field, S3Fields, S3Provider, S3ProviderFacts, normalize_endpoint};
+pub use s3_provider::{
+    S3Field, S3Fields, S3Provider, S3ProviderFacts, bucket_address, normalize_endpoint,
+};
 pub use s3_signature::{S3HeaderSignature, S3SignedParts, S3Signer, sha256_hex, uri_encode};

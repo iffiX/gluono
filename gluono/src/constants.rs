@@ -563,6 +563,9 @@ pub const STORAGE_CHECK_KEY_PREFIX: &str = "_gluono/storage_check-";
 /// The contents of the object `storage add` tests a storage with.
 pub const STORAGE_CHECK_CONTENTS: &[u8] = b"Gluono storage check\n";
 
+/// The default name of a directory storage.
+pub const STORAGE_DIRECTORY_DEFAULT_NAME: &str = "dir-main";
+
 /// The most objects of a page of a list.
 pub const STORAGE_LIST_PAGE_SIZE: usize = 1000;
 

@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use clap::Subcommand;
 
+use crate::backends::bucket_address;
 use crate::cli::entry::{Invocation, print_error};
 use crate::cli::status::describe_config_error;
 use crate::cli::storage_add::{self, StorageAddArguments};
@@ -122,7 +123,7 @@ pub(super) fn describe_request_error(words: &Words, error: &StorageRequestError)
 /// or the directory.
 pub(super) fn address_text(address: &StorageAddress) -> String {
     match address {
-        StorageAddress::S3(address) => format!("{}/{}", address.endpoint, address.bucket),
+        StorageAddress::S3(address) => bucket_address(address),
         StorageAddress::Directory(address) => address.path.display().to_string(),
     }
 }

@@ -23,6 +23,20 @@ pub fn normalize_endpoint(text: &str) -> Option<String> {
     is_bare.then(|| url.as_str().trim_end_matches('/').to_owned())
 }
 
+/// Returns the address of a bucket, as the window shows it:
+/// `<endpoint>/<bucket>` by path, `<scheme>://<bucket>.<host>` by virtual
+/// host.
+pub fn bucket_address(address: &S3Address) -> String {
+    let virtual_host = address
+        .endpoint
+        .split_once("://")
+        .filter(|_| !address.is_path_style);
+    match virtual_host {
+        Some((scheme, host)) => format!("{scheme}://{}.{host}", address.bucket),
+        None => format!("{}/{}", address.endpoint, address.bucket),
+    }
+}
+
 /// A provider of S3 storages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum S3Provider {
@@ -335,6 +349,24 @@ fn is_bucket_name(text: &str) -> bool {
 )]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bucket_address_is_by_path_or_by_virtual_host() {
+        let mut address = S3Address {
+            provider: S3Provider::Oss,
+            endpoint: "https://s3.oss-cn-hangzhou.aliyuncs.com".to_owned(),
+            bucket: "gluono".to_owned(),
+            region: "cn-hangzhou".to_owned(),
+            is_path_style: false,
+        };
+        assert_eq!(
+            bucket_address(&address),
+            "https://gluono.s3.oss-cn-hangzhou.aliyuncs.com"
+        );
+        address.is_path_style = true;
+        address.endpoint = "http://nas.local:9000".to_owned();
+        assert_eq!(bucket_address(&address), "http://nas.local:9000/gluono");
+    }
     use crate::errors::RefusalCode;
 
     fn fields(account: Option<&str>, region: Option<&str>, endpoint: Option<&str>) -> S3Fields {

@@ -4,18 +4,53 @@
 use std::cmp::Ordering;
 use std::future::Future;
 use std::io;
+use std::path::Path;
 use std::pin::Pin;
 use std::time::{Duration, SystemTime};
 
 use bytes::{Bytes, BytesMut};
 
-use crate::backends::{DirectoryBackend, ObjectBody, S3Backend};
-use crate::config::{Storage, StorageAddress, StorageKey};
+use crate::backends::{DirectoryBackend, ObjectBody, S3Backend, S3Fields, S3Provider};
+use crate::config::{DirectoryAddress, Storage, StorageAddress, StorageKey};
 use crate::constants::{
-    STORAGE_CHECK_CONTENTS, STORAGE_CHECK_KEY_PREFIX, STORAGE_KEY_FORBIDDEN_CHARACTERS,
-    STORAGE_KEY_LENGTH_MAX, STORAGE_KEY_RESERVED_NAMES,
+    STORAGE_CHECK_CONTENTS, STORAGE_CHECK_KEY_PREFIX, STORAGE_DIRECTORY_DEFAULT_NAME,
+    STORAGE_KEY_FORBIDDEN_CHARACTERS, STORAGE_KEY_LENGTH_MAX, STORAGE_KEY_RESERVED_NAMES,
 };
 use crate::errors::{Refusal, StorageCheckError, StorageRequestError};
+
+/// Returns the address of a directory storage, and its default name.
+///
+/// # Errors
+///
+/// Returns a [`Refusal`] with the code `storage_field_missing` without a
+/// path, or `storage_field_invalid` for a path that is not absolute.
+pub fn directory_address(path: Option<&Path>) -> Result<(StorageAddress, String), Refusal> {
+    let path = path
+        .filter(|path| !path.as_os_str().is_empty())
+        .ok_or_else(|| Refusal::storage_field_missing("path"))?;
+    if !path.is_absolute() {
+        return Err(Refusal::storage_field_invalid("path"));
+    }
+    let address = StorageAddress::Directory(DirectoryAddress {
+        path: path.to_path_buf(),
+    });
+    Ok((address, STORAGE_DIRECTORY_DEFAULT_NAME.to_owned()))
+}
+
+/// Returns the address an S3 provider's fields compose, and its default
+/// name, `<short name>-<bucket>`.
+///
+/// # Errors
+///
+/// Returns the [`Refusal`] of [`S3Provider::address`].
+pub fn s3_address(
+    provider: S3Provider,
+    fields: &S3Fields,
+) -> Result<(StorageAddress, String), Refusal> {
+    let address = provider.address(fields)?;
+    let default_name = format!("{}-{}", provider.facts().short_name, address.bucket);
+    Ok((StorageAddress::S3(address), default_name))
+}
 
 /// Returns the backend of a storage's kind.
 ///
