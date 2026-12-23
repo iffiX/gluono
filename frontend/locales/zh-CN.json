@@ -233,5 +233,7 @@
   "visibility.public": "公开",
   "code.service_manager_missing": "这个账户没有 {manager} 会话，服务无法注册",
   "code.account_unknown": "没有设置 {variable}",
-  "code.window_program_missing": "{path} 没有窗口程序"
+  "code.window_program_missing": "{path} 没有窗口程序",
+  "code.host_request_refused": "窗口拒绝了请求 {method} {path}",
+  "code.host_url_refused": "窗口不打开地址 {url}"
 }

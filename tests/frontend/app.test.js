@@ -9,6 +9,7 @@ const ROOT = path.join(__dirname, "..", "..");
 const APP = fs.readFileSync(path.join(ROOT, "frontend", "app.js"), "utf8");
 const ENGLISH = JSON.parse(fs.readFileSync(path.join(ROOT, "frontend", "locales", "en.json"), "utf8"));
 const ERRORS = fs.readFileSync(path.join(ROOT, "gluono", "src", "errors.rs"), "utf8");
+const HOST_ERRORS = fs.readFileSync(path.join(ROOT, "gui", "src", "errors.rs"), "utf8");
 const STATE_MODEL = fs.readFileSync(path.join(ROOT, "gluono", "src", "control", "state_model.rs"), "utf8");
 
 // Every match of a pattern's first group in a text.
@@ -21,10 +22,12 @@ function snake(name) {
   return name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 }
 
-// The codes the service returns: each refusal code of errors.rs, and the
-// one the window's host gives for a service that does not answer.
+// The codes the page reads: each refusal code of the service's errors.rs,
+// and each code the window program's host returns.
 function service_codes() {
-  return [...matches(ERRORS, /=> "([a-z_]+)",/g), "service_unreachable"];
+  const host = matches(HOST_ERRORS, /"code": "([a-z_]+)"/g);
+  assert.ok(host.includes("host_url_refused"), host.join(" "));
+  return [...matches(ERRORS, /=> "([a-z_]+)",/g), ...host];
 }
 
 test("each key the code names is in en.json", () => {
