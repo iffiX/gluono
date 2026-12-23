@@ -35,7 +35,7 @@ use crate::control::service_log::{ServiceLog, error_chain, log_path};
 use crate::control::service_probe::{ServiceProbe, probe_service};
 use crate::control::state_store::{ControlEnvironment, ControlStore};
 use crate::control::trash_purge::run_trash_purges;
-use crate::control::{lfs_routes, routes};
+use crate::control::{lfs_routes, page, routes};
 use crate::errors::{Refusal, ServiceStartError};
 use crate::platforms::Platform;
 use crate::sites::SiteAddresses;
@@ -304,12 +304,13 @@ async fn bind_with_retry(
     }
 }
 
-/// Returns the server's routes: the version, the LFS routes and the
-/// page's API.
+/// Returns the server's routes: the version, the LFS routes, the page and
+/// its API.
 fn router(context: Arc<ServiceContext>, store: Arc<ControlStore>) -> Router {
     Router::new()
         .route(SERVICE_VERSION_PATH, get(version))
         .merge(lfs_routes::routes())
+        .merge(page::routes())
         .merge(routes::routes(store))
         .layer(middleware::from_fn_with_state(Arc::clone(&context), guard))
         .with_state(context)
@@ -351,9 +352,9 @@ async fn guard(
     logged(response, line)
 }
 
-/// Checks the request's `Host` and, on every route but the version, its
-/// machine key. An admitted request has the configuration as an
-/// extension.
+/// Checks the request's `Host` and, on every route but the version and the
+/// page's files, its machine key. An admitted request has the
+/// configuration as an extension.
 async fn admit(context: &ServiceContext, request: &mut Request) -> Result<(), Response> {
     let is_own_host = request
         .headers()
@@ -361,7 +362,7 @@ async fn admit(context: &ServiceContext, request: &mut Request) -> Result<(), Re
         .and_then(|host| host.to_str().ok())
         .is_some_and(|host| is_own_host(host, context.port));
     let path = request.uri().path();
-    if is_own_host && path == SERVICE_VERSION_PATH {
+    if is_own_host && (path == SERVICE_VERSION_PATH || page::is_page_path(path)) {
         return Ok(());
     }
     let config = context.config.current().await;

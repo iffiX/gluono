@@ -677,3 +677,33 @@ pub const CONTROL_CONFIG_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The repository whose releases the update check reads.
 pub const CONTROL_RELEASES_REPOSITORY: &str = "iffiX/gluono";
+
+// --- page ---
+
+/// The page's frame, with the slot the catalogs are written into.
+pub const PAGE_INDEX_HTML: &str = include_str!("../../frontend/index.html");
+
+/// The page's code.
+pub const PAGE_APP_JS: &str = include_str!("../../frontend/app.js");
+
+/// The page's bridge over the window program's host.
+pub const PAGE_BRIDGE_JS: &str = include_str!("../../frontend/bridge.js");
+
+/// The page's style sheet.
+pub const PAGE_STYLE_CSS: &str = include_str!("../../frontend/style.css");
+
+/// The page's English catalog.
+pub const PAGE_ENGLISH_CATALOG: &str = include_str!("../../frontend/locales/en.json");
+
+/// The page's Chinese catalog.
+pub const PAGE_CHINESE_CATALOG: &str = include_str!("../../frontend/locales/zh-CN.json");
+
+/// The element of the page's frame the service writes both catalogs into.
+pub const PAGE_WORDS_SLOT: &str = r#"<script id="words" type="application/json">{}</script>"#;
+
+/// The policy every answer of the page carries. The window program's own
+/// channel is `ipc:` and `http://ipc.localhost`.
+pub const PAGE_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; \
+    style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+    connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; \
+    frame-ancestors 'none'; form-action 'none'";

@@ -1,14 +1,15 @@
 //! The local service on `127.0.0.1`: the server, its LFS routes, its
 //! configuration read again when it changes, its log, the purge of each
 //! storage's trash, and the probe that finds it from another process. The
-//! page's API, the state document it draws, the actions and the jobs, and
-//! the update check.
+//! window's page, its API, the state document it draws, the actions and
+//! the jobs, and the update check.
 
 mod actions;
 mod basic_auth;
 mod failure_codes;
 mod jobs;
 mod lfs_routes;
+mod page;
 mod routes;
 mod server;
 mod service_config;

@@ -1,7 +1,7 @@
-//! Drives the page's API over HTTP: the state document, its stream and
-//! each action, on a server of the library on a port the system picks,
-//! against a fake GitHub, a fake S3 and directory storages in a scratch
-//! directory.
+//! Drives the page's routes over HTTP: the page's files, the state
+//! document, its stream and each action, on a server of the library on a
+//! port the system picks, against a fake GitHub, a fake S3 and directory
+//! storages in a scratch directory.
 
 // A test fails by panicking.
 #![allow(
@@ -25,7 +25,7 @@ use fakes::{DeviceAnswer, FAKE_ACCOUNT, FAKE_USER_CODE, FakeGithub, FakeS3};
 use gluono::control::{ControlServer, ControlServerOptions};
 use gluono::platforms::PlatformEnvironment;
 use gluono::sites::SiteAddresses;
-use reqwest::header::CONTENT_TYPE;
+use reqwest::header::{CONTENT_TYPE, HOST};
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -315,6 +315,88 @@ fn run_git(scratch: &Path, folder: &Path, arguments: &[&str]) {
         "git {arguments:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_s_files_need_no_key_and_the_api_needs_one() {
+    let fake = FakeGithub::start();
+    let service = Service::start(&fake, Machine::default()).await;
+    for (path, content_type) in [
+        ("/", "text/html; charset=utf-8"),
+        ("/app.js", "text/javascript; charset=utf-8"),
+        ("/bridge.js", "text/javascript; charset=utf-8"),
+        ("/style.css", "text/css; charset=utf-8"),
+        ("/locales/en.json", "application/json"),
+        ("/locales/zh-CN.json", "application/json"),
+    ] {
+        let response = service.client.get(service.url(path)).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        let headers = response.headers();
+        assert_eq!(headers[CONTENT_TYPE], content_type, "{path}");
+        assert_eq!(headers["cache-control"], "no-store", "{path}");
+        assert_eq!(headers["x-content-type-options"], "nosniff", "{path}");
+        assert!(
+            headers["content-security-policy"]
+                .to_str()
+                .unwrap()
+                .starts_with("default-src 'self'"),
+            "{path}"
+        );
+    }
+    let page = service
+        .client
+        .get(service.url("/"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(
+        page.contains(r#""zh-CN":{"#),
+        "the catalogs are in the page"
+    );
+    for path in ["/api/state", "/api/events"] {
+        let response = service.client.get(service.url(path)).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        let response = service
+            .client
+            .get(service.url(path))
+            .basic_auth("gluono", Some("00".repeat(32)))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+    let response = service
+        .client
+        .post(service.url("/api/actions/set_theme"))
+        .body(json!({ "theme": "dark" }).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let response = service
+        .client
+        .get(service.url("/"))
+        .header(HOST, "evil.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let response = service
+        .client
+        .get(service.url("/index.html"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let document = service.state().await;
+    assert_eq!(document["machine"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(document["machine"]["language"], "en");
+    assert_eq!(document["machine"]["is_start_at_login"], false);
+    assert_eq!(document["sign_in"], Value::Null);
+    service.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
