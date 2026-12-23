@@ -1,11 +1,13 @@
 //! The interface each system's platform implements.
 
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
 use std::path::Path;
+use std::process::Child;
 
-use crate::errors::Refusal;
-use crate::platforms::Roots;
+use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
+use crate::platforms::{Roots, ServiceRegistration, ServiceUnitPlace};
 use crate::system::PackageManagerKind;
 
 /// What differs between Linux, macOS and Windows.
@@ -38,4 +40,106 @@ pub trait Platform {
     /// Returns a path as git's configuration names it, with forward slashes on
     /// Windows, or `None` when the path is no Unicode text.
     fn git_path_text(&self, path: &Path) -> Option<String>;
+
+    /// Returns where the service's registration is on this system.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`Refusal`] with the code `home_unknown` or
+    /// `account_unknown` when the environment places no home directory or
+    /// names no account.
+    fn service_unit_place(&self) -> Result<ServiceUnitPlace, Refusal>;
+
+    /// Returns the text of the service's registration on this system.
+    ///
+    /// # Arguments
+    ///
+    /// * `program` - The absolute path of the program `gluono` the service
+    ///   runs.
+    ///
+    /// # Errors
+    ///
+    /// * A [`Refusal`] with the code `path_not_unicode` when the path is no
+    ///   Unicode text.
+    /// * A [`Refusal`] with the code `account_unknown` when the environment
+    ///   names no account, on Windows.
+    fn render_service_unit(&self, program: &Path) -> Result<String, Refusal>;
+
+    /// Returns whether the service is registered and starts at log in.
+    ///
+    /// # Errors
+    ///
+    /// * [`ServiceRegistrationError::Refused`] with the code
+    ///   `service_manager_missing` when the account has no session of the
+    ///   service manager, and its registration exists.
+    /// * [`ServiceRegistrationError::Program`] when the service manager
+    ///   failed.
+    fn service_registration(&self) -> Result<ServiceRegistration, ServiceRegistrationError>;
+
+    /// Writes the service's registration, or replaces it. Its start at log
+    /// in is set apart.
+    ///
+    /// # Arguments
+    ///
+    /// * `unit` - The text [`Platform::render_service_unit`] returned.
+    ///
+    /// # Errors
+    ///
+    /// * [`ServiceRegistrationError::Refused`] with the code
+    ///   `service_manager_missing` when the account has no session of the
+    ///   service manager. Nothing is written then.
+    /// * [`ServiceRegistrationError::File`] when the registration's file
+    ///   could not be written.
+    /// * [`ServiceRegistrationError::Program`] when the service manager
+    ///   failed.
+    fn register_service(&self, unit: &str) -> Result<(), ServiceRegistrationError>;
+
+    /// Stops the service and removes its registration. A service that is not
+    /// registered is left as it is.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Platform::register_service`], the file's being one
+    /// that could not be removed.
+    fn unregister_service(&self) -> Result<(), ServiceRegistrationError>;
+
+    /// Turns the registered service's start at log in on or off.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Platform::register_service`].
+    fn set_service_start_at_login(
+        &self,
+        is_start_at_login: bool,
+    ) -> Result<(), ServiceRegistrationError>;
+
+    /// Starts the registered service through the service manager, as a log
+    /// in starts it, and returns whether it did. It does not on Windows and
+    /// macOS while the start at log in is off, nor for a service that is not
+    /// registered.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Platform::register_service`].
+    fn start_service(&self) -> Result<bool, ServiceRegistrationError>;
+
+    /// Starts a program that outlives this process, with no window and no
+    /// standard input or output.
+    ///
+    /// # Arguments
+    ///
+    /// * `program` - The program's path.
+    /// * `environment` - Variables set for the program on top of this
+    ///   process's.
+    ///
+    /// # Errors
+    ///
+    /// * [`ProgramRunError::NotInstalled`] when the program does not exist.
+    /// * [`ProgramRunError::Start`] when it could not be started.
+    fn start_detached(
+        &self,
+        program: &Path,
+        arguments: &[&OsStr],
+        environment: &[(&str, &OsStr)],
+    ) -> Result<Child, ProgramRunError>;
 }

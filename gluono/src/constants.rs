@@ -58,6 +58,52 @@ pub const SERVICE_LOG_OLD_FILE_NAME: &str = "service.log.1";
 /// The size at which the log is rotated.
 pub const SERVICE_LOG_SIZE_MAX: u64 = 5 * 1024 * 1024;
 
+/// The subcommand that runs the service.
+pub const SERVICE_SUBCOMMAND: &str = "serve";
+
+/// The template of the systemd user unit on Linux.
+pub const SERVICE_SYSTEMD_TEMPLATE: &str = include_str!("../data/services/gluono.service");
+
+/// The template of the LaunchAgent on macOS.
+pub const SERVICE_LAUNCHD_TEMPLATE: &str = include_str!("../data/services/gluono.plist");
+
+/// The template of the scheduled task on Windows.
+pub const SERVICE_TASK_TEMPLATE: &str = include_str!("../data/services/gluono_task.xml");
+
+/// The systemd user unit's name, and its file's name.
+pub const SERVICE_SYSTEMD_UNIT_NAME: &str = "gluono.service";
+
+/// The directory of systemd user units inside the XDG configuration
+/// directory.
+pub const SERVICE_SYSTEMD_UNIT_DIR: [&str; 2] = ["systemd", "user"];
+
+/// The LaunchAgent's label.
+pub const SERVICE_LAUNCHD_LABEL: &str = "com.gluono.service";
+
+/// The LaunchAgent's file name in `~/Library/LaunchAgents`.
+pub const SERVICE_LAUNCHD_FILE_NAME: &str = "com.gluono.service.plist";
+
+/// The start of the scheduled task's name. The account's name follows it.
+pub const SERVICE_TASK_NAME_PREFIX: &str = "Gluono_";
+
+/// The file in the state root that holds the scheduled task's XML while
+/// `schtasks` reads it.
+pub const SERVICE_TASK_FILE_NAME: &str = "service_task.xml";
+
+/// The service manager of Linux, as a refusal names it.
+pub const SERVICE_MANAGER_SYSTEMD: &str = "systemd";
+
+/// The service manager of macOS, as a refusal names it.
+pub const SERVICE_MANAGER_LAUNCHD: &str = "launchd";
+
+// --- window ---
+
+/// The window program, beside `gluono`.
+pub const WINDOW_PROGRAM_NAME: &str = "gluono_gui";
+
+/// The window program's argument that runs it against the `--dev` root.
+pub const WINDOW_DEV_ARGUMENT: &str = "--dev";
+
 /// The characters of an oid a log line keeps.
 pub const SERVICE_LOG_OID_LENGTH: usize = 8;
 
@@ -393,6 +439,41 @@ pub const SYSTEM_GIT_CLONE_PHASES: [(&str, u8, u8); 4] = [
 
 /// The program that sets a file's access list on Windows.
 pub const SYSTEM_ICACLS_PROGRAM: &str = "icacls";
+
+/// systemd's control program on Linux.
+pub const SYSTEM_SYSTEMCTL_PROGRAM: &str = "systemctl";
+
+/// launchd's control program on macOS.
+pub const SYSTEM_LAUNCHCTL_PROGRAM: &str = "launchctl";
+
+/// The program that prints the account's user id on macOS.
+pub const SYSTEM_ID_PROGRAM: &str = "id";
+
+/// The Task Scheduler's control program on Windows.
+pub const SYSTEM_SCHTASKS_PROGRAM: &str = "schtasks";
+
+/// PowerShell on Windows.
+pub const SYSTEM_POWERSHELL_PROGRAM: &str = "powershell";
+
+/// The PowerShell script that stops the process named `{name}` that listens
+/// on `127.0.0.1:{port}`. One line: a batch file takes no argument with a
+/// line break.
+pub const SYSTEM_POWERSHELL_STOP_LISTENER: &str = "Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort {port} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue } | Where-Object { $_.ProcessName -eq '{name}' } | Stop-Process -Force";
+
+/// The states `systemctl --user is-system-running` prints while the
+/// account's service manager runs.
+pub const SYSTEM_SYSTEMD_RUNNING_STATES: [&str; 6] = [
+    "initializing",
+    "starting",
+    "running",
+    "degraded",
+    "maintenance",
+    "stopping",
+];
+
+/// The process creation flags of a detached service on Windows:
+/// `CREATE_NO_WINDOW` and `CREATE_NEW_PROCESS_GROUP`.
+pub const SYSTEM_WINDOWS_DETACHED_FLAGS: u32 = 0x0800_0000 | 0x0000_0200;
 
 /// The accounts whose explicit entries icacls removes from an owner-only
 /// file, as icacls names a SID: SYSTEM and the Administrators group.

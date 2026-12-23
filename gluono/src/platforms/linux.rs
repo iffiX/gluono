@@ -1,13 +1,22 @@
-//! Linux: the roots under the XDG base directories.
+//! Linux: the roots under the XDG base directories, and the service as a
+//! systemd user unit.
 
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Child;
 
-use crate::constants::{ENV_HOME, PLATFORM_LINUX_DIR_NAME, PLATFORM_LINUX_PROCESS_STATUS};
-use crate::errors::Refusal;
-use crate::platforms::{Platform, PlatformEnvironment, Roots, unix};
-use crate::system::PackageManagerKind;
+use crate::constants::{
+    ENV_HOME, PLATFORM_LINUX_DIR_NAME, PLATFORM_LINUX_PROCESS_STATUS, SERVICE_MANAGER_SYSTEMD,
+    SERVICE_SYSTEMD_UNIT_DIR, SERVICE_SYSTEMD_UNIT_NAME, SYSTEM_SYSTEMCTL_PROGRAM,
+};
+use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
+use crate::platforms::{
+    Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
+    ServiceUnitRenderer, unix,
+};
+use crate::system::{PackageManagerKind, SystemctlOperator};
 
 /// Returns the effective user id in the text of `/proc/self/status`.
 fn effective_user_id(status: &str) -> Option<u32> {
@@ -19,31 +28,60 @@ fn effective_user_id(status: &str) -> Option<u32> {
 #[derive(Debug, Clone)]
 pub struct LinuxPlatform {
     environment: PlatformEnvironment,
+    systemctl: SystemctlOperator,
 }
 
 impl LinuxPlatform {
     /// Returns Linux with the environment's values.
     pub fn new(environment: PlatformEnvironment) -> Self {
-        Self { environment }
+        Self {
+            environment,
+            systemctl: SystemctlOperator::new(SYSTEM_SYSTEMCTL_PROGRAM),
+        }
     }
 
-    /// Returns `<base>/gluono`, the base being an absolute XDG directory or
-    /// the home directory's default for it.
-    fn xdg_root(&self, xdg_home: Option<&PathBuf>, default: &[&str]) -> Result<PathBuf, Refusal> {
-        let base = match xdg_home.filter(|path| path.is_absolute()) {
-            Some(path) => path.clone(),
+    /// Returns an absolute XDG directory, or the home directory's default
+    /// for it.
+    fn xdg_base(&self, xdg_home: Option<&PathBuf>, default: &[&str]) -> Result<PathBuf, Refusal> {
+        match xdg_home.filter(|path| path.is_absolute()) {
+            Some(path) => Ok(path.clone()),
             None => {
                 let home = self
                     .environment
                     .home
                     .as_ref()
                     .ok_or_else(|| Refusal::home_unknown(ENV_HOME))?;
-                default
+                Ok(default
                     .iter()
-                    .fold(home.clone(), |path, part| path.join(part))
+                    .fold(home.clone(), |path, part| path.join(part)))
             }
-        };
-        Ok(base.join(PLATFORM_LINUX_DIR_NAME))
+        }
+    }
+
+    /// Returns `<base>/gluono`, the base being an absolute XDG directory or
+    /// the home directory's default for it.
+    fn xdg_root(&self, xdg_home: Option<&PathBuf>, default: &[&str]) -> Result<PathBuf, Refusal> {
+        Ok(self
+            .xdg_base(xdg_home, default)?
+            .join(PLATFORM_LINUX_DIR_NAME))
+    }
+
+    /// Returns the path of the systemd user unit.
+    fn unit_path(&self) -> Result<PathBuf, Refusal> {
+        let base = self.xdg_base(self.environment.xdg_config_home.as_ref(), &[".config"])?;
+        Ok(SERVICE_SYSTEMD_UNIT_DIR
+            .iter()
+            .fold(base, |path, part| path.join(part))
+            .join(SERVICE_SYSTEMD_UNIT_NAME))
+    }
+
+    /// Refuses when the account's service manager does not run.
+    fn check_session(&self) -> Result<(), ServiceRegistrationError> {
+        if self.systemctl.has_user_session()? {
+            Ok(())
+        } else {
+            Err(Refusal::service_manager_missing(SERVICE_MANAGER_SYSTEMD).into())
+        }
     }
 }
 
@@ -78,6 +116,78 @@ impl Platform for LinuxPlatform {
     fn git_path_text(&self, path: &Path) -> Option<String> {
         unix::git_path_text(path)
     }
+
+    fn service_unit_place(&self) -> Result<ServiceUnitPlace, Refusal> {
+        Ok(ServiceUnitPlace::File(self.unit_path()?))
+    }
+
+    fn render_service_unit(&self, program: &Path) -> Result<String, Refusal> {
+        let program = unix::program_text(program)?;
+        Ok(ServiceUnitRenderer::Systemd { program }.render())
+    }
+
+    fn service_registration(&self) -> Result<ServiceRegistration, ServiceRegistrationError> {
+        if !self.unit_path()?.is_file() {
+            return Ok(ServiceRegistration::absent());
+        }
+        self.check_session()?;
+        Ok(ServiceRegistration {
+            is_registered: true,
+            is_start_at_login: self.systemctl.is_enabled(SERVICE_SYSTEMD_UNIT_NAME)?,
+        })
+    }
+
+    fn register_service(&self, unit: &str) -> Result<(), ServiceRegistrationError> {
+        let path = self.unit_path()?;
+        self.check_session()?;
+        unix::write_unit(&path, unit)?;
+        self.systemctl.daemon_reload()?;
+        Ok(())
+    }
+
+    fn unregister_service(&self) -> Result<(), ServiceRegistrationError> {
+        let path = self.unit_path()?;
+        if !path.is_file() {
+            return Ok(());
+        }
+        self.check_session()?;
+        self.systemctl.stop(SERVICE_SYSTEMD_UNIT_NAME)?;
+        self.systemctl.disable(SERVICE_SYSTEMD_UNIT_NAME)?;
+        unix::remove_unit(&path)?;
+        self.systemctl.daemon_reload()?;
+        Ok(())
+    }
+
+    fn set_service_start_at_login(
+        &self,
+        is_start_at_login: bool,
+    ) -> Result<(), ServiceRegistrationError> {
+        self.check_session()?;
+        if is_start_at_login {
+            self.systemctl.enable(SERVICE_SYSTEMD_UNIT_NAME)?;
+        } else {
+            self.systemctl.disable(SERVICE_SYSTEMD_UNIT_NAME)?;
+        }
+        Ok(())
+    }
+
+    fn start_service(&self) -> Result<bool, ServiceRegistrationError> {
+        if !self.unit_path()?.is_file() {
+            return Ok(false);
+        }
+        self.check_session()?;
+        self.systemctl.start(SERVICE_SYSTEMD_UNIT_NAME)?;
+        Ok(true)
+    }
+
+    fn start_detached(
+        &self,
+        program: &Path,
+        arguments: &[&OsStr],
+        environment: &[(&str, &OsStr)],
+    ) -> Result<Child, ProgramRunError> {
+        unix::start_detached(program, arguments, environment)
+    }
 }
 
 #[cfg(test)]
@@ -93,6 +203,78 @@ impl Platform for LinuxPlatform {
 mod tests {
     use super::*;
     use crate::errors::RefusalCode;
+
+    /// A fake `systemctl --user` with its state in files of a directory.
+    /// `no_session` makes it report no service manager, `enabled` and
+    /// `active` are the unit's state, and `calls` lists every call.
+    const FAKE_SYSTEMCTL: &str = r#"#!/bin/sh
+state="$(dirname "$0")"
+echo "$*" >> "$state/calls"
+[ "$1" = "--user" ] || exit 2
+shift
+case "$1" in
+  is-system-running)
+    if [ -e "$state/no_session" ]; then echo offline; exit 1; fi
+    echo degraded; exit 1 ;;
+  daemon-reload) ;;
+  enable) touch "$state/enabled" ;;
+  disable) rm -f "$state/enabled" ;;
+  is-enabled)
+    if [ -e "$state/enabled" ]; then echo enabled; else echo disabled; exit 1; fi ;;
+  start) touch "$state/active" ;;
+  stop) rm -f "$state/active" ;;
+  *) exit 3 ;;
+esac
+"#;
+
+    /// A Linux platform whose home is in the scratch directory and whose
+    /// systemctl is the fake, in `<scratch>/fake`.
+    fn platform_of(scratch: &Path) -> LinuxPlatform {
+        let fake = scratch.join("fake");
+        fs::create_dir_all(&fake).unwrap();
+        let program = fake.join("systemctl");
+        write_program(&program, FAKE_SYSTEMCTL);
+        LinuxPlatform {
+            environment: PlatformEnvironment {
+                home: Some(scratch.join("home")),
+                ..PlatformEnvironment::default()
+            },
+            systemctl: SystemctlOperator::new(program.to_str().unwrap()),
+        }
+    }
+
+    /// Writes a program and waits until it can run. A test thread that starts
+    /// a process while the file is open for writing leaves it open in that
+    /// process until its exec, and Linux refuses to run it meanwhile.
+    fn write_program(path: &Path, text: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::write(path, text).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        let started = std::time::Instant::now();
+        loop {
+            match std::process::Command::new(path).arg("probe").status() {
+                Err(error)
+                    if error.kind() == io::ErrorKind::ExecutableFileBusy
+                        && started.elapsed() < std::time::Duration::from_secs(10) =>
+                {
+                    std::thread::yield_now();
+                }
+                result => {
+                    result.unwrap();
+                    break;
+                }
+            }
+        }
+        fs::remove_file(path.with_file_name("calls")).unwrap();
+    }
+
+    fn calls(scratch: &Path) -> Vec<String> {
+        fs::read_to_string(scratch.join("fake").join("calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
 
     #[test]
     fn the_roots_follow_the_home_directory() {
@@ -122,6 +304,10 @@ mod tests {
         assert_eq!(roots.config_root, scratch.path().join("config/gluono"));
         assert_eq!(roots.state_root, scratch.path().join("state/gluono"));
         assert_eq!(roots.cache_root, scratch.path().join("home/.cache/gluono"));
+        assert_eq!(
+            platform.service_unit_place().unwrap(),
+            ServiceUnitPlace::File(scratch.path().join("config/systemd/user/gluono.service"))
+        );
     }
 
     #[test]
@@ -137,5 +323,94 @@ mod tests {
         let refusal = platform.roots().unwrap_err();
         assert_eq!(refusal.code(), RefusalCode::HomeUnknown);
         assert_eq!(refusal.parameters(), &[("variable", "HOME".to_owned())]);
+    }
+
+    #[test]
+    fn a_unit_is_registered_turned_on_and_off_read_back_and_removed_twice() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_of(scratch.path());
+        let unit_path = scratch
+            .path()
+            .join("home/.config/systemd/user/gluono.service");
+        assert_eq!(
+            platform.service_registration().unwrap(),
+            ServiceRegistration::absent()
+        );
+        assert!(!platform.start_service().unwrap());
+        let unit = platform
+            .render_service_unit(Path::new("/opt/gluono/gluono"))
+            .unwrap();
+        platform.register_service(&unit).unwrap();
+        assert_eq!(fs::read_to_string(&unit_path).unwrap(), unit);
+        platform.set_service_start_at_login(true).unwrap();
+        assert!(platform.start_service().unwrap());
+        assert!(scratch.path().join("fake/active").exists());
+        assert_eq!(
+            platform.service_registration().unwrap(),
+            ServiceRegistration {
+                is_registered: true,
+                is_start_at_login: true,
+            }
+        );
+        platform.set_service_start_at_login(false).unwrap();
+        assert!(!platform.service_registration().unwrap().is_start_at_login);
+        platform.unregister_service().unwrap();
+        assert!(!unit_path.exists());
+        assert!(!scratch.path().join("fake/active").exists());
+        let before = calls(scratch.path()).len();
+        platform.unregister_service().unwrap();
+        assert_eq!(calls(scratch.path()).len(), before);
+        assert_eq!(
+            calls(scratch.path()),
+            [
+                "--user is-system-running",
+                "--user daemon-reload",
+                "--user is-system-running",
+                "--user enable gluono.service",
+                "--user is-system-running",
+                "--user start gluono.service",
+                "--user is-system-running",
+                "--user is-enabled gluono.service",
+                "--user is-system-running",
+                "--user disable gluono.service",
+                "--user is-system-running",
+                "--user is-enabled gluono.service",
+                "--user is-system-running",
+                "--user stop gluono.service",
+                "--user disable gluono.service",
+                "--user daemon-reload",
+            ]
+        );
+    }
+
+    #[test]
+    fn no_user_session_is_refused_and_writes_nothing() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_of(scratch.path());
+        fs::write(scratch.path().join("fake/no_session"), "").unwrap();
+        let unit = platform
+            .render_service_unit(Path::new("/opt/gluono/gluono"))
+            .unwrap();
+        let error = platform.register_service(&unit).unwrap_err();
+        let ServiceRegistrationError::Refused(refusal) = error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(refusal.code(), RefusalCode::ServiceManagerMissing);
+        assert_eq!(refusal.parameters(), &[("manager", "systemd".to_owned())]);
+        assert!(!scratch.path().join("home/.config").exists());
+        assert_eq!(calls(scratch.path()), ["--user is-system-running"]);
+    }
+
+    #[test]
+    fn no_systemctl_is_no_user_session() {
+        let scratch = tempfile::tempdir().unwrap();
+        let mut platform = platform_of(scratch.path());
+        platform.systemctl = SystemctlOperator::new("gluono-test-no-such-systemctl");
+        let error = platform.set_service_start_at_login(true).unwrap_err();
+        assert!(
+            matches!(&error, ServiceRegistrationError::Refused(refusal)
+                if refusal.code() == RefusalCode::ServiceManagerMissing),
+            "{error:?}"
+        );
     }
 }

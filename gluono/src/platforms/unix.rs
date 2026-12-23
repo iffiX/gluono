@@ -1,14 +1,21 @@
-//! The owner-only file of Linux and macOS, mode 600 from its creation, and
-//! the signals that stop the service.
+//! The owner-only file of Linux and macOS, mode 600 from its creation, the
+//! signals that stop the service, and the file and the process of the
+//! service's registration.
 
-use std::fs::{File, OpenOptions};
+use std::ffi::OsStr;
+use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
+use std::process::{Child, Command};
 
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::constants::PLATFORM_OWNER_ONLY_MODE;
+use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
+use crate::git_setup::replace_file;
+use crate::system::program::spawn_detached;
 
 /// Creates a new file of mode 600.
 ///
@@ -27,6 +34,64 @@ pub(super) fn create_owner_only(path: &Path) -> io::Result<File> {
 /// Returns a path's text, or `None` when it is no Unicode text.
 pub(super) fn git_path_text(path: &Path) -> Option<String> {
     path.to_str().map(str::to_owned)
+}
+
+/// Returns the text of the program a registration runs.
+///
+/// # Errors
+///
+/// Returns a [`Refusal`] with the code `path_not_unicode` when the path is
+/// no Unicode text.
+pub(super) fn program_text(program: &Path) -> Result<String, Refusal> {
+    git_path_text(program).ok_or_else(|| Refusal::path_not_unicode(program))
+}
+
+/// Writes a registration's file whole, or replaces it.
+///
+/// # Errors
+///
+/// Returns [`ServiceRegistrationError::File`] when it could not be written.
+pub(super) fn write_unit(path: &Path, text: &str) -> Result<(), ServiceRegistrationError> {
+    replace_file(path, text.as_bytes()).map_err(|source| ServiceRegistrationError::File {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+/// Removes a registration's file. A missing file is no failure.
+///
+/// # Errors
+///
+/// Returns [`ServiceRegistrationError::File`] when it could not be removed.
+pub(super) fn remove_unit(path: &Path) -> Result<(), ServiceRegistrationError> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            Err(ServiceRegistrationError::File {
+                path: path.to_path_buf(),
+                source: error,
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Starts a program in a process group of its own. A signal to this
+/// process's group then misses it.
+///
+/// # Errors
+///
+/// The errors of [`spawn_detached`].
+pub(super) fn start_detached(
+    program: &Path,
+    arguments: &[&OsStr],
+    environment: &[(&str, &OsStr)],
+) -> Result<Child, ProgramRunError> {
+    spawn_detached(program, arguments, environment, detach)
+}
+
+/// Puts a program in a process group of its own.
+fn detach(command: &mut Command) {
+    command.process_group(0);
 }
 
 /// The signals that stop the service on Linux and macOS: SIGTERM and

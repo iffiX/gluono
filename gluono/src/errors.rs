@@ -189,6 +189,16 @@ refusal_codes! {
     /// A tracked pattern that `.gitattributes` cannot hold. Parameter
     /// `pattern`.
     PatternInvalid => "pattern_invalid",
+    /// This account has no session of the system's service manager, and the
+    /// service is not registered. Parameter `manager`.
+    ServiceManagerMissing => "service_manager_missing",
+    /// The environment variable that names the account is not set. Parameter
+    /// `variable`.
+    AccountUnknown => "account_unknown",
+    /// Gluono's service does not answer on its port.
+    ServiceUnreachable => "service_unreachable",
+    /// The window program is not beside `gluono`. Parameter `path`.
+    WindowProgramMissing => "window_program_missing",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -717,6 +727,36 @@ impl Refusal {
     }
 }
 
+impl Refusal {
+    /// Refuses a registration of the service without a session of the
+    /// system's service manager.
+    ///
+    /// # Arguments
+    ///
+    /// * `manager` - The service manager: `systemd` or `launchd`.
+    pub fn service_manager_missing(manager: &str) -> Self {
+        Self::with_parameters(RefusalCode::ServiceManagerMissing, &[("manager", manager)])
+    }
+
+    /// Refuses a registration of the service without the account's name.
+    pub fn account_unknown(variable: &str) -> Self {
+        Self::with_parameters(RefusalCode::AccountUnknown, &[("variable", variable)])
+    }
+
+    /// Refuses a request to Gluono's service while it does not answer.
+    pub fn service_unreachable() -> Self {
+        Self::with_parameters(RefusalCode::ServiceUnreachable, &[])
+    }
+
+    /// Refuses `gluono gui` when the window program is not beside `gluono`.
+    pub fn window_program_missing(path: &Path) -> Self {
+        Self::with_parameters(
+            RefusalCode::WindowProgramMissing,
+            &[("path", &path.display().to_string())],
+        )
+    }
+}
+
 /// A failure to read or write `config.json` or `secrets.json`.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigFileError {
@@ -792,6 +832,27 @@ pub enum ProgramRunError {
     UnexpectedOutput {
         /// The program's name.
         program: String,
+    },
+}
+
+/// A failure to register, change, read or remove the service's registration
+/// with the system's service manager.
+#[derive(Debug, thiserror::Error)]
+pub enum ServiceRegistrationError {
+    /// A refusal the person acts on.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// The service manager's program failed.
+    #[error(transparent)]
+    Program(#[from] ProgramRunError),
+    /// The registration's file could not be written or removed.
+    #[error("cannot write or remove {}", .path.display())]
+    File {
+        /// The file.
+        path: PathBuf,
+        /// The cause.
+        #[source]
+        source: io::Error,
     },
 }
 

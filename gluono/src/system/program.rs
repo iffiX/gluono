@@ -2,6 +2,7 @@
 
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
+use std::path::Path;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -283,7 +284,11 @@ pub(crate) fn run_program_streamed(
 /// environment without git's repository-local variables and with the
 /// variables given. A `GIT_DIR` set by a hook or by `git rebase --exec`
 /// would otherwise point git at a repository other than the folder it names.
-fn program_command(program: &str, arguments: &[&OsStr], environment: &[(&str, &OsStr)]) -> Command {
+fn program_command(
+    program: impl AsRef<OsStr>,
+    arguments: &[&OsStr],
+    environment: &[(&str, &OsStr)],
+) -> Command {
     let mut command = Command::new(program);
     command.args(arguments);
     for name in ENV_GIT_LOCAL_VARIABLES {
@@ -313,6 +318,42 @@ fn spawn_piped(
         },
         _ => ProgramRunError::Start {
             program: program.to_owned(),
+            source,
+        },
+    })
+}
+
+/// Starts a program that outlives this process, with no standard input or
+/// output, and returns it without waiting.
+///
+/// # Arguments
+///
+/// * `program` - The program's path.
+/// * `environment` - Variables set for the program on top of this process's.
+/// * `detach` - Sets the system's own options that part the program from
+///   this process.
+///
+/// # Errors
+///
+/// * [`ProgramRunError::NotInstalled`] when the program does not exist.
+/// * [`ProgramRunError::Start`] when it could not be started.
+pub(crate) fn spawn_detached(
+    program: &Path,
+    arguments: &[&OsStr],
+    environment: &[(&str, &OsStr)],
+    detach: fn(&mut Command),
+) -> Result<Child, ProgramRunError> {
+    let mut command = program_command(program, arguments, environment);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    detach(&mut command);
+    let name = program.display().to_string();
+    command.spawn().map_err(|source| match source.kind() {
+        io::ErrorKind::NotFound => ProgramRunError::NotInstalled { program: name },
+        _ => ProgramRunError::Start {
+            program: name,
             source,
         },
     })

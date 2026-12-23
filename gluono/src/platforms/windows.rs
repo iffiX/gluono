@@ -1,20 +1,33 @@
 //! Windows: the roots under the account's application data, the
-//! owner-only file as an access list that grants this account alone, and
-//! the console events that stop the service.
+//! owner-only file as an access list that grants this account alone, the
+//! console events that stop the service, and the service as a scheduled
+//! task at the account's log on.
 
-use std::fs::File;
+use std::ffi::OsStr;
+use std::fs::{self, File};
 use std::io;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
 
 use tokio::signal::windows::{CtrlC, CtrlClose, ctrl_c, ctrl_close};
 
 use crate::constants::{
-    ENV_USERNAME, ENV_USERPROFILE, PLATFORM_CACHE_DIR_NAME, PLATFORM_STATE_DIR_NAME,
-    PLATFORM_TITLE_DIR_NAME,
+    ENV_USERNAME, ENV_USERPROFILE, GLUONO_COMMAND, PLATFORM_CACHE_DIR_NAME,
+    PLATFORM_STATE_DIR_NAME, PLATFORM_TITLE_DIR_NAME, SERVICE_PORT, SERVICE_TASK_FILE_NAME,
+    SERVICE_TASK_NAME_PREFIX, SYSTEM_POWERSHELL_PROGRAM, SYSTEM_SCHTASKS_PROGRAM,
+    SYSTEM_WINDOWS_DETACHED_FLAGS,
 };
-use crate::errors::Refusal;
-use crate::platforms::{Platform, PlatformEnvironment, Roots};
-use crate::system::{PackageManagerKind, restrict_to_account};
+use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
+use crate::git_setup::replace_file;
+use crate::platforms::{
+    Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
+    ServiceUnitRenderer,
+};
+use crate::system::program::spawn_detached;
+use crate::system::{
+    PackageManagerKind, PowershellOperator, SchtasksOperator, is_task_disabled, restrict_to_account,
+};
 
 /// Returns a path's text with forward slashes and without the `\\?\` prefix,
 /// or `None` when it is no Unicode text.
@@ -24,16 +37,56 @@ fn forward_slash_text(path: &Path) -> Option<String> {
     Some(text.replace('\\', "/"))
 }
 
+/// Returns a text as UTF-16 with its byte order mark, the encoding the
+/// task's XML declares.
+fn utf16_bytes(text: &str) -> Vec<u8> {
+    let mut bytes = vec![0xFF, 0xFE];
+    for unit in text.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    bytes
+}
+
+/// Starts a program with no console window and in a process group of its
+/// own.
+fn detach(command: &mut Command) {
+    command.creation_flags(SYSTEM_WINDOWS_DETACHED_FLAGS);
+}
+
 /// Windows.
 #[derive(Debug, Clone)]
 pub struct WindowsPlatform {
     environment: PlatformEnvironment,
+    schtasks: SchtasksOperator,
+    powershell: PowershellOperator,
 }
 
 impl WindowsPlatform {
     /// Returns Windows with the environment's values.
     pub fn new(environment: PlatformEnvironment) -> Self {
-        Self { environment }
+        Self {
+            environment,
+            schtasks: SchtasksOperator::new(SYSTEM_SCHTASKS_PROGRAM),
+            powershell: PowershellOperator::new(SYSTEM_POWERSHELL_PROGRAM),
+        }
+    }
+
+    /// Returns the scheduled task's name: `Gluono_<account's name>`, with
+    /// each character a task's name cannot hold as `_`.
+    fn task_name(&self) -> Result<String, Refusal> {
+        let name = self
+            .environment
+            .user_name
+            .as_ref()
+            .ok_or_else(|| Refusal::account_unknown(ENV_USERNAME))?;
+        let name: String = name
+            .chars()
+            .map(|character| match character {
+                '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+                _ => character,
+            })
+            .collect();
+        Ok(format!("{SERVICE_TASK_NAME_PREFIX}{name}"))
     }
 
     /// Returns the application data directory, or its default under the
@@ -100,6 +153,92 @@ impl Platform for WindowsPlatform {
 
     fn git_path_text(&self, path: &Path) -> Option<String> {
         forward_slash_text(path)
+    }
+
+    fn service_unit_place(&self) -> Result<ServiceUnitPlace, Refusal> {
+        Ok(ServiceUnitPlace::Task(self.task_name()?))
+    }
+
+    fn render_service_unit(&self, program: &Path) -> Result<String, Refusal> {
+        let text = program
+            .to_str()
+            .ok_or_else(|| Refusal::path_not_unicode(program))?;
+        let program = text.strip_prefix(r"\\?\").unwrap_or(text).to_owned();
+        let account = self
+            .account()
+            .map_err(|_| Refusal::account_unknown(ENV_USERNAME))?;
+        Ok(ServiceUnitRenderer::TaskScheduler { program, account }.render())
+    }
+
+    fn service_registration(&self) -> Result<ServiceRegistration, ServiceRegistrationError> {
+        Ok(match self.schtasks.query_xml(&self.task_name()?)? {
+            Some(xml) => ServiceRegistration {
+                is_registered: true,
+                is_start_at_login: !is_task_disabled(&xml),
+            },
+            None => ServiceRegistration::absent(),
+        })
+    }
+
+    fn register_service(&self, unit: &str) -> Result<(), ServiceRegistrationError> {
+        let name = self.task_name()?;
+        let path = self.roots()?.state_root.join(SERVICE_TASK_FILE_NAME);
+        let file_error = |source| ServiceRegistrationError::File {
+            path: path.clone(),
+            source,
+        };
+        if let Some(directory) = path.parent() {
+            fs::create_dir_all(directory).map_err(file_error)?;
+        }
+        replace_file(&path, &utf16_bytes(unit)).map_err(file_error)?;
+        let created = self.schtasks.create(&name, &path);
+        // The file was schtasks's input alone. The creation's result is the one returned.
+        let _ = fs::remove_file(&path);
+        created?;
+        Ok(())
+    }
+
+    fn unregister_service(&self) -> Result<(), ServiceRegistrationError> {
+        let name = self.task_name()?;
+        if self.schtasks.query_xml(&name)?.is_none() {
+            return Ok(());
+        }
+        // A task with no running instance cannot be ended, and is deleted alike.
+        let _ = self.schtasks.end(&name);
+        // Ending the task ends conhost, and the service it started runs on.
+        self.powershell
+            .stop_listener(SERVICE_PORT, GLUONO_COMMAND)?;
+        self.schtasks.remove(&name)?;
+        Ok(())
+    }
+
+    fn set_service_start_at_login(
+        &self,
+        is_start_at_login: bool,
+    ) -> Result<(), ServiceRegistrationError> {
+        self.schtasks
+            .change_enabled(&self.task_name()?, is_start_at_login)?;
+        Ok(())
+    }
+
+    fn start_service(&self) -> Result<bool, ServiceRegistrationError> {
+        let name = self.task_name()?;
+        match self.schtasks.query_xml(&name)? {
+            Some(xml) if !is_task_disabled(&xml) => {
+                self.schtasks.run_now(&name)?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    fn start_detached(
+        &self,
+        program: &Path,
+        arguments: &[&OsStr],
+        environment: &[(&str, &OsStr)],
+    ) -> Result<Child, ProgramRunError> {
+        spawn_detached(program, arguments, environment, detach)
     }
 }
 
@@ -253,5 +392,158 @@ mod tests {
         let path = scratch.path().join("secrets.json");
         platform.create_owner_only(&path).unwrap();
         assert!(crate::platforms::is_owner_only(&path));
+    }
+
+    /// A fake PowerShell that writes its call into `calls`.
+    const FAKE_POWERSHELL: &str = "@echo off\r
+echo powershell>>\"%~dp0calls\"\r
+exit /b 0\r
+";
+
+    /// A fake schtasks with its state in files of its directory: `task.xml`
+    /// the registered task, `disabled` and `running` its state, and `calls`
+    /// every call.
+    const FAKE_SCHTASKS: &str = "@echo off\r
+set state=%~dp0\r
+echo %*>>\"%state%calls\"\r
+if /I \"%~1\"==\"/Create\" goto create\r
+if /I \"%~1\"==\"/Query\" goto query\r
+if /I \"%~1\"==\"/Change\" goto change\r
+if /I \"%~1\"==\"/Run\" goto run\r
+if /I \"%~1\"==\"/End\" goto end\r
+if /I \"%~1\"==\"/Delete\" goto delete\r
+exit /b 9\r
+:create\r
+copy /Y \"%~5\" \"%state%task.xml\" >nul\r
+exit /b 0\r
+:query\r
+if not exist \"%state%task.xml\" exit /b 1\r
+if exist \"%state%disabled\" goto query_disabled\r
+echo ^<Task^>^<Settings^>^<Hidden^>false^</Hidden^>^</Settings^>^</Task^>\r
+exit /b 0\r
+:query_disabled\r
+echo ^<Task^>^<Settings^>^<Enabled^>false^</Enabled^>^</Settings^>^</Task^>\r
+exit /b 0\r
+:change\r
+if not exist \"%state%task.xml\" exit /b 1\r
+if /I \"%~4\"==\"/DISABLE\" (type nul > \"%state%disabled\") else (if exist \"%state%disabled\" del \"%state%disabled\")\r
+exit /b 0\r
+:run\r
+if not exist \"%state%task.xml\" exit /b 1\r
+if exist \"%state%disabled\" exit /b 1\r
+type nul > \"%state%running\"\r
+exit /b 0\r
+:end\r
+if not exist \"%state%running\" exit /b 1\r
+del \"%state%running\"\r
+exit /b 0\r
+:delete\r
+if not exist \"%state%task.xml\" exit /b 1\r
+del \"%state%task.xml\"\r
+exit /b 0\r
+";
+
+    fn platform_with_fake(scratch: &Path) -> WindowsPlatform {
+        let fake = scratch.join("fake");
+        std::fs::create_dir_all(&fake).unwrap();
+        let program = fake.join("schtasks.cmd");
+        std::fs::write(&program, FAKE_SCHTASKS).unwrap();
+        let powershell = fake.join("powershell.cmd");
+        std::fs::write(&powershell, FAKE_POWERSHELL).unwrap();
+        WindowsPlatform {
+            environment: PlatformEnvironment {
+                app_data: Some(scratch.join("Roaming")),
+                local_app_data: Some(scratch.join("Local")),
+                user_name: Some("sample".to_owned()),
+                user_domain: Some("SAMPLE-PC".to_owned()),
+                ..PlatformEnvironment::default()
+            },
+            schtasks: SchtasksOperator::new(program.to_str().unwrap()),
+            powershell: PowershellOperator::new(powershell.to_str().unwrap()),
+        }
+    }
+
+    fn calls(scratch: &Path) -> Vec<String> {
+        std::fs::read_to_string(scratch.join("fake").join("calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| line.trim_end().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_task_is_registered_turned_on_and_off_read_back_and_removed_twice() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_with_fake(scratch.path());
+        let fake = scratch.path().join("fake");
+        assert_eq!(
+            platform.service_unit_place().unwrap(),
+            ServiceUnitPlace::Task("Gluono_sample".to_owned())
+        );
+        assert_eq!(
+            platform.service_registration().unwrap(),
+            ServiceRegistration::absent()
+        );
+        assert!(!platform.start_service().unwrap());
+        let unit = platform
+            .render_service_unit(Path::new(r"C:\Program Files\Gluono\gluono.exe"))
+            .unwrap();
+        assert!(unit.contains(r"<UserId>SAMPLE-PC\sample</UserId>"));
+        platform.register_service(&unit).unwrap();
+        let task = std::fs::read(fake.join("task.xml")).unwrap();
+        assert_eq!(task, utf16_bytes(&unit));
+        let state_root = scratch.path().join(r"Local\Gluono\state");
+        assert!(!state_root.join("service_task.xml").exists());
+        platform.set_service_start_at_login(true).unwrap();
+        assert!(platform.start_service().unwrap());
+        assert!(fake.join("running").exists());
+        assert_eq!(
+            platform.service_registration().unwrap(),
+            ServiceRegistration {
+                is_registered: true,
+                is_start_at_login: true,
+            }
+        );
+        platform.set_service_start_at_login(false).unwrap();
+        assert!(!platform.service_registration().unwrap().is_start_at_login);
+        assert!(!platform.start_service().unwrap());
+        platform.unregister_service().unwrap();
+        assert!(!fake.join("task.xml").exists());
+        assert!(!fake.join("running").exists());
+        let before = calls(scratch.path()).len();
+        platform.unregister_service().unwrap();
+        assert_eq!(calls(scratch.path()).len(), before + 1);
+        let calls = calls(scratch.path());
+        let create = format!(
+            "/Create /TN Gluono_sample /XML {} /F",
+            state_root.join("service_task.xml").display()
+        );
+        // A batch file's arguments arrive quoted where Rust quotes them.
+        assert!(
+            calls.iter().any(|call| call.replace('"', "") == create),
+            "{calls:?}"
+        );
+        assert!(calls.contains(&"/Run /TN Gluono_sample".to_owned()));
+        assert!(calls.contains(&"/Change /TN Gluono_sample /DISABLE".to_owned()));
+        assert!(calls.contains(&"/End /TN Gluono_sample".to_owned()));
+        assert!(calls.contains(&"powershell".to_owned()));
+        assert!(calls.contains(&"/Delete /TN Gluono_sample /F".to_owned()));
+    }
+
+    #[test]
+    fn a_task_without_the_account_s_name_is_refused() {
+        let scratch = tempfile::tempdir().unwrap();
+        let mut platform = platform_with_fake(scratch.path());
+        platform.environment.user_name = None;
+        let refusal = platform.service_unit_place().unwrap_err();
+        assert_eq!(refusal.code(), RefusalCode::AccountUnknown);
+    }
+
+    #[test]
+    fn a_task_name_has_no_character_a_task_cannot_hold() {
+        let scratch = tempfile::tempdir().unwrap();
+        let mut platform = platform_with_fake(scratch.path());
+        platform.environment.user_name = Some("a/b:样例".to_owned());
+        assert_eq!(platform.task_name().unwrap(), "Gluono_a_b_样例");
     }
 }

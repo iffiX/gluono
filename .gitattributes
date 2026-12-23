@@ -1,0 +1,2 @@
+# The service templates keep LF line ends on every system.
+gluono/data/services/* text eol=lf
