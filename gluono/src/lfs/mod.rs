@@ -7,6 +7,7 @@ mod git_attributes;
 mod lfs_config;
 mod lfs_state;
 mod pointer;
+mod storage_figures;
 mod trash;
 mod usage;
 
@@ -16,5 +17,8 @@ pub use git_attributes::tracked_pattern_of;
 pub use lfs_config::{LfsConfig, LfsStorageAddress};
 pub use lfs_state::LfsState;
 pub use pointer::LfsPointer;
+pub use storage_figures::{
+    LfsFileFigures, LfsLocalRepository, LfsPrefixFigures, LfsStorageFigures,
+};
 pub use trash::{LfsObjectMove, LfsPurgeReport, LfsTrash, LfsTrashEntry};
 pub use usage::{LfsCleanFacts, LfsObjectUse, LfsRemoteFacts, LfsUsage, clean_refusal};
