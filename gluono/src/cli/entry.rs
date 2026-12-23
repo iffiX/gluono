@@ -21,7 +21,7 @@ use crate::constants::{
     DEV_GIT_CONFIG_FILE_NAME, DEV_ROOT_DIR_NAME, ENV_APPDATA, ENV_CARGO_MANIFEST_DIR, ENV_DEV_ROOT,
     ENV_GIT_CONFIG_GLOBAL, ENV_HOME, ENV_LOCALAPPDATA, ENV_LOCALE_VARIABLES, ENV_USERDOMAIN,
     ENV_USERNAME, ENV_USERPROFILE, ENV_XDG_CACHE_HOME, ENV_XDG_CONFIG_HOME, ENV_XDG_STATE_HOME,
-    GIT_SETUP_FILE_NAME, GLUONO_COMMAND, SERVICE_DEV_PORT, SERVICE_PORT,
+    GIT_SETUP_FILE_NAME, GLUONO_COMMAND, GLUONO_VERSION, SERVICE_DEV_PORT, SERVICE_PORT,
 };
 use crate::constants::{
     ENV_DEV_GITHUB_API_ADDRESS, ENV_DEV_GITHUB_WEB_ADDRESS, GITHUB_API_ADDRESS, GITHUB_WEB_ADDRESS,
@@ -423,7 +423,11 @@ impl Invocation {
 
 /// The command line of `gluono`.
 #[derive(Parser)]
-#[command(name = GLUONO_COMMAND, about = "Large files of git repositories in your own storage, through Git LFS.")]
+#[command(
+    name = GLUONO_COMMAND,
+    version = GLUONO_VERSION,
+    about = "Large files of git repositories in your own storage, through Git LFS."
+)]
 struct Arguments {
     /// Run against gluono_dev_root/ of the checkout and port 47322.
     #[arg(long = "dev")]
