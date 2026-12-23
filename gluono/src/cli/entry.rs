@@ -496,3 +496,108 @@ enum Command {
     /// Open Gluono's window.
     Gui,
 }
+
+#[cfg(test)]
+// A test fails by panicking.
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use clap::CommandFactory;
+
+    use super::*;
+    use crate::constants::{WORDS_CHINESE_CATALOG, WORDS_ENGLISH_CATALOG};
+
+    /// Returns each subcommand of a command, at any depth, with its path.
+    fn subcommands(command: &clap::Command, path: &str) -> Vec<(String, clap::Command)> {
+        let mut found = Vec::new();
+        for subcommand in command.get_subcommands() {
+            let name = format!("{path} {}", subcommand.get_name());
+            found.extend(subcommands(subcommand, &name));
+            found.push((name, subcommand.clone()));
+        }
+        found
+    }
+
+    #[test]
+    fn every_subcommand_and_option_has_a_row_in_the_help() {
+        let root = Arguments::command();
+        let found = subcommands(&root, GLUONO_COMMAND);
+        assert!(found.len() > 25, "{}", found.len());
+        for (path, command) in std::iter::once((GLUONO_COMMAND.to_owned(), root)).chain(found) {
+            let has_about = command
+                .get_about()
+                .is_some_and(|about| !about.to_string().trim().is_empty());
+            assert!(
+                has_about || path == GLUONO_COMMAND,
+                "{path} has no help row"
+            );
+            for argument in command.get_arguments() {
+                let id = argument.get_id().as_str();
+                if id == "help" || id == "version" {
+                    continue;
+                }
+                let has_help = argument
+                    .get_help()
+                    .is_some_and(|help| !help.to_string().trim().is_empty());
+                assert!(has_help, "{path} {id} has no help row");
+            }
+        }
+    }
+
+    /// Returns the keys of a catalog.
+    fn keys_of(text: &str) -> BTreeSet<String> {
+        let catalog: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(text).unwrap();
+        catalog.into_keys().collect()
+    }
+
+    /// Returns each string literal of a text that reads as a key of a
+    /// group of the catalog: `group.name`, lowercase letters and `_`.
+    fn named_keys(text: &str, groups: &BTreeSet<String>) -> Vec<String> {
+        text.split('"')
+            .skip(1)
+            .step_by(2)
+            .filter(|literal| {
+                literal.split_once('.').is_some_and(|(group, name)| {
+                    groups.contains(group)
+                        && !name.is_empty()
+                        && literal
+                            .chars()
+                            .all(|c| c.is_ascii_lowercase() || c == '_' || c == '.')
+                })
+            })
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn every_key_the_command_line_names_is_in_the_catalogs() {
+        let english = keys_of(WORDS_ENGLISH_CATALOG);
+        let chinese = keys_of(WORDS_CHINESE_CATALOG);
+        let groups: BTreeSet<String> = english
+            .iter()
+            .filter_map(|key| key.split_once('.').map(|(group, _)| group.to_owned()))
+            .collect();
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("cli");
+        let mut named = BTreeSet::new();
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            named.extend(named_keys(&text, &groups));
+        }
+        assert!(named.len() > 100, "{}", named.len());
+        for key in named {
+            assert!(english.contains(&key), "{key} is not in en.json");
+            assert!(chinese.contains(&key), "{key} is not in zh-CN.json");
+        }
+    }
+}
