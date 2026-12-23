@@ -39,7 +39,7 @@ wait_for() {
 }
 
 "$target/gluono" --dev install --yes >/dev/null
-"$target/gluono" --dev storage add --kind directory --path "$scratch/nas" --name lab-nas >/dev/null
+"$target/gluono" --dev storage add --yes --kind directory --path "$scratch/nas" --name lab-nas >/dev/null
 sed -i 's/"theme": "system"/"theme": "dark"/; s/"language": "system"/"language": "zh-CN"/' "$config"
 wait_for "openbox runs" wmctrl -m
 
@@ -97,7 +97,7 @@ wait_for "the page is light" is_light
 take window_page_light.png
 
 state_requests="$(grep -c "GET /api/state" "$log")"
-"$target/gluono" --dev storage add --kind directory --path "$scratch/spare" --name spare >/dev/null
+"$target/gluono" --dev storage add --yes --kind directory --path "$scratch/spare" --name spare >/dev/null
 sed -i 's/"theme": "light"/"theme": "dark"/' "$config"
 wait_for "the pushed document turned the page dark" is_dark
 press 221 736

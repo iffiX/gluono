@@ -10,7 +10,7 @@ use clap::Args;
 use crate::backends::{
     S3Fields, S3Provider, check_backend, directory_address, open_backend, s3_address,
 };
-use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
+use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
 use crate::cli::storage::{address_text, block_on, describe_request_error, fail_config};
 use crate::config::{Secret, Storage, StorageAddress, StorageKey};
 use crate::errors::Refusal;
@@ -61,6 +61,13 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageAddArguments) -> E
         }
     };
     let address = address_text(&storage.address);
+    let question = words.word(
+        "storage.add_question",
+        &[("name", &name), ("address", &address)],
+    );
+    if let Err(code) = confirm(&words, &question, arguments.is_yes) {
+        return code;
+    }
     print_lines(&[words.word(
         "storage.checking",
         &[("name", &name), ("address", &address)],
@@ -140,6 +147,9 @@ pub(super) struct StorageAddArguments {
     /// The storage's name, written into each repository's .lfsconfig. Default: <provider>-<bucket>, or dir-main.
     #[arg(long)]
     name: Option<String>,
+    /// Add without asking.
+    #[arg(long = "yes")]
+    is_yes: bool,
 }
 
 impl StorageAddArguments {

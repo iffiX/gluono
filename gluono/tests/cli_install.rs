@@ -70,7 +70,7 @@ fn a_dev_install_is_read_by_git_and_an_uninstall_restores_the_bytes() {
     fs::create_dir_all(&dev_root).unwrap();
     fs::write(&global_config, HARD_FILE).unwrap();
     let install = gluono(scratch.path())
-        .args(["--dev", "install"])
+        .args(["--dev", "install", "--yes"])
         .output()
         .unwrap();
     assert!(install.status.success(), "{install:?}");
@@ -142,13 +142,13 @@ fn a_second_install_leaves_the_person_s_file_as_it_is() {
     }
     let global_config = scratch.path().join("dev").join("gitconfig");
     let first = gluono(scratch.path())
-        .args(["--dev", "install"])
+        .args(["--dev", "install", "--yes"])
         .output()
         .unwrap();
     assert!(first.status.success(), "{first:?}");
     let installed = fs::read(&global_config).unwrap();
     let second = gluono(scratch.path())
-        .args(["--dev", "install"])
+        .args(["--dev", "install", "--yes"])
         .output()
         .unwrap();
     assert!(second.status.success(), "{second:?}");
@@ -178,7 +178,7 @@ fn a_program_path_with_a_space_and_other_characters_is_run_by_git() {
     let program = directory.join(format!("gluono{EXE_SUFFIX}"));
     fs::copy(env!("CARGO_BIN_EXE_gluono"), &program).unwrap();
     let install = output_of_copied_program(
-        scratch_command(&program, scratch.path()).args(["--dev", "install"]),
+        scratch_command(&program, scratch.path()).args(["--dev", "install", "--yes"]),
     );
     assert!(install.status.success(), "{install:?}");
     let dev_root = scratch.path().join("dev");
@@ -202,7 +202,7 @@ fn an_uninstall_answered_no_changes_nothing() {
     }
     let global_config = scratch.path().join("dev").join("gitconfig");
     let install = gluono(scratch.path())
-        .args(["--dev", "install"])
+        .args(["--dev", "install", "--yes"])
         .output()
         .unwrap();
     assert!(install.status.success(), "{install:?}");
@@ -225,6 +225,56 @@ fn an_uninstall_answered_no_changes_nothing() {
             .join("gluono.gitconfig")
             .is_file()
     );
+}
+
+#[test]
+fn an_install_answered_no_changes_nothing() {
+    let scratch = tempfile::tempdir().unwrap();
+    if !has_git() {
+        return;
+    }
+    let output = run_with_input(gluono(scratch.path()).args(["--dev", "install"]), "n\n");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let lines = stdout_lines(&output);
+    assert!(
+        lines
+            .last()
+            .unwrap()
+            .ends_with("Make these changes? [y/N] Nothing was changed."),
+        "{lines:?}"
+    );
+    assert!(!scratch.path().join("dev").join("gitconfig").exists());
+    assert!(!scratch.path().join("dev").join("gluono.gitconfig").exists());
+}
+
+#[test]
+fn an_uninstall_dry_run_prints_and_removes_nothing() {
+    let scratch = tempfile::tempdir().unwrap();
+    if !has_git() {
+        return;
+    }
+    let global_config = scratch.path().join("dev").join("gitconfig");
+    let install = gluono(scratch.path())
+        .args(["--dev", "install", "--yes"])
+        .output()
+        .unwrap();
+    assert!(install.status.success(), "{install:?}");
+    let installed = fs::read(&global_config).unwrap();
+    let output = gluono(scratch.path())
+        .args(["--dev", "uninstall", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let lines = stdout_lines(&output);
+    assert!(
+        lines.contains(&format!("Removes from {}:", global_config.display())),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains("[y/N]")),
+        "{lines:?}"
+    );
+    assert_eq!(fs::read(&global_config).unwrap(), installed);
 }
 
 #[test]
@@ -255,7 +305,7 @@ fn without_dev_the_file_git_names_gets_the_include() {
     fs::write(&global_config, HARD_FILE).unwrap();
     let install = gluono(scratch.path())
         .env("PATH", &path)
-        .arg("install")
+        .args(["install", "--yes"])
         .output()
         .unwrap();
     if !install.status.success() {
@@ -423,7 +473,7 @@ fn a_dev_install_registers_no_service() {
     let path = fake_service_managers(scratch.path());
     let install = gluono(scratch.path())
         .env("PATH", &path)
-        .args(["--dev", "install"])
+        .args(["--dev", "install", "--yes"])
         .output()
         .unwrap();
     assert!(install.status.success(), "{install:?}");

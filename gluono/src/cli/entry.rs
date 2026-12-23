@@ -57,9 +57,11 @@ pub fn entry() -> ExitCode {
                 install::run(invocation, is_yes, is_dry_run)
             })
         }
-        Command::Uninstall { is_yes } => run_with_invocation(arguments.is_dev, |invocation| {
-            uninstall::run(invocation, is_yes)
-        }),
+        Command::Uninstall { is_yes, is_dry_run } => {
+            run_with_invocation(arguments.is_dev, |invocation| {
+                uninstall::run(invocation, is_yes, is_dry_run)
+            })
+        }
         Command::Site(site_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
             site::run(invocation, &site_arguments)
         }),
@@ -85,9 +87,26 @@ pub(super) fn print_refusal(refusal: &Refusal) -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// Asks the one `[y/N]` question of a subcommand that changes this machine,
+/// a repository or a storage. A yes, or `--yes`, goes on. Any other answer,
+/// and the end of the standard input, prints that nothing changed and
+/// returns the failure exit code.
+///
+/// # Arguments
+///
+/// * `question` - The question's words, without `[y/N]`.
+/// * `is_yes` - Whether `--yes` was given, which asks nothing.
+pub(super) fn confirm(words: &Words, question: &str, is_yes: bool) -> Result<(), ExitCode> {
+    if is_yes || ask_yes(&words.word("answer.question", &[("question", question)])) {
+        return Ok(());
+    }
+    print_lines(&[words.word("answer.cancelled", &[])]);
+    Err(ExitCode::FAILURE)
+}
+
 /// Prints a question and returns whether the line the person types is `y`
 /// or `yes`. The end of the standard input is a no.
-pub(super) fn ask_yes(question: &str) -> bool {
+fn ask_yes(question: &str) -> bool {
     let mut stdout = io::stdout().lock();
     if write!(stdout, "{question}")
         .and_then(|()| stdout.flush())
@@ -415,7 +434,7 @@ enum Command {
     Version,
     /// Install git and git-lfs when missing, and set git up to use Gluono.
     Install {
-        /// Install missing programs without asking.
+        /// Change without asking.
         #[arg(long = "yes")]
         is_yes: bool,
         /// Print what would change, and change nothing.
@@ -427,6 +446,9 @@ enum Command {
         /// Remove without asking.
         #[arg(long = "yes")]
         is_yes: bool,
+        /// Print what would be removed, and remove nothing.
+        #[arg(long = "dry-run")]
+        is_dry_run: bool,
     },
     /// git's credential helper: git runs `gluono credential get`.
     Credential {

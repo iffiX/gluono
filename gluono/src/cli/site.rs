@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 
-use crate::cli::entry::{Invocation, ask_yes, error_chain, open_machine, print_error, print_lines};
+use crate::cli::entry::{Invocation, confirm, error_chain, open_machine, print_error, print_lines};
 use crate::cli::status::describe_config_error;
 use crate::config::{MachineConfig, Site as SiteEntry};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
@@ -167,15 +167,12 @@ fn remove(
         print_error(&words.refusal(&Refusal::site_unknown(host)));
         return ExitCode::FAILURE;
     };
-    if !is_yes {
-        let question = words.word(
-            "site.remove_question",
-            &[("host", &site.host), ("account", &site.account)],
-        );
-        if !ask_yes(&question) {
-            print_lines(&[words.word("site.remove_declined", &[])]);
-            return ExitCode::SUCCESS;
-        }
+    let question = words.word(
+        "site.remove_question",
+        &[("host", &site.host), ("account", &site.account)],
+    );
+    if let Err(code) = confirm(words, &question, is_yes) {
+        return code;
     }
     let config_root = &invocation.roots.config_root;
     let removed = match remove_site(config_root, invocation.platform.as_ref(), host) {

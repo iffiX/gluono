@@ -1,11 +1,11 @@
 //! `gluono uninstall`: removes the include of Gluono's git configuration
 //! from the person's global git configuration, deletes Gluono's file, and
 //! stops and removes the service's registration. It prints what it changes
-//! and asks first.
+//! and asks once first.
 
 use std::process::ExitCode;
 
-use crate::cli::entry::{Invocation, ask_yes, print_error, print_lines};
+use crate::cli::entry::{Invocation, confirm, print_error, print_lines};
 use crate::cli::status::{describe_git_config_error, describe_registration_error, place_text};
 use crate::config::ConfigReader;
 use crate::errors::ServiceRegistrationError;
@@ -15,11 +15,13 @@ use crate::system::GitOperator;
 use crate::words::{Language, Words};
 
 /// Prints what an uninstall removes and, on the person's yes, removes it.
+/// Under `--dry-run` it prints and stops.
 ///
 /// # Arguments
 ///
 /// * `is_yes` - Whether the uninstall goes ahead without a question.
-pub(super) fn run(invocation: &Invocation, is_yes: bool) -> ExitCode {
+/// * `is_dry_run` - Whether nothing is removed.
+pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> ExitCode {
     let language = match ConfigReader::new(&invocation.roots.config_root).read_document() {
         Ok(Some(document)) => {
             Language::from_setting(document.appearance.language, &invocation.locale_tags)
@@ -81,9 +83,11 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool) -> ExitCode {
         lines.push(words.word("uninstall.remove_service", &[("place", &place_text(place))]));
     }
     print_lines(&lines);
-    if !is_yes && !ask_yes(&words.word("uninstall.question", &[])) {
-        print_lines(&[words.word("answer.cancelled", &[])]);
-        return ExitCode::FAILURE;
+    if is_dry_run {
+        return ExitCode::SUCCESS;
+    }
+    if let Err(code) = confirm(&words, &words.word("uninstall.question", &[]), is_yes) {
+        return code;
     }
     if let Err(error) = applier.uninstall() {
         print_error(&describe_git_config_error(&words, &error));

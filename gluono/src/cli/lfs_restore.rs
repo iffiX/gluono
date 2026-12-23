@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use clap::Args;
 
 use crate::backends::{Oid, open_backend};
-use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
+use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
 use crate::cli::lfs::{
     describe_move_error, describe_program_error, open_local_clone, repository_path,
 };
@@ -61,6 +61,13 @@ pub(super) fn run(invocation: &Invocation, arguments: &LfsRestoreArguments) -> E
             }
         }
     };
+    let question = words.word(
+        "restore.question",
+        &[("oid", oid.as_str()), ("name", clone.storage.name.as_str())],
+    );
+    if let Err(code) = confirm(&words, &question, arguments.is_yes) {
+        return code;
+    }
     let backend = match open_backend(
         &clone.storage,
         machine.secrets.storage_key(&clone.storage.name),
@@ -100,4 +107,7 @@ pub(super) struct LfsRestoreArguments {
     object: String,
     /// The commit whose version of the file is restored.
     commit: Option<String>,
+    /// Restore without asking.
+    #[arg(long = "yes")]
+    is_yes: bool,
 }

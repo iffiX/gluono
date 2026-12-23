@@ -128,10 +128,10 @@ git config --global user.email "user@lab.invalid"
 git config --global init.defaultBranch main
 gluono install --yes > /dev/null
 mkdir -p $NAS
-printf '%s\n' "$LAB_KEY_SECRET" | gluono storage add --kind s3 --provider minio \
+printf '%s\n' "$LAB_KEY_SECRET" | gluono storage add --yes --kind s3 --provider minio \
     --endpoint http://minio:9000 --bucket gluono --access-key-id "$LAB_KEY_ID" --name lab-minio
-gluono storage add --kind directory --path $NAS --name lab-nas
-gluono storage add --kind directory --path $NAS --name lab-nas-down
+gluono storage add --yes --kind directory --path $NAS --name lab-nas
+gluono storage add --yes --kind directory --path $NAS --name lab-nas-down
 gluono storage list
 SCRIPT
     start_service "$machine"

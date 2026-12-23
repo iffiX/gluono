@@ -106,10 +106,10 @@ set -euo pipefail
 export GLUONO_DEV_ROOT=/tmp/glu005-dev LC_ALL=C
 rm -rf "$GLUONO_DEV_ROOT" /tmp/glu005-nas && mkdir -p /tmp/glu005-nas
 g=/tmp/gluono
-printf '12345678\n' | $g --dev storage add --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name glu005-minio
-printf 'wrong\n' | $g --dev storage add --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name glu005-wrong && exit 1
-$g --dev storage add --kind directory --path /tmp/glu005-nas --name glu005-nas
-$g --dev storage add --kind directory --path /tmp/glu005-missing --name glu005-missing && exit 1
+printf '12345678\n' | $g --dev storage add --yes --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name glu005-minio
+printf 'wrong\n' | $g --dev storage add --yes --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name glu005-wrong && exit 1
+$g --dev storage add --yes --kind directory --path /tmp/glu005-nas --name glu005-nas
+$g --dev storage add --yes --kind directory --path /tmp/glu005-missing --name glu005-missing && exit 1
 $g --dev storage list
 grep -c 12345678 "$GLUONO_DEV_ROOT/config.json" && exit 1
 grep -c 12345678 "$GLUONO_DEV_ROOT/secrets.json"
@@ -161,7 +161,7 @@ env_storage() {
     g="$(gluono_program)"
     [[ "$GLUONO_TEST_S3_PATH_STYLE" == true ]] && style_flag=(--path-style)
     export GLUONO_DEV_ROOT="$scratch/dev" LC_ALL=C
-    printf '%s\n' "$GLUONO_TEST_S3_SECRET_ACCESS_KEY" | "$g" --dev storage add --kind s3 --provider s3 \
+    printf '%s\n' "$GLUONO_TEST_S3_SECRET_ACCESS_KEY" | "$g" --dev storage add --yes --kind s3 --provider s3 \
         --endpoint "$GLUONO_TEST_S3_ENDPOINT" --region "$GLUONO_TEST_S3_REGION" \
         --bucket "$GLUONO_TEST_S3_BUCKET" "${style_flag[@]}" \
         --access-key-id "$GLUONO_TEST_S3_ACCESS_KEY_ID" --name glu005-env

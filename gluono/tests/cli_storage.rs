@@ -39,6 +39,7 @@ fn add_directory(scratch: &Path, name: &str, path: &Path) -> Output {
         &[
             "storage",
             "add",
+            "--yes",
             "--kind",
             "directory",
             "--path",
@@ -73,6 +74,37 @@ fn a_directory_storage_is_checked_added_and_listed() {
     let mut left: Vec<_> = walk(&storage);
     left.retain(|path| path.is_file());
     assert_eq!(left, Vec::<std::path::PathBuf>::new());
+}
+
+#[test]
+fn add_answered_no_adds_nothing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let storage = scratch.path().join("nas");
+    fs::create_dir_all(&storage).unwrap();
+    let declined = run(
+        scratch.path(),
+        &[
+            "storage",
+            "add",
+            "--kind",
+            "directory",
+            "--path",
+            storage.to_str().unwrap(),
+            "--name",
+            "lab-nas",
+        ],
+        "n\n",
+    );
+    assert_eq!(declined.status.code(), Some(1), "{declined:?}");
+    assert_eq!(
+        stdout_of(&declined),
+        format!(
+            "Check storage lab-nas at {}, and add it? [y/N] Nothing was changed.\n",
+            storage.display()
+        )
+    );
+    let listed = run(scratch.path(), &["storage", "list"], "");
+    assert_eq!(stdout_of(&listed), "No storage on this machine.\n");
 }
 
 #[test]
@@ -114,7 +146,15 @@ fn a_relative_path_or_an_s3_flag_on_a_directory_is_refused() {
     let scratch = tempfile::tempdir().unwrap();
     let relative = run(
         scratch.path(),
-        &["storage", "add", "--kind", "directory", "--path", "nas"],
+        &[
+            "storage",
+            "add",
+            "--yes",
+            "--kind",
+            "directory",
+            "--path",
+            "nas",
+        ],
         "",
     );
     assert_eq!(relative.status.code(), Some(1));
@@ -127,6 +167,7 @@ fn a_relative_path_or_an_s3_flag_on_a_directory_is_refused() {
         &[
             "storage",
             "add",
+            "--yes",
             "--kind",
             "directory",
             "--path",
@@ -151,6 +192,7 @@ fn an_unreachable_s3_storage_adds_nothing_and_shows_no_secret() {
         &[
             "storage",
             "add",
+            "--yes",
             "--kind",
             "s3",
             "--provider",
@@ -181,6 +223,7 @@ fn an_s3_storage_without_its_secret_or_key_id_is_refused() {
     let base = [
         "storage",
         "add",
+        "--yes",
         "--kind",
         "s3",
         "--provider",
@@ -207,6 +250,7 @@ fn an_s3_storage_without_its_secret_or_key_id_is_refused() {
         &[
             "storage",
             "add",
+            "--yes",
             "--kind",
             "s3",
             "--provider",
@@ -236,7 +280,7 @@ fn forget_asks_and_removes_the_storage_alone() {
     let declined = run(scratch.path(), &["storage", "forget", "lab-nas"], "n\n");
     assert_eq!(declined.status.code(), Some(1));
     assert!(
-        stdout_of(&declined).contains("[y/N] Nothing changed."),
+        stdout_of(&declined).contains("[y/N] Nothing was changed."),
         "{declined:?}"
     );
     let confirmed = run(scratch.path(), &["storage", "forget", "lab-nas"], "y\n");
@@ -308,7 +352,15 @@ fn processes_that_add_storages_at_once_keep_every_one() {
         .iter()
         .map(|name| {
             gluono(scratch.path())
-                .args(["--dev", "storage", "add", "--kind", "directory", "--path"])
+                .args([
+                    "--dev",
+                    "storage",
+                    "add",
+                    "--yes",
+                    "--kind",
+                    "directory",
+                    "--path",
+                ])
                 .arg(&storage)
                 .args(["--name", name])
                 .stdout(std::process::Stdio::piped())

@@ -67,6 +67,7 @@ impl Lab {
                 "--dev",
                 "storage",
                 "add",
+                "--yes",
                 "--kind",
                 "directory",
                 "--name",
@@ -748,6 +749,35 @@ fn a_folder_that_is_not_the_top_or_no_choice_is_refused() {
 }
 
 #[test]
+fn set_answered_no_commits_nothing() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.repository("asked");
+    let head = lab.head(&repository);
+    let output = gluono(lab.path())
+        .current_dir(&repository)
+        .args([
+            "--dev",
+            "lfs",
+            "set",
+            "--storage",
+            "lab-nas",
+            "--track",
+            "*.bin",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stdout_of(&output).ends_with("Make these commits? [y/N] Nothing was changed.\n"),
+        "{output:?}"
+    );
+    assert_eq!(lab.head(&repository), head);
+    assert!(!repository.join(".lfsconfig").exists());
+}
+
+#[test]
 fn a_dry_run_prints_the_plan_by_file_and_moves_nothing() {
     let Some(mut scratch) = LfsScratch::with_storage() else {
         return;
@@ -822,24 +852,42 @@ fn a_clean_moves_the_old_obsolete_objects_and_a_restore_brings_back_the_listing(
     }
     assert!(lines[0].contains(&scratch.oid("A1")), "{lines:?}");
 
-    let by_oid = scratch.gluono(&history.work, &["lfs", "restore", &scratch.oid("A1")], "");
+    let by_oid = scratch.gluono(
+        &history.work,
+        &["lfs", "restore", "--yes", &scratch.oid("A1")],
+        "",
+    );
     assert!(by_oid.status.success(), "{by_oid:?}");
     assert!(stdout_of(&by_oid).contains("Restored "), "{by_oid:?}");
     let folder = history.work.join("textures");
     let by_path = scratch.gluono(
         &folder,
-        &["lfs", "restore", "../old.bin", &history.commits["C1"]],
+        &[
+            "lfs",
+            "restore",
+            "--yes",
+            "../old.bin",
+            &history.commits["C1"],
+        ],
         "",
     );
     assert!(by_path.status.success(), "{by_path:?}");
     assert_eq!(scratch.listing(), before);
 
-    let in_place = scratch.gluono(&history.work, &["lfs", "restore", &scratch.oid("A1")], "");
+    let in_place = scratch.gluono(
+        &history.work,
+        &["lfs", "restore", "--yes", &scratch.oid("A1")],
+        "",
+    );
     assert!(
         stdout_of(&in_place).contains("is in storage lab-nas already"),
         "{in_place:?}"
     );
-    let missing = scratch.gluono(&history.work, &["lfs", "restore", &"0".repeat(64)], "");
+    let missing = scratch.gluono(
+        &history.work,
+        &["lfs", "restore", "--yes", &"0".repeat(64)],
+        "",
+    );
     assert_eq!(missing.status.code(), Some(1), "{missing:?}");
     assert!(
         stderr_of(&missing).contains("The trash has no object"),
@@ -847,7 +895,13 @@ fn a_clean_moves_the_old_obsolete_objects_and_a_restore_brings_back_the_listing(
     );
     let not_lfs = scratch.gluono(
         &history.work,
-        &["lfs", "restore", "notes.dat", &history.commits["C1"]],
+        &[
+            "lfs",
+            "restore",
+            "--yes",
+            "notes.dat",
+            &history.commits["C1"],
+        ],
         "",
     );
     assert!(

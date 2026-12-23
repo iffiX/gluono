@@ -170,17 +170,17 @@ fn site_remove_asks_first_and_names_the_page_that_revokes_access() {
         &["site", "remove", "github.com"],
         "n\n",
     );
-    assert!(declined.status.success(), "{declined:?}");
+    assert_eq!(declined.status.code(), Some(1), "{declined:?}");
     assert_eq!(
         stdout_of(&declined),
-        "Remove github.com (fake-account) and its token from this machine? [y/N] Nothing was removed.\n"
+        "Remove github.com (fake-account) and its token from this machine? [y/N] Nothing was changed.\n"
     );
     assert_eq!(sites_in_config(&dev_root).len(), 1);
     assert_eq!(stored_token(&dev_root).as_deref(), Some("some-token"));
 
     let closed = run(scratch.path(), &fake, &["site", "remove", "github.com"]);
-    assert!(closed.status.success(), "{closed:?}");
-    assert!(stdout_of(&closed).ends_with("Nothing was removed.\n"));
+    assert_eq!(closed.status.code(), Some(1), "{closed:?}");
+    assert!(stdout_of(&closed).ends_with("Nothing was changed.\n"));
 
     let accepted = answer(
         scratch.path(),

@@ -10,7 +10,7 @@ use std::time::SystemTime;
 use clap::Args;
 
 use crate::backends::{RepositoryPrefix, open_backend};
-use crate::cli::entry::{Invocation, ask_yes, open_machine, print_error, print_lines};
+use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
 use crate::cli::lfs::{describe_move_error, describe_program_error, open_local_clone};
 use crate::cli::storage::{block_on, describe_request_error};
 use crate::config::{MachineConfig, Storage};
@@ -125,9 +125,9 @@ pub(super) fn clean_storage(
         print_lines(&[words.word("clean.dry_run", &[])]);
         return failed;
     }
-    if !is_yes && !ask_yes(&words.word("clean.question", &[("name", &storage.name)])) {
-        print_lines(&[words.word("answer.cancelled", &[])]);
-        return ExitCode::FAILURE;
+    let question = words.word("clean.question", &[("name", &storage.name)]);
+    if let Err(code) = confirm(words, &question, is_yes) {
+        return code;
     }
     let trash = LfsTrash::new(backend.as_ref());
     let moves = block_on(async {

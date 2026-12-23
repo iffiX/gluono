@@ -1,13 +1,13 @@
 //! `gluono install`: installs git and git-lfs when one is missing, writes
 //! Gluono's git configuration file, includes it from the person's global
 //! git configuration, and registers the service with the system's service
-//! manager. It prints what it changes before it changes it.
+//! manager. It prints what it changes and asks once before it changes it.
 
 use std::ffi::OsStr;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::cli::entry::{Invocation, ask_yes, print_error, print_lines, print_refusal};
+use crate::cli::entry::{Invocation, confirm, print_error, print_lines, print_refusal};
 use crate::cli::status::{
     describe_config_error, describe_git_config_error, describe_registration_error, place_text,
 };
@@ -23,12 +23,12 @@ use crate::system::{
 };
 use crate::words::{Language, Words};
 
-/// Installs what is missing and sets git up, or prints what that changes
-/// under `--dry-run`.
+/// Prints what an install changes, asks, then installs what is missing and
+/// sets git up. Under `--dry-run` it prints and stops.
 ///
 /// # Arguments
 ///
-/// * `is_yes` - Whether missing programs are installed without a question.
+/// * `is_yes` - Whether the install goes ahead without a question.
 /// * `is_dry_run` - Whether nothing is changed.
 pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> ExitCode {
     let config_root = &invocation.roots.config_root;
@@ -48,6 +48,7 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
     let git = GitOperator::new(invocation.git_global_config.clone());
     let git_lfs = GitLfsOperator::new(invocation.git_global_config.clone());
     let missing = missing_programs(&git, &git_lfs);
+    let mut manager = None;
     if !missing.is_empty() {
         if invocation.dev_root.is_some() {
             for program in &missing {
@@ -56,9 +57,11 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
                     &[("program", program.name())],
                 )]);
             }
-        } else if let Err(code) = install_programs(invocation, &words, &missing, is_yes, is_dry_run)
-        {
-            return code;
+        } else {
+            match plan_programs(invocation, &words, &missing) {
+                Ok(found) => manager = Some(found),
+                Err(code) => return code,
+            }
         }
     }
     let program = match std::env::current_exe() {
@@ -129,6 +132,14 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
     print_lines(&lines);
     if is_dry_run {
         return ExitCode::SUCCESS;
+    }
+    if let Err(code) = confirm(&words, &words.word("install.question", &[]), is_yes) {
+        return code;
+    }
+    if let Some(manager) = &manager
+        && let Err(code) = install_programs(&words, manager, &missing)
+    {
+        return code;
     }
     let writer = ConfigWriter::new(config_root, invocation.platform.as_ref());
     if let Err(error) = MachineConfig::open(&reader, &writer) {
@@ -264,19 +275,17 @@ fn missing_programs(git: &GitOperator, git_lfs: &GitLfsOperator) -> Vec<GitProgr
     missing
 }
 
-/// Prints the command that installs the missing programs and, on the
-/// person's yes, runs it. Under `--dry-run` it prints the command alone.
+/// Prints the missing programs and the command that installs them, and
+/// returns the package manager that runs it.
 ///
 /// # Errors
 ///
-/// Returns the exit code when a program is still missing.
-fn install_programs(
+/// Returns the exit code when no package manager Gluono uses is installed.
+fn plan_programs(
     invocation: &Invocation,
     words: &Words,
     missing: &[GitProgram],
-    is_yes: bool,
-    is_dry_run: bool,
-) -> Result<(), ExitCode> {
+) -> Result<PackageManagerOperator, ExitCode> {
     let names: Vec<&str> = missing.iter().map(|program| program.name()).collect();
     let platform = &invocation.platform;
     let Some(manager) =
@@ -294,14 +303,23 @@ fn install_programs(
         ),
         words.word("install.package_command", &[("command", &command)]),
     ]);
-    if is_dry_run {
-        return Ok(());
-    }
-    if !is_yes && !ask_yes(&words.word("install.package_question", &[])) {
-        print_lines(&[words.word("answer.cancelled", &[])]);
-        return Err(ExitCode::FAILURE);
-    }
+    Ok(manager)
+}
+
+/// Runs the command that installs the missing programs, and checks that
+/// they are there after it.
+///
+/// # Errors
+///
+/// Returns the exit code when the command failed or a program is still
+/// missing.
+fn install_programs(
+    words: &Words,
+    manager: &PackageManagerOperator,
+    missing: &[GitProgram],
+) -> Result<(), ExitCode> {
     if let Err(error) = manager.install(missing) {
+        let command = command_text(&manager.install_command(missing));
         print_error(&words.word(
             "failure.program",
             &[("command", &command), ("error", &error.to_string())],

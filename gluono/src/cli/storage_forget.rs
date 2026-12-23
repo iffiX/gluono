@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use clap::Args;
 
-use crate::cli::entry::{Invocation, ask_yes, open_machine, print_error, print_lines};
+use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
 use crate::cli::storage::fail_config;
 
 /// Asks, then forgets the storage.
@@ -19,11 +19,9 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageForgetArguments) -
         print_error(&words.refusal(&refusal));
         return ExitCode::FAILURE;
     }
-    if !arguments.is_confirmed
-        && !ask_yes(&words.word("storage.forget_question", &[("name", name)]))
-    {
-        print_lines(&[words.word("storage.forget_cancelled", &[])]);
-        return ExitCode::FAILURE;
+    let question = words.word("storage.forget_question", &[("name", name)]);
+    if let Err(code) = confirm(&words, &question, arguments.is_yes) {
+        return code;
     }
     if let Err(error) = machine.forget_storage(name, invocation.service_port, &reader, &writer) {
         return fail_config(&words, &error);
@@ -39,5 +37,5 @@ pub(super) struct StorageForgetArguments {
     name: String,
     /// Forget without asking.
     #[arg(long = "yes")]
-    is_confirmed: bool,
+    is_yes: bool,
 }

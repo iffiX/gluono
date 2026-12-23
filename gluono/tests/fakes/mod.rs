@@ -1008,6 +1008,7 @@ impl LfsScratch {
             &[
                 "storage",
                 "add",
+                "--yes",
                 "--kind",
                 "directory",
                 "--path",

@@ -1,7 +1,8 @@
 //! `gluono lfs set`: chooses a repository's storage and tracked patterns,
 //! prints the plan, and after a `[y/N]` question commits `.lfsconfig` and
 //! `.gitattributes` alone, converts the files already committed in a second
-//! commit, and pushes.
+//! commit, and pushes. Without `--track` and `--untrack`, the plan takes the
+//! suggestion, as the window's dialog does.
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -10,7 +11,7 @@ use std::process::ExitCode;
 use clap::Args;
 
 use crate::backends::RepositoryPrefix;
-use crate::cli::entry::{Invocation, ask_yes, open_machine, print_error, print_lines};
+use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
 use crate::cli::lfs::{current_folder, print_git_error, print_lfs_error, table_lines};
 use crate::cli::status::describe_config_error;
 use crate::constants::LFS_ATTRIBUTES_FILE_NAME;
@@ -59,13 +60,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &LfsSetArguments) -> ExitC
             Err(error) => return fail(&words, &error.into()),
         };
         print_suggestions(&words, &suggestions);
-        let is_taken = !suggestions.is_empty()
-            && (arguments.is_yes
-                || arguments.is_dry_run
-                || ask_yes(&words.word("lfs.suggestion_question", &[])));
-        if is_taken {
-            tracked_patterns.extend(suggestions.into_iter().map(|suggestion| suggestion.pattern));
-        }
+        tracked_patterns.extend(suggestions.into_iter().map(|suggestion| suggestion.pattern));
     }
     tracked_patterns.extend(arguments.track.iter().cloned());
     tracked_patterns.retain(|pattern| !arguments.untrack.contains(pattern));
@@ -108,9 +103,8 @@ pub(super) fn run(invocation: &Invocation, arguments: &LfsSetArguments) -> ExitC
         print_lines(&[words.word("lfs.nothing", &[])]);
         return ExitCode::SUCCESS;
     }
-    if !arguments.is_yes && !ask_yes(&words.word("lfs.question", &[])) {
-        print_lines(&[words.word("answer.cancelled", &[])]);
-        return ExitCode::FAILURE;
+    if let Err(code) = confirm(&words, &words.word("lfs.question", &[]), arguments.is_yes) {
+        return code;
     }
     if let Err(code) = record_folder(invocation, &git, &words, folder, repository.as_ref(), &plan) {
         return code;
@@ -336,10 +330,10 @@ pub(super) struct LfsSetArguments {
     /// Keep the large files of a repository with no LFS yet in its site's own LFS.
     #[arg(long = "site-lfs")]
     is_site_lfs: bool,
-    /// A pattern to track, as '*.blend' or 'assets/**'. Repeat it for more.
+    /// A pattern to track, as '*.blend' or 'assets/**'. Repeat it for more. The plan then leaves the suggestion out.
     #[arg(long = "track", value_name = "PATTERN")]
     track: Vec<String>,
-    /// A tracked pattern to stop tracking. Repeat it for more.
+    /// A tracked pattern to stop tracking. Repeat it for more. The plan then leaves the suggestion out.
     #[arg(long = "untrack", value_name = "PATTERN")]
     untrack: Vec<String>,
     /// Leave the files already committed as they are.
@@ -354,7 +348,7 @@ pub(super) struct LfsSetArguments {
     /// Print the plan, and change nothing.
     #[arg(long = "dry-run")]
     is_dry_run: bool,
-    /// Take the suggestion and make the commits without asking.
+    /// Make the commits without asking. The plan takes the suggestion unless --track or --untrack is given.
     #[arg(long = "yes")]
     is_yes: bool,
 }
