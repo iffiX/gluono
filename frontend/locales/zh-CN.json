@@ -191,6 +191,8 @@
   "settings.config_dir": "配置目录",
   "settings.git": "Git",
   "settings.helper": "git credential helper",
+  "settings.helper_gluono": "gluono credential",
+  "settings.helper_other": "另一个程序",
   "settings.helper_unset": "未设置",
   "settings.language": "语言",
   "settings.latest": "这台机器已经是最新版本",

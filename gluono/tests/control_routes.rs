@@ -1115,3 +1115,44 @@ async fn start_at_login_is_refused_without_a_registration_or_a_manager() {
     assert_eq!(document["machine"]["is_start_at_login"], false);
     service.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_credential_helper_is_gluono_s_own_another_or_unset() {
+    if !fakes::has_git() {
+        return;
+    }
+    let fake = FakeGithub::start();
+    let service = Service::start(&fake, Machine::default()).await;
+    let document = service
+        .wait_for(|document| !document["machine"]["credential_helper"].is_null())
+        .await;
+    assert_eq!(document["machine"]["credential_helper"], "unset");
+    service.stop().await;
+
+    for (other, owner) in [("", "gluono"), ("\thelper = store\n", "other")] {
+        let scratch = tempfile::tempdir().unwrap();
+        let gluono_config = scratch.path().join("config").join("gluono.gitconfig");
+        let service = Service::start_in(scratch, &fake, Machine::default()).await;
+        fs::write(
+            &gluono_config,
+            format!(
+                "[credential \"http://127.0.0.1:{}\"]\n\thelper =\n\thelper = !gluono credential\n{other}",
+                service.port
+            ),
+        )
+        .unwrap();
+        fs::write(
+            service.path().join("gitconfig"),
+            format!(
+                "[include]\n\tpath = {}\n",
+                fakes::slash_path(&gluono_config)
+            ),
+        )
+        .unwrap();
+        let document = service
+            .wait_for(|document| !document["machine"]["credential_helper"].is_null())
+            .await;
+        assert_eq!(document["machine"]["credential_helper"], owner);
+        service.stop().await;
+    }
+}

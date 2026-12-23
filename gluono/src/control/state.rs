@@ -15,7 +15,7 @@ use crate::config::{
 };
 use crate::constants::GLUONO_VERSION;
 use crate::control::state_model::{
-    ControlModel, JobKind, RepositoryModel, SignInModel, StorageModel, repository_key,
+    ControlModel, HelperOwner, JobKind, RepositoryModel, SignInModel, StorageModel, repository_key,
 };
 use crate::errors::Refusal;
 use crate::lfs::{LfsPatternMatch, LfsPrefixFigures, LfsState, LfsSuggestion};
@@ -95,7 +95,7 @@ fn compose_machine(inputs: &ControlInputs<'_>) -> ControlMachine {
         version: GLUONO_VERSION,
         git: held.git.clone(),
         git_lfs: held.git_lfs.clone(),
-        credential_helper: held.credential_helper.clone(),
+        credential_helper: held.credential_helper,
         port: inputs.port,
         config_dir: inputs.config_dir.display().to_string(),
         is_start_at_login: held.is_start_at_login,
@@ -325,8 +325,9 @@ pub struct ControlMachine {
     pub git: Option<String>,
     /// git-lfs's version, or `None` when git-lfs does not run.
     pub git_lfs: Option<String>,
-    /// The credential helpers git runs for the service's address.
-    pub credential_helper: Option<String>,
+    /// Whose credential helper git runs for the service's address:
+    /// Gluono's, another, or none. `None` before git was read.
+    pub credential_helper: Option<HelperOwner>,
     /// The service's port.
     pub port: u16,
     /// The configuration root.

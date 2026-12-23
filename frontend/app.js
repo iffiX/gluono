@@ -29,6 +29,9 @@ const ICONS = {
 const PICKER_GAP_PX = 4;
 const PICKER_EDGE_PX = 12;
 const ARM_MS = 5000;
+// The word of whose credential helper git runs for the service.
+const HELPER_WORDS = { gluono: "settings.helper_gluono", other: "settings.helper_other",
+  unset: "settings.helper_unset" };
 const DARK_SCHEME = window.matchMedia("(prefers-color-scheme: dark)");
 
 const view = { page: "repositories", storage: null, repository: null, filter: "",
@@ -1060,7 +1063,7 @@ function settings_page() {
       facts([
         ["git", machine.git || word("settings.missing")],
         ["git-lfs", machine.git_lfs || word("settings.missing")],
-        ["settings.helper", machine.credential_helper || word("settings.helper_unset")],
+        ["settings.helper", word(HELPER_WORDS[machine.credential_helper] || "settings.helper_unset")],
       ])),
     card(word("settings.update"), null,
       facts(update_facts), newer,

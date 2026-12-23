@@ -48,14 +48,19 @@ test("each key the code builds from a document's value is in en.json", () => {
     storage: ["ok", "unreachable"],
     theme: ["system", "dark", "light"],
     group: ["pattern", "file"],
-    job: [...matches(STATE_MODEL, /^    ([A-Z][A-Za-z]+),$/gm).map(snake), "test"],
+    job: [...matches(STATE_MODEL.slice(STATE_MODEL.indexOf("pub enum JobKind")),
+      /^    ([A-Z][A-Za-z]+),$/gm).map(snake), "test"],
+    "settings.helper": matches(STATE_MODEL.slice(STATE_MODEL.indexOf("pub enum HelperOwner"),
+      STATE_MODEL.indexOf("pub enum HelperOwner") + 400), /^    ([A-Z][A-Za-z]+),$/gm).map(snake),
     provider: matches(providers, /\{ key: "([a-z0-9]+)", short:/g),
     add_storage: matches(providers, /\["[a-z_]+", "([a-z_0-9]+)"/g),
   };
   assert.ok(families.job.includes("plan_clean"), families.job.join(" "));
+  assert.deepStrictEqual(families["settings.helper"], ["gluono", "other", "unset"]);
   assert.strictEqual(families.provider.length, 8);
   for (const [family, values] of Object.entries(families)) {
-    for (const value of values) assert.ok(family + "." + value in ENGLISH, family + "." + value);
+    const join = family.includes(".") ? "_" : ".";
+    for (const value of values) assert.ok(family + join + value in ENGLISH, family + join + value);
   }
 });
 

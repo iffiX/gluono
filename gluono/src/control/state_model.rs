@@ -40,14 +40,26 @@ pub(super) struct MachineModel {
     pub(super) git: Option<String>,
     /// git-lfs's version, or `None` when git-lfs does not run.
     pub(super) git_lfs: Option<String>,
-    /// The credential helpers git runs for the service's address, joined by
-    /// commas, or `None` when none is set.
-    pub(super) credential_helper: Option<String>,
+    /// Whose credential helper git runs for the service's address, or
+    /// `None` before the probe or when git's configuration cannot be read.
+    pub(super) credential_helper: Option<HelperOwner>,
     /// Whether the service manager starts the service at login, as the
     /// registration reads back.
     pub(super) is_start_at_login: bool,
     /// The failure of the last change of a setting.
     pub(super) failure: Option<Refusal>,
+}
+
+/// Whose credential helper git runs for the service's address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HelperOwner {
+    /// Gluono's own helper alone, from Gluono's git configuration file.
+    Gluono,
+    /// Another helper, alone or beside Gluono's.
+    Other,
+    /// No helper.
+    Unset,
 }
 
 /// The last update check.

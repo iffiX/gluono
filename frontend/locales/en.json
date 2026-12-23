@@ -191,6 +191,8 @@
   "settings.config_dir": "Configuration directory",
   "settings.git": "Git",
   "settings.helper": "git credential helper",
+  "settings.helper_gluono": "gluono credential",
+  "settings.helper_other": "Another program",
   "settings.helper_unset": "Not set",
   "settings.language": "Language",
   "settings.latest": "This machine has the latest version",

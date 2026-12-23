@@ -13,15 +13,18 @@ use tokio::task::JoinSet;
 use crate::backends::{list_every_object, open_backend};
 use crate::config::{ConfigDocument, MachineConfig, Site as SiteEntry, SiteKind, Storage};
 use crate::config::{ConfigReader, ConfigWriter};
-use crate::constants::{GITHUB_API_ADDRESS, GLUONO_VERSION, STORAGE_PROBE_TIMEOUT};
+use crate::constants::{
+    GIT_SETUP_FILE_NAME, GITHUB_API_ADDRESS, GLUONO_VERSION, STORAGE_PROBE_TIMEOUT,
+};
 use crate::control::failure_codes::{
     clone_refusal, config_refusal, lfs_refusal, registration_refusal, site_request_refusal,
     site_token_refusal, storage_refusal, usage_refusal,
 };
-use crate::control::state_model::{CleanModel, JobKind, repository_key};
+use crate::control::state_model::{CleanModel, HelperOwner, JobKind, repository_key};
 use crate::control::state_store::{ControlEnvironment, ControlStore};
 use crate::control::update_check::{is_newer_version, latest_release};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
+use crate::git_setup::{GitConfigApplier, credential_helpers_for};
 use crate::lfs::{
     LfsConfigureApplier, LfsConfigurePlan, LfsLocalRepository, LfsObjectMove, LfsState,
     LfsStorageFigures, LfsTrash, LfsUsage, count_pattern_matches, local_clones_of,
@@ -83,17 +86,10 @@ pub(super) fn start_machine_probe(store: &Arc<ControlStore>) {
         let reading = Arc::clone(&probing);
         let probed = tokio::task::spawn_blocking(move || {
             let environment = &reading.environment;
-            let url = format!("http://127.0.0.1:{}", environment.port);
-            let helpers = environment
-                .git
-                .credential_helpers(&url)
-                .ok()
-                .filter(|helpers| !helpers.is_empty())
-                .map(|helpers| helpers.join(", "));
             (
                 environment.git.version().ok(),
                 environment.git_lfs.version().ok(),
-                helpers,
+                helper_owner(environment),
                 read_start_at_login(environment).unwrap_or(false),
             )
         })
@@ -108,6 +104,27 @@ pub(super) fn start_machine_probe(store: &Arc<ControlStore>) {
             probing.publish().await;
         }
     });
+}
+
+/// Returns whose credential helper git runs for the service's address:
+/// Gluono's when the one helper left is from Gluono's git configuration
+/// file, as `gluono status` tells it. `None` when git's configuration cannot
+/// be read.
+fn helper_owner(environment: &ControlEnvironment) -> Option<HelperOwner> {
+    let url = format!("http://127.0.0.1:{}", environment.port);
+    let gluono_config = environment.config_root.join(GIT_SETUP_FILE_NAME);
+    let gluono_config_text = environment.platform.git_path_text(&gluono_config)?;
+    let origin =
+        GitConfigApplier::new(PathBuf::new(), gluono_config, &gluono_config_text).gluono_origin();
+    if environment.git.credential_helpers(&url).ok()?.is_empty() {
+        return Some(HelperOwner::Unset);
+    }
+    let entries = environment.git.global_config_entries().ok()?;
+    Some(match credential_helpers_for(&entries, &url).as_slice() {
+        [] => HelperOwner::Unset,
+        [helper] if helper.origin == origin => HelperOwner::Gluono,
+        _ => HelperOwner::Other,
+    })
 }
 
 /// Returns whether the service manager starts the service at login, as its

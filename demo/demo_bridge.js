@@ -8,7 +8,7 @@ const DEMO_STATE = {
     version: "0.1.0",
     git: "2.43.0",
     git_lfs: "3.4.1",
-    credential_helper: "gluono credential",
+    credential_helper: "gluono",
     port: 47321,
     config_dir: "~/.config/gluono",
     is_start_at_login: true,
