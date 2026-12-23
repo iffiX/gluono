@@ -69,6 +69,10 @@ storage's key, keyed as `config.json` keys the site or the storage:
 | When a file is missing, as on a new machine, Gluono writes it before going on. The new document is empty. The new secrets hold a machine key of 32 random bytes from the system, in hex. | git signs in to the service with the machine key. Another account of the machine cannot read `secrets.json`, so it cannot use the service. |
 | A key or a token is the type `Secret`. Its `Debug` prints `Secret(***)`, and it has no `Display`. | A derived `Debug` of a document prints every field into a log line, a key among them. |
 
+The configuration root also holds `gluono.gitconfig`, Gluono's own git
+configuration file ([git_setup.md](git_setup.md)). It holds no key and no
+token.
+
 ## The `--dev` root
 
 `--dev` places every root inside one directory, the `--dev` root. The rest
@@ -80,6 +84,7 @@ of what `--dev` changes is in [development.md](development.md).
 | `state/` | the state root |
 | `cache/` | the cache root |
 | `gitconfig` | the file git reads as its global configuration, through `GIT_CONFIG_GLOBAL` |
+| `gluono.gitconfig` | Gluono's own git configuration file, which `gitconfig` includes ([git_setup.md](git_setup.md)) |
 
 | Rule | Reason |
 | --- | --- |

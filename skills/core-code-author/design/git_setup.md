@@ -1,0 +1,183 @@
+# Git setup
+
+Git setup is what Gluono writes into a person's git. It is a git
+configuration file of Gluono's own and one `[include]` of it in the person's
+global git configuration. git starts Gluono as its credential helper,
+`gluono credential`. `git_setup/renderer.rs` renders the file,
+`git_setup/applier.rs` writes it and the include, and
+`git_setup/credential_helper.rs` is the helper. The split between them is [architecture.md](architecture.md), "Render and apply
+are separate layers". E1, E2 and E5 below are experiments run in the lab
+on git 2.34 with git-lfs 3.0.2 and on git 2.56 with git-lfs 3.8.1. The work
+file `tmp-docs/0.1.0.md` records them.
+
+## The two files
+
+Gluono's file is `gluono.gitconfig` in the configuration root
+([files.md](files.md)). The person's global file holds one section that
+includes it, as its last section:
+
+```ini
+[include]
+	path = "/home/sample/.config/gluono/gluono.gitconfig"
+```
+
+| Rule | Reason |
+| --- | --- |
+| The applier writes exactly one thing into the person's file: the include section, at its end. Every other line Gluono needs is in Gluono's file. | The person's file changes twice in the life of an install, at the install and at the uninstall. A site added later rewrites Gluono's file alone. |
+| The include is the person's last section. An install finds it elsewhere and moves it to the end. | git reads an included file at the place of its include. E2 showed that a generic `credential.helper` read after Gluono's lines receives every `store`. That includes the machine key, git's password for the service, and each site's token. |
+| `gluono status` warns of a generic helper read after the include. | `git config --global credential.helper store` writes into the person's `[credential]` section when there is one, before the include. With none, it appends a new section after the include. |
+| The person's file is the one git writes as its global configuration: `$GIT_CONFIG_GLOBAL`, else `~/.gitconfig`, else the XDG file `git/config` when only that one exists. | git reads its global settings from that file alone. |
+| Gluono reads that file's path from `git var GIT_CONFIG_GLOBAL`. A git older than 2.42 has no such variable, and Gluono then applies git's rule to `GIT_CONFIG_GLOBAL`, `HOME` and `XDG_CONFIG_HOME` itself. | git's own answer covers the home directory git computes on Windows. Ubuntu 22.04 has git 2.34. |
+| Under `--dev`, the person's file is `gitconfig` in the `--dev` root and Gluono's file is `gluono.gitconfig` beside it. No file outside the `--dev` root is opened for writing. | A checkout never writes a developer's own git configuration ([development.md](development.md)). |
+
+## The rendered file
+
+The renderer takes the sites of `config.json`, the helper's command and the
+service's port, and returns the whole text of Gluono's file. With one site
+on `github.com`, an installed Gluono at `/usr/local/bin/gluono` renders:
+
+```ini
+# Gluono's git configuration. Gluono rewrites this file, and `gluono uninstall` deletes it.
+[filter "lfs"]
+	clean = git-lfs clean -- %f
+	smudge = git-lfs smudge -- %f
+	process = git-lfs filter-process
+	required = true
+[credential "http://127.0.0.1:47321"]
+	helper =
+	helper = /usr/local/bin/gluono credential
+[credential "https://github.com"]
+	helper =
+	helper = /usr/local/bin/gluono credential
+[url "https://github.com/"]
+	insteadOf = git@github.com:
+	insteadOf = ssh://git@github.com/
+```
+
+| Lines | Reason |
+| --- | --- |
+| `[filter "lfs"]` with `required = true` | The lines `git lfs install` writes. E1 showed they are enough: git-lfs adds its hooks to a repository at the first `git add` of a tracked file. |
+| One `[credential "<address>"]` for the service, and one for each site's host | git runs the helpers set for an address for that address alone. A host that is no site of Gluono's keeps the person's own helpers. |
+| `helper =` before Gluono's helper | An empty value resets the helpers git has read so far. E2 showed that a generic helper written before Gluono's lines is never asked. |
+| The service's address is `http://127.0.0.1:<port>` | E2 showed that git matches the address of `.lfsconfig` as written. `localhost` gets no helper. |
+| One `[url "https://<host>/"]` for each site, with `git@<host>:` and `ssh://git@<host>/` | E5 showed that both SSH forms then go over HTTPS: a clone, each submodule and git-lfs's endpoint. A machine without an SSH key clones from a site. |
+| Two sites on one host give one section of each kind | git keeps one list of helpers for an address. The helper picks the site by the request's `username`. |
+
+The text depends on nothing but its inputs. A dry run prints it, and a
+test compares it whole for no site, one site and two sites.
+
+## The helper's command
+
+The `helper` value is the program's absolute path, as
+`std::env::current_exe` returns it, then the word `credential`. git
+runs it through its shell with the operation appended, as
+`/usr/local/bin/gluono credential get`.
+
+| Rule | Reason |
+| --- | --- |
+| A backslash goes before every ASCII character of the path other than letters, digits and `/._-+:,@%`. The configuration file doubles each backslash. | git starts an absolute path through `sh -c`, so a space or a parenthesis splits the command. A value in double quotes does not start with `/`, and git then runs `git credential-"…"`. |
+| A path on Windows is written with forward slashes and without the `\\?\` prefix. | Git for Windows runs helpers through its own `sh`, which reads `C:/Program\ Files/…`. |
+| Under `--dev`, the value is `!GLUONO_DEV_ROOT=<root> <path> --dev credential`. | git starts the helper from any terminal, where the `--dev` root that `cargo run` found is unknown. |
+| A path that is no Unicode text is rejected with the code `path_not_unicode`. | git's configuration file is text, and a path written with lost characters names another file. |
+
+## The include, byte for byte
+
+An uninstall returns the person's file to the bytes it had before the
+install. The applier edits the file as bytes, and never through
+`git config --global`. That command adds `include.path` to the person's own
+`[include]` section when there is one. It also puts a newline before a
+section it adds to a file with no final newline.
+
+| Rule | Reason |
+| --- | --- |
+| An install appends a newline, then the section. A missing file is created with the section alone. | The appended newline ends a last line that had none, and a blank line separates the section from a last line that had one. |
+| An uninstall removes the section with the newline before it. A file that is the section alone from its first byte was created by Gluono, and is deleted. | The file then has the bytes it had before: no final newline where it had none, and no file where there was none. |
+| The section is found by its two lines, `[include]` and its `path`, each ending in `\n` or `\r\n`. When they end in `\r\n`, the `\r\n` before them is removed. | An editor that saves the file with Windows line ends rewrites Gluono's lines too. |
+| A key the person adds inside the section stays, with the section's header. The uninstall removes the `path` line alone, and the header stays. | `git config --global --add include.path` writes into the last `[include]` section, which is Gluono's. |
+| A new text goes to a file beside the file's target, takes the old file's permissions, and is renamed over it. A symbolic link is resolved first. | A crash leaves the old file or the new one. A `~/.gitconfig` kept as a link into a dotfiles repository stays a link. |
+
+The unit tests restore hard files byte for byte. Their lines hold comments,
+odd spacing, CRLF line ends or no final newline. Others hold the person's own
+include or bytes that are no UTF-8, and two are empty or missing. The lab
+compares the file with `cmp` after a real install and uninstall. An edit the
+person makes after the install, a section added after the include among them,
+stays after the uninstall.
+
+## The credential helper
+
+`gluono credential <operation>` reads git's request from the standard
+input: one `key=value` line per attribute, up to an empty line. It reads
+`protocol`, `host` and `username` in any order and ignores every other
+attribute.
+
+| Request | Output on standard output |
+| --- | --- |
+| `get`, `protocol=http`, `host=127.0.0.1:<port>` of the service | `username=gluono` and `password=<machine key>` |
+| `get`, `protocol=https`, `host=<site host>` | `username=<account>` and `password=<token>` of the site whose account is the request's `username`. Without a `username`, of the first site on that host in `secrets.json`. |
+| `get` for any other address, a host with another port among them | nothing |
+| `store`, `erase` and any other operation | nothing |
+
+The helper exits 0 whenever it prints nothing, so git goes on to the next
+helper, then to its prompt. A secrets file that cannot be read gives the
+refusal on standard error and exit code 1.
+
+| Rule | Reason |
+| --- | --- |
+| The helper reads `secrets.json` and no other file, starts no program, makes no request and starts no async runtime. | git starts it on every operation that needs a credential. Over 50 runs of the static program its start took 0.29 ms on average and 0.49 ms at worst. |
+| It reads the secrets file while the service is stopped. | A clone or a push to a site needs the site's token whether the service runs or not. |
+| A token is printed on standard output for git, and nowhere else. `GitCredential` and `GitCredentialHelper` print a mask in `Debug`. | Standard output of a helper goes to git alone, and a log line is what a person pastes into an issue. |
+| `store` and `erase` change nothing. | The secrets file is written by Gluono alone. A `store` from git repeats what the helper returned. |
+
+## Install and uninstall
+
+`gluono install` checks for git and git-lfs, prints what it changes, then
+changes it. `--dry-run` prints and stops.
+
+1. A program that is missing is named with the one command of the system's
+   package manager that installs it. The command runs on a `y`, or at once
+   with `--yes`.
+1. `config.json` and `secrets.json` are created when missing, with a new
+   machine key.
+1. Gluono's file is written whole, and the include is appended when it is
+   not already the last section.
+
+| System | Package manager | Command for git-lfs |
+| --- | --- | --- |
+| Debian, Ubuntu | apt | `sudo sh -c 'apt-get update && apt-get install -y git-lfs'` |
+| Fedora | dnf | `sudo dnf install -y git-lfs` |
+| Arch Linux | pacman | `sudo pacman -S --needed --noconfirm git-lfs` |
+| openSUSE | zypper | `sudo zypper --non-interactive install git-lfs` |
+| macOS | Homebrew | `brew install git-lfs` |
+| Windows | winget | `winget install --exact --id GitHub.GitLFS --accept-source-agreements --accept-package-agreements` |
+
+| Rule | Reason |
+| --- | --- |
+| Both programs go in one command, and one `sudo` covers apt's list update and its install. `sudo` is left out for root. | A person types the administrator password once in a run. A container's apt has no package lists until an update. |
+| On Windows a missing git installs `Git.Git`, which includes git-lfs. | Git for Windows installs git-lfs with git, and winget takes one package in a command. |
+| A system with none of these package managers is rejected with `package_manager_unknown`. Gluono installs no package manager. | Installing a package manager changes far more of a machine than git setup. |
+| `--dev` installs nothing. It names a missing program and goes on. | A checkout changes nothing outside `gluono_dev_root/`. |
+
+`gluono uninstall` prints the section it removes and the file it deletes,
+and reads a `y` before it changes anything, or none with `--yes`. It leaves
+`config.json` and `secrets.json` in place, and git and git-lfs installed.
+
+Every git that Gluono starts runs with `GIT_TERMINAL_PROMPT=0`. A git that
+needs a password then fails, and a person sees the failure in the command
+they ran.
+
+## What status reads
+
+After the version lines, `gluono status` prints git setup:
+
+- Where the include is in the person's file: in place, missing, or not
+  the last section.
+- For the service's address and each site's address, the helpers git uses:
+  `Gluono` when Gluono's helper is the only one, else each helper's command.
+- A warning for each generic `credential.helper` git reads after the last
+  line of Gluono's file.
+
+It reads them from `git config --global --includes --show-origin --null
+--list`. The command lists every setting of the global file and of the files
+it includes, in git's order, each with its file. A setting from Gluono's file
+has the origin `file:<path of gluono.gitconfig>`. Helpers set for a wider
+address pattern, such as `https://*.github.com`, are not in that count.
