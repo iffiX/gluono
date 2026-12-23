@@ -169,6 +169,10 @@ pub const LFS_OBJECT_ROUTE: &str = "/s/{storage}/{account}/{repository}/objects/
 /// The route of the check after an upload.
 pub const LFS_VERIFY_ROUTE: &str = "/s/{storage}/{account}/{repository}/verify";
 
+/// The attributes of a `.gitattributes` line that tracks a pattern, as
+/// `git lfs track` writes them.
+pub const LFS_TRACKED_ATTRIBUTES: &str = "filter=lfs diff=lfs merge=lfs -text";
+
 // --- cleaning ---
 
 /// Objects uploaded within this many days are never cleaned. The commit of

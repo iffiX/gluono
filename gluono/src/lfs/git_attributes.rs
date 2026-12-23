@@ -1,6 +1,9 @@
-//! The LFS lines of a `.gitattributes` file: the tracked patterns.
+//! The LFS lines of a `.gitattributes` file: the tracked patterns, and the
+//! file rewritten to track a new set of them.
 
 use std::collections::BTreeSet;
+
+use crate::constants::LFS_TRACKED_ATTRIBUTES;
 
 /// Returns the tracked patterns of a `.gitattributes` text, in the order
 /// their lines come. A pattern is tracked when its last line sets
@@ -10,21 +13,9 @@ pub fn parse_tracked_patterns(text: &str) -> Vec<String> {
     let mut lfs_macros = BTreeSet::new();
     let mut patterns: Vec<String> = Vec::new();
     for line in text.lines() {
-        let line = line.trim_start();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let (pattern, attributes) = split_pattern(line);
-        let is_lfs = filter_is_lfs(attributes, &lfs_macros);
-        if let Some(name) = pattern.strip_prefix("[attr]") {
-            if is_lfs == Some(true) {
-                lfs_macros.insert(name.to_owned());
-            }
-            continue;
-        }
-        match is_lfs {
-            Some(true) if !patterns.contains(&pattern) => patterns.push(pattern),
-            Some(false) => patterns.retain(|tracked| *tracked != pattern),
+        match classify_line(line, &mut lfs_macros) {
+            Some((pattern, Some(true))) if !patterns.contains(&pattern) => patterns.push(pattern),
+            Some((pattern, Some(false))) => patterns.retain(|tracked| *tracked != pattern),
             _ => {}
         }
     }
@@ -165,6 +156,105 @@ fn is_in_class(members: &[char], c: char) -> bool {
         }
     }
     is_member != is_negated
+}
+
+/// Returns a `.gitattributes` text that tracks exactly the patterns given.
+/// Every line that tracks no removed pattern stays byte for byte and in its
+/// place. A removed pattern loses each line that sets its filter to LFS, and
+/// an added one gets a line at the end, in the text's line ending.
+///
+/// # Arguments
+///
+/// * `text` - The file's bytes, empty for a missing file.
+/// * `tracked_patterns` - The patterns to track, in the order new lines are
+///   added.
+pub fn rewrite_tracked_patterns(text: &[u8], tracked_patterns: &[String]) -> Vec<u8> {
+    let current = parse_tracked_patterns(&String::from_utf8_lossy(text));
+    let mut lfs_macros = BTreeSet::new();
+    let mut rewritten = Vec::with_capacity(text.len());
+    for line in text.split_inclusive(|byte| *byte == b'\n') {
+        let line_text = String::from_utf8_lossy(line);
+        let line_text = line_text.trim_end_matches(['\n', '\r']);
+        let is_dropped = matches!(
+            classify_line(line_text, &mut lfs_macros),
+            Some((pattern, Some(true)))
+                if current.contains(&pattern) && !tracked_patterns.contains(&pattern)
+        );
+        if !is_dropped {
+            rewritten.extend_from_slice(line);
+        }
+    }
+    let line_end: &[u8] = if text.windows(2).any(|pair| pair == b"\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
+    };
+    for pattern in tracked_patterns {
+        if current.contains(pattern) {
+            continue;
+        }
+        if rewritten.last().is_some_and(|last| *last != b'\n') {
+            rewritten.extend_from_slice(line_end);
+        }
+        rewritten.extend_from_slice(tracking_line(pattern).as_bytes());
+        rewritten.extend_from_slice(line_end);
+    }
+    rewritten
+}
+
+/// Returns the line, without its end, that tracks a pattern.
+pub fn tracking_line(pattern: &str) -> String {
+    format!("{} {LFS_TRACKED_ATTRIBUTES}", line_pattern(pattern))
+}
+
+/// Returns a pattern as a line of `.gitattributes` starts with it. A
+/// pattern with a blank or a leading `"` is quoted.
+pub fn line_pattern(pattern: &str) -> String {
+    let needs_quotes = pattern.starts_with('"') || pattern.chars().any(char::is_whitespace);
+    if !needs_quotes {
+        return pattern.to_owned();
+    }
+    let mut quoted = String::from('"');
+    for c in pattern.chars() {
+        match c {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\t' => quoted.push_str("\\t"),
+            other => quoted.push(other),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// Returns whether a pattern can be a line of `.gitattributes` that matches
+/// files: not empty, no line end or NUL, no leading `#` or `!`, and no
+/// trailing `/`.
+pub fn is_trackable_pattern(pattern: &str) -> bool {
+    !pattern.trim().is_empty()
+        && !pattern.contains(['\n', '\r', '\0'])
+        && !pattern.starts_with(['#', '!'])
+        && !pattern.ends_with('/')
+}
+
+/// Returns a line's pattern and whether its attributes leave the filter
+/// LFS, as [`filter_is_lfs`] says, or `None` for a blank line, a comment and
+/// a macro's definition. A definition that sets `filter=lfs` enters
+/// `lfs_macros`.
+fn classify_line(line: &str, lfs_macros: &mut BTreeSet<String>) -> Option<(String, Option<bool>)> {
+    let line = line.trim_start();
+    if line.is_empty() || line.starts_with('#') {
+        return None;
+    }
+    let (pattern, attributes) = split_pattern(line);
+    let is_lfs = filter_is_lfs(attributes, lfs_macros);
+    if let Some(name) = pattern.strip_prefix("[attr]") {
+        if is_lfs == Some(true) {
+            lfs_macros.insert(name.to_owned());
+        }
+        return None;
+    }
+    Some((pattern, is_lfs))
 }
 
 /// Returns a line's pattern, unquoted, and the rest of the line.
@@ -355,5 +445,131 @@ mod tests {
     fn an_empty_file_tracks_nothing() {
         assert!(parse_tracked_patterns("").is_empty());
         assert!(parse_tracked_patterns("*.bin\n").is_empty());
+    }
+
+    fn rewrite(text: &[u8], list: &[&str]) -> Vec<u8> {
+        rewrite_tracked_patterns(text, &patterns(list))
+    }
+
+    #[test]
+    fn a_missing_file_gets_one_line_per_pattern() {
+        assert_eq!(
+            rewrite(b"", &["*.blend", "assets/**"]),
+            b"*.blend filter=lfs diff=lfs merge=lfs -text\nassets/** filter=lfs diff=lfs merge=lfs -text\n"
+        );
+        assert_eq!(rewrite(b"", &[]), b"");
+    }
+
+    #[test]
+    fn comments_blank_lines_and_other_attributes_stay_in_place() {
+        let text =
+            b"# Text files\n*.sh text eol=lf\n\n*.psd filter=lfs diff=lfs merge=lfs -text\n# end\n";
+        assert_eq!(
+            rewrite(text, &["*.psd", "*.blend"]),
+            b"# Text files\n*.sh text eol=lf\n\n*.psd filter=lfs diff=lfs merge=lfs -text\n# end\n*.blend filter=lfs diff=lfs merge=lfs -text\n"
+        );
+        assert_eq!(
+            rewrite(text, &[]),
+            b"# Text files\n*.sh text eol=lf\n\n# end\n"
+        );
+    }
+
+    #[test]
+    fn a_removed_pattern_loses_every_line_that_tracks_it_and_nothing_else() {
+        let text = concat!(
+            "*.mp4 filter=lfs\n",
+            "*.mp4 -diff\n",
+            "*.wav filter=lfs diff=lfs merge=lfs -text\n",
+            "*.mp4 filter=lfs diff=lfs merge=lfs -text lockable\n",
+        );
+        assert_eq!(
+            rewrite(text.as_bytes(), &["*.wav"]),
+            b"*.mp4 -diff\n*.wav filter=lfs diff=lfs merge=lfs -text\n"
+        );
+    }
+
+    #[test]
+    fn a_macro_s_definition_stays_and_its_pattern_line_goes() {
+        let text = b"[attr]large filter=lfs diff=lfs merge=lfs -text\n*.ckpt large\n*.npz large\n";
+        assert_eq!(
+            rewrite(text, &["*.npz"]),
+            b"[attr]large filter=lfs diff=lfs merge=lfs -text\n*.npz large\n"
+        );
+        assert_eq!(
+            parse_tracked_patterns(&String::from_utf8(rewrite(text, &["*.npz", "*.bin"])).unwrap()),
+            ["*.npz", "*.bin"]
+        );
+    }
+
+    #[test]
+    fn crlf_lines_stay_crlf_and_new_lines_take_crlf() {
+        let text = b"*.sh text\r\n*.psd filter=lfs\r\n";
+        assert_eq!(
+            rewrite(text, &["*.psd", "*.zip"]),
+            b"*.sh text\r\n*.psd filter=lfs\r\n*.zip filter=lfs diff=lfs merge=lfs -text\r\n"
+        );
+        assert_eq!(
+            rewrite(text, &["*.zip"]),
+            b"*.sh text\r\n*.zip filter=lfs diff=lfs merge=lfs -text\r\n"
+        );
+    }
+
+    #[test]
+    fn a_last_line_without_its_end_gets_one_before_a_new_line() {
+        assert_eq!(
+            rewrite(b"*.sh text", &["*.bin"]),
+            b"*.sh text\n*.bin filter=lfs diff=lfs merge=lfs -text\n"
+        );
+        assert_eq!(rewrite(b"*.sh text", &[]), b"*.sh text");
+    }
+
+    #[test]
+    fn a_pattern_with_spaces_is_quoted_and_reads_back() {
+        let text = rewrite(b"", &["my assets/*.blend", "a\"b c"]);
+        assert_eq!(
+            text,
+            b"\"my assets/*.blend\" filter=lfs diff=lfs merge=lfs -text\n\"a\\\"b c\" filter=lfs diff=lfs merge=lfs -text\n"
+        );
+        assert_eq!(
+            parse_tracked_patterns(&String::from_utf8(text.clone()).unwrap()),
+            ["my assets/*.blend", "a\"b c"]
+        );
+        assert_eq!(
+            rewrite(&text, &["a\"b c"]),
+            b"\"a\\\"b c\" filter=lfs diff=lfs merge=lfs -text\n"
+        );
+    }
+
+    #[test]
+    fn a_pattern_unset_by_a_later_line_is_tracked_again_at_the_end() {
+        let text = b"*.bin filter=lfs\n*.bin -filter\n";
+        let rewritten = rewrite(text, &["*.bin"]);
+        assert_eq!(
+            rewritten,
+            b"*.bin filter=lfs\n*.bin -filter\n*.bin filter=lfs diff=lfs merge=lfs -text\n"
+        );
+        assert_eq!(
+            parse_tracked_patterns(&String::from_utf8(rewritten).unwrap()),
+            ["*.bin"]
+        );
+    }
+
+    #[test]
+    fn bytes_that_are_no_utf8_stay_byte_for_byte() {
+        let text = b"# caf\xe9\n*.\xff text\n*.psd filter=lfs\n";
+        assert_eq!(
+            rewrite(text, &["*.bin"]),
+            b"# caf\xe9\n*.\xff text\n*.bin filter=lfs diff=lfs merge=lfs -text\n"
+        );
+    }
+
+    #[test]
+    fn a_pattern_that_matches_nothing_is_not_trackable() {
+        for pattern in ["*.psd", "assets/**", "my assets/*.blend", "/model"] {
+            assert!(is_trackable_pattern(pattern), "{pattern}");
+        }
+        for pattern in ["", "  ", "#x", "!*.psd", "assets/", "a\nb", "a\0b"] {
+            assert!(!is_trackable_pattern(pattern), "{pattern:?}");
+        }
     }
 }

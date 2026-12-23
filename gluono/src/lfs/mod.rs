@@ -1,7 +1,8 @@
 //! The LFS side: the `.lfsconfig` and `.gitattributes` files of a
-//! repository, and the LFS state they give it. The pointer file, the objects
-//! each ref uses, what a clean moves, and the trash. git-lfs's Batch API and
-//! the transfers the service relays.
+//! repository, the LFS state they give it, and `.gitattributes` rewritten to
+//! track a new set of patterns. The pointer file, the objects each ref uses,
+//! what a clean moves, and the trash. git-lfs's Batch API and the transfers
+//! the service relays.
 
 mod batch;
 mod cleanup_plan;
@@ -21,6 +22,9 @@ pub use batch::{
 pub use cleanup_plan::{LfsCleanupInput, LfsCleanupObject, LfsCleanupPlan, LfsRepositoryCleanup};
 pub use git_attributes::parse_tracked_patterns;
 pub use git_attributes::tracked_pattern_of;
+pub use git_attributes::{
+    is_trackable_pattern, line_pattern, rewrite_tracked_patterns, tracking_line,
+};
 pub use lfs_config::{LfsConfig, LfsStorageAddress};
 pub use lfs_state::LfsState;
 pub use pointer::LfsPointer;
