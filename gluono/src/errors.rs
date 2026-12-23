@@ -3,6 +3,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::constants::ENV_DEV_ROOT;
+
 /// Declares `RefusalCode` with its word and its list of every code.
 macro_rules! refusal_codes {
     ($($(#[$doc:meta])* $variant:ident => $code:literal,)*) => {
@@ -32,6 +34,9 @@ refusal_codes! {
     /// A configuration file does not parse into its known shape. Parameters
     /// `file` and `line`.
     ConfigFileInvalid => "config_file_invalid",
+    /// `--dev` has no root: no `GLUONO_DEV_ROOT` and no `cargo run`.
+    /// Parameter `variable`.
+    DevRootUnknown => "dev_root_unknown",
     /// The environment variable that places the home directory is not set.
     /// Parameter `variable`.
     HomeUnknown => "home_unknown",
@@ -60,6 +65,14 @@ impl Refusal {
         let mut refusal = Self::with_file(RefusalCode::ConfigFileInvalid, file);
         refusal.parameters.push(("line", line.to_string()));
         refusal
+    }
+
+    /// Refuses `--dev` without a root.
+    pub fn dev_root_unknown() -> Self {
+        Self {
+            code: RefusalCode::DevRootUnknown,
+            parameters: vec![("variable", ENV_DEV_ROOT.to_owned())],
+        }
     }
 
     /// Refuses to place the roots without a home directory.

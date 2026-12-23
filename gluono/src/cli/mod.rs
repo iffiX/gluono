@@ -3,6 +3,7 @@
 //! subcommand.
 
 mod entry;
+mod status;
 mod version;
 
 pub use entry::entry;

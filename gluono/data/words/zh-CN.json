@@ -1,0 +1,22 @@
+{
+  "status.version": "Gluono：{version}",
+  "status.service_listening": "服务：{address} · 有程序监听",
+  "status.service_not_listening": "服务：{address} · 无程序监听",
+  "status.config_dir": "配置目录：{path}",
+  "status.git": "git：{version}",
+  "status.git_missing": "git：未安装",
+  "status.git_failed": "git：运行失败",
+  "status.git_lfs": "git-lfs：{version}",
+  "status.git_lfs_missing": "git-lfs：未安装",
+  "status.git_lfs_failed": "git-lfs：运行失败",
+  "status.helper": "git credential helper：{helper}",
+  "status.helper_unset": "git credential helper：未设置",
+  "status.helper_unknown": "git credential helper：无法读取",
+  "failure.read": "无法读取 {file}：{error}",
+  "failure.write": "无法写入 {file}：{error}",
+  "failure.machine_key": "无法生成本机密钥：{error}",
+  "code.config_file_newer": "{file} 由更新版本的 Gluono 写入。更新 Gluono 后再运行。",
+  "code.config_file_invalid": "{file} 第 {line} 行有误。改正这一行，或者把文件移走后重新设置这台机器。",
+  "code.dev_root_unknown": "--dev 没有开发目录。设置 {variable}，或者用 cargo run 运行。",
+  "code.home_unknown": "没有设置 {variable}。把它设成你的主目录。"
+}

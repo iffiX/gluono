@@ -1,0 +1,247 @@
+//! Drives `gluono status` through the built program, against a scratch root.
+
+// A test fails by panicking.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+
+use std::env::consts::EXE_SUFFIX;
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+/// Returns `gluono` with an environment that reaches nothing outside the
+/// scratch directory: its home, its `--dev` root and git's global
+/// configuration are there, and its language is English.
+fn gluono(scratch: &Path) -> Command {
+    let home = scratch.join("home");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_gluono"));
+    command
+        .env_remove("CARGO_MANIFEST_DIR")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("XDG_CACHE_HOME")
+        .env("GLUONO_DEV_ROOT", scratch.join("dev"))
+        .env("GIT_CONFIG_GLOBAL", scratch.join("gitconfig"))
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("APPDATA", home.join("AppData").join("Roaming"))
+        .env("LOCALAPPDATA", home.join("AppData").join("Local"))
+        .env("LC_ALL", "C");
+    command
+}
+
+fn stdout_lines(output: &Output) -> Vec<String> {
+    String::from_utf8(output.stdout.clone())
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Returns the directory on the `PATH` that holds a program.
+fn directory_of(program: &str) -> Option<PathBuf> {
+    let name = format!("{program}{EXE_SUFFIX}");
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .find(|directory| directory.join(&name).is_file())
+}
+
+/// Returns a `PATH` with git and without git-lfs: git's own directory when
+/// it holds no git-lfs, else a scratch directory with a copy of git.
+fn path_without_git_lfs(scratch: &Path) -> OsString {
+    let git = format!("git{EXE_SUFFIX}");
+    let bin = scratch.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    match directory_of("git") {
+        Some(directory) if !directory.join(format!("git-lfs{EXE_SUFFIX}")).exists() => {
+            directory.into_os_string()
+        }
+        Some(directory) => {
+            fs::copy(directory.join(&git), bin.join(&git)).unwrap();
+            bin.into_os_string()
+        }
+        None => bin.into_os_string(),
+    }
+}
+
+#[test]
+fn a_first_run_creates_both_files_and_prints_six_facts() {
+    let scratch = tempfile::tempdir().unwrap();
+    let dev_root = scratch.path().join("dev");
+    let output = gluono(scratch.path())
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let lines = stdout_lines(&output);
+    assert_eq!(lines.len(), 6, "{lines:?}");
+    assert_eq!(lines[0], format!("Gluono: {}", env!("CARGO_PKG_VERSION")));
+    assert!(
+        lines[1].starts_with("Service: 127.0.0.1:47322 · "),
+        "{}",
+        lines[1]
+    );
+    assert_eq!(
+        lines[2],
+        format!("Configuration directory: {}", dev_root.display())
+    );
+    assert!(lines[3].starts_with("git: "), "{}", lines[3]);
+    assert!(lines[4].starts_with("git-lfs: "), "{}", lines[4]);
+    assert_eq!(lines[5], "git credential helper: not set");
+    let mut names: Vec<String> = fs::read_dir(&dev_root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["config.json", "secrets.json"]);
+    assert!(!scratch.path().join("home").exists());
+}
+
+#[test]
+fn a_second_run_keeps_the_machine_key() {
+    let scratch = tempfile::tempdir().unwrap();
+    let secrets = scratch.path().join("dev").join("secrets.json");
+    let first = gluono(scratch.path())
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert!(first.status.success(), "{first:?}");
+    let before = fs::read(&secrets).unwrap();
+    let second = gluono(scratch.path())
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert!(second.status.success(), "{second:?}");
+    assert_eq!(fs::read(&secrets).unwrap(), before);
+}
+
+#[test]
+fn git_lfs_missing_from_the_path_is_reported() {
+    let scratch = tempfile::tempdir().unwrap();
+    let output = gluono(scratch.path())
+        .env("PATH", path_without_git_lfs(scratch.path()))
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let lines = stdout_lines(&output);
+    assert_eq!(lines[4], "git-lfs: not installed");
+}
+
+#[test]
+fn git_lfs_on_the_path_is_reported_with_its_version() {
+    let scratch = tempfile::tempdir().unwrap();
+    let output = gluono(scratch.path())
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let lines = stdout_lines(&output);
+    let version = lines[4].strip_prefix("git-lfs: ").unwrap();
+    assert!(
+        version.starts_with(|c: char| c.is_ascii_digit()),
+        "{}",
+        lines[4]
+    );
+}
+
+#[test]
+fn the_credential_helper_is_read_from_the_dev_git_configuration() {
+    let scratch = tempfile::tempdir().unwrap();
+    let dev_root = scratch.path().join("dev");
+    fs::create_dir_all(&dev_root).unwrap();
+    fs::write(
+        dev_root.join("gitconfig"),
+        "[credential \"http://127.0.0.1:47322\"]\n\thelper =\n\thelper = gluono credential\n",
+    )
+    .unwrap();
+    let output = gluono(scratch.path())
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let lines = stdout_lines(&output);
+    if lines[3] != "git: not installed" {
+        assert_eq!(lines[5], "git credential helper: gluono credential");
+    }
+}
+
+#[test]
+fn the_language_of_the_configuration_is_used() {
+    let scratch = tempfile::tempdir().unwrap();
+    let first = gluono(scratch.path())
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert!(first.status.success(), "{first:?}");
+    let config = scratch.path().join("dev").join("config.json");
+    let text = fs::read_to_string(&config)
+        .unwrap()
+        .replace("\"language\": \"system\"", "\"language\": \"zh-CN\"");
+    fs::write(&config, text).unwrap();
+    let output = gluono(scratch.path())
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let lines = stdout_lines(&output);
+    assert!(lines[2].starts_with("配置目录："), "{}", lines[2]);
+}
+
+#[test]
+fn a_configuration_of_a_newer_shape_is_refused_and_left_as_it_is() {
+    let scratch = tempfile::tempdir().unwrap();
+    let dev_root = scratch.path().join("dev");
+    fs::create_dir_all(&dev_root).unwrap();
+    let config = dev_root.join("config.json");
+    let text = "{\"version\": 2, \"profiles\": []}\n";
+    fs::write(&config, text).unwrap();
+    let output = gluono(scratch.path())
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains(&config.display().to_string()), "{stderr}");
+    assert!(stderr.contains("newer Gluono"), "{stderr}");
+    assert_eq!(fs::read_to_string(&config).unwrap(), text);
+    assert!(!dev_root.join("secrets.json").exists());
+}
+
+#[test]
+fn dev_without_a_root_is_refused() {
+    let scratch = tempfile::tempdir().unwrap();
+    let output = gluono(scratch.path())
+        .env_remove("GLUONO_DEV_ROOT")
+        .args(["--dev", "status"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("GLUONO_DEV_ROOT"), "{stderr}");
+}
+
+#[test]
+fn without_dev_the_roots_are_under_the_home_directory() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    let output = gluono(scratch.path()).arg("status").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let lines = stdout_lines(&output);
+    assert!(
+        lines[1].starts_with("Service: 127.0.0.1:47321 · "),
+        "{}",
+        lines[1]
+    );
+    let config_root = PathBuf::from(lines[2].strip_prefix("Configuration directory: ").unwrap());
+    assert!(config_root.starts_with(&home), "{}", lines[2]);
+    assert!(config_root.join("config.json").is_file());
+    assert!(config_root.join("secrets.json").is_file());
+    assert!(!scratch.path().join("dev").exists());
+}

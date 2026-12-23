@@ -1,0 +1,22 @@
+{
+  "status.version": "Gluono: {version}",
+  "status.service_listening": "Service: {address} · listening",
+  "status.service_not_listening": "Service: {address} · not listening",
+  "status.config_dir": "Configuration directory: {path}",
+  "status.git": "git: {version}",
+  "status.git_missing": "git: not installed",
+  "status.git_failed": "git: failed to run",
+  "status.git_lfs": "git-lfs: {version}",
+  "status.git_lfs_missing": "git-lfs: not installed",
+  "status.git_lfs_failed": "git-lfs: failed to run",
+  "status.helper": "git credential helper: {helper}",
+  "status.helper_unset": "git credential helper: not set",
+  "status.helper_unknown": "git credential helper: cannot be read",
+  "failure.read": "Cannot read {file}: {error}",
+  "failure.write": "Cannot write {file}: {error}",
+  "failure.machine_key": "Cannot generate the machine key: {error}",
+  "code.config_file_newer": "A newer Gluono wrote {file}. Update Gluono to read it.",
+  "code.config_file_invalid": "{file} is not valid at line {line}. Correct it, or move it away to set this machine up again.",
+  "code.dev_root_unknown": "--dev has no root. Set {variable}, or run Gluono with cargo run.",
+  "code.home_unknown": "{variable} is not set. Set it to your home directory."
+}

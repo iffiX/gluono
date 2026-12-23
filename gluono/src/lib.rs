@@ -8,6 +8,8 @@
 pub mod cli;
 pub mod config;
 pub mod constants;
+pub mod control;
 pub mod errors;
 pub mod platforms;
 pub mod system;
+pub mod words;

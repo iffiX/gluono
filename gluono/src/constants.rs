@@ -23,6 +23,9 @@ pub const SERVICE_PORT: u16 = 47321;
 /// `SERVICE_PORT`.
 pub const SERVICE_DEV_PORT: u16 = 47322;
 
+/// How long `status` waits for a connection to the service.
+pub const SERVICE_PROBE_TIMEOUT: Duration = Duration::from_secs(1);
+
 // --- sites ---
 
 /// The client id of the OAuth application Gluono signs in to GitHub with.
@@ -63,16 +66,61 @@ pub const PLATFORM_CACHE_DIR_NAME: &str = "cache";
 /// The mode of a file only its owner reads and writes, on Linux and macOS.
 pub const PLATFORM_OWNER_ONLY_MODE: u32 = 0o600;
 
+// --- words ---
+
+/// The command line's English catalog.
+pub const WORDS_ENGLISH_CATALOG: &str = include_str!("../data/words/en.json");
+
+/// The command line's Chinese catalog.
+pub const WORDS_CHINESE_CATALOG: &str = include_str!("../data/words/zh-CN.json");
+
+// --- development ---
+
+/// The root a checkout runs against under `--dev`, at the top of the
+/// working copy.
+pub const DEV_ROOT_DIR_NAME: &str = "gluono_dev_root";
+
+/// The file in `gluono_dev_root/` that git reads as its global
+/// configuration under `--dev`.
+pub const DEV_GIT_CONFIG_FILE_NAME: &str = "gitconfig";
+
 // --- environment ---
+
+/// Moves the `--dev` root to a directory of its own.
+pub const ENV_DEV_ROOT: &str = "GLUONO_DEV_ROOT";
+
+/// The package directory `cargo run` sets. Its parent is the checkout.
+pub const ENV_CARGO_MANIFEST_DIR: &str = "CARGO_MANIFEST_DIR";
 
 /// The home directory on Linux and macOS.
 pub const ENV_HOME: &str = "HOME";
 
+/// The XDG configuration directory on Linux.
+pub const ENV_XDG_CONFIG_HOME: &str = "XDG_CONFIG_HOME";
+
+/// The XDG state directory on Linux.
+pub const ENV_XDG_STATE_HOME: &str = "XDG_STATE_HOME";
+
+/// The XDG cache directory on Linux.
+pub const ENV_XDG_CACHE_HOME: &str = "XDG_CACHE_HOME";
+
 /// The home directory on Windows.
 pub const ENV_USERPROFILE: &str = "USERPROFILE";
 
+/// The roaming application data directory on Windows.
+pub const ENV_APPDATA: &str = "APPDATA";
+
+/// The local application data directory on Windows.
+pub const ENV_LOCALAPPDATA: &str = "LOCALAPPDATA";
+
 /// The account's name on Windows.
 pub const ENV_USERNAME: &str = "USERNAME";
+
+/// The account's domain on Windows, the computer's name for a local account.
+pub const ENV_USERDOMAIN: &str = "USERDOMAIN";
+
+/// The locale variables, in the order that decides the language.
+pub const ENV_LOCALE_VARIABLES: [&str; 3] = ["LC_ALL", "LC_MESSAGES", "LANG"];
 
 /// The file git reads as its global configuration in place of the person's.
 pub const ENV_GIT_CONFIG_GLOBAL: &str = "GIT_CONFIG_GLOBAL";
