@@ -26,7 +26,7 @@ have no button.
 | Chooses one of several | the picker | **存储** in **配置 LFS**, the site kind, the storage kind, **语言**, **主题** |
 | Gives a run of short values | removable chips, a field and **添加** | **跟踪规则** |
 | Reads a fact | the fact row: one fact per row, its name muted at the left, its value in mono at the right | **关于**, the details pages' first cards, the usage figures |
-| Turns one setting on or off | the switch: its name and one line, the track at the right | **公开下载**, **转换已有文件**, **提交后推送**, **登录时启动**, **路径风格地址** |
+| Turns one setting on or off | the switch: its name and one line, the track at the right | **转换已有文件**, **提交后推送**, **登录时启动**, **路径风格地址** |
 | Changes what a chart groups by | the tabs over the chart | **按规则** and **按文件** |
 | Types a value | an input across the full width of its row | every field of a dialog |
 

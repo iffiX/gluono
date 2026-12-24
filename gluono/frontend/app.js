@@ -541,22 +541,11 @@ function sign_in_dialog() {
 // The picker's key of site LFS among the storages.
 const SITE_LFS = "";
 
-// The reason the public download switch is disabled. 0.1.0 has no public
-// download, so a repository with none of the other reasons gets
-// public.unavailable.
-function public_reason(repository, storage) {
-  if (!repository.is_public) return word("public.private");
-  if (!storage) return word("public.site");
-  if (storage.kind !== "s3") return word("public.not_s3");
-  return word("public.unavailable");
-}
-
 // The files a configure writes. A repository with no LFS that chooses site
-// LFS writes .gitattributes alone. A configured one writes .lfsconfig when
-// its public download changed, .gitattributes for a pattern added or
-// removed there, and the file of each pattern of another attributes file
-// removed, in git's order.
-function configure_files(is_new, draft, repository, is_public_changed) {
+// LFS writes .gitattributes alone. A configured one writes .gitattributes
+// for a pattern added or removed there, and the file of each pattern of
+// another attributes file removed, in git's order.
+function configure_files(is_new, draft, repository) {
   if (is_new) {
     return draft.storage === SITE_LFS ? [".gitattributes"] : [".lfsconfig", ".gitattributes"];
   }
@@ -565,18 +554,18 @@ function configure_files(is_new, draft, repository, is_public_changed) {
   const patterns = draft.patterns.map((item) => item.pattern);
   const removed = before.filter((pattern) => !patterns.includes(pattern));
   const added = patterns.filter((pattern) => !before.includes(pattern));
-  const files = [is_public_changed ? ".lfsconfig" : null,
-    added.length || removed.some((pattern) => !pattern_files[pattern]) ? ".gitattributes" : null];
+  const files = added.length || removed.some((pattern) => !pattern_files[pattern])
+    ? [".gitattributes"] : [];
   for (const pattern of removed) {
     const file = pattern_files[pattern];
     if (file && !files.includes(file)) files.push(file);
   }
-  return files.filter(Boolean);
+  return files;
 }
 
-// Configure LFS, top to bottom: where the files go, which files, whether
-// anyone may download them, and the one commit that records it. A
-// repository already configured keeps its storage.
+// Configure LFS, top to bottom: where the files go, which files, and the
+// one commit that records it. A repository already configured keeps its
+// storage.
 function configure_dialog(site, repository) {
   const is_new = repository.lfs === "none";
   const chosen = repository.lfs === "storage" ? repository.storage
@@ -586,17 +575,11 @@ function configure_dialog(site, repository) {
     .filter((item) => !before.includes(item.pattern));
   const draft = { storage: chosen,
     patterns: [...before.map((pattern) => ({ pattern })), ...found],
-    is_public_download: Boolean(repository.is_public_download),
     pattern_input: "", message: null, is_convert: true, is_push: false,
     is_sending: false, answer: null };
   dialog(word("configure.title"), repository.folder, (close, redraw) => {
-    const storage = state.storages.find((item) => item.name === draft.storage);
-    const reason = public_reason(repository, storage);
-    if (reason) draft.is_public_download = false;
     const patterns = draft.patterns.map((item) => item.pattern);
-    const is_public_changed =
-      draft.is_public_download !== Boolean(repository.is_public_download);
-    const files = configure_files(is_new, draft, repository, is_public_changed);
+    const files = configure_files(is_new, draft, repository);
     const is_changed = is_new ? draft.patterns.length > 0 : files.length > 0;
     const is_ready = is_changed || (draft.is_push && Boolean(repository.is_push_due));
     const message = draft.message != null ? draft.message : default_message(draft, before);
@@ -628,11 +611,6 @@ function configure_dialog(site, repository) {
             ? word("configure.patterns_found", { count: found.length })
             : word("configure.patterns_hint")),
           ...patterns_editor(draft, redraw)),
-        h(".block.block_switch", null,
-          toggle(word("public.switch"), draft.is_public_download,
-            reason || word("public.note"),
-            () => { draft.is_public_download = !draft.is_public_download; redraw(); },
-            Boolean(reason))),
         commit_block(draft, redraw, files.length ? files : [".gitattributes"], message,
           !is_changed, identity_line(repository), Boolean(repository.is_push_due)),
         answer_line(draft.answer),
@@ -700,18 +678,6 @@ function users_of(storage) {
   return [...names];
 }
 
-// The repositories of this machine whose large files a storage serves to
-// anyone.
-function public_count(storage) {
-  let count = 0;
-  for (const site of state.sites) {
-    for (const repository of site.repositories) {
-      if (repository.storage === storage.name && repository.is_public_download) count += 1;
-    }
-  }
-  return count;
-}
-
 // A storage's dot: green while it answers, red while it does not, grey
 // before its first probe, pulsing while a job runs on it.
 function storage_dot(storage) {
@@ -737,9 +703,7 @@ function storages_page() {
           word("usage.obsolete") + " " + size(obsolete),
           word("usage.trash") + " " + size(storage.trash)].filter(Boolean).join(" · "),
         sub: storage.address,
-        reason: [public_count(storage)
-          ? word("storage.public_count", { count: public_count(storage) }) : null,
-          users.length ? word("storage.used_by", { names: users.join("、") }) : null,
+        reason: [users.length ? word("storage.used_by", { names: users.join("、") }) : null,
           obsolete === 0 && !clean_job ? word("storage.no_obsolete") : null,
           storage.trash === 0 && !purge_job ? word("storage.trash_empty") : null]
           .filter(Boolean),
@@ -820,8 +784,6 @@ function storage_details_page(storage) {
       ["details.address", storage.address],
       ["details.state", storage.state ? word("storage." + storage.state) : "—"],
       ["details.objects", String(storage.objects)],
-      ["details.public", storage.kind !== "s3" ? word("storage.public_s3_only")
-        : storage.public_url || word("storage.public_off")],
     ])),
     ...storage.prefixes.map((prefix) => {
       const grouping = view.grouping[prefix.prefix] || "pattern";

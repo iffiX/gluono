@@ -282,17 +282,17 @@ test("an import's result lists each site and storage by kind and name", () => {
 
 // Opens the configure dialog of a repository over the fake document, and
 // returns its frame.
-function open_configure(repository) {
+function open_configure(repository, storages = [{ name: "lab-nas", kind: "directory" }]) {
   const page = load_page();
   const wrap = new FakeNode("div");
   page.document.querySelector = (selector) => (selector === ".wrap" ? wrap : null);
   page.window.gluono_state({ revision: 1, machine: { language: "en", theme: "dark",
     commit_name: "Gluono", commit_email: "gluono@noreply.invalid" },
-    sites: [], storages: [{ name: "lab-nas", kind: "directory" }], sign_in: null });
+    sites: [], storages, sign_in: null });
   const site = { host: "github.com", account: "fake-account" };
   page.configure_dialog(site, Object.assign({ name: "lantern",
     full_name: "fake-account/lantern", is_public: false, lfs: "storage", storage: "lab-nas",
-    folder: "/work/lantern", is_public_download: false, job: null, failure: null }, repository));
+    folder: "/work/lantern", job: null, failure: null }, repository));
   return wrap.children[0];
 }
 
@@ -346,6 +346,33 @@ test("a configured repository's dialog adds the suggestion as a new repository's
   parts = configure_parts(overlay);
   assert.ok(!overlay.children[0].classList.contains("dirty"));
   assert.ok(parts.reasons.includes("configure.patterns_found"), parts.reasons.join(" "));
+});
+
+test("the configure dialog has three blocks: the storage, the tracked patterns, the commit", () => {
+  const s3 = { name: "r2-main", kind: "s3" };
+  const directory = { name: "lab-nas", kind: "directory" };
+  const cases = [
+    ["none", null, [s3, directory]],
+    ["none", null, [directory, s3]],
+    ["none", null, []],
+    ["site", null, [s3, directory]],
+    ["storage", "r2-main", [s3, directory]],
+    ["storage", "lab-nas", [s3, directory]],
+  ];
+  for (const is_public of [true, false]) {
+    for (const [lfs, storage, storages] of cases) {
+      const overlay = open_configure({ is_public, lfs, storage, patterns: ["*.png"],
+        pattern_files: {}, suggestions: [] }, storages);
+      const where = JSON.stringify({ is_public, lfs, storage, first: storages.map((item) => item.kind) });
+      const body = overlay.children[0].children[1];
+      const blocks = body.children.filter((node) => node.classList.contains("block"));
+      assert.deepStrictEqual(blocks.map((node) => text_of(node.children[0])),
+        ["configure.storage", "configure.patterns", "configure.commit"], where);
+      const switches = overlay.descendants().filter((node) => node.classList.contains("switch"))
+        .map((node) => node.children[0].children[0].textContent);
+      assert.deepStrictEqual(switches, ["configure.convert", "configure.push"], where);
+    }
+  }
 });
 
 test("the commit block names Gluono's identity in amber when git has none", () => {
@@ -415,7 +442,7 @@ test("every field of the page is drawn with no letter changed as it is typed", (
 function storage_document(storage) {
   return { revision: 1, machine: { language: "en", theme: "dark" }, sites: [],
     storages: [Object.assign({ name: "lab-nas", kind: "directory", provider: null, state: "ok",
-      address: "/mnt/nas", size: 300, objects: 3, trash: 0, obsolete: 0, public_url: null,
+      address: "/mnt/nas", size: 300, objects: 3, trash: 0, obsolete: 0,
       prefixes: [], clean: null, purge: null, job: null, failure: null }, storage)],
     sign_in: null };
 }
@@ -449,6 +476,26 @@ test("a storage's row has Empty trash right of Clean, disabled while the trash i
   assert.strictEqual(text_of(buttons[2]), "job.plan_purge");
   assert.ok(buttons[2].hasAttribute("disabled"));
   assert.ok(buttons[1].hasAttribute("disabled"));
+});
+
+test("a storage's row and its details show no line and no fact beyond the storage's own", () => {
+  for (const kind of ["s3", "directory"]) {
+    const page = load_page();
+    const document = storage_document({ kind, trash: 120, obsolete: 40 });
+    document.sites = [{ kind: "github", label: "GitHub", host: "github.com",
+      account: "fake-account", state: "ok", job: null, failure: null,
+      repositories: [{ name: "lantern", full_name: "fake-account/lantern", is_public: true,
+        lfs: "storage", storage: "lab-nas", folder: "/work/lantern", patterns: [],
+        job: null, failure: null }] }];
+    page.window.gluono_state(document);
+    const { reasons } = storage_buttons(page);
+    assert.deepStrictEqual(reasons, ["storage.used_by"], kind);
+    const [first] = page.storage_details_page(document.storages[0]);
+    const labels = first.descendants().filter((node) => node.classList.contains("about_key"))
+      .map(text_of);
+    assert.deepStrictEqual(labels, ["details.kind", "details.address", "details.state",
+      "details.objects"], kind);
+  }
 });
 
 // A file of a list with two versions, the newer first.

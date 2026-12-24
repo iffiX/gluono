@@ -182,7 +182,7 @@ row.
 | Title | the name, and its kind as a badge |
 | State line | **已连接** or **无法连接**, the size, **过时** and its size, **回收站** and its size, parted by ` · ` |
 | Mono line | the address |
-| Reason lines | **公开下载 · `{count}` 个仓库** while any repository downloads publicly from it; **`{names}` 正在使用** while a repository with a local folder uses it; **没有过时对象** while **清理** is disabled, and **回收站是空的** while **清空回收站** is |
+| Reason lines | **`{names}` 正在使用** while a repository with a local folder uses it; **没有过时对象** while **清理** is disabled, and **回收站是空的** while **清空回收站** is |
 
 | Button | Look | Disabled while |
 | --- | --- | --- |
@@ -201,9 +201,7 @@ dialog.
 ### Storage details
 
 **存储详情** is read only. Its first card is **存储**, with the storage's name
-beside the title: **类型**, **地址**, **状态**, **对象**, and **公开下载**,
-which is the download address, **未开启**, or for a kind other than S3
-**只有 S3 类型能公开下载**.
+beside the title: **类型**, **地址**, **状态** and **对象**.
 
 One card per repository in the storage follows, titled **仓库** with
 `{account}/{name}` beside it. It shows **在用**, **过时** and **回收站**, then
@@ -246,13 +244,12 @@ site.
 
 ### Configure LFS
 
-**配置 LFS**, over the local folder, has four blocks:
+**配置 LFS**, over the local folder, has three blocks:
 
 | Block | Shows |
 | --- | --- |
 | **存储** | a picker of **平台 LFS** and each storage, its kind as the detail. For an unconfigured repository the person picks one, under the hint **提交后不能更改**. A configured repository's picker is disabled on its storage, under **已提交，不能更改**. |
 | **跟踪规则** | **大于 10 MB 的文件有 `{count}` 种扩展名，已加入** when the scan found any, else **符合规则的文件由 LFS 保存**. Each pattern is a chip with ×, a suggested one with its count and size; **没有规则** while there is none. A field, `*.psd 或 assets/**`, and **添加** add one. |
-| **公开下载** | one switch, with the line **装了 git-lfs 的任何人都能下载这个仓库的大文件**. It is disabled with its reason in place of the line for a private repository, for site LFS and for a storage of another kind than S3. |
 | **提交** | **文件**, the files the plan writes; **提交说明**, filled with a message the person can edit; the switch **转换已有文件**, on; the switch **提交后推送**, off. When the repository's `is_gluono_identity` is true, the line **git 未设置姓名和邮箱，本次提交使用 Gluono <gluono@noreply.invalid>** follows in amber, its name and email from `machine.commit_name` and `machine.commit_email`. iffi, 2026-12-24: "提醒一下就好". |
 
 The **跟踪规则** block of a repository with LFS and of one without is one
@@ -266,11 +263,10 @@ block:
 | A suggested pattern removed with its × writes nothing. | A suggestion is tracked only once it is committed. |
 
 An unconfigured repository commits `.lfsconfig` and `.gitattributes`. A
-configured one writes `.lfsconfig` when its public download changed, and
-`.gitattributes` when a pattern was added or one of its own removed. It also
-writes the file of each pattern of another attributes file removed. **文件** lists
-them, `.lfsconfig` first and the others in git's order of the attributes
-files. `.git/info/attributes` is written and committed by no commit. With
+configured one writes `.gitattributes` when a pattern was added or one of
+its own removed. It also writes the file of each pattern of another
+attributes file removed. **文件** lists them, `.lfsconfig` first and the
+others in git's order of the attributes files. `.git/info/attributes` is written and committed by no commit. With
 nothing to write, the **提交** block stays in its place, greyed, and
 **提交** is disabled. When the repository's `is_push_due` is also true, the
 switch **提交后推送** alone can be pressed in the greyed block, and **提交**

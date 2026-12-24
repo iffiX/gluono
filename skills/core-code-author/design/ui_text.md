@@ -27,8 +27,8 @@ Beside that table:
 | Field name | a noun | **存储桶**, **提交说明** |
 | Button | a verb, or the verb and its object | **克隆**, **配置 LFS**, **移入回收站** |
 | Hint under a field | what the field takes or a consequence the person decides on, one line | **提交后不能更改**, **在浏览器打开的页面里输入** |
-| Switch line | what is true while it is on | **装了 git-lfs 的任何人都能下载这个仓库的大文件** |
-| Disabled reason | why, in one line, in place of a switch's line or on the row's reason line | **私有仓库不能公开下载**, **`{names}` 正在使用** |
+| Switch line | what is true while it is on | **同名的托管平台和存储换成导出里的** |
+| Disabled reason | why, in one line, in place of a switch's line or on the row's reason line | **没有过时对象**, **`{names}` 正在使用** |
 | State word | the state, one or two words | **已连接**, **无法连接**, **等待授权**, **未使用 LFS** |
 
 An English switch line has one shape, `Whether <what is true while it is
