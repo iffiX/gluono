@@ -2,8 +2,8 @@
 //! a loopback port: the page gets each document of the stream in order, a
 //! request comes back with its status and body and carries the machine key,
 //! a path outside `/api/` is refused, a second copy shows the first one's
-//! window and exits, and the screen of a service that does not answer tries
-//! again. Each needs a display and a session bus, and runs with `--ignored`
+//! window and exits, a service whose first answer is late is reached, and
+//! the screen of a service that does not answer tries again. Each needs a display and a session bus, and runs with `--ignored`
 //! (`packaging/lab/gui_check.sh`).
 
 // A test fails by panicking.
@@ -41,6 +41,9 @@ const PAGE_POLICY: &str = "default-src 'self'";
 /// How long a step of the window waits before it fails.
 const STEP_WAIT: Duration = Duration::from_secs(60);
 
+/// A pause longer than one probe of the window program.
+const LATE: Duration = Duration::from_millis(1500);
+
 /// A request the fake received.
 #[derive(Debug, Clone)]
 struct Received {
@@ -56,6 +59,7 @@ struct FakeService {
     received: Arc<Mutex<Vec<Received>>>,
     reports: Receiver<Value>,
     is_gluono: Arc<AtomicBool>,
+    is_version_late: Arc<AtomicBool>,
     is_stopped: Arc<AtomicBool>,
     server: Option<thread::JoinHandle<()>>,
 }
@@ -74,11 +78,13 @@ impl FakeService {
         let received = Arc::new(Mutex::new(Vec::new()));
         let (report_sender, reports) = mpsc::channel();
         let is_gluono = Arc::new(AtomicBool::new(is_gluono));
+        let is_version_late = Arc::new(AtomicBool::new(false));
         let is_stopped = Arc::new(AtomicBool::new(false));
         let shared = Shared {
             received: Arc::clone(&received),
             reports: report_sender,
             is_gluono: Arc::clone(&is_gluono),
+            is_version_late: Arc::clone(&is_version_late),
             is_stopped: Arc::clone(&is_stopped),
             is_ready: Arc::new(AtomicBool::new(false)),
             streams: Arc::new(Mutex::new(0)),
@@ -104,6 +110,7 @@ impl FakeService {
             received,
             reports,
             is_gluono,
+            is_version_late,
             is_stopped,
             server: Some(server),
         }
@@ -149,6 +156,9 @@ struct Shared {
     received: Arc<Mutex<Vec<Received>>>,
     reports: Sender<Value>,
     is_gluono: Arc<AtomicBool>,
+    /// Whether the next answer of `/api/version` waits [`LATE`] first, as
+    /// a service that is still starting.
+    is_version_late: Arc<AtomicBool>,
     is_stopped: Arc<AtomicBool>,
     /// Whether the page reported it is ready for documents.
     is_ready: Arc<AtomicBool>,
@@ -201,6 +211,9 @@ fn serve(stream: TcpStream, shared: &Shared) {
             authorization,
         });
         let stream = reader.get_mut();
+        if path == "/api/version" && shared.is_version_late.swap(false, Ordering::SeqCst) {
+            thread::sleep(LATE);
+        }
         match (method.as_str(), path.as_str()) {
             ("GET", "/") => answer(stream, 200, "text/html", PAGE),
             ("GET", "/fake_page.js") => answer(stream, 200, "text/javascript", PAGE_SCRIPT),
@@ -471,6 +484,25 @@ fn the_window_hosts_the_page_of_the_service() {
     wait_until("the first window shown again", || {
         visible_windows().unwrap() == before
     });
+}
+
+#[test]
+#[ignore = "needs a display and a session bus"]
+fn the_window_reaches_a_service_whose_first_answer_is_late() {
+    let scratch = tempfile::tempdir().unwrap();
+    write_dev_root(scratch.path());
+    let _lock = hold_service_lock(scratch.path());
+    let fake = FakeService::start(true);
+    fake.is_version_late.store(true, Ordering::SeqCst);
+    let _window = WindowProcess(window_program(scratch.path(), fake.port).spawn().unwrap());
+    let reports = fake.reports_until("ready");
+    assert!(!reports.is_empty());
+    let probes = fake
+        .received()
+        .iter()
+        .filter(|request| request.path == "/api/version")
+        .count();
+    assert!(probes >= 2, "{probes}");
 }
 
 #[test]

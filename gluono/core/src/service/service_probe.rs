@@ -1,5 +1,6 @@
 //! Which program listens on the service's port: Gluono's service with its
-//! version, another program, or none, from the answer of `/api/version`.
+//! version, another program, a program with no answer yet, or none, from
+//! the answer of `/api/version`.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -26,16 +27,21 @@ pub async fn probe_service(port: u16, timeout: Duration) -> ServiceProbe {
     else {
         return ServiceProbe::Other;
     };
-    let answer = match client
+    let Ok(response) = client
         .get(format!("http://{address}{SERVICE_VERSION_PATH}"))
         .send()
         .await
-    {
-        Ok(response) if response.status().is_success() => response.text().await.ok(),
-        _ => None,
+    else {
+        return ServiceProbe::Silent;
     };
-    match answer.and_then(|text| serde_json::from_str::<VersionAnswer>(&text).ok()) {
-        Some(answer) if answer.name == GLUONO_COMMAND => ServiceProbe::Gluono {
+    if !response.status().is_success() {
+        return ServiceProbe::Other;
+    }
+    let Ok(text) = response.text().await else {
+        return ServiceProbe::Silent;
+    };
+    match serde_json::from_str::<VersionAnswer>(&text) {
+        Ok(answer) if answer.name == GLUONO_COMMAND => ServiceProbe::Gluono {
             version: answer.version,
         },
         _ => ServiceProbe::Other,
@@ -52,6 +58,10 @@ pub enum ServiceProbe {
     },
     /// A program whose `/api/version` names no Gluono.
     Other,
+    /// A program that took the connection and sent no whole answer within
+    /// the timeout. Gluono's service that bound its port and is still
+    /// starting is one.
+    Silent,
     /// No program.
     Nothing,
 }
@@ -112,5 +122,26 @@ mod tests {
             ServiceProbe::Nothing
         );
         drop(client);
+    }
+
+    #[tokio::test]
+    async fn a_program_with_no_answer_within_the_timeout_is_silent() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (probed, probe_ended) = std::sync::mpsc::channel::<()>();
+        let silent = thread::spawn(move || {
+            let (_check, _) = listener.accept().unwrap();
+            let (mut request_stream, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 1024];
+            let _ = request_stream.read(&mut request).unwrap();
+            // The request stays unanswered until the probe has ended.
+            let _ = probe_ended.recv();
+        });
+        assert_eq!(
+            probe_service(port, Duration::from_millis(500)).await,
+            ServiceProbe::Silent
+        );
+        probed.send(()).unwrap();
+        silent.join().unwrap();
     }
 }

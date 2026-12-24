@@ -47,7 +47,9 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
             "status.service_gluono",
             &[("address", &address), ("version", &version)],
         ),
-        ServiceProbe::Other => words.word("status.service_other", &[("address", &address)]),
+        ServiceProbe::Other | ServiceProbe::Silent => {
+            words.word("status.service_other", &[("address", &address)])
+        }
         ServiceProbe::Nothing => {
             words.word("status.service_not_listening", &[("address", &address)])
         }

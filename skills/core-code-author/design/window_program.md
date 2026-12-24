@@ -35,10 +35,11 @@ shows `http://127.0.0.1:<port>/`, with the port `config.json` records as
    process `gluono --dev serve`.
 1. Once the lock is held at two checks in a row, 250 ms apart, it reads the
    port from `config.json` and probes it (`service::probe_service`).
-1. When Gluono's service listens on the port, the window shows its page.
-1. When another program listens there, the window shows the unreachable
+1. When Gluono's service answers on the port, the window shows its page.
+1. When another program answers there, the window shows the unreachable
    screen.
-1. While nothing listens, it checks and probes every 250 ms for 20 s, then
+1. While nothing listens, or a program takes the connection and sends no
+   whole answer within 1 s, it checks and probes every 250 ms for 20 s, then
    shows the unreachable screen.
 
 The unreachable screen is one line, `service_unreachable` in the window's
@@ -51,6 +52,7 @@ The button reaches the service again.
 | The window navigates to the service's origin and to the screens alone. Every other navigation and every new window is refused. | The host object is given to one origin, and a page that moves elsewhere leaves it. |
 | The service's origin is read again at each reach of the service. The host object and Tauri's capability `service_page` list every origin the service can have: its port when the window opened, 23245 and each spare port. | A service the window starts moves when its port is held, and its origin is then known only after its start. A program on another account's port is no origin the window navigates to. |
 | The window takes the port from the lock and `config.json`, and never from the answer of a probe alone. | Another account's service answers `/api/version` as Gluono too, on the port of an account whose service is stopped. A check of the lock tells this account's service from it, and sends nothing. |
+| A probe with no whole answer, a closed connection included, is no other program's answer. | The service binds its port before it accepts connections, and its first answer comes after its state is read from the cache. A machine busy after a login delays that answer past 1 s, and the window showed the unreachable screen while the service answered on its port. |
 | The window's language and theme are read from `config.json` before the first screen, and fall back to the system's. | The screens appear before the service is reached. |
 
 ## The host
