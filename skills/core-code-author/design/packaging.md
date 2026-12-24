@@ -127,7 +127,7 @@ An install runs in this order:
 | A package with a changed byte stops the script before it installs anything. | The package comes over the network and runs with administrator rights. |
 | A deb install whose output names stale package lists runs `apt-get update` once, then the install again. | A machine whose lists are old, or a container with none, finds no version of `git-lfs`. |
 | After the deb or the rpm, `git` and `git-lfs` are marked as installed by the person: `apt-mark manual`, `dnf mark user`. | dnf removes a package's dependencies with the package, and `apt-get autoremove` removes them later. git stays after an uninstall, as `gluono uninstall` leaves it. |
-| The uninstall removes the package when `gluono uninstall` exits 1. | `gluono uninstall` exits 1 on an account with no systemd user manager, after it removed git setup. |
+| The uninstall removes the package when `gluono uninstall` exits non-zero. | The person asked for the removal, and `gluono uninstall` has printed what it could not undo. |
 | `install.ps1` adds the install folder to the account's `Path`, and its uninstall removes it. | `gluono` then runs from any new terminal. |
 
 ## What an install writes
