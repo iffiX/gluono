@@ -79,6 +79,7 @@ gluono/                The crate `gluono`.
                        state.rs the state document, state_model.rs,
                        state_store.rs, jobs.rs, actions.rs, failure_codes.rs,
                        service_config.rs what the service serves,
+                       service_lock.rs the lock of the running service,
                        service_log.rs, service_probe.rs what listens on the
                        port, trash_purge.rs, start_at_login.rs,
                        update_check.rs.
