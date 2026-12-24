@@ -110,7 +110,7 @@ block for the second:
 | `GLUONO_ASSET_DIR` | A directory that holds `SHA256SUMS` and the packages. The script reads them from there and downloads nothing. |
 | `--headless` | `install.sh` alone: the tar on a Linux machine with a desktop. |
 | `--yes` | Passed to `gluono install` and `gluono uninstall`, and answers the uninstall's question. |
-| `--uninstall` | `gluono uninstall --dry-run`, one question, `gluono uninstall --yes`, then the package's removal. |
+| `--uninstall` | `gluono uninstall --dry-run`, one question, `gluono uninstall --yes`, then the package's removal. `install.sh` stops this account's `gluono_gui` of the package before the removal, and on Windows the MSI's removal stops the programs of every account. |
 
 An install runs in this order:
 
@@ -192,7 +192,7 @@ program that no longer exists.
 
 | Part | Check |
 | --- | --- |
-| Each package on a fresh Linux | `packaging/lab/package_check.sh`: Ubuntu 22.04 and 26.04 with the deb, Fedora with the rpm, Ubuntu 22.04 and Alpine with the tar. A changed byte refused, install, a push and a clone, an upgrade over itself, uninstall, the files left. |
+| Each package on a fresh Linux | `packaging/lab/package_check.sh`: Ubuntu 22.04 and 26.04 and Debian 12 with the deb, Fedora with the rpm, Ubuntu 22.04 and Alpine with the tar. A changed byte refused, install, a push and a clone, an upgrade over itself, uninstall, the files left. With the deb and the rpm, the window runs on Xvfb before the uninstall, and no window of the account runs after it. |
 | Two machines with installed programs | `packaging/lab/service_check.sh <NNN> <old\|new> <release directory>`: the service suite against what `install.sh` installed. |
 | macOS and Windows | `install_check.sh` and `install_check.ps1` in the manual run of `release.yml`. On Windows: a changed byte refused, install, the system `Path` entry, the Start menu entry and no desktop shortcut, an upgrade over itself, an upgrade from a second build of the same source with the service, the window and a second account's service running, uninstall. |
 | The tar on both architectures | `release.yml` starts the program on Ubuntu 22.04 and Alpine. |

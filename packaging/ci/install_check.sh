@@ -11,11 +11,13 @@
 # the upgrade. Each step prints its time. After each install the service
 # answers, registered or started as a process of its own; after the
 # uninstall nothing answers, and on Linux no `gluono serve` of the account
-# runs. The check changes the machine's programs, its git configuration and
-# its service manager, and runs on a CI runner or in a lab container alone.
+# runs. On macOS, and on Linux with $DISPLAY set, the window program beside
+# gluono is started before the uninstall and runs no more after it. The
+# check changes the machine's programs, its git configuration and its
+# service manager, and runs on a CI runner or in a lab container alone.
 set -euo pipefail
 
-[[ $# -ge 1 && -f "$1/SHA256SUMS" ]] || { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+[[ $# -ge 1 && -f "$1/SHA256SUMS" ]] || { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 release="$(cd "$1" && pwd)"
 shift
 push_clone=""
@@ -25,6 +27,7 @@ if [[ "${1:-}" == --push-clone ]]; then
 fi
 options=("$@")
 SERVICE_WAIT=30
+WINDOW_WAIT=10
 
 step() {
     echo
@@ -78,6 +81,32 @@ serve_pids() {
         tr '\0' ' ' < "$proc/cmdline" 2>/dev/null | grep -Eq '(^|/)gluono serve( |$)' || continue
         echo "${proc#/proc/}"
     done
+}
+
+# The window program of the installed gluono, or nothing when there is no
+# display to start it on.
+window_program() {
+    if [[ "$(uname -s)" == Darwin ]]; then
+        echo /Applications/Gluono.app/Contents/MacOS/gluono_gui
+    elif [[ -n "${DISPLAY:-}" && -x "$(dirname "$program")/gluono_gui" ]]; then
+        echo "$(dirname "$program")/gluono_gui"
+    fi
+}
+
+# The pids of this account's processes of the window program, its file
+# removed or not.
+window_pids() {
+    local proc exe
+    if [[ -d /proc/self ]]; then
+        for proc in /proc/[0-9]*; do
+            [[ -O "$proc" ]] || continue
+            exe="$(readlink "$proc/exe" 2>/dev/null)" || continue
+            [[ "$exe" == "$window" || "$exe" == "$window (deleted)" ]] || continue
+            echo "${proc#/proc/}"
+        done
+    else
+        pgrep -U "$(id -u)" -f "^$window" || true
+    fi
 }
 
 registered() {
@@ -148,6 +177,23 @@ echo "$after"
 registered
 took
 
+window="$(window_program)"
+if [[ -n "$window" ]]; then
+    step "the window, before the uninstall"
+    # Started from a subshell, so that it is no child of the check.
+    ( "$window" > "$work/window.log" 2>&1 & )
+    deadline=$((SECONDS + WINDOW_WAIT))
+    until [[ -n "$(window_pids)" ]] || ((SECONDS >= deadline)); do sleep 1; done
+    sleep 3
+    if [[ -z "$(window_pids)" ]]; then
+        echo "the window does not run" >&2
+        cat "$work/window.log" >&2
+        exit 1
+    fi
+    echo "window processes: $(window_pids | tr '\n' ' ')"
+    took
+fi
+
 step "uninstall"
 address="$(service_address)"
 GLUONO_ASSET_DIR="$release" sh "$release/install.sh" --uninstall --yes
@@ -165,6 +211,14 @@ if [[ -n "$left" ]]; then
     exit 1
 fi
 echo "gluono serve processes of this account: 0"
+if [[ -n "$window" ]]; then
+    left="$(window_pids)"
+    if [[ -n "$left" ]]; then
+        echo "the window still runs: $left" >&2
+        exit 1
+    fi
+    echo "window processes of this account: 0"
+fi
 took
 
 step "left behind: the files under HOME changed since the check started"

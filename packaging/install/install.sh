@@ -27,7 +27,8 @@
 #
 #   --headless    gluono alone, also on a Linux machine with a desktop
 #   --yes         passed on to gluono install and gluono uninstall
-#   --uninstall   gluono uninstall, then the package is removed
+#   --uninstall   gluono uninstall, then this account's window is stopped
+#                 and the package is removed
 set -eu
 
 RELEASES=https://github.com/iffiX/gluono/releases
@@ -35,11 +36,13 @@ OS_RELEASE=/etc/os-release
 MACOS_APP=/Applications/Gluono.app
 MACOS_LINK=/usr/local/bin/gluono
 LINUX_PROGRAM=/usr/bin/gluono
+LINUX_WINDOW=/usr/bin/gluono_gui
+MACOS_WINDOW=$MACOS_APP/Contents/MacOS/gluono_gui
 # The service's registration on each system, as gluono install writes it.
 LINUX_SERVICE=gluono.service
 MACOS_SERVICE=com.gluono.service
-# How long a stopped `gluono serve` has to end, in seconds.
-SERVICE_STOP_WAIT_S=10
+# How long a stopped process has to end, in seconds.
+PROCESS_STOP_WAIT_S=10
 # How long apt-get waits for another program to release its lock, in seconds.
 APT_LOCK_WAIT_S=300
 # What apt prints in C when its package lists name no version of a
@@ -205,17 +208,28 @@ service_is_running() {
     esac
 }
 
-# Stops this account's `gluono serve` that runs from a program, on Linux,
-# with no service manager to restart it. gluono install starts the new one.
-stop_service_process() {
-    [ "$system" = Linux ] && [ -d /proc/self ] || return 0
-    for proc in /proc/[0-9]*; do
-        [ -O "$proc" ] && [ "$(readlink "$proc/exe" 2>/dev/null)" = "$1" ] || continue
-        tr '\000' ' ' < "$proc/cmdline" 2>/dev/null | grep -q ' serve' || continue
-        pid=${proc#/proc/}
+# The ids of this account's processes that run a program, one per line.
+# On Linux an argument, when one is named, is also on the command line.
+account_pids() {
+    if [ -d /proc/self ]; then
+        for proc in /proc/[0-9]*; do
+            [ -O "$proc" ] && [ "$(readlink "$proc/exe" 2>/dev/null)" = "$1" ] || continue
+            [ -z "${2:-}" ] || tr '\000' ' ' < "$proc/cmdline" 2>/dev/null | grep -q " $2" || continue
+            echo "${proc#/proc/}"
+        done
+    else
+        ps -U "$(id -u)" -o pid= -o comm= | while read -r pid command; do
+            if [ "$command" = "$1" ]; then echo "$pid"; fi
+        done
+    fi
+}
+
+# Stops the processes account_pids finds, and waits for each to end.
+stop_processes() {
+    for pid in $(account_pids "$@"); do
         kill "$pid" 2>/dev/null || continue
         waited=0
-        while [ -d "$proc" ] && [ "$waited" -lt "$SERVICE_STOP_WAIT_S" ]; do
+        while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt "$PROCESS_STOP_WAIT_S" ]; do
             sleep 1
             waited=$((waited + 1))
         done
@@ -253,6 +267,13 @@ program_of() {
     esac
 }
 
+window_of() {
+    case "$1" in
+        macos) echo "$MACOS_WINDOW" ;;
+        deb | rpm) echo "$LINUX_WINDOW" ;;
+    esac
+}
+
 uninstall() {
     kinds=$(installed_kinds)
     [ -n "$kinds" ] || fail "Gluono is not installed here."
@@ -286,6 +307,8 @@ uninstall() {
     "$program" uninstall --yes </dev/null || code=$?
     [ "$code" = 0 ] || echo "gluono uninstall exited with $code; the package is removed all the same." >&2
     for kind in $kinds; do
+        window=$(window_of "$kind")
+        [ -z "$window" ] || stop_processes "$window"
         case "$kind" in
             macos)
                 $as_root rm -rf "$MACOS_APP"
@@ -390,8 +413,9 @@ main() {
     was_running=""
     if service_is_running; then
         was_running=1
-    else
-        stop_service_process "$(program_of "$kind")"
+    elif [ "$system" = Linux ]; then
+        # With no service manager to restart it; gluono install starts the new one.
+        stop_processes "$(program_of "$kind")" serve
     fi
     echo "Installing $name"
     case "$kind" in

@@ -1,23 +1,26 @@
 # A lab machine that installs Gluono from its packages: a fresh system of
 # one distribution with curl and sudo, one user named `user` whom sudo lets
-# in with no password, /srv/git for the push and clone, and no Gluono.
+# in with no password, /srv/git for the push and clone, and no Gluono. With
+# DESKTOP=1 it also has Xvfb, the display the window is started on.
 #
-#   docker build -f package_machine.Dockerfile --build-arg BASE=<image> -t <tag> .
+#   docker build -f package_machine.Dockerfile --build-arg BASE=<image> [--build-arg DESKTOP=1] -t <tag> .
 #
 # Ubuntu and Fedora get no git: the deb and the rpm, or `gluono install`,
 # bring it. Alpine has no package manager Gluono knows, so it gets git and
 # git-lfs here, and coreutils for the lab's sha256sum -c --quiet.
 ARG BASE
 FROM ${BASE}
+ARG DESKTOP
 RUN set -e; \
     if command -v apt-get >/dev/null; then \
         apt-get update; \
-        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates sudo; \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates sudo \
+            ${DESKTOP:+xvfb}; \
         rm -rf /var/lib/apt/lists/*; \
         userdel -r ubuntu 2>/dev/null || true; \
         useradd -m -u 1000 -s /bin/bash user; \
     elif command -v dnf >/dev/null; then \
-        dnf install -y sudo findutils; \
+        dnf install -y sudo findutils ${DESKTOP:+xorg-x11-server-Xvfb}; \
         dnf clean all; \
         useradd -m -u 1000 -s /bin/bash user; \
     else \
