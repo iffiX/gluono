@@ -3,12 +3,17 @@
 # release's files: a package with a changed byte refused, an install, an
 # upgrade over itself, an uninstall, and the files each one leaves.
 #
-#   install_check.sh <directory of the release's files> [--other <directory>] [--push-clone] [<install.sh option>...]
+#   install_check.sh <directory of the release's files> [--other <directory>] [--second <account>] [--push-clone] [<install.sh option>...]
 #
 # With --other, a directory of another build of the same version, with its
 # SHA256SUMS: the release's install.sh installs that build first, then the
 # release's over it, and the installed gluono and gluono_gui must be the
-# package's, byte for byte, and the service the new gluono. The options,
+# package's, byte for byte, and the service the new gluono. Before each
+# upgrade the window runs; it must end before the new gluono_gui is in
+# place, and none runs after the install. With --second, on Linux with the
+# deb or the rpm, another account runs `gluono install` and its window before
+# each upgrade and the uninstall: both must end, and its service must not
+# start again. The options,
 # such as --headless, go to install.sh beside --yes. With --push-clone, the
 # lab's client scripts at /lab push 1 MB and 20 MB through the installed
 # gluono to a directory storage, and clone them back, before the upgrade.
@@ -20,9 +25,10 @@
 # check changes the machine's programs, its git configuration and its
 # service manager, and runs on a CI runner or in a lab container alone.
 set -euo pipefail
+trap 'echo "install_check.sh: line $LINENO exited with $?" >&2' ERR
 
 usage() {
-    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -33,6 +39,12 @@ other=""
 if [[ "${1:-}" == --other ]]; then
     [[ $# -ge 2 && -f "$2/SHA256SUMS" ]] || usage
     other="$(cd "$2" && pwd)"
+    shift 2
+fi
+second=""
+if [[ "${1:-}" == --second ]]; then
+    [[ $# -ge 2 ]] && id -u "$2" >/dev/null 2>&1 || usage
+    second="$2"
     shift 2
 fi
 push_clone=""
@@ -137,7 +149,7 @@ sha256_of() {
 package_program_sha() {
     local package="$1" name="$2"
     case "$package" in
-        *.deb) dpkg-deb --fsys-tarfile "$package" | tar -xO "usr/bin/$name" | sha256_of ;;
+        *.deb) dpkg-deb --fsys-tarfile "$package" | tar -xO --wildcards "*usr/bin/$name" | sha256_of ;;
         *.rpm) rpm -qp --dump "$package" 2>/dev/null | awk -v path="/usr/bin/$name" '$1 == path { print $4 }' ;;
         *.tar.gz) tar -xzOf "$package" "$name" | sha256_of ;;
         *.dmg)
@@ -209,6 +221,139 @@ check_service_is_new() {
     echo "service processes: ${before:-none} before, $now after"
 }
 
+# Seconds since the epoch, with a fraction.
+now_s() {
+    local now
+    now="$(date +%s.%N)"
+    if [[ "$now" == *N ]]; then
+        python3 -c 'import time; print(time.time())'
+    else
+        echo "$now"
+    fi
+}
+
+# The moment a file's status last changed, in seconds with a fraction.
+changed_s() {
+    stat -c %.6Z "$1" 2>/dev/null || python3 -c 'import os, sys; print(os.stat(sys.argv[1]).st_ctime)' "$1"
+}
+
+# Writes the moment a process leaves the process table into a file.
+watch_end() {
+    local pid="$1" file="$2"
+    while [[ -d "/proc/$pid" ]] || kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+    now_s > "$file"
+}
+
+# The pids of an account's processes of a program, its file removed or not,
+# on Linux; with an argument, only those whose command line also has it.
+# Another account's program is read as root.
+account_program_pids() {
+    # shellcheck disable=SC2016
+    sudo sh -c 'for proc in /proc/[0-9]*; do
+        [ "$(stat -c %u "$proc" 2>/dev/null)" = "$1" ] || continue
+        exe=$(readlink "$proc/exe" 2>/dev/null) || continue
+        [ "$exe" = "$2" ] || [ "$exe" = "$2 (deleted)" ] || continue
+        [ -z "$3" ] || tr "\0" " " < "$proc/cmdline" 2>/dev/null | grep -q " $3" || continue
+        echo "${proc#/proc/}"
+    done' sh "$1" "$2" "${3:-}"
+}
+
+# Runs a command as the second account, in its session when it has one.
+as_second() {
+    local runtime
+    runtime="/run/user/$(id -u "$second")"
+    sudo test -d "$runtime" || runtime=""
+    sudo -u "$second" -H env ${runtime:+XDG_RUNTIME_DIR="$runtime"} \
+        ${DISPLAY:+DISPLAY="$DISPLAY"} PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@"
+}
+
+second_service_pids() {
+    account_program_pids "$(id -u "$second")" "$program" serve
+}
+
+second_window_pids() {
+    account_program_pids "$(id -u "$second")" "$window"
+}
+
+# Polls a command until it prints something, up to WINDOW_WAIT seconds.
+wait_for_output() {
+    local deadline=$((SECONDS + WINDOW_WAIT))
+    until [[ -n "$("$@")" ]] || ((SECONDS >= deadline)); do sleep 0.5; done
+    [[ -n "$("$@")" ]]
+}
+
+# Starts this account's window, and the second account's service and window
+# where they apply, before an upgrade or the uninstall; a watcher writes the
+# moment each window ends.
+start_programs() {
+    watchers=()
+    if [[ -n "$window" ]]; then
+        # Started from a subshell, so that it is no child of the check.
+        ( "$window" > "$work/window.log" 2>&1 & )
+        wait_for_output window_pids || { echo "the window does not run" >&2; cat "$work/window.log" >&2; exit 1; }
+        rm -f "$work/window_end"
+        watch_end "$(window_pids | head -n 1)" "$work/window_end" &
+        watchers+=("$!")
+    fi
+    if [[ -n "$second_applies" ]]; then
+        if [[ -z "$(second_service_pids)" ]]; then
+            as_second "$program" install --yes > "$work/second_install" 2>&1 || {
+                echo "$second's gluono install exited with $?" >&2
+                cat "$work/second_install" >&2
+                exit 1
+            }
+        fi
+        wait_for_output second_service_pids || { echo "$second's service does not run" >&2; cat "$work/second_install" >&2; exit 1; }
+        if [[ -n "$window" ]]; then
+            as_second sh -c '"$0" > /dev/null 2>&1 &' "$window"
+            wait_for_output second_window_pids || { echo "$second's window does not run" >&2; exit 1; }
+            rm -f "$work/second_window_end"
+            watch_end "$(second_window_pids | head -n 1)" "$work/second_window_end" &
+            watchers+=("$!")
+        fi
+        echo "$second's service $(second_service_pids | xargs), window $(second_window_pids | xargs)"
+    fi
+    [[ -z "$window" ]] || echo "window $(window_pids | xargs)"
+}
+
+# Checks after an upgrade or the uninstall that every window started before
+# ended before the new gluono_gui was in place, that no window runs, and
+# that the second account's service ended and did not start again.
+check_programs_ended() {
+    local watcher deadline=$((SECONDS + WINDOW_WAIT)) end placed
+    for watcher in ${watchers[@]+"${watchers[@]}"}; do
+        while kill -0 "$watcher" 2>/dev/null && ((SECONDS < deadline)); do sleep 0.5; done
+        if kill -0 "$watcher" 2>/dev/null; then
+            kill "$watcher" 2>/dev/null || true
+            echo "a window still runs after the install" >&2
+            exit 1
+        fi
+    done
+    if [[ -n "$window" && -e "$window" ]]; then
+        placed="$(changed_s "$window")"
+        for end in "$work/window_end" "$work/second_window_end"; do
+            [[ -f "$end" ]] || continue
+            echo "$(basename "$end"): $(cat "$end"), the new gluono_gui in place at $placed"
+            awk -v ended="$(cat "$end")" -v placed="$placed" 'BEGIN { exit !(ended < placed) }' || {
+                echo "a window ended after the new gluono_gui was in place" >&2
+                exit 1
+            }
+        done
+    fi
+    if [[ -n "$window" ]]; then
+        [[ -z "$(window_pids)" ]] || { echo "a window runs after the install: $(window_pids | xargs)" >&2; exit 1; }
+        echo "window processes of this account: 0"
+    fi
+    if [[ -n "$second_applies" ]]; then
+        [[ -z "$(second_window_pids)" ]] || { echo "$second's window runs: $(second_window_pids | xargs)" >&2; exit 1; }
+        [[ -z "$(second_service_pids)" ]] || { echo "$second's service runs: $(second_service_pids | xargs)" >&2; exit 1; }
+        echo "$second's service and window processes: 0"
+        if sudo test -S "/run/user/$(id -u "$second")/systemd/private"; then
+            echo "$second's gluono.service: $(as_second systemctl --user is-active gluono.service || true)"
+        fi
+    fi
+}
+
 registered() {
     "$program" settings show | grep -E '^(Registration|Service):' || true
 }
@@ -247,6 +392,11 @@ program="$(sed -n 's/^Installed //p' "$work/install" | tail -n 1)"
 [[ -x "$program" ]] || { echo "no program at '$program'" >&2; exit 1; }
 "$program" --version
 check_programs_of "$first" "$work/install"
+window="$(window_program)"
+second_applies=""
+if [[ -n "$second" && -d /proc/self && "$program" == /usr/bin/gluono ]]; then
+    second_applies=1
+fi
 took
 
 step "status"
@@ -273,8 +423,10 @@ if [[ -n "$other" ]]; then
     before="$(kept_files)"
     old_service="$(service_pids | xargs)"
     old_program="$(sha256_of "$program")"
+    start_programs
     GLUONO_ASSET_DIR="$release" sh "$release/install.sh" --yes ${options[@]+"${options[@]}"} > "$work/other_upgrade"
     tail -n 3 "$work/other_upgrade"
+    check_programs_ended
     check_programs_of "$release" "$work/other_upgrade"
     [[ "$(sha256_of "$program")" != "$old_program" ]] || {
         echo "the two builds have the same gluono: the step proves nothing" >&2
@@ -289,8 +441,10 @@ fi
 step "upgrade over itself"
 before="$(kept_files)"
 old_service="$(service_pids | xargs)"
+start_programs
 GLUONO_ASSET_DIR="$release" sh "$release/install.sh" --yes ${options[@]+"${options[@]}"} > "$work/upgrade"
 tail -n 3 "$work/upgrade"
+check_programs_ended
 check_programs_of "$release" "$work/upgrade"
 wait_for_status '^Service: .* Gluono '
 check_service_is_new "$old_service"
@@ -300,20 +454,11 @@ echo "$after"
 registered
 took
 
-window="$(window_program)"
-if [[ -n "$window" ]]; then
-    step "the window, before the uninstall"
-    # Started from a subshell, so that it is no child of the check.
-    ( "$window" > "$work/window.log" 2>&1 & )
-    deadline=$((SECONDS + WINDOW_WAIT))
-    until [[ -n "$(window_pids)" ]] || ((SECONDS >= deadline)); do sleep 1; done
+if [[ -n "$window" || -n "$second_applies" ]]; then
+    step "the programs that run before the uninstall"
+    start_programs
     sleep 3
-    if [[ -z "$(window_pids)" ]]; then
-        echo "the window does not run" >&2
-        cat "$work/window.log" >&2
-        exit 1
-    fi
-    echo "window processes: $(window_pids | tr '\n' ' ')"
+    [[ -z "$window" || -n "$(window_pids)" ]] || { echo "the window does not run" >&2; cat "$work/window.log" >&2; exit 1; }
     took
 fi
 
@@ -334,14 +479,7 @@ if [[ -n "$left" ]]; then
     exit 1
 fi
 echo "gluono serve processes of this account: 0"
-if [[ -n "$window" ]]; then
-    left="$(window_pids)"
-    if [[ -n "$left" ]]; then
-        echo "the window still runs: $left" >&2
-        exit 1
-    fi
-    echo "window processes of this account: 0"
-fi
+check_programs_ended
 took
 
 step "left behind: the files under HOME changed since the check started"

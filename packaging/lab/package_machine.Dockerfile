@@ -1,7 +1,8 @@
 # A lab machine that installs Gluono from its packages: a fresh system of
 # one distribution with curl and sudo, one user named `user` whom sudo lets
-# in with no password, /srv/git for the push and clone, and no Gluono. With
-# DESKTOP=1 it also has Xvfb, the display the window is started on.
+# in with no password, a second account `second`, /srv/git for the push and
+# clone, and no Gluono. With DESKTOP=1 it also has Xvfb, the display the
+# window is started on.
 #
 #   docker build -f package_machine.Dockerfile --build-arg BASE=<image> [--build-arg DESKTOP=1] -t <tag> .
 #
@@ -22,13 +23,16 @@ RUN set -e; \
         rm -rf /var/lib/apt/lists/*; \
         userdel -r ubuntu 2>/dev/null || true; \
         useradd -m -u 1000 -s /bin/bash user; \
+        useradd -m -u 1001 -s /bin/bash second; \
     elif command -v dnf >/dev/null; then \
         dnf install -y sudo findutils ${DESKTOP:+xorg-x11-server-Xvfb}; \
         dnf clean all; \
         useradd -m -u 1000 -s /bin/bash user; \
+        useradd -m -u 1001 -s /bin/bash second; \
     else \
         apk add --no-cache curl sudo bash coreutils git git-lfs; \
         adduser -D -u 1000 -s /bin/bash user; \
+        adduser -D -u 1001 -s /bin/bash second; \
     fi; \
     echo 'user ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/user; \
     chmod 440 /etc/sudoers.d/user; \
