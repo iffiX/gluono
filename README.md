@@ -59,6 +59,12 @@ What each system gets:
 | macOS | `Gluono.app` in `/Applications`, and `gluono` in `/usr/local/bin` | the window, the tray, the service at login | once |
 | Windows | Gluono for your account, in the Start menu | the window, the tray, the service at login | none |
 
+The deb, the rpm and the macOS app are installed once per machine. Each
+further account on the machine runs `gluono install`, with no administrator
+password, and gets its own git setup and its own service. On Windows and
+with `gluono` in `~/.local/bin`, each account runs the install command for
+itself, and Windows puts Gluono in that account's `%LOCALAPPDATA%\Gluono`.
+
 On a Linux system without systemd, such as Alpine or a container,
 `gluono install` starts the service once. After each restart, run
 `gluono serve`. With systemd, the service runs while your account has a
