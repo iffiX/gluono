@@ -179,6 +179,8 @@ curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh |
 
 The uninstall keeps `config.json` and `secrets.json`, git and git-lfs, and a later install finds the same sites and storages. Run the uninstall before you remove the package by hand, so that git's configuration names no missing program.
 
+The deb, the rpm, the macOS app and the Windows MSI are removed for the whole machine. If other accounts of the machine use Gluono, each of them runs `gluono uninstall` first.
+
 </details>
 
 ## Questions

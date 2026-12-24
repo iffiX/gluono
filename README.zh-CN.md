@@ -179,6 +179,8 @@ curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh |
 
 卸载保留 `config.json`、`secrets.json`、git 和 git-lfs，以后再安装时，托管平台和存储都还在。如果你要手动删除安装包，先运行卸载，这样 git 的配置里就没有指向已删除程序的行。
 
+deb、rpm、macOS 的应用和 Windows 的 MSI 是整台机器共用的，卸载时一起删除。如果这台机器的其他账户也在使用 Gluono，每个账户都要先运行 `gluono uninstall`。
+
 </details>
 
 ## 常见问题
