@@ -9,7 +9,8 @@
 # %LOCALAPPDATA%\Gluono with an entry in the Start menu, and the folder
 # joins the account's Path. It then runs `gluono install` in this window.
 # An install over an older one upgrades it: the installer stops the running
-# service, and `gluono install` starts the new one.
+# service, the script checks that gluono.exe reports the installer's
+# version, and `gluono install` starts the new one.
 #
 # $env:GLUONO_VERSION names a release, such as 0.1.0; the latest when unset.
 # $env:GLUONO_ASSET_DIR names a directory that holds SHA256SUMS and the
@@ -133,6 +134,13 @@ function Install-Gluono {
     if (-not $folder) { throw "$name finished, and Gluono is not among this account's programs." }
     Add-GluonoUserPath $folder
     $program = Join-Path $folder 'gluono.exe'
+    # An installer that could not replace a running program's file keeps the
+    # old one and still exits 0.
+    $version = $name -replace '^gluono_([^_]+)_windows_x86_64_setup\.exe$', '$1'
+    $reported = & $program --version | Select-Object -First 1
+    if ($reported -ne "gluono $version") {
+        throw "$program reports '$reported' after the installer of $version; the old program is still in place."
+    }
     Write-Output "Installed $program"
     if ($Yes) { & $program install --yes } else { & $program install }
     if ($LASTEXITCODE -ne 0) { throw "gluono install exited with $LASTEXITCODE." }
