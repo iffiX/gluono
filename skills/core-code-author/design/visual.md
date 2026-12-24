@@ -54,12 +54,12 @@ and a dialog, `--color-bg` again for a dialog's blocks and the fields, and
 
 ## Scroll bars
 
-A scroll bar is two lines: a thin grey one the length of the scrolling
-area, and a thicker one that slides on it.
+A scroll bar is two lines of one width: a grey one the length of the
+scrolling area, and a lighter one that slides on it.
 
 | Rule | Reason |
 | --- | --- |
-| The track is a 2 px line in `--color-border-strong`, and the thumb a 4 px line in `--color-text`, both centred in a bar 10 px wide. | The web view's own bar is as wide as a button and differs on each system. iffi chose the thin line on 2026-12-24. |
+| The track is a 2 px line in `--color-border-strong`, and the thumb a 2 px line in `--color-text-muted`, both centred in a bar 10 px wide. | The web view's own bar is as wide as a button and differs on each system. iffi chose the thin line on 2026-12-24, and 2 px and the muted grey after a brighter 4 px line. The 10 px are what the pointer can grab. |
 | The thumb is in `--color-accent` under the pointer and while it is dragged. | The accent marks what is selected ("One meaning per colour"). |
 | The bar has no arrows and no corner. | A wheel, a touchpad and a drag move it. |
 | The bar is drawn with `::-webkit-scrollbar`. A browser with no such pseudo-element draws its own thin bar in the same two colours. | The window's web views are WebKitGTK, WebView2 and WKWebView ([window_program.md](window_program.md)), and the demo opens in any browser. |
