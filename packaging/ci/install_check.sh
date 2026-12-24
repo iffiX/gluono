@@ -8,14 +8,14 @@
 # The options, such as --headless, go to install.sh beside --yes. With
 # --push-clone, the lab's client scripts at /lab push 1 MB and 20 MB through
 # the installed gluono to a directory storage, and clone them back, before
-# the upgrade. Each step prints its time. The service is waited for when a
-# service manager registered it, and started as `gluono serve` for the push
-# when none did. The check changes the machine's programs, its git
-# configuration and its service manager, and runs on a CI runner or in a lab
-# container alone.
+# the upgrade. Each step prints its time. After each install the service
+# answers, registered or started as a process of its own; after the
+# uninstall nothing answers, and on Linux no `gluono serve` of the account
+# runs. The check changes the machine's programs, its git configuration and
+# its service manager, and runs on a CI runner or in a lab container alone.
 set -euo pipefail
 
-[[ $# -ge 1 && -f "$1/SHA256SUMS" ]] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+[[ $# -ge 1 && -f "$1/SHA256SUMS" ]] || { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 release="$(cd "$1" && pwd)"
 shift
 push_clone=""
@@ -69,6 +69,17 @@ service_address() {
     "$program" settings show | sed -n 's/^Service: \([^ ]*\) .*/\1/p'
 }
 
+# The pids of this account's `gluono serve` processes, on Linux.
+serve_pids() {
+    local proc
+    [[ -d /proc/self ]] || return 0
+    for proc in /proc/[0-9]*; do
+        [[ -O "$proc" ]] || continue
+        tr '\0' ' ' < "$proc/cmdline" 2>/dev/null | grep -Eq '(^|/)gluono serve( |$)' || continue
+        echo "${proc#/proc/}"
+    done
+}
+
 registered() {
     "$program" settings show | grep -E '^(Registration|Service):' || true
 }
@@ -108,24 +119,13 @@ program="$(sed -n 's/^Installed //p' "$work/install" | tail -n 1)"
 took
 
 step "status"
-if "$program" settings show | grep -q '^Registration: none$'; then
-    echo "no service manager registered the service"
-    has_service=""
-else
-    has_service=1
-    wait_for_status '^Service: .* Gluono '
-fi
+wait_for_status '^Service: .* Gluono '
 "$program" settings show
+echo "gluono serve processes of this account: $(serve_pids | wc -l)"
 took
 
 if [[ -n "$push_clone" ]]; then
     step "push and clone through the installed gluono"
-    serve_pid=""
-    if [[ -z "$has_service" ]]; then
-        "$program" serve > "$work/serve.out" 2>&1 &
-        serve_pid=$!
-        wait_for_status '^Service: .* Gluono '
-    fi
     git config --global user.name "Lab User"
     git config --global user.email "user@lab.invalid"
     git config --global init.defaultBranch main
@@ -134,10 +134,6 @@ if [[ -n "$push_clone" ]]; then
     /lab/push_repo.sh "http://$(service_address)" lab-nas r-package 1 20 2>&1 | grep -v '^To \|^ \* \|^branch' || true
     /lab/clone_check.sh r-package
     echo "objects in /srv/git/nas/lab/r-package: $(find /srv/git/nas/lab/r-package -type f | wc -l)"
-    if [[ -n "$serve_pid" ]]; then
-        kill "$serve_pid"
-        wait "$serve_pid" || true
-    fi
     took
 fi
 
@@ -145,7 +141,7 @@ step "upgrade over itself"
 before="$(kept_files)"
 GLUONO_ASSET_DIR="$release" sh "$release/install.sh" --yes ${options[@]+"${options[@]}"} > "$work/upgrade"
 tail -n 3 "$work/upgrade"
-[[ -z "$has_service" ]] || wait_for_status '^Service: .* Gluono '
+wait_for_status '^Service: .* Gluono '
 after="$(kept_files)"
 echo "$after"
 [[ "$before" == "$after" ]] || { echo "config.json or secrets.json changed" >&2; exit 1; }
@@ -163,6 +159,12 @@ if command -v curl >/dev/null 2>&1 && curl -fsS -o /dev/null "http://$address/" 
     echo "something still answers on $address" >&2
     exit 1
 fi
+left="$(serve_pids)"
+if [[ -n "$left" ]]; then
+    echo "gluono serve still runs: $left" >&2
+    exit 1
+fi
+echo "gluono serve processes of this account: 0"
 took
 
 step "left behind: the files under HOME changed since the check started"
