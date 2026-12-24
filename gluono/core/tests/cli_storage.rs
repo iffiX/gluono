@@ -462,8 +462,11 @@ fn a_storage_clean_moves_every_local_repository_s_objects_after_one_question() {
         "{stdout}"
     );
     assert!(stdout.contains("Total: 3 objects, 36 B"), "{stdout}");
-    assert_eq!(scratch.names_under("_trash/acme/atlas/"), ["A1", "D1"]);
-    assert_eq!(scratch.names_under("_trash/acme/tide/"), ["W1"]);
+    assert_eq!(
+        scratch.names_under("_gluono/trash/acme/atlas/"),
+        ["A1", "D1"]
+    );
+    assert_eq!(scratch.names_under("_gluono/trash/acme/tide/"), ["W1"]);
     assert_eq!(scratch.names_under("acme/tide/"), ["W2"]);
     let unknown = scratch.gluono(scratch.path(), &["storage", "clean", "r2-main"], "");
     assert_eq!(unknown.status.code(), Some(1), "{unknown:?}");
@@ -494,7 +497,7 @@ fn a_purge_prints_the_trash_by_version_asks_and_deletes_it_for_good() {
         "",
     );
     assert!(cleaned.status.success(), "{cleaned:?}");
-    let gone = scratch.storage.join("_trash/acme/gone");
+    let gone = scratch.storage.join("_gluono/trash/acme/gone");
     fs::create_dir_all(&gone).unwrap();
     fs::write(
         gone.join("cd".repeat(32)),
@@ -569,10 +572,9 @@ fn a_purge_prints_the_trash_by_version_asks_and_deletes_it_for_good() {
     );
     let left: Vec<(String, u64)> = before
         .into_iter()
-        .filter(|(key, _)| !key.starts_with("_trash/"))
+        .filter(|(key, _)| !key.starts_with("_gluono/trash/"))
         .collect();
     assert_eq!(scratch.listing(), left);
-    assert!(!scratch.storage.join("_trash").exists());
     assert!(!scratch.storage.join("_gluono").exists());
     assert!(
         empty_folders(&scratch.storage).is_empty(),

@@ -1658,7 +1658,7 @@ async fn a_repository_is_cloned_configured_and_its_storage_cleaned() {
             b"gone".as_slice(),
         ),
     ] {
-        let file = nas.join("_trash").join(prefix).join(oid);
+        let file = nas.join("_gluono").join("trash").join(prefix).join(oid);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, bytes).unwrap();
     }
@@ -1708,7 +1708,7 @@ async fn a_repository_is_cloned_configured_and_its_storage_cleaned() {
             nas["job"].is_null() && nas["trash"] == 0 && nas["state"] == "ok"
         })
         .await;
-    assert!(!nas.join("_trash").exists());
+    assert!(!nas.join("_gluono").exists());
     assert_eq!(
         storage(&service.state().await, "lab-nas")["failure"],
         Value::Null

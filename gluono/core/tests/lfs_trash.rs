@@ -94,7 +94,7 @@ fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
         .unwrap();
     runtime.block_on(async {
         let backend = s3_backend();
-        let foreign: Vec<ObjectKey> = list_every_object(&backend, "_trash/")
+        let foreign: Vec<ObjectKey> = list_every_object(&backend, "_gluono/trash/")
             .await
             .unwrap()
             .into_iter()
@@ -276,7 +276,7 @@ fn a_clean_s_list_and_the_emptying_of_the_trash_on_an_s3_storage() {
                 );
             }
         }
-        let stray = ObjectKey::parse(&format!("_trash/{account}/atlas/notes.txt")).unwrap();
+        let stray = ObjectKey::parse(&format!("_gluono/trash/{account}/atlas/notes.txt")).unwrap();
         backend
             .put(&stray, ObjectBody::from_bytes(Bytes::from_static(b"notes")))
             .await
@@ -321,7 +321,7 @@ fn a_clean_s_list_and_the_emptying_of_the_trash_on_an_s3_storage() {
         assert_eq!(report.deleted.len(), 2, "{report:?}");
         assert_eq!(report.kept, 1, "{report:?}");
         assert!(report.failed.is_empty(), "{report:?}");
-        let left: Vec<String> = list_every_object(&backend, "_trash/")
+        let left: Vec<String> = list_every_object(&backend, "_gluono/trash/")
             .await
             .unwrap()
             .into_iter()

@@ -688,13 +688,18 @@ pub const GIT_SETUP_SSH_USER: &str = "git";
 /// The longest name of a storage. A name is written into `.lfsconfig`.
 pub const STORAGE_NAME_LENGTH_MAX: usize = 63;
 
-/// The first key component of the trash in every storage.
-pub const STORAGE_TRASH_DIR_NAME: &str = "_trash";
+/// The one name Gluono reserves at the top of a storage. Everything Gluono
+/// keeps in a storage for itself lies under it, each kind of thing in a
+/// folder of its own.
+pub const STORAGE_OWN_DIR_NAME: &str = "_gluono";
 
-/// The start of the key of the object `storage add` puts, stats, gets and
-/// deletes to test a storage. A random number in hex ends the key, so two
-/// checks of one storage at once use two objects.
-pub const STORAGE_CHECK_KEY_PREFIX: &str = "_gluono/storage_check-";
+/// The folder of the trash under [`STORAGE_OWN_DIR_NAME`].
+pub const STORAGE_TRASH_DIR_NAME: &str = "trash";
+
+/// The folder under [`STORAGE_OWN_DIR_NAME`] of the object `storage add`
+/// puts, stats, gets and deletes to test a storage. A random number in hex
+/// names the object, so two checks of one storage at once use two objects.
+pub const STORAGE_CHECK_DIR_NAME: &str = "check";
 
 /// The contents of the object `storage add` tests a storage with.
 pub const STORAGE_CHECK_CONTENTS: &[u8] = b"Gluono storage check\n";

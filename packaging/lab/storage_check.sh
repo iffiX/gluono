@@ -51,6 +51,7 @@ gluono_program() {
 # The tests every run takes, in order.
 suite_names=(
     every_operation_of_an_object
+    the_check_leaves_nothing_in_gluono_s_check_folder
     a_wrong_key_keeps_the_provider_code_and_no_secret
     small_objects_go_in_parts_below_a_lowered_threshold
     a_list_of_2500_objects_pages_through_them_all

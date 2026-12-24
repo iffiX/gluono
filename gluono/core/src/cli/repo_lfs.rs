@@ -341,7 +341,7 @@ mod tests {
     #[test]
     fn a_prefix_is_two_names() {
         assert_eq!(parse_prefix("acme/atlas").unwrap().as_str(), "acme/atlas");
-        for text in ["acme", "acme/atlas/x", "_trash/x", "/atlas"] {
+        for text in ["acme", "acme/atlas/x", "_gluono/x", "/atlas"] {
             assert_eq!(
                 parse_prefix(text).unwrap_err().code().as_str(),
                 "prefix_invalid",

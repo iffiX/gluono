@@ -84,7 +84,7 @@ left out of the plan, and the others are cleaned.
 A move into the trash is these requests to the storage, in order:
 
 1. Stat the object at its key.
-1. Copy it to its trash key, `_trash/<prefix>/<oid>`.
+1. Copy it to its trash key, `_gluono/trash/<prefix>/<oid>`.
 1. Stat the copy, and compare its size with the object's.
 1. Delete the object at its key.
 
@@ -110,11 +110,12 @@ least one place:
 ## The trash and the purge
 
 An object stays in the trash 30 days from the moment it entered, then the purge
-deletes it for good. The purge lists `_trash/` of the storage, and deletes each
+deletes it for good. The purge lists `_gluono/trash/` of the storage, and deletes each
 key of the layout whose `stored_at` is 30 days or more before its clock. It
 stats each such key again before the delete, and keeps one that entered the
 trash again after the list.
-A key under `_trash/` outside the layout stays.
+A key under `_gluono/trash/` outside the layout stays, and the purge never
+lists `_gluono/check/` or any other key.
 
 | Rule | Reason |
 | --- | --- |
@@ -124,14 +125,14 @@ A key under `_trash/` outside the layout stays.
 
 Emptying the trash deletes every object of a storage's trash at once,
 whatever its age, on the person's word: **清空回收站** in the window, or
-`gluono storage purge`. `LfsTrash::listing` lists `_trash/` and keeps the keys
+`gluono storage purge`. `LfsTrash::listing` lists `_gluono/trash/` and keeps the keys
 of the layout, and the person reads that listing. `LfsTrash::empty` then
 deletes the objects of the listing, each stated again before its delete, on
 the purge's own path of deletion.
 
 | Rule | Reason |
 | --- | --- |
-| Only `LfsTrash::listing` builds a listing, and the emptying deletes the objects of a listing and no other. A key under `_trash/` outside the layout stays. | The person confirmed the list they read, and nothing else reaches the delete. |
+| Only `LfsTrash::listing` builds a listing, and the emptying deletes the objects of a listing and no other. A key under `_gluono/trash/` outside the layout stays. | The person confirmed the list they read, and nothing else reaches the delete. |
 | An object whose `stored_at` differs from the listing's in whole seconds stays. | It entered the trash again after the list. An S3 list gives `LastModified` to the millisecond and a stat gives `Last-Modified` to the second. |
 | An emptying that fails on some objects ends in `purge_incomplete`, and the others are gone. | The person runs it again for the rest. |
 

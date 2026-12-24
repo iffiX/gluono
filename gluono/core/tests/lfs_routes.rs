@@ -640,11 +640,11 @@ async fn a_refused_upload_still_being_sent_gets_its_whole_answer() {
                 .to_owned(),
         ),
         (
-            format!("{base}/lab-nas/_trash/atlas-assets/objects/{oid}?size={length}"),
+            format!("{base}/lab-nas/_gluono/atlas-assets/objects/{oid}?size={length}"),
             Some(MACHINE_KEY),
             None,
             StatusCode::BAD_REQUEST,
-            "_trash/atlas-assets is no prefix. An account and a repository use ASCII letters, \
+            "_gluono/atlas-assets is no prefix. An account and a repository use ASCII letters, \
              digits, -, _ and . alone."
                 .to_owned(),
         ),
@@ -875,9 +875,9 @@ async fn names_oids_and_prefixes_are_checked() {
                 .to_owned(),
         ),
         (
-            format!("{base}/lab-nas/_trash/atlas-assets/objects/batch"),
+            format!("{base}/lab-nas/_gluono/atlas-assets/objects/batch"),
             StatusCode::UNPROCESSABLE_ENTITY,
-            "_trash/atlas-assets is no prefix. An account and a repository use ASCII letters, \
+            "_gluono/atlas-assets is no prefix. An account and a repository use ASCII letters, \
              digits, -, _ and . alone."
                 .to_owned(),
         ),
@@ -1028,7 +1028,8 @@ async fn the_service_purges_an_object_trashed_31_days_ago_at_its_start() {
     let young_oid = "0".repeat(63) + "2";
     let service = Service::start(|nas| {
         let trash = nas
-            .join("_trash")
+            .join("_gluono")
+            .join("trash")
             .join("sample-account")
             .join("atlas-assets");
         fs::create_dir_all(&trash).unwrap();
@@ -1046,7 +1047,8 @@ async fn the_service_purges_an_object_trashed_31_days_ago_at_its_start() {
     .await;
     let trash = service
         .nas()
-        .join("_trash")
+        .join("_gluono")
+        .join("trash")
         .join("sample-account")
         .join("atlas-assets");
     let log_file = service.scratch.path().join("state").join("service.log");

@@ -10,11 +10,11 @@ use std::time::{Duration, SystemTime};
 
 use bytes::{Bytes, BytesMut};
 
-use crate::backends::{DirectoryBackend, ObjectBody, S3Backend, S3Fields, S3Provider};
+use crate::backends::{DirectoryBackend, ObjectBody, S3Backend, S3Fields, S3Provider, check_key};
 use crate::config::{DirectoryAddress, Storage, StorageAddress, StorageKey};
 use crate::constants::{
-    STORAGE_CHECK_CONTENTS, STORAGE_CHECK_KEY_PREFIX, STORAGE_DIRECTORY_DEFAULT_NAME,
-    STORAGE_KEY_FORBIDDEN_CHARACTERS, STORAGE_KEY_LENGTH_MAX, STORAGE_KEY_RESERVED_NAMES,
+    STORAGE_CHECK_CONTENTS, STORAGE_DIRECTORY_DEFAULT_NAME, STORAGE_KEY_FORBIDDEN_CHARACTERS,
+    STORAGE_KEY_LENGTH_MAX, STORAGE_KEY_RESERVED_NAMES,
 };
 use crate::errors::{Refusal, StorageCheckError, StorageRequestError};
 
@@ -92,12 +92,7 @@ pub async fn check_backend(backend: &dyn Backend) -> Result<(), StorageCheckErro
         step: "put",
         source: io::Error::other(error).into(),
     })?;
-    let key = ObjectKey::parse(&format!("{STORAGE_CHECK_KEY_PREFIX}{number:016x}")).ok_or(
-        StorageCheckError {
-            step: "put",
-            source: StorageRequestError::AnswerInvalid,
-        },
-    )?;
+    let key = check_key(number);
     let contents = Bytes::from_static(STORAGE_CHECK_CONTENTS);
     backend
         .put(&key, ObjectBody::from_bytes(contents.clone()))
@@ -329,6 +324,7 @@ pub enum SignedMethod {
     clippy::indexing_slicing
 )]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::PathBuf;
 
     use super::*;
@@ -340,7 +336,7 @@ mod tests {
             "a",
             "owner/repo/ab/cd/abcd",
             ".github/x",
-            "_gluono/storage_check-0123456789abcdef",
+            "_gluono/check/0123456789abcdef",
             "console/contoso",
             "a b/c+d&é",
         ] {
@@ -402,6 +398,105 @@ mod tests {
         check_backend(backend.as_ref()).await.unwrap();
         let page = backend.list("", None).await.unwrap();
         assert!(page.objects.is_empty(), "{page:?}");
+        let left: Vec<_> = std::fs::read_dir(scratch.path()).unwrap().collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// A directory storage that writes down each request's method and key.
+    struct Recorded {
+        inner: DirectoryBackend,
+        requests: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl Recorded {
+        fn note(&self, method: &str, key: &str) {
+            self.requests
+                .lock()
+                .unwrap()
+                .push(format!("{method} {key}"));
+        }
+    }
+
+    impl Backend for Recorded {
+        fn put<'a>(&'a self, key: &'a ObjectKey, body: ObjectBody) -> BackendFuture<'a, ()> {
+            self.note("put", key.as_str());
+            self.inner.put(key, body)
+        }
+
+        fn get<'a>(
+            &'a self,
+            key: &'a ObjectKey,
+            range: Option<ObjectRange>,
+        ) -> BackendFuture<'a, ObjectBody> {
+            self.note("get", key.as_str());
+            self.inner.get(key, range)
+        }
+
+        fn stat<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ObjectInfo> {
+            self.note("stat", key.as_str());
+            self.inner.stat(key)
+        }
+
+        fn list<'a>(
+            &'a self,
+            prefix: &'a str,
+            position: Option<&'a ListPosition>,
+        ) -> BackendFuture<'a, ObjectListPage> {
+            self.note("list", prefix);
+            self.inner.list(prefix, position)
+        }
+
+        fn delete<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ()> {
+            self.note("delete", key.as_str());
+            self.inner.delete(key)
+        }
+
+        fn copy<'a>(
+            &'a self,
+            source: &'a ObjectKey,
+            target: &'a ObjectKey,
+        ) -> BackendFuture<'a, ()> {
+            self.note("copy", source.as_str());
+            self.inner.copy(source, target)
+        }
+
+        fn probe(&self) -> BackendFuture<'_, ()> {
+            self.inner.probe()
+        }
+
+        fn signed_address(
+            &self,
+            method: SignedMethod,
+            key: &ObjectKey,
+            lifetime: Duration,
+        ) -> Result<String, StorageRequestError> {
+            self.inner.signed_address(method, key, lifetime)
+        }
+    }
+
+    #[tokio::test]
+    async fn the_check_puts_stats_gets_and_deletes_one_key_under_gluono_s_check_folder() {
+        let scratch = tempfile::tempdir().unwrap();
+        let backend = Recorded {
+            inner: DirectoryBackend::new(scratch.path()),
+            requests: std::sync::Mutex::new(Vec::new()),
+        };
+        check_backend(&backend).await.unwrap();
+        let requests = backend.requests.into_inner().unwrap();
+        let methods: Vec<&str> = requests
+            .iter()
+            .filter_map(|request| request.split_once(' ').map(|(method, _)| method))
+            .collect();
+        assert_eq!(methods, ["put", "stat", "get", "delete"]);
+        let keys: BTreeSet<&str> = requests
+            .iter()
+            .filter_map(|request| request.split_once(' ').map(|(_, key)| key))
+            .collect();
+        assert_eq!(keys.len(), 1, "{requests:?}");
+        let key = keys.first().unwrap();
+        let number = key.strip_prefix("_gluono/check/").unwrap();
+        assert_eq!(number.len(), 16, "{key}");
+        assert!(number.bytes().all(|byte| byte.is_ascii_hexdigit()), "{key}");
         let left: Vec<_> = std::fs::read_dir(scratch.path()).unwrap().collect();
         assert!(left.is_empty(), "{left:?}");
     }

@@ -151,7 +151,9 @@ find $NAS/lab/t-lab-nas -type f -exec touch -d '8 days ago' {} +
 cd ~/work/t-lab-nas
 gluono repo lfs clean --yes
 echo "commits of version 2 and 1: \$(git log --skip=1 --format=%H | cut -c1-10 | tr '\n' ' ')"
-echo "trash of the directory: \$(ls $NAS/_trash/lab/t-lab-nas | cut -c1-12 | tr '\n' ' ')"
+echo "trash of the directory: \$(ls $NAS/_gluono/trash/lab/t-lab-nas | cut -c1-12 | tr '\n' ' ')"
+echo "folders of the directory: \$(cd $NAS && find . -mindepth 1 -type d | sort | tr '\n' ' ')"
+echo "folders named _trash: \$(find $NAS -name _trash | wc -l)"
 echo "empty folders after the clean: \$(find $NAS -type d -empty | wc -l)"
 SCRIPT
 
@@ -159,7 +161,7 @@ step "trash: the obsolete objects of t-lab-minio moved into MinIO's trash by the
 for oid in $(docker exec "$m1" head -n 2 /home/user/work/t-lab-minio.oids); do
     key="lab/t-lab-minio/${oid:0:2}/${oid:2:2}/$oid"
     s3 -o /tmp/object "http://127.0.0.1:9000/gluono/$key"
-    s3 -X PUT --data-binary @/tmp/object "http://127.0.0.1:9000/gluono/_trash/lab/t-lab-minio/$oid" >/dev/null
+    s3 -X PUT --data-binary @/tmp/object "http://127.0.0.1:9000/gluono/_gluono/trash/lab/t-lab-minio/$oid" >/dev/null
     s3 -X DELETE "http://127.0.0.1:9000/gluono/$key"
     echo "trashed ${oid:0:12}"
 done
@@ -181,7 +183,7 @@ done
 echo "the directory holds: [\$(ls -A $NAS | tr '\n' ' ')]"
 echo "empty folders after the purge: \$(find $NAS -type d -empty | wc -l)"
 SCRIPT
-echo "MinIO's trash keys: $(s3 "http://127.0.0.1:9000/gluono?list-type=2&prefix=_trash/" | grep -o '<Key>' | wc -l)"
+echo "MinIO's keys under _gluono/: $(s3 "http://127.0.0.1:9000/gluono?list-type=2&prefix=_gluono/" | grep -o '<Key>' | wc -l)"
 
 step "clone: every file of the tip on m2"
 for storage in lab-nas lab-minio; do

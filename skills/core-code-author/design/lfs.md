@@ -93,7 +93,7 @@ one it saw refused.
 | --- | --- |
 | The storage's name is a storage name ([storage.md](storage.md), "Adding and forgetting"). | `storage_name_invalid`, 422 or 400 |
 | The storage is configured on this machine. | `storage_unknown`, 404 |
-| The prefix's account and repository are plain names, and the account is no `_trash`. | `prefix_invalid`, 422 or 400 |
+| The prefix's account and repository are plain names, and the account is no `_gluono`. | `prefix_invalid`, 422 or 400 |
 | An oid is 64 lowercase hex digits. | `oid_invalid`, 422 or 400 |
 | A relayed upload's body is the size its address names, and a `Content-Length` equals it. | `upload_length_mismatch`, 400 |
 | A relayed upload's SHA-256 is its oid. | `upload_hash_mismatch`, 400 |

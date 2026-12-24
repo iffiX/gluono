@@ -1,9 +1,10 @@
-//! The object layout of a storage: the key of a repository's object and of
-//! its place in the trash. The public download Worker reads the same
-//! layout, so a change here breaks every published repository.
+//! The object layout of a storage: the key of a repository's object, of its
+//! place in the trash and of the check object. The public download Worker
+//! reads the same layout, so a change here breaks every published
+//! repository.
 
 use crate::backends::{ObjectKey, is_portable_name};
-use crate::constants::STORAGE_TRASH_DIR_NAME;
+use crate::constants::{STORAGE_CHECK_DIR_NAME, STORAGE_OWN_DIR_NAME, STORAGE_TRASH_DIR_NAME};
 
 /// Returns the key of an object: `<prefix>/<oid 1-2>/<oid 3-4>/<oid>`.
 pub fn object_key(prefix: &RepositoryPrefix, oid: &Oid) -> ObjectKey {
@@ -14,12 +15,21 @@ pub fn object_key(prefix: &RepositoryPrefix, oid: &Oid) -> ObjectKey {
 }
 
 /// Returns the key of an object's place in the trash:
-/// `_trash/<prefix>/<oid>`.
+/// `_gluono/trash/<prefix>/<oid>`.
 pub fn trash_key(prefix: &RepositoryPrefix, oid: &Oid) -> ObjectKey {
     ObjectKey::from_layout(format!(
-        "{STORAGE_TRASH_DIR_NAME}/{}/{}",
+        "{}{}/{}",
+        trash_root_list_prefix(),
         prefix.as_str(),
         oid.as_str()
+    ))
+}
+
+/// Returns the key of the object `storage add` checks a storage with:
+/// `_gluono/check/<number in hex>`.
+pub fn check_key(number: u64) -> ObjectKey {
+    ObjectKey::from_layout(format!(
+        "{STORAGE_OWN_DIR_NAME}/{STORAGE_CHECK_DIR_NAME}/{number:016x}"
     ))
 }
 
@@ -28,14 +38,16 @@ pub fn objects_list_prefix(prefix: &RepositoryPrefix) -> String {
     format!("{}/", prefix.as_str())
 }
 
-/// Returns the list prefix of a repository's trash: `_trash/<prefix>/`.
+/// Returns the list prefix of a repository's trash:
+/// `_gluono/trash/<prefix>/`.
 pub fn trash_list_prefix(prefix: &RepositoryPrefix) -> String {
-    format!("{STORAGE_TRASH_DIR_NAME}/{}/", prefix.as_str())
+    format!("{}{}/", trash_root_list_prefix(), prefix.as_str())
 }
 
-/// Returns the list prefix of the whole trash of a storage: `_trash/`.
+/// Returns the list prefix of the whole trash of a storage:
+/// `_gluono/trash/`.
 pub fn trash_root_list_prefix() -> String {
-    format!("{STORAGE_TRASH_DIR_NAME}/")
+    format!("{STORAGE_OWN_DIR_NAME}/{STORAGE_TRASH_DIR_NAME}/")
 }
 
 /// Returns the oid of a key the layout builds for the prefix, as an object
@@ -88,7 +100,7 @@ pub struct RepositoryPrefix(String);
 impl RepositoryPrefix {
     /// Returns the prefix, or `None` when either name is longer than 100
     /// characters, contains a character other than ASCII letters, digits,
-    /// `-`, `_` and `.`, or is no portable name, or the account is `_trash`.
+    /// `-`, `_` and `.`, or is no portable name, or the account is `_gluono`.
     pub fn new(account: &str, repository: &str) -> Option<Self> {
         let is_name = |name: &str| {
             is_portable_name(name)
@@ -97,7 +109,7 @@ impl RepositoryPrefix {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
         };
-        (is_name(account) && is_name(repository) && account != STORAGE_TRASH_DIR_NAME)
+        (is_name(account) && is_name(repository) && account != STORAGE_OWN_DIR_NAME)
             .then(|| Self(format!("{account}/{repository}")))
     }
 
@@ -148,9 +160,24 @@ mod tests {
         let key = trash_key(&prefix(), &Oid::parse(OID).unwrap());
         assert_eq!(
             key.as_str(),
-            format!("_trash/sample-account/atlas-assets/{OID}")
+            format!("_gluono/trash/sample-account/atlas-assets/{OID}")
         );
         assert_eq!(ObjectKey::parse(key.as_str()), Some(key));
+    }
+
+    #[test]
+    fn the_check_object_lies_in_its_own_folder_of_gluono_s() {
+        let key = check_key(0x0123_4567_89ab_cdef);
+        assert_eq!(key.as_str(), "_gluono/check/0123456789abcdef");
+        assert_eq!(check_key(1).as_str(), "_gluono/check/0000000000000001");
+        assert_eq!(ObjectKey::parse(key.as_str()), Some(key));
+    }
+
+    #[test]
+    fn an_account_named_trash_is_an_ordinary_prefix() {
+        let prefix = RepositoryPrefix::new("_trash", "atlas").unwrap();
+        let key = object_key(&prefix, &Oid::parse(OID).unwrap());
+        assert_eq!(key.as_str(), format!("_trash/atlas/01/ec/{OID}"));
     }
 
     #[test]
@@ -161,7 +188,7 @@ mod tests {
         );
         assert_eq!(
             trash_list_prefix(&prefix()),
-            "_trash/sample-account/atlas-assets/"
+            "_gluono/trash/sample-account/atlas-assets/"
         );
     }
 
@@ -194,7 +221,7 @@ mod tests {
             ("a", "."),
             ("a/b", "c"),
             ("a", "b/c"),
-            ("_trash", "a"),
+            ("_gluono", "a"),
             ("a", "b c"),
             ("a", "日本"),
             ("a", "b."),
@@ -222,6 +249,8 @@ mod tests {
             format!("sample-account/atlas-assets/01/ec/x/{OID}"),
             format!("sample-account/atlas-assets/{OID}"),
             format!("sample-account/other/01/ec/{OID}"),
+            format!("_trash/sample-account/atlas-assets/{OID}"),
+            format!("_gluono/check/{OID}"),
             "sample-account/atlas-assets/01/ec/short".to_owned(),
         ] {
             let key = ObjectKey::parse(&text).unwrap();

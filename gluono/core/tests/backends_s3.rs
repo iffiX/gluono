@@ -27,7 +27,8 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use futures_core::Stream;
 use gluono::backends::{
-    Backend, ObjectBody, ObjectKey, ObjectRange, S3Backend, S3Provider, SignedMethod, open_backend,
+    Backend, ObjectBody, ObjectKey, ObjectRange, S3Backend, S3Provider, SignedMethod,
+    check_backend, list_every_object, open_backend,
 };
 use gluono::config::{S3Address, Secret, Storage, StorageAddress, StorageKey};
 use gluono::errors::StorageRequestError;
@@ -196,7 +197,7 @@ async fn every_operation_of_an_object() {
         "{error:?}"
     );
 
-    let b = format!("{prefix}_trash/b");
+    let b = format!("{prefix}trash/b");
     storage.copy(&key(&a), &key(&b)).await.unwrap();
     assert_eq!(read_all(storage.as_ref(), &b, None).await, b"0123456789");
     let copied = storage.stat(&key(&b)).await.unwrap();
@@ -237,6 +238,17 @@ async fn every_operation_of_an_object() {
 /// Checks that a refused key is a provider's 4xx answer with its code, and
 /// that no secret is in its text. MinIO answers an unknown key id with 403,
 /// and R2 with 400 or 401.
+#[tokio::test]
+#[ignore = "needs a real S3 storage; run by packaging/lab/storage_check.sh"]
+async fn the_check_leaves_nothing_in_gluono_s_check_folder() {
+    let storage = storage();
+    check_backend(storage.as_ref()).await.unwrap();
+    let left = list_every_object(storage.as_ref(), "_gluono/check/")
+        .await
+        .unwrap();
+    assert!(left.is_empty(), "{left:?}");
+}
+
 fn assert_provider_refusal(error: &StorageRequestError, secret: &str) {
     match error {
         StorageRequestError::Provider { status, code, .. } => {

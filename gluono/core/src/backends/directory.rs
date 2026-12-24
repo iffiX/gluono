@@ -630,9 +630,9 @@ mod tests {
         let storage = DirectoryBackend::new(scratch.path());
         put(&storage, "acme/atlas/ab/cd/one", b"1").await;
         put(&storage, "acme/atlas/ab/ef/two", b"2").await;
-        put(&storage, "_gluono/storage_check-1", b"x").await;
+        put(&storage, "_gluono/check/0000000000000001", b"x").await;
         storage
-            .delete(&key("_gluono/storage_check-1"))
+            .delete(&key("_gluono/check/0000000000000001"))
             .await
             .unwrap();
         storage.delete(&key("acme/atlas/ab/cd/one")).await.unwrap();
@@ -655,24 +655,29 @@ mod tests {
         storage
             .copy(
                 &key("acme/atlas/ab/cd/abcd"),
-                &key("_trash/acme/atlas/abcd"),
+                &key("_gluono/trash/acme/atlas/abcd"),
             )
             .await
             .unwrap();
         storage.delete(&key("acme/atlas/ab/cd/abcd")).await.unwrap();
         assert_eq!(
             folders(scratch.path()),
-            ["_trash", "_trash/acme", "_trash/acme/atlas"]
+            [
+                "_gluono",
+                "_gluono/trash",
+                "_gluono/trash/acme",
+                "_gluono/trash/acme/atlas"
+            ]
         );
         storage
             .copy(
-                &key("_trash/acme/atlas/abcd"),
+                &key("_gluono/trash/acme/atlas/abcd"),
                 &key("acme/atlas/ab/cd/abcd"),
             )
             .await
             .unwrap();
         storage
-            .delete(&key("_trash/acme/atlas/abcd"))
+            .delete(&key("_gluono/trash/acme/atlas/abcd"))
             .await
             .unwrap();
         assert_eq!(
@@ -733,9 +738,12 @@ mod tests {
             .unwrap()
             .set_modified(old)
             .unwrap();
-        storage.copy(&key("a/x"), &key("_trash/a/x")).await.unwrap();
-        assert_eq!(read(&storage, "_trash/a/x", None).await, b"bytes");
-        let copied = storage.stat(&key("_trash/a/x")).await.unwrap();
+        storage
+            .copy(&key("a/x"), &key("_gluono/trash/a/x"))
+            .await
+            .unwrap();
+        assert_eq!(read(&storage, "_gluono/trash/a/x", None).await, b"bytes");
+        let copied = storage.stat(&key("_gluono/trash/a/x")).await.unwrap();
         assert!(copied.stored_at > old);
         assert_eq!(storage.stat(&key("a/x")).await.unwrap().stored_at, old);
     }

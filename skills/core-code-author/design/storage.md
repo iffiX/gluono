@@ -47,7 +47,7 @@ its kind. It matches on the address's `kind` and returns a
 | --- | --- |
 | A directory write goes to a temporary file in the target's directory, is flushed to the disk, then renamed over the target. | A rename within one directory replaces a file in one step, and a crash leaves no half object. |
 | The directory kind never creates its root. A missing root fails every operation with `RootMissing`. | Writing under the mount point of a share that is not mounted fills the local disk. |
-| A delete removes the file, then each folder above it that is left empty, up to the root and never the root. A write that fails removes the folders it made. | The check of `storage add` left `_gluono/` empty, and a move to the trash, a move out of it and the purge each left a folder of the layout empty. |
+| A delete removes the file, then each folder above it that is left empty, up to the root and never the root. A write that fails removes the folders it made. | The check of `storage add` left `_gluono/check/` empty, and a move to the trash, a move out of it and the purge each left a folder of the layout empty. |
 | A write creates its folder again when a delete beside it removed the folder in between, up to 3 attempts. A list passes a folder removed during its walk. | A delete removes a folder the moment it is empty, and a write or a list of that folder can run in the same instant. |
 | A directory list walks the tree in key order by component and leaves out the temporary files. A full page ends with its last key as the next position. | One directory of the tree is read at a time, and a bucket of any size never sits in memory. |
 | The order of a list differs by provider and kind, and no code of Gluono assumes byte order. | AWS lists in byte order. MinIO and the directory kind list in directory-walk order, which the lab saw. |
@@ -101,13 +101,18 @@ two. A change to it breaks every published repository.
 
 ```text
 <account>/<repository>/<oid 1-2>/<oid 3-4>/<oid>    an object
-_trash/<account>/<repository>/<oid>                 an object in the trash
+_gluono/trash/<account>/<repository>/<oid>          an object in the trash
+_gluono/check/<random number>                       the object storage add checks a storage with
 ```
 
 | Rule | Reason |
 | --- | --- |
+| `_gluono/` is the one name Gluono reserves at the top of a storage. Everything Gluono keeps in a storage for itself lies under it, each kind of thing in a folder of its own: the trash in `trash/`, the check object in `check/`. | iffi's word of 2026-12-24. A person who opens the storage sees their repositories and one folder that is Gluono's. |
+| Anything a later version keeps in a storage for itself is one more folder under `_gluono/`, never a key of its own at the top. The round that adds it adds its line to the layout above and its builder to `object_layout.rs`. | iffi's word of 2026-12-24: everything Gluono manages in a storage, now or later, goes under that one folder. |
 | An `Oid` is 64 lowercase hex digits, checked before any key is built. | An oid comes from git-lfs's request, and a checked oid contains no `/` or `..`. |
-| A `RepositoryPrefix` is two names of ASCII letters, digits, `-`, `_` and `.`, neither `.` nor `..`. Its account is never `_trash`. | The prefix comes from a site's account and repository, and the trash is the one key Gluono reserves at the top. |
+| A `RepositoryPrefix` is two names of ASCII letters, digits, `-`, `_` and `.`, neither `.` nor `..`. Its account is never `_gluono`. | The prefix comes from a site's account and repository, and `_gluono` is the one name Gluono reserves at the top. `_trash` is an ordinary account. |
+| The state of the trash lives in the storage alone: which objects it holds, and since when, as each object's `stored_at`. No machine keeps a record of it. | Every Gluono that reaches the storage reads the same trash. |
+| A directory storage removes the folders it empties, `_gluono/` and its folders among them, up to its root and never the root. | An S3 storage has no folders, so on every kind `_gluono/` exists while it holds something. |
 | `oid_of_key` reads an oid back only from a key of exactly the layout's shape. | A clean lists a prefix and acts on the objects of the layout alone, never on a stray key. |
 
 ## The moment an object was stored
@@ -124,7 +129,7 @@ trash starts the 30 days it waits there. Both are one fact of the kind,
 
 | Rule | Reason |
 | --- | --- |
-| A copy writes a new object, so its `stored_at` is the moment of the copy. | Moving to the trash is a copy to `_trash/...` and a delete. The trash entry's `stored_at` is then the moment it entered the trash. |
+| A copy writes a new object, so its `stored_at` is the moment of the copy. | Moving to the trash is a copy to `_gluono/trash/...` and a delete. The trash entry's `stored_at` is then the moment it entered the trash. |
 | No metadata and no file beside an object records a moment. | A list returns `stored_at` with every entry, so a sweep of the trash reads one list and no object. Both kinds write it with every object. |
 | A restore copies an object back and resets its `stored_at`. | A restored object then waits 7 days again before a clean, which keeps it longer and never shorter. |
 
@@ -164,7 +169,7 @@ its own. The caller passes the lifetime.
 | --- | --- |
 | A storage's name is lowercase letters, digits and hyphens, at most 63, neither starting nor ending with a hyphen. | The name is part of every `.lfsconfig` address of the storage, a path component of a URL. |
 | `storage add` reads the secret key from standard input, or from a prompt with no echo on a terminal. No flag takes it. | A flag is saved in the shell's history and shown in the process list of the machine. |
-| `storage add` puts, stats, gets and deletes `_gluono/storage_check-` and a random number, and writes the storage only when all four passed. Two checks of one storage at once then use two objects. | A storage that cannot do all four fails the first push of every repository on it. |
+| `storage add` puts, stats, gets and deletes `_gluono/check/` and a random number of 16 hex digits, and writes the storage only when all four passed. Two checks of one storage at once then use two objects. | A storage that cannot do all four fails the first push of every repository on it. |
 | `storage add` writes `secrets.json`, then `config.json`. `forget` writes them in the other order. | A crash between the two writes then leaves a key without a storage, which nothing reads, and never a storage without its key. |
 | `storage add` and `storage forget` take the configuration lock and read both files again inside it before they write ([files.md](files.md)). | Two processes that add a storage at once, or a token refresh beside an add, then lose nothing. |
 | `storage forget` removes the storage and its key from this machine and changes nothing in the storage. It is refused while the `.lfsconfig` of a repository's local folder names the storage. | A forgotten storage's objects stay for every other machine. A repository on this machine fails its next push without the storage. |

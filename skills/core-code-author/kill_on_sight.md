@@ -22,6 +22,10 @@ Remove each of these the moment you see it.
   configuration outside `git_setup/applier.rs`, a move or deletion of a
   stored object outside `lfs/trash.rs`. See
   [design/architecture.md](design/architecture.md).
+- **A key of Gluono's own at the top of a storage outside `_gluono/`.**
+  Whatever Gluono keeps in a storage for itself, now or in a later version,
+  is a folder of its own under `_gluono/`, with its line in the layout of
+  [design/storage.md](design/storage.md), "The object layout".
 - **An effect in a renderer.** A file write, a process or a clock read
   inside a `render` function or in `cleanup_plan.rs`. Rendering is pure. See
   [design/architecture.md](design/architecture.md).

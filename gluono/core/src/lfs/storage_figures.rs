@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 
 use crate::backends::{ObjectInfo, Oid, RepositoryPrefix, oid_of_key, trash_key};
-use crate::constants::STORAGE_TRASH_DIR_NAME;
+use crate::constants::{STORAGE_OWN_DIR_NAME, STORAGE_TRASH_DIR_NAME};
 use crate::lfs::LfsUsage;
 
 /// Returns the prefix and the oid of a listed key of the layout, and whether
@@ -16,7 +16,10 @@ use crate::lfs::LfsUsage;
 fn layout_place(object: &ObjectInfo) -> Option<(RepositoryPrefix, Oid, bool)> {
     let mut components = object.key.components();
     let first = components.next()?;
-    let (account, repository, is_trash) = if first == STORAGE_TRASH_DIR_NAME {
+    let (account, repository, is_trash) = if first == STORAGE_OWN_DIR_NAME {
+        if components.next()? != STORAGE_TRASH_DIR_NAME {
+            return None;
+        }
         (components.next()?, components.next()?, true)
     } else {
         (first, components.next()?, false)

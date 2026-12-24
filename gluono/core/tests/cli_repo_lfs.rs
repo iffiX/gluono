@@ -1636,7 +1636,10 @@ fn a_clean_moves_the_old_obsolete_objects_and_a_restore_brings_back_the_listing(
         stdout_of(&cleaned).contains("Moved 2 objects, 24 B, to the trash of lab-nas."),
         "{cleaned:?}"
     );
-    assert_eq!(scratch.names_under("_trash/acme/atlas/"), ["A1", "D1"]);
+    assert_eq!(
+        scratch.names_under("_gluono/trash/acme/atlas/"),
+        ["A1", "D1"]
+    );
     let mut kept: Vec<String> = E8_IN_USE.iter().map(|name| (*name).to_owned()).collect();
     kept.extend(["R1".to_owned(), "U1".to_owned()]);
     kept.sort();

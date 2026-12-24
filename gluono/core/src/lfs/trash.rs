@@ -11,7 +11,9 @@ use crate::backends::{
     Backend, ObjectInfo, ObjectKey, Oid, RepositoryPrefix, list_every_object, object_key,
     trash_key, trash_list_prefix, trash_root_list_prefix,
 };
-use crate::constants::{STORAGE_TRASH_DIR_NAME, TIME_DAY_SECONDS, TRASH_DAYS};
+use crate::constants::{
+    STORAGE_OWN_DIR_NAME, STORAGE_TRASH_DIR_NAME, TIME_DAY_SECONDS, TRASH_DAYS,
+};
 use crate::errors::{ObjectMoveError, Refusal, StorageRequestError};
 use crate::lfs::LfsRepositoryCleanup;
 
@@ -33,13 +35,15 @@ fn whole_seconds(moment: SystemTime) -> u64 {
 /// no trash key of the layout.
 fn trash_entry_of(object: &ObjectInfo) -> Option<LfsTrashEntry> {
     let mut components = object.key.components();
-    let (root, account, repository, oid) = (
+    let (own, trash, account, repository, oid) = (
+        components.next()?,
         components.next()?,
         components.next()?,
         components.next()?,
         components.next()?,
     );
-    if root != STORAGE_TRASH_DIR_NAME || components.next().is_some() {
+    if own != STORAGE_OWN_DIR_NAME || trash != STORAGE_TRASH_DIR_NAME || components.next().is_some()
+    {
         return None;
     }
     let prefix = RepositoryPrefix::new(account, repository)?;
@@ -472,8 +476,10 @@ mod tests {
         put(&storage, &object_key(&prefix(), &oid(1)), 10).await;
         put(&storage, &object_key(&prefix(), &oid(2)), 20).await;
         clean(&storage, &[1]).await;
-        let stray = ObjectKey::parse("_trash/notes.txt").unwrap();
+        let stray = ObjectKey::parse("_gluono/trash/notes.txt").unwrap();
         put(&storage, &stray, 3).await;
+        let check = ObjectKey::parse("_gluono/check/0000000000000001").unwrap();
+        put(&storage, &check, 2).await;
         let entered_at = LfsTrash::new(&storage).entries(&prefix()).await.unwrap()[0].entered_at;
         let trash = LfsTrash::new(&storage);
         let report = trash.purge(entered_at + days(29)).await.unwrap();
@@ -488,7 +494,8 @@ mod tests {
         assert_eq!(
             left,
             [
-                ("_trash/notes.txt".to_owned(), 3),
+                ("_gluono/check/0000000000000001".to_owned(), 2),
+                ("_gluono/trash/notes.txt".to_owned(), 3),
                 (object_key(&prefix(), &oid(2)).as_str().to_owned(), 20)
             ]
         );
@@ -532,10 +539,12 @@ mod tests {
         clean(&storage, &[1, 2, 3]).await;
         put(&storage, &trash_key(&other, &oid(4)), 40).await;
         let strays = [
-            "_trash/notes.txt",
-            "_trash/acme/atlas/notes.txt",
-            "_trash/acme/atlas/00/01/0000000000000000000000000000000000000000000000000000000000000001",
-            "_trash/_trash/atlas/0000000000000000000000000000000000000000000000000000000000000001",
+            "_gluono/trash/notes.txt",
+            "_gluono/trash/acme/atlas/notes.txt",
+            "_gluono/trash/acme/atlas/00/01/0000000000000000000000000000000000000000000000000000000000000001",
+            "_gluono/trash/_gluono/atlas/0000000000000000000000000000000000000000000000000000000000000001",
+            "_gluono/check/0123456789abcdef",
+            "_trash/acme/atlas/0000000000000000000000000000000000000000000000000000000000000001",
             "acme/atlas/0000000000000000000000000000000000000000000000000000000000000002",
         ];
         for stray in strays {
@@ -781,7 +790,7 @@ mod tests {
         }
 
         fn stat<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ObjectInfo> {
-            let is_trash = key.as_str().starts_with("_trash/");
+            let is_trash = key.as_str().starts_with("_gluono/trash/");
             Box::pin(async move {
                 let info = self.inner.stat(key).await?;
                 if self.fault() == Fault::Check && is_trash {

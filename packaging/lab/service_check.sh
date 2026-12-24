@@ -144,10 +144,10 @@ trap finish EXIT
 step "purge: an object trashed 31 days ago and one trashed now, in the directory"
 on "$m1" <<SCRIPT
 set -euo pipefail
-mkdir -p $NAS/_trash/lab/r-old
-printf old > $NAS/_trash/lab/r-old/$PURGE_OLD
-touch -d '31 days ago' $NAS/_trash/lab/r-old/$PURGE_OLD
-printf young > $NAS/_trash/lab/r-old/$PURGE_YOUNG
+mkdir -p $NAS/_gluono/trash/lab/r-old
+printf old > $NAS/_gluono/trash/lab/r-old/$PURGE_OLD
+touch -d '31 days ago' $NAS/_gluono/trash/lab/r-old/$PURGE_OLD
+printf young > $NAS/_gluono/trash/lab/r-old/$PURGE_YOUNG
 SCRIPT
 
 step "install, storages and service on m1 and m2"
@@ -197,7 +197,7 @@ SCRIPT
 done
 on "$m1" <<SCRIPT
 for name in $PURGE_OLD $PURGE_YOUNG; do
-    if [ -e $NAS/_trash/lab/r-old/\$name ]; then echo "\${name:0:8}: present"; else echo "\${name:0:8}: gone"; fi
+    if [ -e $NAS/_gluono/trash/lab/r-old/\$name ]; then echo "\${name:0:8}: present"; else echo "\${name:0:8}: gone"; fi
 done
 SCRIPT
 
