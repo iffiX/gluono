@@ -402,6 +402,8 @@ mod tests {
         check_backend(backend.as_ref()).await.unwrap();
         let page = backend.list("", None).await.unwrap();
         assert!(page.objects.is_empty(), "{page:?}");
+        let left: Vec<_> = std::fs::read_dir(scratch.path()).unwrap().collect();
+        assert!(left.is_empty(), "{left:?}");
     }
 
     #[tokio::test]

@@ -1,5 +1,7 @@
 //! The directory kind: each object a file under a root directory, at the
-//! path its key names. A write appears whole through a rename.
+//! path its key names. A write appears whole through a rename. A delete,
+//! and a write that fails, removes each folder it leaves empty, up to the
+//! root.
 
 use std::cmp::Ordering;
 use std::fs;
@@ -13,7 +15,9 @@ use crate::backends::{
     Backend, BackendFuture, ListPosition, ObjectBody, ObjectInfo, ObjectKey, ObjectListPage,
     ObjectRange, SignedMethod,
 };
-use crate::constants::{STORAGE_LIST_PAGE_SIZE, STORAGE_PARTIAL_FILE_SUFFIX};
+use crate::constants::{
+    STORAGE_FOLDER_CREATE_ATTEMPTS, STORAGE_LIST_PAGE_SIZE, STORAGE_PARTIAL_FILE_SUFFIX,
+};
 use crate::errors::StorageRequestError;
 
 /// A directory storage.
@@ -70,18 +74,30 @@ impl DirectoryBackend {
         mut body: ObjectBody,
     ) -> Result<(), StorageRequestError> {
         let path = self.path_of(key);
-        let storage = self.clone();
-        let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
-        run_blocking(move || {
-            storage.check_root()?;
-            Ok(fs::create_dir_all(&parent)?)
-        })
-        .await?;
         let mut partial = PartialFile {
             path: Self::partial_path_of(&path)?,
+            root: self.root.clone(),
             is_renamed: false,
         };
-        let mut file = tokio::fs::File::create_new(&partial.path).await?;
+        let mut attempt = 1;
+        let mut file = loop {
+            let storage = self.clone();
+            let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
+            run_blocking(move || {
+                storage.check_root()?;
+                Ok(fs::create_dir_all(&parent)?)
+            })
+            .await?;
+            match tokio::fs::File::create_new(&partial.path).await {
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound
+                        && attempt < STORAGE_FOLDER_CREATE_ATTEMPTS =>
+                {
+                    attempt += 1;
+                }
+                created => break created?,
+            }
+        };
         while let Some(chunk) = body.next_chunk().await {
             file.write_all(&chunk?).await?;
         }
@@ -96,23 +112,47 @@ impl DirectoryBackend {
     /// Copies a file into a new temporary file beside the target, sets its
     /// modification time to now, and renames it over the target. macOS
     /// copies the source's time with its bytes.
-    fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-        }
+    fn copy_file(&self, source: &Path, target: &Path) -> io::Result<()> {
+        let parent = target.parent().unwrap_or(&self.root);
         let partial = Self::partial_path_of(target)?;
-        let copied = fs::copy(source, &partial)
-            .and_then(|_| {
-                let file = fs::OpenOptions::new().write(true).open(&partial)?;
-                file.set_modified(SystemTime::now())?;
-                file.sync_all()
-            })
-            .and_then(|()| fs::rename(&partial, target));
+        let mut attempt = 1;
+        let copied = loop {
+            fs::create_dir_all(parent)?;
+            match fs::copy(source, &partial) {
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound
+                        && !parent.is_dir()
+                        && attempt < STORAGE_FOLDER_CREATE_ATTEMPTS =>
+                {
+                    attempt += 1;
+                }
+                copied => break copied,
+            }
+        }
+        .and_then(|_| {
+            let file = fs::OpenOptions::new().write(true).open(&partial)?;
+            file.set_modified(SystemTime::now())?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&partial, target));
         if copied.is_err() {
             // The temporary file is removed. The first error is the one returned.
             let _ = fs::remove_file(&partial);
+            remove_empty_folders(&self.root, target);
         }
         copied
+    }
+
+    /// Removes a key's file, then each folder above it left empty.
+    fn delete_file(&self, key: &ObjectKey) -> Result<(), StorageRequestError> {
+        self.check_root()?;
+        let path = self.path_of(key);
+        match fs::remove_file(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            removed => removed?,
+        }
+        remove_empty_folders(&self.root, &path);
+        Ok(())
     }
 
     /// Returns a page of the files whose keys start with the prefix, after
@@ -222,14 +262,9 @@ impl Backend for DirectoryBackend {
     }
 
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ()> {
-        Box::pin(async move {
-            let storage = self.clone();
-            run_blocking(move || storage.check_root()).await?;
-            match tokio::fs::remove_file(self.path_of(key)).await {
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-                other => Ok(other?),
-            }
-        })
+        let storage = self.clone();
+        let key = key.clone();
+        Box::pin(async move { run_blocking(move || storage.delete_file(&key)).await })
     }
 
     fn copy<'a>(&'a self, source: &'a ObjectKey, target: &'a ObjectKey) -> BackendFuture<'a, ()> {
@@ -245,7 +280,8 @@ impl Backend for DirectoryBackend {
                 });
             }
             let target_path = self.path_of(target);
-            run_blocking(move || Ok(Self::copy_file(&source_path, &target_path)?)).await
+            let storage = self.clone();
+            run_blocking(move || Ok(storage.copy_file(&source_path, &target_path)?)).await
         })
     }
 
@@ -264,6 +300,18 @@ impl Backend for DirectoryBackend {
     }
 }
 
+/// Removes each empty folder above a file, nearest first, up to a root and
+/// never the root itself. The first folder that is not empty ends it.
+fn remove_empty_folders(root: &Path, file: &Path) {
+    let mut folder = file.parent();
+    while let Some(current) = folder {
+        if current == root || !current.starts_with(root) || fs::remove_dir(current).is_err() {
+            return;
+        }
+        folder = current.parent();
+    }
+}
+
 /// Runs blocking file work on tokio's blocking threads.
 async fn run_blocking<T, F>(work: F) -> Result<T, StorageRequestError>
 where
@@ -275,10 +323,12 @@ where
         .map_err(io::Error::other)?
 }
 
-/// The temporary file of a write, removed when it is dropped before its
-/// rename: after an error, or with the write's future.
+/// The temporary file of a write, removed with the folders it leaves empty
+/// when it is dropped before its rename: after an error, or with the
+/// write's future.
 struct PartialFile {
     path: PathBuf,
+    root: PathBuf,
     is_renamed: bool,
 }
 
@@ -287,6 +337,7 @@ impl Drop for PartialFile {
         if !self.is_renamed {
             // A file that was never created, or is gone, leaves nothing to remove.
             let _ = fs::remove_file(&self.path);
+            remove_empty_folders(&self.root, &self.path);
         }
     }
 }
@@ -342,8 +393,12 @@ impl ListWalk<'_> {
                     child.cmp_by_component(after) == Ordering::Less
                         && !after.as_str().starts_with(&directory_prefix)
                 });
+                // A folder a delete removed since the read of its parent lists nothing.
                 if is_wanted && !is_before {
-                    self.visit(&entry.path(), &components)?;
+                    match self.visit(&entry.path(), &components) {
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                        visited => visited?,
+                    }
                 }
             } else if metadata.is_file()
                 && text.starts_with(self.prefix)
@@ -504,7 +559,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_put_dropped_in_its_body_leaves_no_partial_file() {
+    async fn a_put_dropped_in_its_body_leaves_no_partial_file_and_no_folder() {
         let scratch = tempfile::tempdir().unwrap();
         let storage = DirectoryBackend::new(scratch.path());
         let (reached, is_reached) = tokio::sync::oneshot::channel();
@@ -520,7 +575,7 @@ mod tests {
             result = storage.put(&key, body) => panic!("{result:?}"),
             _ = is_reached => {}
         }
-        let names: Vec<_> = fs::read_dir(scratch.path().join("a"))
+        let names: Vec<_> = fs::read_dir(scratch.path())
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
             .collect();
@@ -548,6 +603,121 @@ mod tests {
                 let _ = reached.send(());
             }
             std::task::Poll::Pending
+        }
+    }
+
+    /// Returns every folder under a root, from the root, in name order.
+    fn folders(root: &Path) -> Vec<String> {
+        fn walk(root: &Path, folder: &Path, found: &mut Vec<String>) {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    let relative = path.strip_prefix(root).unwrap().to_str().unwrap();
+                    found.push(relative.replace('\\', "/"));
+                    walk(root, &path, found);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(root, root, &mut found);
+        found.sort();
+        found
+    }
+
+    #[tokio::test]
+    async fn a_delete_removes_the_folders_it_empties_up_to_the_root() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = DirectoryBackend::new(scratch.path());
+        put(&storage, "acme/atlas/ab/cd/one", b"1").await;
+        put(&storage, "acme/atlas/ab/ef/two", b"2").await;
+        put(&storage, "_gluono/storage_check-1", b"x").await;
+        storage
+            .delete(&key("_gluono/storage_check-1"))
+            .await
+            .unwrap();
+        storage.delete(&key("acme/atlas/ab/cd/one")).await.unwrap();
+        assert_eq!(
+            folders(scratch.path()),
+            ["acme", "acme/atlas", "acme/atlas/ab", "acme/atlas/ab/ef"]
+        );
+        storage.delete(&key("acme/atlas/ab/ef/two")).await.unwrap();
+        assert_eq!(folders(scratch.path()), Vec::<String>::new());
+        assert!(scratch.path().is_dir());
+        storage.delete(&key("acme/atlas/ab/ef/two")).await.unwrap();
+        assert!(scratch.path().is_dir());
+    }
+
+    #[tokio::test]
+    async fn a_move_to_the_trash_and_back_leaves_no_empty_folder() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = DirectoryBackend::new(scratch.path());
+        put(&storage, "acme/atlas/ab/cd/abcd", b"bytes").await;
+        storage
+            .copy(
+                &key("acme/atlas/ab/cd/abcd"),
+                &key("_trash/acme/atlas/abcd"),
+            )
+            .await
+            .unwrap();
+        storage.delete(&key("acme/atlas/ab/cd/abcd")).await.unwrap();
+        assert_eq!(
+            folders(scratch.path()),
+            ["_trash", "_trash/acme", "_trash/acme/atlas"]
+        );
+        storage
+            .copy(
+                &key("_trash/acme/atlas/abcd"),
+                &key("acme/atlas/ab/cd/abcd"),
+            )
+            .await
+            .unwrap();
+        storage
+            .delete(&key("_trash/acme/atlas/abcd"))
+            .await
+            .unwrap();
+        assert_eq!(
+            folders(scratch.path()),
+            ["acme", "acme/atlas", "acme/atlas/ab", "acme/atlas/ab/cd"]
+        );
+        storage.delete(&key("acme/atlas/ab/cd/abcd")).await.unwrap();
+        assert_eq!(folders(scratch.path()), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn a_failed_put_or_copy_leaves_no_folder_it_made() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = DirectoryBackend::new(scratch.path());
+        put(&storage, "kept/x", b"x").await;
+        let short = ObjectBody::new(futures_stream(vec![Bytes::from_static(b"ne")]), 10);
+        assert!(storage.put(&key("new/deep/x"), short).await.is_err());
+        assert_eq!(folders(scratch.path()), ["kept"]);
+        fs::create_dir(scratch.path().join("kept/x.dir")).unwrap();
+        let error = storage
+            .copy(&key("kept/x.dir"), &key("other/y"))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, StorageRequestError::ObjectMissing { .. }),
+            "{error:?}"
+        );
+        assert_eq!(folders(scratch.path()), ["kept", "kept/x.dir"]);
+    }
+
+    #[tokio::test]
+    async fn a_put_creates_its_folder_again_when_a_delete_removed_it() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = DirectoryBackend::new(scratch.path());
+        for n in 0..50 {
+            let other = key(&format!("a/b/other-{n}"));
+            let new = key(&format!("a/b/x-{n}"));
+            put(&storage, other.as_str(), b"o").await;
+            let (put, deleted) = tokio::join!(
+                storage.put(&new, ObjectBody::from_bytes(Bytes::from_static(b"x"))),
+                storage.delete(&other)
+            );
+            put.unwrap();
+            deleted.unwrap();
+            assert_eq!(read(&storage, &format!("a/b/x-{n}"), None).await, b"x");
         }
     }
 

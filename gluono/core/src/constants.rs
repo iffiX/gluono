@@ -723,6 +723,10 @@ pub const STORAGE_FILE_CHUNK_BYTES: usize = 256 * 1024;
 /// leaves such files out.
 pub const STORAGE_PARTIAL_FILE_SUFFIX: &str = ".gluono-partial";
 
+/// The attempts of a directory storage's write to create its file in a
+/// folder. A delete beside it removes the folder while it is empty.
+pub const STORAGE_FOLDER_CREATE_ATTEMPTS: usize = 3;
+
 // --- s3 ---
 
 /// How long a connection to an S3 storage takes before it fails.
