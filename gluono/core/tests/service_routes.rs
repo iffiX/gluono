@@ -1706,12 +1706,22 @@ async fn a_clone_of_an_empty_repository_with_no_identity_is_configured_as_gluono
     let clone =
         json!({ "host": "github.com", "repository": "fake-account/atlas", "parent": parent });
     service.ask_ok("clone_repository", clone).await;
-    service
+    let cloned = service
         .wait_for(|document| {
             let atlas = row(document, "fake-account/atlas");
             atlas["job"].is_null() && atlas["folder"].is_string()
         })
         .await;
+    assert_eq!(
+        row(&cloned, "fake-account/atlas")["is_gluono_identity"],
+        true
+    );
+    assert_eq!(cloned["machine"]["commit_name"], "Gluono");
+    assert_eq!(cloned["machine"]["commit_email"], "gluono@noreply.invalid");
+    assert_eq!(
+        row(&cloned, "fake-account/press-kit")["is_gluono_identity"],
+        false
+    );
     let folder = parent.join("atlas");
     let main = |service: &Service| git_stdout(service, &remote, &["rev-parse", "main"]);
     let head = |service: &Service| git_stdout(service, &folder, &["rev-parse", "HEAD"]);
@@ -1738,6 +1748,12 @@ async fn a_clone_of_an_empty_repository_with_no_identity_is_configured_as_gluono
     assert_eq!(atlas["failure"], Value::Null);
     assert_eq!(main(&service), head(&service));
 
+    run_git(&root, &folder, &["config", "user.name", "Lab"]);
+    run_git(&root, &folder, &["config", "user.email", "lab@lab.invalid"]);
+    service.ask_ok("refresh_repositories", json!({})).await;
+    service
+        .wait_for(|document| row(document, "fake-account/atlas")["is_gluono_identity"] == false)
+        .await;
     service.stop().await;
 }
 

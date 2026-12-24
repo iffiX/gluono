@@ -16,11 +16,14 @@ use crate::cli::entry::{
 };
 use crate::cli::repo::describe_local_folder_error;
 use crate::cli::repo_lfs::{check_folder_signed_in, command_folder, print_lfs_error, table_lines};
-use crate::constants::{LFS_ATTRIBUTES_FILE_NAME, LFS_CONFIG_FILE_NAME};
+use crate::constants::{
+    LFS_ATTRIBUTES_FILE_NAME, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME, LFS_CONFIG_FILE_NAME,
+};
 use crate::errors::{LfsConfigureError, RepositoryLfsError};
 use crate::lfs::{
-    LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsConfigureStep, LfsStorageChoice,
-    LfsSuggestion, TrackedPattern, scan_suggestions, tracking_line,
+    LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsConfigureStep, LfsPlannedFile,
+    LfsStorageChoice, LfsSuggestion, TrackedPattern, is_gluono_identity, scan_suggestions,
+    tracking_line,
 };
 use crate::sites::{FolderRepository, choose_local_folder};
 use crate::system::GitOperator;
@@ -99,6 +102,17 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
         }
     };
     print_lines(&describe_plan(&words, repository.as_ref(), &plan));
+    let is_committing = plan.is_convert || plan.files.iter().any(LfsPlannedFile::is_committed);
+    if is_committing {
+        match is_gluono_identity(&git, applier.folder()) {
+            Ok(true) => print_lines(&[words.word(
+                "lfs.plan_identity",
+                &[("name", LFS_COMMIT_NAME), ("email", LFS_COMMIT_EMAIL)],
+            )]),
+            Ok(false) => {}
+            Err(error) => return fail(&words, &error.into()),
+        }
+    }
     if arguments.is_dry_run {
         return ExitCode::SUCCESS;
     }

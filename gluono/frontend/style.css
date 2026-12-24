@@ -179,6 +179,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .feat .title .badge { margin-left: 6px; font-weight: 400; vertical-align: middle; }
 .feat .note { color: var(--color-text-muted); font-size: 12px; }
 .reason { color: var(--color-text-faint); font-size: 12px; }
+.reason.warn { color: var(--color-warn); }
 .err { color: var(--color-error); font-size: 12px; }
 .row_actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px;
                align-items: center; justify-content: flex-end; }

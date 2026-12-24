@@ -175,6 +175,7 @@
   "lfs.plan_no_commit": ".lfsconfig and .gitattributes already hold this. No commit of them.",
   "lfs.plan_convert": "Then commits the committed files these patterns match, as LFS pointers, when there are any: {message}",
   "lfs.plan_push": "Then pushes the current branch.",
+  "lfs.plan_identity": "git has no name and email set. The commits use {name} <{email}>.",
   "lfs.question": "Make these commits?",
   "lfs.committed": "Committed {files}: {message}",
   "lfs.converted": "Converted {count} committed files in a second commit: {message}",

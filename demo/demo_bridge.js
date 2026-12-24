@@ -13,6 +13,8 @@ const DEMO_STATE = {
     port: 23245,
     config_dir: "~/.config/gluono",
     is_start_at_login: true,
+    commit_name: "Gluono",
+    commit_email: "gluono@noreply.invalid",
     language: "zh-CN",
     theme: "dark",
     update: { checked_at: new Date(2026, 11, 23, 9, 12).getTime() / 1000, latest: "0.1.0",

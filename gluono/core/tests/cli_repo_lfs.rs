@@ -610,6 +610,13 @@ fn no_identity_gives_both_commits_gluono_s_author_and_committer() {
         return;
     };
     let repository = lab.repository("plain");
+    let dry_run = lab.gluono(&repository, &[SET_ON_NAS, &["--dry-run"]].concat());
+    assert!(
+        stdout_of(&dry_run).contains(
+            "git has no name and email set. The commits use Gluono <gluono@noreply.invalid>.\n"
+        ),
+        "{dry_run:?}"
+    );
     let output = lab.gluono(&repository, SET_ON_NAS);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(lab.commit_paths(&repository, "HEAD"), ["big.bin"]);
@@ -634,6 +641,10 @@ fn a_configured_identity_gives_the_person_s_author_and_committer() {
     let repository = lab.repository("own");
     let output = lab.gluono(&repository, SET_ON_NAS);
     assert!(output.status.success(), "{output:?}");
+    assert!(
+        !stdout_of(&output).contains("git has no name"),
+        "{output:?}"
+    );
     assert_eq!(
         lab.identities(&repository, "HEAD~2..HEAD"),
         "Ann <ann@lab.invalid>|Cid <cid@lab.invalid>\n".repeat(2)

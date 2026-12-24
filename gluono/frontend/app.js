@@ -378,7 +378,7 @@ function default_message(draft, before) {
 
 // The commit a dialog makes. With nothing to commit the block stays in its
 // place, greyed, and nothing in it can be pressed.
-function commit_block(draft, redraw, files, message, is_disabled) {
+function commit_block(draft, redraw, files, message, is_disabled, identity) {
   const node = block(word("configure.commit"),
     field("configure.files", h(".sub", null, files.join("  "))),
     field("configure.message", text_input({ disabled: Boolean(is_disabled),
@@ -388,9 +388,18 @@ function commit_block(draft, redraw, files, message, is_disabled) {
       word("configure.convert_note"),
       () => { draft.is_convert = !draft.is_convert; redraw(); }, is_disabled) : null,
     toggle(word("configure.push"), draft.is_push, null,
-      () => { draft.is_push = !draft.is_push; redraw(); }, is_disabled));
+      () => { draft.is_push = !draft.is_push; redraw(); }, is_disabled),
+    identity);
   if (is_disabled) node.classList.add("greyed");
   return node;
+}
+
+// The amber line of the commit block when git has no identity the person
+// configured, naming the one the commit carries.
+function identity_line(repository) {
+  if (!repository.is_gluono_identity) return null;
+  return h(".reason.warn", null, word("configure.identity",
+    { name: state.machine.commit_name, email: state.machine.commit_email }));
 }
 
 function lfs_word(repository) {
@@ -601,7 +610,7 @@ function configure_dialog(site, repository) {
             () => { draft.is_public_download = !draft.is_public_download; redraw(); },
             Boolean(reason))),
         commit_block(draft, redraw, files.length ? files : [".gitattributes"], message,
-          !is_changed),
+          !is_changed, identity_line(repository)),
         answer_line(draft.answer),
       ],
       actions: [

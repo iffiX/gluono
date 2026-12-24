@@ -24,8 +24,8 @@ use crate::errors::{
 use crate::git_setup::{GitConfigApplier, credential_helpers_for};
 use crate::lfs::{
     LfsAttributeFiles, LfsConfigureApplier, LfsConfigurePlan, LfsObjectMove, LfsTrash,
-    count_pattern_matches, local_clones_of, plan_storage_clean, read_clean_usages,
-    read_folder_storage, read_storage_figures, scan_suggestions,
+    count_pattern_matches, is_gluono_identity, local_clones_of, plan_storage_clean,
+    read_clean_usages, read_folder_storage, read_storage_figures, scan_suggestions,
 };
 use crate::service::failure_codes::{
     clone_refusal, config_refusal, lfs_refusal, site_request_refusal, site_token_refusal,
@@ -278,10 +278,11 @@ pub(super) async fn read_local_clone(
         let files = LfsAttributeFiles::read(git, &folder).ok()?;
         let matches = count_pattern_matches(git, &folder, &files).unwrap_or_default();
         let suggestions = scan_suggestions(git, &folder).unwrap_or_default();
-        Some((matches, suggestions))
+        let is_gluono = is_gluono_identity(git, &folder).unwrap_or(false);
+        Some((matches, suggestions, is_gluono))
     })
     .await;
-    if let Ok(Some((matches, suggestions))) = read {
+    if let Ok(Some((matches, suggestions, is_gluono))) = read {
         store.change(|model| {
             let held = model
                 .repositories
@@ -289,6 +290,7 @@ pub(super) async fn read_local_clone(
                 .or_default();
             held.matches = matches;
             held.suggestions = suggestions;
+            held.is_gluono_identity = is_gluono;
         });
     }
 }

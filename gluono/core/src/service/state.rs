@@ -13,7 +13,7 @@ use crate::backends::bucket_address;
 use crate::config::{
     ConfigDocument, LanguageSetting, SecretsDocument, Storage, StorageAddress, Theme,
 };
-use crate::constants::GLUONO_VERSION;
+use crate::constants::{GLUONO_VERSION, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME};
 use crate::errors::Refusal;
 use crate::lfs::{LfsPatternMatch, LfsPrefixFigures, LfsState, LfsSuggestion, TrackedPattern};
 use crate::service::state_model::{
@@ -115,6 +115,8 @@ fn compose_machine(inputs: &ControlInputs<'_>) -> ControlMachine {
             failure: update.failure.as_ref().map(ControlFailure::of),
         },
         failure: held.failure.as_ref().map(ControlFailure::of),
+        commit_name: LFS_COMMIT_NAME,
+        commit_email: LFS_COMMIT_EMAIL,
     }
 }
 
@@ -171,6 +173,7 @@ fn compose_repository(
         suggestions: local
             .map(|held| held.suggestions.clone())
             .unwrap_or_default(),
+        is_gluono_identity: local.is_some_and(|held| held.is_gluono_identity),
         is_public_download: false,
         job: held
             .and_then(|held: &RepositoryModel| held.job)
@@ -357,6 +360,12 @@ pub struct ControlMachine {
     pub update: ControlUpdate,
     /// The failure of the last change of a setting.
     pub failure: Option<ControlFailure>,
+    /// The name a configure's commits carry when git has no identity the
+    /// person configured.
+    pub commit_name: &'static str,
+    /// The email a configure's commits carry when git has no identity the
+    /// person configured.
+    pub commit_email: &'static str,
 }
 
 /// The last update check.
@@ -429,6 +438,9 @@ pub struct ControlRepository {
     pub usage: Option<ControlUsage>,
     /// The patterns the scan of the local clone's large files suggests.
     pub suggestions: Vec<LfsSuggestion>,
+    /// Whether a configure's commits in the local clone carry Gluono's
+    /// identity, `false` with no local clone.
+    pub is_gluono_identity: bool,
     /// Whether anyone with git-lfs downloads the repository's objects.
     pub is_public_download: bool,
     /// The job running on the repository.

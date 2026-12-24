@@ -123,6 +123,7 @@
   "configure.convert": "转换已有文件",
   "configure.convert_note": "符合规则的现有文件也交给 LFS，另起一个提交",
   "configure.files": "文件",
+  "configure.identity": "git 未设置姓名和邮箱，本次提交使用 {name} <{email}>",
   "configure.message": "提交说明",
   "configure.pattern_add": "*.psd 或 assets/**",
   "configure.patterns": "跟踪规则",

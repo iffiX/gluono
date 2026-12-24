@@ -286,7 +286,8 @@ function open_configure(repository) {
   const page = load_page();
   const wrap = new FakeNode("div");
   page.document.querySelector = (selector) => (selector === ".wrap" ? wrap : null);
-  page.window.gluono_state({ revision: 1, machine: { language: "en", theme: "dark" },
+  page.window.gluono_state({ revision: 1, machine: { language: "en", theme: "dark",
+    commit_name: "Gluono", commit_email: "gluono@noreply.invalid" },
     sites: [], storages: [{ name: "lab-nas", kind: "directory" }], sign_in: null });
   const site = { host: "github.com", account: "fake-account" };
   page.configure_dialog(site, Object.assign({ name: "lantern",
@@ -345,6 +346,25 @@ test("a configured repository's dialog adds the suggestion as a new repository's
   parts = configure_parts(overlay);
   assert.ok(!overlay.children[0].classList.contains("dirty"));
   assert.ok(parts.reasons.includes("configure.patterns_found"), parts.reasons.join(" "));
+});
+
+test("the commit block names Gluono's identity in amber when git has none", () => {
+  for (const is_gluono_identity of [true, false]) {
+    const overlay = open_configure({ patterns: ["*.png"], pattern_files: {}, suggestions: [],
+      is_gluono_identity });
+    const lines = overlay.descendants().filter((node) => node.classList.contains("warn"));
+    if (!is_gluono_identity) {
+      assert.deepStrictEqual(lines, []);
+      continue;
+    }
+    assert.strictEqual(lines.length, 1);
+    assert.ok(lines[0].classList.contains("reason"));
+    assert.strictEqual(lines[0].textContent, "configure.identity");
+    const block = overlay.descendants().find((node) => node.classList.contains("block")
+      && node.descendants().includes(lines[0]));
+    assert.ok(block.descendants().some((node) => node.classList.contains("field")
+      && node.children[0].textContent === "configure.files"), "the line is in the commit block");
+  }
 });
 
 test("every field of the page is drawn with no letter changed as it is typed", () => {

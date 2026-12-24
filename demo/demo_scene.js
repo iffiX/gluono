@@ -1,6 +1,7 @@
 // A scene from the address: ?page=storages opens a page, and &press=详情
 // presses the first button with that word, so a screenshot shows a dialog.
-// ?signed_out adds a site whose sign-in expired. A press looks in the top
+// ?signed_out adds a site whose sign-in expired. ?no_identity gives every
+// repository with a local folder a git with no identity. A press looks in the top
 // dialog first, and a switch is pressed by its name. &fill=1:text types into
 // the top dialog's first field, counted from 1. The scene waits for the
 // page's first document.
@@ -14,6 +15,14 @@ window.addEventListener("load", () => {
   when_drawn(() => {
     if (query.has("signed_out")) {
       DEMO_STATE.sites.push(DEMO_SIGNED_OUT_SITE);
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("no_identity")) {
+      for (const site of DEMO_STATE.sites) {
+        for (const repository of site.repositories) {
+          repository.is_gluono_identity = Boolean(repository.folder);
+        }
+      }
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.get("theme")) {
