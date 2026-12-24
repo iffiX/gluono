@@ -173,7 +173,7 @@ page. Reuse the shape and none of the words.
 
 | Example | Fits |
 | --- | --- |
-| `gluono lfs clean --dry-run` prints what a clean moves and moves nothing. | the first line of a reference entry |
+| `gluono repo lfs clean --dry-run` prints what a clean moves and moves nothing. | the first line of a reference entry |
 | After you sign in to GitHub, its repositories appear on **Repositories**, and every following step happens there. | the opening of a how-to guide (each page writes its own; never this sentence on two pages) |
 | Before you start, the storage must be reachable from this machine. | a prerequisite line above a procedure |
 | In **Configure LFS**, select **Commit**. | a step inside the interface |

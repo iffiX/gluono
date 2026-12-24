@@ -24,9 +24,9 @@ includes it, as its last section:
 | Rule | Reason |
 | --- | --- |
 | The applier writes exactly one thing into the person's file: the include section, at its end. Every other line Gluono needs is in Gluono's file. | The person's file changes twice in the life of an install, at the install and at the uninstall. A site added later rewrites Gluono's file alone. |
-| `gluono site add`, `gluono site remove`, the service's sign-in and `gluono import` render Gluono's file again from the sites after they change them, with the helper's command of the install, and write it only when it exists. A failed write is printed, or logged by the service, and the change of the sites stands. | The file names each site's host, and a machine where `gluono install` never ran keeps no file of Gluono's. |
+| `gluono repo site add`, `gluono repo site remove`, the service's sign-in and `gluono settings import` render Gluono's file again from the sites after they change them, with the helper's command of the install, and write it only when it exists. A failed write is printed, or logged by the service, and the change of the sites stands. | The file names each site's host, and a machine where `gluono install` never ran keeps no file of Gluono's. |
 | The include is the person's last section. An install finds it elsewhere and moves it to the end. | git reads an included file at the place of its include. E2 showed that a generic `credential.helper` read after Gluono's lines receives every `store`. That includes the machine key, git's password for the service, and each site's token. |
-| `gluono status` warns of a generic helper read after the include. | `git config --global credential.helper store` writes into the person's `[credential]` section when there is one, before the include. With none, it appends a new section after the include. |
+| `gluono settings show` warns of a generic helper read after the include. | `git config --global credential.helper store` writes into the person's `[credential]` section when there is one, before the include. With none, it appends a new section after the include. |
 | The person's file is the one git writes as its global configuration: `$GIT_CONFIG_GLOBAL`, else `~/.gitconfig`, else the XDG file `git/config` when only that one exists. | git reads its global settings from that file alone. |
 | Gluono reads that file's path from `git var GIT_CONFIG_GLOBAL`. A git older than 2.42 has no such variable, and Gluono then applies git's rule to `GIT_CONFIG_GLOBAL`, `HOME` and `XDG_CONFIG_HOME` itself. | git's own answer covers the home directory git computes on Windows. Ubuntu 22.04 has git 2.34. |
 | Under `--dev`, the person's file is `gitconfig` in the `--dev` root and Gluono's file is `gluono.gitconfig` beside it. No file outside the `--dev` root is opened for writing. | A checkout never writes a developer's own git configuration ([development.md](development.md)). |
@@ -178,7 +178,7 @@ they ran.
 
 ## What status reads
 
-After the version lines, `gluono status` prints git setup:
+After the version lines, `gluono settings show` prints git setup:
 
 - Where the include is in the person's file: in place, missing, or not
   the last section.

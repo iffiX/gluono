@@ -7,7 +7,7 @@ port of its own. A checkout changes nothing in the developer's own git configura
 ## `--dev` runs against `gluono_dev_root/`
 
 ```bash
-cargo run -p gluono -- --dev status
+cargo run -p gluono -- --dev settings show
 cargo run -p gluono -- --dev serve
 ```
 

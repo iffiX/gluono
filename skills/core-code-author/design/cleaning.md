@@ -127,8 +127,8 @@ again, and cleaned again on one machine while another machine purges. The purge'
 second stat can come before the new copy and its delete after it. The purge
 then deletes the new copy, and the object is gone. The second is a push that
 reuses an object while a clean moves it. Its git-lfs uploads nothing, so the
-object waits in the trash. A fetch of it fails until `gluono lfs restore`
-brings it back.
+object waits in the trash. A fetch of it fails until
+`gluono repo lfs restore` brings it back.
 
 ## The figures
 
@@ -149,7 +149,7 @@ for the service and for the command line alike:
 | Rule | Reason |
 | --- | --- |
 | An object counts under the first path git listed it at. | The bars of the files then add up to the prefix's figures. |
-| A path's tracked pattern is the one `git check-attr` names in the clone, with its folder for a sub-folder's file. `gluono lfs show` counts the same way ([configure.md](configure.md), "What each pattern matches"). A path git gives no LFS filter now counts under no pattern. | The figures and `gluono lfs show` then group one file under one pattern, a sub-folder's pattern among them. A path of an older commit has no file, and git matches its name alone. |
+| A path's tracked pattern is the one `git check-attr` names in the clone, with its folder for a sub-folder's file. `gluono repo lfs show` counts the same way ([configure.md](configure.md), "What each pattern matches"). A path git gives no LFS filter now counts under no pattern. | The figures and `gluono repo lfs show` then group one file under one pattern, a sub-folder's pattern among them. A path of an older commit has no file, and git matches its name alone. |
 | An object in neither set counts in its prefix's size and objects and in its storage's, and in no other figure. | Neither name fits an object this history does not hold. |
 | Two local clones of one prefix are joined. An object in use in either is in use, and one obsolete in either and in use in neither is obsolete. | The in-use figure follows the same side as the plan. |
 
@@ -157,9 +157,9 @@ for the service and for the command line alike:
 
 | Command | Does |
 | --- | --- |
-| `gluono lfs clean` | In a local clone: fetches, prints the plan by file with sizes and the total, asks `[y/N]`, moves. `--yes` moves without asking, `--dry-run` moves nothing. |
-| `gluono lfs versions <path>` | In a local clone: each version of a file with its commit, date and size. Each is in use, obsolete, in the trash or not in the storage. |
-| `gluono lfs restore <oid>` | In a local clone: asks `[y/N]`, then moves an object out of the trash. A path and a commit in place of the oid name the version of that file in that commit. `--yes` moves without asking. |
+| `gluono repo lfs clean [<account>/<name>]` | In a local clone, or in the local folder recorded for the repository named: fetches, prints the plan by file with sizes and the total, asks `[y/N]`, moves. `--yes` moves without asking, `--dry-run` moves nothing. |
+| `gluono repo lfs versions <path>` | In a local clone: each version of a file with its commit, date and size. Each is in use, obsolete, in the trash or not in the storage. |
+| `gluono repo lfs restore <oid>` | In a local clone: asks `[y/N]`, then moves an object out of the trash. A path and a commit in place of the oid name the version of that file in that commit. `--yes` moves without asking. |
 | `gluono storage clean <name>` | Plans every repository of the storage with a local folder here, asks once, moves. It takes `--yes` and `--dry-run` too. |
 | `gluono storage show <name>` | The window's storage details: the kind, the address, the state and the objects, then per repository in use, obsolete and trash, or the total and the trash without a local folder here. The files follow, by pattern or with `--by file` by file, largest first. |
-| `gluono lfs show` | In a local clone, after its LFS state: the repository's in use, obsolete and trash in its storage, as the window's repository details. A repository on its site's LFS prints none. |
+| `gluono repo lfs show [<account>/<name>]` | In a local clone, or in the local folder recorded for the repository named, after its LFS state: the repository's in use, obsolete and trash in its storage, as the window's repository details. A repository on its site's LFS prints none. |

@@ -185,7 +185,7 @@ const DEMO_ACTIONS = {
 };
 
 // The passphrase of the sample export, and the sample export: the sample
-// sites and storages with made-up tokens and keys, written by gluono export.
+// sites and storages with made-up tokens and keys, written by gluono settings export.
 const DEMO_PASSPHRASE = "Sample-Pass-2026";
 const DEMO_EXPORT_TEXT =
   "-----BEGIN AGE ENCRYPTED FILE-----\n" +

@@ -260,7 +260,7 @@ pub const LFS_SITE_LFS_WORDS: &str = "site LFS";
 pub const LFS_CONVERT_INDEX_FILE_NAME: &str = "gluono-convert-index-";
 
 /// The start of the temporary attributes file that numbers the tracked
-/// patterns for `lfs show`, inside the git directory. The process id ends
+/// patterns for `repo lfs show`, inside the git directory. The process id ends
 /// its name.
 pub const LFS_PATTERN_ATTRIBUTES_FILE_NAME: &str = "gluono-patterns-";
 

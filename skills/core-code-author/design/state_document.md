@@ -98,7 +98,7 @@ unknown parameter is refused.
 | `set_start_at_login` | `is_on` | writes `is_start_at_login` into `config.json`, then turns the registered service's start at login on or off ([window_program.md](window_program.md), "The service's registration"); a manager that fails puts `config.json` back | `service_not_registered` under `--dev` or with no registration, `service_manager_missing`, `program_unavailable`, on `machine.failure` as well |
 | `check_update` | none | starts the check of the latest release | its job ends in `site_unreachable` |
 | `export` | `passphrase` | encrypts this machine's sites and storages with their tokens and keys ([export.md](export.md)), and answers the text | `export_empty`, `passphrase_too_short`, `passphrase_lowercase_missing`, `passphrase_uppercase_missing`, `passphrase_digit_missing`, and `service_config_unreadable` when the encryption fails |
-| `import` | `text`, `passphrase`, `is_replace` | imports the export as `gluono import` does with no question, checks each storage it wrote, then starts the refresh of the sites and of those storages | `export_passphrase_wrong`, `export_damaged`, `export_invalid`, `export_newer` |
+| `import` | `text`, `passphrase`, `is_replace` | imports the export as `gluono settings import` does with no question, checks each storage it wrote, then starts the refresh of the sites and of those storages | `export_passphrase_wrong`, `export_damaged`, `export_invalid`, `export_newer` |
 
 Every action also returns `action_unknown` for a name of no action and
 `action_invalid` for parameters of another shape. It returns the

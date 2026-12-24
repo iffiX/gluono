@@ -31,7 +31,7 @@ The base of every LFS route is the address a repository's `.lfsconfig` names,
 | --- | --- |
 | git-lfs adds `/objects/batch` to the address of `.lfsconfig`, and the batch's actions name the other routes. | The Batch API document builds the batch address that way, and an action's `href` is any address. |
 | A path of no route returns 404 with no body. | git-lfs sends `POST <base>/locks/verify` before a push. After a 404 it writes `locksverify = false` into the repository's `.git/config` and pushes (E1). |
-| `/api/version` and the page's files are the routes without the machine key ([state_document.md](state_document.md), "Routes"). | `gluono status` and a second `gluono serve` tell Gluono's service from another program on the port by it. |
+| `/api/version` and the page's files are the routes without the machine key ([state_document.md](state_document.md), "Routes"). | `gluono settings show` and a second `gluono serve` tell Gluono's service from another program on the port by it. |
 | `control/server.rs` merges the routes of each file of `control/` into one router. | A route of the page is then one more file beside `lfs_routes.rs`. |
 
 ## Who can call

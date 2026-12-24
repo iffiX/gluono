@@ -259,7 +259,7 @@ block:
 | --- | --- |
 | The chips are every tracked pattern of the document's `patterns`, then each suggested pattern, all on one line that wraps. | The person sees in one place what LFS takes and what it is offered. |
 | A pattern of another attributes file than the top folder's `.gitattributes` is labelled with its folder, as `*.psd (design/)`, or with `.git/info/attributes`. Its chip has its ×, as every chip has. | The label tells where the line is, and a removal edits that file ([configure.md](configure.md), "The plan"). |
-| A repository with LFS gets the suggestion a repository without one gets, with the same line above the chips. | The window and `gluono lfs set` suggest the same patterns for one folder ([configure.md](configure.md), "The suggestion"). |
+| A repository with LFS gets the suggestion a repository without one gets, with the same line above the chips. | The window and `gluono repo lfs set` suggest the same patterns for one folder ([configure.md](configure.md), "The suggestion"). |
 | A suggested pattern removed with its × writes nothing. | A suggestion is tracked only once it is committed. |
 
 An unconfigured repository commits `.lfsconfig` and `.gitattributes`. A

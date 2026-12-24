@@ -1,23 +1,24 @@
 # Configuring a repository's LFS
 
 Configuring a repository's LFS is the action the window calls **配置 LFS**
-and the command line runs as `gluono lfs set`. In the person's local clone,
-it writes `.lfsconfig` and the attributes files whose patterns change, and
+and the command line runs as `gluono repo lfs set`, in the local clone or
+with `<account>/<name>` for the repository's recorded local folder. It
+writes `.lfsconfig` and the attributes files whose patterns change, and
 commits those files alone. A second commit then converts the files already
 committed, and a push follows when the person asks. This page also covers
 cloning, the second way a repository gets its local folder.
 
 The code is in `gluono/src/lfs/`: `lfs_suggestion.rs` the suggestion,
 `configure_plan.rs` the plan, `configure_applier.rs` the commits and the
-push, and `pattern_matches.rs` what `gluono lfs show` counts. Cloning is
-`gluono/src/sites/repository_clone.rs`. The LFS state and the parsers it
+push, and `pattern_matches.rs` what `gluono repo lfs show` counts. Cloning
+is `gluono/src/sites/repository_clone.rs`. The LFS state and the parsers it
 builds on are in [sites.md](sites.md).
 
 ## The suggestion
 
 The suggestion lists the files over 10 MB that no tracked pattern matches
 yet, grouped into patterns, as the window's **跟踪规则** block shows them.
-`scan_suggestions` decides it, and the service and `gluono lfs set` both
+`scan_suggestions` decides it, and the service and `gluono repo lfs set` both
 call it on the folder, configured or not.
 
 | Rule | Reason |
@@ -27,7 +28,7 @@ call it on the folder, configured or not.
 | Files group by extension into `*.<extension>`. A file with no extension is suggested by its path. | One pattern covers every later file of the kind, and a lone file has no kind. |
 | A `*`, `?`, `[` or `\` in a name is escaped with `\`, and a path starting with `#` or `!` gets a `\` first. | The pattern then matches the file's name, and git reads no comment or negation. |
 | The largest total comes first. | The person reads the patterns that move the most bytes first. |
-| A repository with LFS gets the suggestion as one with none does. The dialog adds each suggested pattern as a chip, and `gluono lfs set` without `--track` and `--untrack` adds each to the plan. A suggestion left out writes nothing. | A large file no pattern covers is the same fault in either repository, and the window and the command line do the same things ([product.md](product.md)). |
+| A repository with LFS gets the suggestion as one with none does. The dialog adds each suggested pattern as a chip, and `gluono repo lfs set` without `--track` and `--untrack` adds each to the plan. A suggestion left out writes nothing. | A large file no pattern covers is the same fault in either repository, and the window and the command line do the same things ([product.md](product.md)). |
 
 ## The plan
 
@@ -64,7 +65,7 @@ caught by the first commit's check.
 | Rule | Reason |
 | --- | --- |
 | An added pattern goes into the top folder's `.gitattributes`. A removed pattern leaves the file whose line tracks it: the top file, a sub-folder's `.gitattributes`, or `.git/info/attributes`. | A pattern is untracked only where its line is, and the top file is the one place for a new line that covers the whole tree. |
-| The patterns the plan knows of another file are those of the working tree, and those its bytes at HEAD hold. `gluono lfs set --untrack` takes a pattern as `gluono lfs show` prints it, and a text that names no pattern changes nothing. | A label only HEAD holds is the line a failed run removed, and a second run then commits that file again. |
+| The patterns the plan knows of another file are those of the working tree, and those its bytes at HEAD hold. `gluono repo lfs set --untrack` takes a pattern as `gluono repo lfs show` prints it, and a text that names no pattern changes nothing. | A label only HEAD holds is the line a failed run removed, and a second run then commits that file again. |
 | A sub-folder's `.gitattributes` is rewritten from its bytes at HEAD, and the first commit holds it. A file HEAD lacks is rewritten from nothing, and the first commit's check refuses it with `lfs_file_uncommitted`. | Only a committed file is the plan's to rewrite, and an untracked one is the person's change. |
 | `.git/info/attributes` is rewritten from its bytes in the git directory, at the path `git rev-parse --git-path info/attributes` gives. The plan writes it, and no commit holds it. | git applies the file to the clone alone and never commits it. |
 | A pattern set through a macro loses its line, and the macro's definition in the top file or in `.git/info/attributes` stays. | git applies the filter of a sub-folder's line through the top file's macros ([sites.md](sites.md)), so the line is what tracks the pattern. |
@@ -152,7 +153,7 @@ The push is off by default and turned on with `--push`. After the commits, it
 runs `git push --progress` in the folder, with the person's settings for the
 remote and the branch. Each piece of git's progress goes to the caller as it
 arrives, and a failure returns git's output. A run that made no commit pushes
-nothing. `gluono lfs set` prints the progress on a terminal alone.
+nothing. `gluono repo lfs set` prints the progress on a terminal alone.
 
 ## What a failure leaves
 
@@ -171,10 +172,10 @@ limit, since a hook or a conversion of a large file runs for minutes.
 
 ## What each pattern matches
 
-`gluono lfs show` prints the repository, its folder and its LFS state from
-the working tree. For each tracked pattern of every attributes file, it
-prints the number of files of the index the pattern matches and their total
-size.
+`gluono repo lfs show` prints the repository, its folder and its LFS state
+from the working tree. For each tracked pattern of every attributes file,
+it prints the number of files of the index the pattern matches and their
+total size.
 
 | Rule | Reason |
 | --- | --- |

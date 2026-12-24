@@ -37,7 +37,7 @@ it. An expiring token of an earlier sign-in is refreshed by the first
 machine that needs it, and the refresh ends the old pair. The other
 machine's refresh is then refused. An imported token the site rejects
 leaves the site `sign_in_expired` at its first use, by the rule of
-[sites.md](sites.md), "A sign-in that ended", until `gluono site add` signs
+[sites.md](sites.md), "A sign-in that ended", until `gluono repo site add` signs
 in again.
 
 ## The format
@@ -103,8 +103,8 @@ is its plan.
 
 | Command | Does |
 | --- | --- |
-| `gluono export [--output <file>]` | Asks the passphrase twice with no echo, and refuses it with the sentence of its shortfall. It prints the text on standard output, and one line per site and storage on standard error. `--output` writes the text to a file only the account reads. |
-| `gluono import [<file>] [--replace] [--yes]` | Reads the text from the file, or from standard input up to the armor's last line. It asks the passphrase once, prints what it adds, replaces and skips, asks one `[y/N]` question, then imports. |
+| `gluono settings export [--output <file>]` | Asks the passphrase twice with no echo, and refuses it with the sentence of its shortfall. It prints the text on standard output, and one line per site and storage on standard error. `--output` writes the text to a file only the account reads. |
+| `gluono settings import [<file>] [--replace] [--yes]` | Reads the text from the file, or from standard input up to the armor's last line. It asks the passphrase once, prints what it adds, replaces and skips, asks one `[y/N]` question, then imports. |
 
 | Rule | Reason |
 | --- | --- |
