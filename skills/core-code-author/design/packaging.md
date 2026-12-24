@@ -147,6 +147,10 @@ the service's registration. On macOS the program's path in the
 registration and in git's helper is the link `/usr/local/bin/gluono`.
 `gluono gui` resolves the link to find `gluono_gui` in `Gluono.app`.
 
+| Rule | Reason |
+| --- | --- |
+| The deb, the rpm and the dmg are installed once per machine, and each further account runs `gluono install`, with no administrator. The tar and the Windows installer install for one account, and each account runs the install script. | `gluono install` writes the account's own files alone. Each account's service takes its own port, and its `gluono.gitconfig` rewrites 23245 to it ([git_setup.md](git_setup.md)). In a container with the deb installed by one account, a second account with no `sudo` ran `gluono install`, and its service answered on 23247 (2026-12-23). |
+
 ## What an uninstall leaves
 
 `--uninstall` removes everything the package wrote, and what `gluono
