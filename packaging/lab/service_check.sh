@@ -9,8 +9,9 @@
 # It builds the release program on this machine, starts the lab of round NNN
 # and variant, copies the program into m1 and m2, and on each runs
 # `gluono install --yes`, `gluono storage add` (MinIO as lab-minio, the
-# directory /srv/git/nas as lab-nas and again as lab-nas-down), and waits
-# for the service the install started. Given a directory of a release's files, it builds nothing:
+# directory /srv/git/nas as lab-nas and again as lab-nas-down), waits for
+# the service the install started, and starts it again so that it purges
+# the storages just added. Given a directory of a release's files, it builds nothing:
 # m1 and m2 install Gluono from that directory with its install.sh, --yes and
 # the options given, on a machine with a desktop. The cases, each printed
 # under its own heading:
@@ -175,6 +176,10 @@ gluono storage add --yes --kind directory --path $NAS --name lab-nas-down
 gluono storage list
 SCRIPT
     wait_for_service "$machine"
+    # The service purges at its start, and the one the install started had
+    # no storage yet.
+    stop_service "$machine" > /dev/null
+    start_service "$machine"
 done
 on "$m1" <<'SCRIPT'
 gluono settings show | sed -n '1,2p;7,8p'
