@@ -7,15 +7,18 @@
 #
 # Ubuntu and Fedora get no git: the deb and the rpm, or `gluono install`,
 # bring it. Alpine has no package manager Gluono knows, so it gets git and
-# git-lfs here, and coreutils for the lab's sha256sum -c --quiet.
+# git-lfs here, and coreutils for the lab's sha256sum -c --quiet. A Debian
+# or Ubuntu with DESKTOP=1 gets no ca-certificates, which the deb brings;
+# Fedora's dnf needs it, so the Fedora image keeps the one of its base.
 ARG BASE
 FROM ${BASE}
 ARG DESKTOP
 RUN set -e; \
     if command -v apt-get >/dev/null; then \
         apt-get update; \
-        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates sudo \
-            ${DESKTOP:+xvfb}; \
+        extra=ca-certificates; \
+        [ -z "$DESKTOP" ] || extra=xvfb; \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl sudo "$extra"; \
         rm -rf /var/lib/apt/lists/*; \
         userdel -r ubuntu 2>/dev/null || true; \
         useradd -m -u 1000 -s /bin/bash user; \

@@ -18,14 +18,14 @@
     "homepage": "https://github.com/iffiX/gluono",
     "linux": {
       "deb": {
-        "depends": ["git", "git-lfs", "libayatana-appindicator3-1"],
+        "depends": ["git", "git-lfs", "libayatana-appindicator3-1", "ca-certificates"],
         "section": "vcs",
         "files": {
           "/usr/share/doc/gluono/copyright": "../../LICENSE"
         }
       },
       "rpm": {
-        "depends": ["git", "git-lfs", "libayatana-appindicator-gtk3"],
+        "depends": ["git", "git-lfs", "libayatana-appindicator-gtk3", "ca-certificates"],
         "files": {
           "/usr/share/licenses/gluono/LICENSE": "../../LICENSE"
         }
