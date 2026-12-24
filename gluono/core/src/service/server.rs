@@ -843,13 +843,31 @@ mod tests {
         }
     }
 
-    /// Returns a port no program listens on, from the system.
-    fn free_port() -> u16 {
-        StdTcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
+    /// Returns a port no other call of this process returned, below the range
+    /// the system hands out for port 0 on Linux, macOS and Windows. A test that
+    /// binds `127.0.0.1:0` then never gets it. The first port depends on the
+    /// process id, so two test processes start apart. A port that takes a
+    /// connection is passed by. The port is never bound here: a child process
+    /// another test starts holds a copy of a socket until it runs its program,
+    /// and the port would stay taken.
+    fn unused_port() -> u16 {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        // Below 32768, where Linux starts the ports of port 0, and above the
+        // ports Gluono's services take.
+        const FIRST: u32 = 24_000;
+        const COUNT: u32 = 8_000;
+        let start = std::process::id().wrapping_mul(97) % COUNT;
+        for _ in 0..COUNT {
+            let offset = (start + NEXT.fetch_add(1, Ordering::Relaxed)) % COUNT;
+            let port = u16::try_from(FIRST + offset).unwrap();
+            let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            let timeout = std::time::Duration::from_secs(1);
+            if std::net::TcpStream::connect_timeout(&address, timeout).is_err() {
+                return port;
+            }
+        }
+        panic!("no unused port from {FIRST}");
     }
 
     /// Returns a listener of the system's choice and its port.
@@ -870,8 +888,8 @@ mod tests {
     #[tokio::test]
     async fn a_free_named_port_is_bound_and_nothing_is_recorded() {
         let scratch = tempfile::tempdir().unwrap();
-        let named = free_port();
-        let options = options_of(scratch.path(), named, vec![free_port()]);
+        let named = unused_port();
+        let options = options_of(scratch.path(), named, vec![unused_port()]);
         let (log, _lines) = ServiceLog::to_channel();
         let (listener, ports) = bind_own_port(&options, &log).await.unwrap();
         assert_eq!(ports, ServicePorts::unmoved(named));
@@ -884,7 +902,7 @@ mod tests {
         let scratch = tempfile::tempdir().unwrap();
         let (_named_holder, named) = held_port();
         let (_spare_holder, held_spare) = held_port();
-        let free_spare = free_port();
+        let free_spare = unused_port();
         let options = options_of(scratch.path(), named, vec![held_spare, free_spare]);
         let (log, mut lines) = ServiceLog::to_channel();
         let (listener, ports) = bind_own_port(&options, &log).await.unwrap();
@@ -902,9 +920,34 @@ mod tests {
             format!("port 127.0.0.1:{named} is taken, moved to 127.0.0.1:{free_spare}")
         );
         drop(listener);
+    }
+
+    #[tokio::test]
+    async fn a_recorded_port_is_kept_with_the_named_port_free() {
+        let scratch = tempfile::tempdir().unwrap();
+        let named = unused_port();
+        let recorded = unused_port();
+        let options = options_of(scratch.path(), named, vec![unused_port()]);
+        let document = crate::config::ConfigDocument {
+            service_port: Some(recorded),
+            ..crate::config::ConfigDocument::default()
+        };
+        std::fs::write(
+            options.config_root.join(CONFIG_FILE_NAME),
+            serde_json::to_string(&document).unwrap(),
+        )
+        .unwrap();
+        let (log, _lines) = ServiceLog::to_channel();
         let (listener, ports) = bind_own_port(&options, &log).await.unwrap();
-        assert_eq!(ports.own, free_spare, "a recorded port is kept");
-        assert_eq!(listener.local_addr().unwrap().port(), free_spare);
+        assert_eq!(
+            ports,
+            ServicePorts {
+                named,
+                own: recorded
+            }
+        );
+        assert_eq!(listener.local_addr().unwrap().port(), recorded);
+        assert_eq!(recorded_port(&options), Some(recorded));
     }
 
     #[tokio::test]

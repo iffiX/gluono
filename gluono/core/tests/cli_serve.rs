@@ -18,7 +18,9 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::process::Output;
 
-use fakes::{ServeProcess, git, gluono, has_git, http_get, lfs_oid, machine_key, slash_path};
+use fakes::{
+    ServeProcess, git, gluono, has_git, http_get, lfs_oid, machine_key, slash_path, unused_port,
+};
 
 #[test]
 fn serve_answers_its_version_and_stops_on_its_signal() {
@@ -64,15 +66,6 @@ fn a_second_serve_beside_a_running_one_stops_with_its_reason() {
         "{stderr}"
     );
     service.stop();
-}
-
-/// Returns a port no program listens on, from the system.
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 /// Runs `gluono --dev` in a scratch root with the port repositories name.
@@ -121,8 +114,8 @@ fn get_with_key(port: u16, path: &str, key: &str) -> u16 {
 fn two_roots_take_their_own_ports_and_keep_them() {
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
-    let named = free_port();
-    let spare = [free_port(), free_port()];
+    let named = unused_port();
+    let spare = [unused_port(), unused_port()];
     for root in [first.path(), second.path()] {
         gluono_on(root, named, &["install", "--yes"]);
     }
@@ -181,7 +174,7 @@ fn a_second_serve_of_one_root_is_refused_by_the_lock_with_its_port_free() {
     fs::create_dir_all(&state).unwrap();
     let lock = fs::File::create(state.join("service.lock")).unwrap();
     lock.try_lock().unwrap();
-    let port = free_port();
+    let port = unused_port();
     let output = gluono(scratch.path())
         .env("GLUONO_DEV_SERVICE_PORT", port.to_string())
         .args(["--dev", "serve"])
@@ -255,7 +248,7 @@ fn a_push_through_a_moved_service_sends_the_holder_of_the_named_port_nothing() {
     let holder = TcpListener::bind("127.0.0.1:0").unwrap();
     holder.set_nonblocking(true).unwrap();
     let named = holder.local_addr().unwrap().port();
-    let spare = free_port();
+    let spare = unused_port();
     let nas = root.join("nas");
     fs::create_dir_all(&nas).unwrap();
     gluono_on(root, named, &["install", "--yes"]);

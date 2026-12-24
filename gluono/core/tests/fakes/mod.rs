@@ -1015,6 +1015,33 @@ impl Drop for ServeProcess {
     }
 }
 
+/// Returns a port no other call of this process returned, below the range
+/// the system hands out for port 0 on Linux, macOS and Windows. A test that
+/// binds `127.0.0.1:0` then never gets it. The first port depends on the
+/// process id, so two test processes start apart. A port that takes a
+/// connection is passed by. The port is never bound here: a child process
+/// another test starts holds a copy of a socket until it runs its program,
+/// and the port would stay taken.
+pub fn unused_port() -> u16 {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    // Below 32768, where Linux starts the ports of port 0, and above the
+    // ports Gluono's services take.
+    const FIRST: u32 = 24_000;
+    const COUNT: u32 = 8_000;
+    let start = std::process::id().wrapping_mul(97) % COUNT;
+    for _ in 0..COUNT {
+        let offset = (start + NEXT.fetch_add(1, Ordering::Relaxed)) % COUNT;
+        let port = u16::try_from(FIRST + offset).unwrap();
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        let timeout = std::time::Duration::from_secs(1);
+        if std::net::TcpStream::connect_timeout(&address, timeout).is_err() {
+            return port;
+        }
+    }
+    panic!("no unused port from {FIRST}");
+}
+
 /// Sends a GET to a port of `127.0.0.1`, and returns the status line and
 /// the body.
 pub fn http_get(port: u16, path: &str) -> (String, String) {
