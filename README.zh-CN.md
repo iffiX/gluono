@@ -1,0 +1,247 @@
+<div align="center">
+
+<img src="images/icons/gluono.svg" width="128" alt="Gluono" />
+
+# Gluono
+
+**强大又灵活的 Git LFS，存储由你选**
+
+大文件存进你自己的 S3 存储，比如 Cloudflare R2、Amazon S3、Backblaze B2，也可以存进你的 NAS，谷歌云和百度云还没有做完。存到哪里由你定，git 照常用。
+
+[English](README.md) · **简体中文**
+
+[![许可证 MIT](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-0a0e14?labelColor=0a0e14&color=22d3ee)](LICENSE)
+[![版本](https://img.shields.io/github/v/release/iffiX/gluono?label=%E7%89%88%E6%9C%AC&labelColor=0a0e14&color=22d3ee)](https://github.com/iffiX/gluono/releases)
+[![系统](https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-0a0e14?labelColor=0a0e14&color=a78bfa)](https://github.com/iffiX/gluono/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/iffiX/gluono/ci.yml?branch=main&label=CI&labelColor=0a0e14)](https://github.com/iffiX/gluono/actions/workflows/ci.yml)
+
+**[下载](https://github.com/iffiX/gluono/releases/latest)**
+
+</div>
+
+## Gluono 是什么
+
+Gluono 是存储由你选的 Git LFS，给在 git 里存大文件的人用，比如 3D 场景、贴图、视频和模型权重。
+
+- **只用 git**：你照常运行 `git add`、`git commit` 和 `git push`，Gluono 不增加日常命令。
+- **你的存储**：云端的 S3 存储，比如 Cloudflare R2、Amazon S3、Backblaze B2，或者你的 NAS。费用按存储自己的价格算，云端 S3 存储每 GB 每月几美分。Gluono 本身免费。
+
+**一条命令安装，运行在你自己的机器上，不用租服务器，Gluono 也没有要注册的账号。**
+
+存 Blender 场景的仓库，提交几次就会超过 GitHub 免费的 10 GiB LFS 额度，旧版本 GitHub 也一直保留。用 Gluono，这些文件存进你的存储，旧版本何时清理由你决定。
+
+## 配置 git
+
+安装命令通过系统的包管理器安装缺少的 git 和 git-lfs。你在浏览器里用一次性验证码登录 GitHub，之后这个 GitHub 账户的每个仓库，git 都使用这次登录。
+
+Gluono 还把托管平台的 SSH 地址改写成 HTTPS。没有 SSH 密钥的机器也能使用 `git@github.com:` 开头的地址。
+
+## 大文件
+
+在窗口里，在仓库那一行选择**配置 LFS**，选一个存储，再填跟踪规则，比如 `*.blend` 或 `assets/**`。Gluono 在你的本地克隆里提交 `.lfsconfig` 和 `.gitattributes`，提交说明可以修改。这次提交之后，`git push` 把每个大文件发到你的存储，你在另一台机器上运行 `git clone` 时从存储取回。
+
+已经提交过的文件由第二个提交转换，转换的是它们当前的版本。之前的提交保持原样。
+
+存储的类型如下：
+
+| 类型 | 存储 |
+| --- | --- |
+| S3 | Cloudflare R2、Amazon S3、Backblaze B2、腾讯云 COS、阿里云 OSS、MinIO，以及其他提供 S3 接口的服务 |
+| 目录 | 磁盘上的一个文件夹，或者挂载好的 NAS |
+
+## 清理
+
+Git LFS 完整保存文件的每个版本，所以每次修改都会让存储变大。**清理**列出过时的对象和它们的总大小，再把它们移到存储的回收站。过时的对象是只有旧提交指向的对象。
+
+回收站把每个对象保留 30 天，然后删除。`gluono repo lfs restore` 把一个对象移回原处。分支末端或标签指向的对象是在用的对象，清理不移动它们。
+
+## 其他功能
+
+- **导出与导入**：**导出**用一个口令把托管平台和存储加密成一段文字，令牌和密钥也在里面。**导入**把它们添加到另一台机器。
+- **一台机器多个账户**：每个账户运行自己的服务，托管平台、存储和密钥各属于各的账户。
+- **没有桌面的机器**：`gluono` 一个程序就是服务和全部命令行。登录时命令行显示验证码，你在任意设备的浏览器里输入。
+- **平台 LFS**：没有 `.lfsconfig` 的仓库继续使用托管平台自带的 LFS。Gluono 显示它的状态，不改动它。
+- **先显示计划再改动**：会改动机器或存储的命令先显示计划，读到 `y` 才执行。`--dry-run` 只显示计划。
+
+## 对比
+
+- **只用 git**：从修改到推送，用的都是 git 自己的命令。编辑器、AI 编程工具和 CI 照旧运行同样的 git 命令。
+- **你的存储**：每个仓库的存储由你选，费用按存储自己的价格算。
+- **标准格式**：大文件是 Git LFS 对象，在仓库里各对应一个指针文件，和任何 LFS 相同。
+- **能清理**：旧版本进回收站，30 天后删除。
+
+| | Gluono | git 加 GitHub 自带的 LFS | git-annex | DVC |
+| --- | --- | --- | --- | --- |
+| 命令 | ✅ 只有 git 的 | ✅ 只有 git 的 | ❌ 另一套做法：`git annex add`，再同步，文件变成指向 `.git/annex` 的链接 | ❌ 在 git 上再加一层：`dvc add`、`dvc push`，每个数据文件配一个 `.dvc` 文件 |
+| 存储和价格 | ✅ 你自己的任意存储：云端 S3 存储、NAS 或文件夹，价格是存储自己的。添加一次，每个仓库从列表里选。换到另一台机器时，复制一段**导出**用你的口令加密的文字 | ❌ 只能用 GitHub 的：前 10 GiB 免费，之后每 GiB 每月 $0.07 | ❌ 能用你自己的存储，但要手动配置：每个克隆都要用命令启用一个 special remote | ❌ 能用你自己的存储，但要手动配置：每个仓库用命令写入一个 remote，每台机器再配一次密钥 |
+| 上传和下载 | ✅ 限制是存储自己的 | ❌ Free 和 Pro 单个文件最大 2 GB；每月下载前 10 GiB 免费，之后每 GiB $0.0875 | ✅ 限制是存储自己的 | ✅ 限制是存储自己的 |
+| 托管平台、编辑器和 CI | ✅ 标准的 LFS 指针，GitHub、编辑器和 CI 本来就能读 | ✅ 标准的 LFS 指针 | ❌ GitHub 和 GitLab 都不存放 annex 的文件，每个工具都要安装 git-annex，Windows 版有已知问题 | ❌ 托管平台上只有 `.dvc` 文件，每个工具和 CI 任务都要安装 DVC 并运行 `dvc pull` |
+| 旧版本 | ✅ **清理**，回收站保留 30 天 | ❌ 一直保留，删除仓库再重建才会清除 | ❌ `git annex dropunused` 直接删除，没有回收站 | ❌ `dvc gc` 直接删除，没有回收站 |
+
+GitHub 的价格和限制读取于 2026-12-23，来自 [GitHub 价格计算器](https://github.com/pricing/calculator)和 GitHub 的页面 [About Git Large File Storage](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage)。
+
+## 安装
+
+打开终端，粘贴你的系统对应的那一行。脚本下载适合这台机器的安装包，用发布里的 `SHA256SUMS` 校验，然后安装，并运行 `gluono install`。`gluono install` 配置 git 并启动服务。
+
+Linux 和 macOS：
+
+```bash
+curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh | sh
+```
+
+Windows，在 PowerShell 里：
+
+```powershell
+irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1 | iex
+```
+
+安装之后，从程序列表打开窗口，或者运行 `gluono gui`：
+
+1. 登录 GitHub。选择**登录**，或者运行 `gluono repo site add github`，然后在 GitHub 的页面输入一次性验证码。
+1. 添加存储。在**存储**页选择**添加**，或者运行 `gluono storage add`。Gluono 先写入、读取并删除一个测试对象，然后保存这个存储。
+1. 配置仓库。在仓库那一行选择**配置 LFS**，或者在仓库的文件夹里运行 `gluono repo lfs set`。然后用 `git push` 推送。
+
+<details>
+<summary><b>用命令行完成同样的步骤</b></summary>
+
+以 R2 存储为例。把 `<account-id>` 换成 Cloudflare 控制台里的账户 ID，把 `<bucket>` 和 `<key-id>` 换成存储桶和 API 令牌的密钥 ID。`gluono storage add` 读取密钥时不回显。
+
+```bash
+gluono repo site add github
+gluono storage add --kind s3 --provider r2 --account <account-id> --bucket <bucket> --access-key-id <key-id> --name r2-main
+```
+
+然后在仓库的文件夹里选择存储和跟踪规则：
+
+```bash
+gluono repo lfs set --storage r2-main --track '*.blend' --push
+```
+
+`gluono storage add --help` 列出其他存储的选项。
+
+</details>
+
+<details>
+<summary><b>各系统安装的内容</b></summary>
+
+| 系统 | 安装包 | 你得到的 | 管理员密码 |
+| --- | --- | --- | --- |
+| 有桌面的 Ubuntu 22.04 及更新版本、Debian 12 及更新版本 | deb，通过 `apt-get` | 窗口、托盘、登录时启动的服务 | 一次 |
+| 有桌面的当前版 Fedora | rpm，通过 `dnf` | 窗口、托盘、登录时启动的服务 | 一次 |
+| 其他 x86_64 或 aarch64 的 Linux，以及服务器 | 只有 `gluono`，在 `~/.local/bin` | 命令行；有 systemd 时服务在登录时启动 | 缺少 git 或 git-lfs 时一次 |
+| macOS | `/Applications` 里的 `Gluono.app`，和 `/usr/local/bin` 里的 `gluono` | 窗口、托盘、登录时启动的服务 | 一次 |
+| Windows | 安装给你的账户，在开始菜单里 | 窗口、托盘、登录时启动的服务 | 不需要 |
+
+deb、rpm 和 macOS 的应用在一台机器上只安装一次。这台机器的其他账户各自运行 `gluono install` 完成配置，不需要管理员密码。
+
+</details>
+
+<details>
+<summary><b>没有桌面的机器</b></summary>
+
+如果 Linux 机器上有图形会话在运行，或者能启动图形会话，脚本就把它当作有桌面的机器。要在有桌面的机器上只安装 `gluono`，加上 `--headless`：
+
+```bash
+curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh | sh -s -- --headless
+```
+
+有 systemd 时，只要你的账户有一个会话，服务就在运行。SSH 登录是会话，留在后台的 tmux 也是。定时任务这类没有会话的任务要用到服务时，你要先运行一次 `loginctl enable-linger`。
+
+在没有 systemd 的 Linux 上，比如 Alpine 或容器，安装时服务启动一次。机器重启之后，你要运行 `gluono serve`。
+
+</details>
+
+<details>
+<summary><b>在浏览器里下载的安装包</b></summary>
+
+macOS 和 Windows 的安装包没有开发者签名。安装命令不经过浏览器下载，系统不显示以下提示。在浏览器里下载的安装包，打开时系统会显示这些提示，中文系统显示对应的中文：
+
+- macOS，第一次打开 Gluono 时：系统显示 **"Gluono" Not Opened**，选择 **Done**。打开 **System Settings** > **Privacy & Security**，找到 **"Gluono" was blocked to protect your Mac**，选择 **Allow Anyway**。再次打开 Gluono，选择 **Open Anyway**。
+- Windows，安装程序启动时：SmartScreen 显示 **Windows protected your PC**，选择 **More info**，再选择 **Run anyway**。
+
+手动打开的安装包只安装程序，不配置 git，也不设置登录时启动。之后运行一次安装命令，这两项就会配置好。
+
+</details>
+
+<details>
+<summary><b>卸载</b></summary>
+
+运行安装命令并加上 `--uninstall`。脚本先显示 `gluono uninstall` 要从 git 配置里删除的内容，读到 `y` 之后删除 Gluono 写入的行、服务和安装包。
+
+```bash
+curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh | sh -s -- --uninstall
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1))) --uninstall
+```
+
+卸载保留 `config.json`、`secrets.json`、git 和 git-lfs，以后再安装时，托管平台和存储都还在。如果你要手动删除安装包，先运行卸载，这样 git 的配置里就没有指向已删除程序的行。
+
+</details>
+
+## 常见问题
+
+<details>
+<summary><b>没有安装 Gluono 的机器</b></summary>
+
+配置过的仓库，`.lfsconfig` 里写的是读取它的那台机器上 `127.0.0.1` 的 Gluono 服务。有 git-lfs 而没有 Gluono 服务的机器能克隆提交，`git clone` 在检出第一个大文件时失败。
+
+要在这样的机器上克隆，并让每个大文件保持为指针，设置 `GIT_LFS_SKIP_SMUDGE`：
+
+```bash
+GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/<account>/<repository>.git
+```
+
+`<account>` 和 `<repository>` 是仓库在 GitHub 上的账户名和仓库名。
+
+</details>
+
+<details>
+<summary><b>你的另一台机器</b></summary>
+
+安装 Gluono，登录 GitHub，再用相同的名称添加同一个存储。然后在仓库那一行选择**克隆**，或者运行 `gluono repo clone`，参数是 `<account>/<repository>` 形式的仓库。直接运行 `git clone` 也可以。
+
+仓库的 `.lfsconfig` 记录的是存储的名称，所以克隆这个仓库的每台机器都要有同名的存储。在第一台机器上**导出**，在第二台机器上**导入**，托管平台和存储就会连同名称和密钥一起添加好。
+
+</details>
+
+<details>
+<summary><b>令牌和密钥的存放位置</b></summary>
+
+| 内容 | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| `config.json`：托管平台、存储、本地仓库 | `~/.config/gluono` | `~/Library/Application Support/Gluono` | `%APPDATA%\Gluono` |
+| `secrets.json`：托管平台的令牌、存储的密钥，以及 git 向服务验证身份用的机器密钥。只有你的账户能读 | `~/.config/gluono` | `~/Library/Application Support/Gluono` | `%APPDATA%\Gluono` |
+| 服务的日志 | `~/.local/state/gluono` | `~/Library/Logs/Gluono` | `%LOCALAPPDATA%\Gluono\state` |
+
+大文件本身在你的存储里，每个仓库的文件在 `<account>/<repository>` 之下。
+
+</details>
+
+<details>
+<summary><b>已经使用平台 LFS 的仓库</b></summary>
+
+这样的仓库保持不变。没有 `.lfsconfig` 的仓库使用托管平台自带的 LFS，窗口把它显示为**平台 LFS**，Gluono 不改动它。
+
+</details>
+
+<details>
+<summary><b>和 git-annex、DVC 的区别</b></summary>
+
+git-annex 是另一套做法：它有自己的命令，文件变成指向 `.git/annex` 的链接。DVC 在 git 的命令之外再加一套命令，每个数据文件还配一个 `.dvc` 文件。Gluono 是换了存储的标准 Git LFS，命令是 git 的，指针文件就是 git-lfs 原本写的那种。
+
+</details>
+
+## 致谢
+
+Gluono 建立在这些项目之上：
+
+- [Git LFS](https://git-lfs.com)：传输协议，以及 git 运行的客户端
+- [Tauri](https://tauri.app)：窗口和托盘
+- [age](https://age-encryption.org)：导出所用的加密格式
+
+## 许可证
+
+Gluono 使用 [MIT](LICENSE) 许可证分发。作者 Muhan Li / iffiX。

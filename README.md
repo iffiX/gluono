@@ -1,41 +1,88 @@
-<img src="images/icons/gluono.png" width="96" alt="The Gluono icon">
+<div align="center">
+
+<img src="images/icons/gluono.svg" width="128" alt="Gluono" />
 
 # Gluono
 
-Gluono sets up the git already installed on your machine, so that a
-repository's large files are stored where you choose. The storage is
-Cloudflare R2, Amazon S3, MinIO, Backblaze B2 or a directory. The files move
-through standard Git LFS, and `git add`, `git commit` and `git push` stay
-the commands you run.
+**Powerful and flexible Git LFS, with any storage you choose**
 
-![The Repositories page of the Gluono window](images/window.png)
+Large files go to your own S3 storage, such as Cloudflare R2, Amazon S3 or Backblaze B2, to your NAS, or (not finished yet) to your Google Cloud or Baidu Cloud. Wherever you choose. You keep using plain git.
 
-## What it is
+**English** · [简体中文](README.zh-CN.md)
 
-Gluono runs on each of your machines as these programs:
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-0a0e14?labelColor=0a0e14&color=22d3ee)](LICENSE)
+[![Version](https://img.shields.io/github/v/release/iffiX/gluono?label=version&labelColor=0a0e14&color=22d3ee)](https://github.com/iffiX/gluono/releases)
+[![Systems](https://img.shields.io/badge/systems-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-0a0e14?labelColor=0a0e14&color=a78bfa)](https://github.com/iffiX/gluono/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/iffiX/gluono/ci.yml?branch=main&label=CI&labelColor=0a0e14)](https://github.com/iffiX/gluono/actions/workflows/ci.yml)
 
-- `gluono` is the service on `127.0.0.1`, the command line, and git's credential helper. The service starts when you log in.
-- `gluono_gui` is the window and the tray icon. It shows the service's page and does what the command line does.
+**[Download](https://github.com/iffiX/gluono/releases/latest)**
 
-Configuring a repository commits `.lfsconfig` and `.gitattributes` alone.
-git-lfs then sends each large file to the service on the same machine. The
-service puts it in the storage you added. A site such as GitHub keeps the
-commits, and your storage keeps the large files, outside the site's LFS
-quota.
+</div>
 
-| | Gluono | A site's own LFS | git-annex | DVC |
+## What Gluono is
+
+Gluono is Git LFS with the storage of your choice, for anyone who keeps large files in git: 3D scenes, textures, video, model weights.
+
+- **Plain git**: you run `git add`, `git commit` and `git push`, as before. Gluono adds no command to your day.
+- **Your storage**: a cloud S3 storage such as Cloudflare R2, Amazon S3 or Backblaze B2, or your NAS. You pay the storage's own price, which is a few cents per gigabyte each month on a cloud S3 storage. Gluono itself is free.
+
+**One command installs it, and it runs on your own machine. You rent no server, and Gluono has no account to register.**
+
+A repository of Blender scenes passes GitHub's 10 GiB of free LFS in a few commits, and GitHub keeps every old version. With Gluono the same files go to your storage, and you clean the old versions when you choose.
+
+## Git setup
+
+The install command installs git and git-lfs through your system's package manager when one of them is missing. You sign in to GitHub in the browser with a one-time code, and git then uses that sign-in for every repository of that GitHub account.
+
+Gluono also rewrites the site's SSH addresses to HTTPS. A `git@github.com:` address then works on a machine that has no SSH key.
+
+## Large files
+
+In the window, **Configure LFS** on a repository's row takes a storage and the tracked patterns, such as `*.blend` or `assets/**`. Gluono commits `.lfsconfig` and `.gitattributes` in your local clone, with a message you can edit. After that commit, `git push` sends each large file to your storage, and `git clone` on another machine of yours fetches it from there.
+
+Files already committed are converted by a second commit of their current versions. Every earlier commit stays as it is.
+
+A storage is one of these kinds:
+
+| Kind | Storages |
+| --- | --- |
+| S3 | Cloudflare R2, Amazon S3, Backblaze B2, Tencent COS, Alibaba OSS, MinIO, and any other service with an S3 API |
+| Directory | a folder on a disk or on a mounted NAS |
+
+## Cleaning
+
+Git LFS stores each version of a file whole, so a storage grows with every edit. **Clean** lists the obsolete objects, the ones only older commits point at, with their total size. It then moves them to the storage's trash.
+
+The trash keeps an object for 30 days before it is deleted, and `gluono repo lfs restore` moves one back. An object that a branch tip or a tag points at is in use and stays where it is.
+
+## Other functions
+
+- **Export and import**: **Export** encrypts your sites and storages, with their tokens and keys, into one text under a passphrase. **Import** adds them on another machine.
+- **Several accounts on one machine**: each account runs its own service, with its own sites, storages and keys.
+- **Machines with no desktop**: `gluono` alone is the service and the whole command line. The sign-in prints a code, and you enter it in a browser on any device.
+- **Site LFS**: a repository without `.lfsconfig` keeps its site's own LFS. Gluono shows its state and changes nothing in it.
+- **A plan before a change**: a command that changes the machine or a storage prints its plan and reads a `y` before it acts. `--dry-run` prints the plan alone.
+
+## Comparison
+
+- **Plain git**: the commands between an edit and a push are git's own. Editors, AI coding tools and CI run the same git commands as before.
+- **Your storage**: you choose it for each repository, and you pay the storage's own price.
+- **Standard format**: the large files are Git LFS objects, and each one is a pointer file in the repository, as with any LFS.
+- **Cleaning**: old versions go to a trash and are deleted after 30 days.
+
+| | Gluono | git with GitHub's own LFS | git-annex | DVC |
 | --- | --- | --- | --- | --- |
-| Commands between an edit and a push | git's own | git's own | `git annex add`, then a sync | `dvc add`, then `dvc push` |
-| Where the large files are stored | a storage you add: S3-kind or a directory | the site's storage | the remotes you configure | the remotes you configure |
-| Old versions of a large file | moved to a trash on request, deleted after 30 days | deleted only through the site's support | `git annex unused` and `drop` | `dvc gc` |
-| A clone with the large files needs | Gluono with the storage | git-lfs | git-annex | DVC |
+| Commands | ✅ git's own | ✅ git's own | ❌ another way of working: `git annex add`, a sync, and files as links into `.git/annex` | ❌ a second layer over git: `dvc add`, `dvc push`, and a `.dvc` file for each data file |
+| Storage and its price | ✅ any storage of yours: a cloud S3 storage, a NAS or a folder, at that storage's price. You add it one time, and each repository picks it from a list. Another machine gets it from one text that **Export** encrypts with your passphrase | ❌ GitHub's alone: 10 GiB free, then $0.07 per GiB each month | ❌ a storage of yours, set up by hand: a special remote that each clone enables by command | ❌ a storage of yours, set up by hand: a remote written by command into each repository, and its keys again on each machine |
+| Upload and download | ✅ your storage's limits | ❌ a file of 2 GB at most on Free and Pro, and 10 GiB of downloads each month, then $0.0875 per GiB | ✅ your storage's limits | ✅ your storage's limits |
+| Sites, editors and CI | ✅ standard LFS pointers, which GitHub, editors and CI already read | ✅ standard LFS pointers | ❌ GitHub and GitLab host no annexed file, every tool needs git-annex, and its Windows port has known problems | ❌ a site shows the `.dvc` files alone, and every tool and CI job installs DVC and runs `dvc pull` |
+| Old versions | ✅ **Clean**, with a trash of 30 days | ❌ they stay until the repository is deleted and created again | ❌ `git annex dropunused` deletes at once, with no trash | ❌ `dvc gc` deletes at once, with no trash |
+
+GitHub's prices and limits were read on 2026-12-23 from [GitHub's pricing calculator](https://github.com/pricing/calculator) and from GitHub's page [About Git Large File Storage](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage).
 
 ## Install
 
-Gluono runs on Linux, macOS and Windows. Open a terminal and paste the line
-for your system. The script downloads the package that fits the machine and
-checks it against the release's `SHA256SUMS`. It then installs the package
-and runs `gluono install`, which sets up git and starts the service.
+Open a terminal and paste the line for your system. The script downloads the package that fits the machine and checks it against the release's `SHA256SUMS`. It then installs the package and runs `gluono install`, which sets up git and starts the service.
 
 On Linux and macOS:
 
@@ -49,105 +96,78 @@ On Windows, in PowerShell:
 irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1 | iex
 ```
 
-What each system gets:
+After the install, open the window from the list of programs, or run `gluono gui`:
+
+1. Sign in to GitHub. Select **Sign in**, or run `gluono repo site add github`, and enter the one-time code on GitHub's page.
+1. Add a storage. On **Storages**, select **Add**, or run `gluono storage add`. Gluono writes, reads and deletes a test object before it saves the storage.
+1. Configure a repository. Select **Configure LFS** on its row, or run `gluono repo lfs set` in its folder. Then push with `git push`.
+
+<details>
+<summary><b>The same steps on the command line</b></summary>
+
+An R2 storage as the example. Replace `<account-id>` with the account ID from Cloudflare's dashboard, and `<bucket>` and `<key-id>` with the bucket and the API token's key ID. `gluono storage add` reads the secret key with no echo.
+
+```bash
+gluono repo site add github
+gluono storage add --kind s3 --provider r2 --account <account-id> --bucket <bucket> --access-key-id <key-id> --name r2-main
+```
+
+Then, in the repository's folder, choose the storage and the tracked patterns:
+
+```bash
+gluono repo lfs set --storage r2-main --track '*.blend' --push
+```
+
+`gluono storage add --help` lists the options of the other storages.
+
+</details>
+
+<details>
+<summary><b>What the command installs on each system</b></summary>
 
 | System | Package | What you get | Administrator password |
 | --- | --- | --- | --- |
-| Ubuntu 22.04 or newer, Debian 12 or newer, with a desktop | the deb, through `apt-get` | the window, the tray, the service at login | once |
-| The current Fedora with a desktop | the rpm, through `dnf` | the window, the tray, the service at login | once |
-| Any other Linux on x86_64 or aarch64, or a server | `gluono` alone, in `~/.local/bin` | the command line, the service at login with systemd | once when git or git-lfs is missing, for `apt-get` or `dnf` |
-| macOS | `Gluono.app` in `/Applications`, and `gluono` in `/usr/local/bin` | the window, the tray, the service at login | once |
+| Ubuntu 22.04 or newer, Debian 12 or newer, with a desktop | the deb, through `apt-get` | the window, the tray, the service at login | one time |
+| The current Fedora with a desktop | the rpm, through `dnf` | the window, the tray, the service at login | one time |
+| Any other Linux on x86_64 or aarch64, or a server | `gluono` alone, in `~/.local/bin` | the command line, the service at login with systemd | one time when git or git-lfs is missing |
+| macOS | `Gluono.app` in `/Applications`, and `gluono` in `/usr/local/bin` | the window, the tray, the service at login | one time |
 | Windows | Gluono for your account, in the Start menu | the window, the tray, the service at login | none |
 
-The deb, the rpm and the macOS app are installed once per machine. Each
-further account on the machine runs `gluono install`, with no administrator
-password, and gets its own git setup and its own service. On Windows and
-with `gluono` in `~/.local/bin`, each account runs the install command for
-itself, and Windows puts Gluono in that account's `%LOCALAPPDATA%\Gluono`.
+The deb, the rpm and the macOS app are installed one time for the machine. Each further account of that machine runs `gluono install` to set itself up, with no administrator password.
 
-On a Linux system without systemd, such as Alpine or a container,
-`gluono install` starts the service once. After each restart, run
-`gluono serve`. With systemd, the service runs while your account has a
-session, an SSH login or a tmux left behind it. A job that starts with no
-session of yours, such as a cron job, finds no service unless you run
-`loginctl enable-linger` once. The window needs WebKitGTK 4.1, which older
-desktops and the RHEL family lack.
+</details>
 
-The script counts a Linux machine as one with a desktop when a graphical
-session runs or one can start. To install `gluono` alone on such a machine,
-add `--headless`:
+<details>
+<summary><b>A machine with no desktop</b></summary>
+
+The script counts a Linux machine as one with a desktop when a graphical session runs or one can start. To install `gluono` alone on a machine that has a desktop, add `--headless`:
 
 ```bash
 curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh | sh -s -- --headless
 ```
 
-### A package downloaded in a browser
+With systemd, the service runs while your account has a session: an SSH login, or a tmux session that stays after it. A job that starts with no session of yours, such as a cron job, finds the service only after you run `loginctl enable-linger` one time.
 
-The macOS and Windows packages carry no developer's signature. The
-install commands above download them with no browser, and the system asks
-none of the questions below. A package downloaded in a browser asks them
-when it is opened:
+On a Linux system without systemd, such as Alpine or a container, the install starts the service one time. After a restart, run `gluono serve`.
 
-- macOS, the first time Gluono opens: macOS shows **"Gluono" Not Opened**.
-  Press **Done**. Open **System Settings**, then **Privacy & Security**,
-  scroll down to **"Gluono" was blocked to protect your Mac**, and press
-  **Allow Anyway**. Open Gluono again, and press **Open Anyway**.
-- Windows, when the setup program starts: SmartScreen shows **Windows
-  protected your PC**. Press **More info**, then **Run anyway**.
+</details>
 
-A package opened by hand puts the programs on the machine, and sets up
-neither git nor the start at login. The install command above, run
-afterwards, does both.
+<details>
+<summary><b>A package downloaded in a browser</b></summary>
 
-## The first five minutes
+The macOS and Windows packages have no developer's signature. The install commands download them with no browser, and the system shows none of these prompts. A package downloaded in a browser shows them when you open it:
 
-The window and the command line do the same things. Open the window from
-the list of programs, or run `gluono gui`. These steps take a repository on
-GitHub from no LFS to a clone with its large files on a second machine.
+- macOS, the first time Gluono opens: macOS shows **"Gluono" Not Opened**. Select **Done**. Open **System Settings** > **Privacy & Security**, scroll to **"Gluono" was blocked to protect your Mac**, and select **Allow Anyway**. Open Gluono again, and select **Open Anyway**.
+- Windows, when the setup program starts: SmartScreen shows **Windows protected your PC**. Select **More info**, then **Run anyway**.
 
-1. Sign in to GitHub. In the window, select **Sign in**. On the command line, run `gluono repo site add github`. Both open GitHub's page, where you enter the one-time code that Gluono shows.
-1. Add a storage. In the window, open **Storages** and select **Add storage**. On the command line, run `gluono storage add` with the storage's kind and address. Gluono writes, reads and deletes a test object before it saves the storage.
-1. Configure the repository. In the window, select **Configure LFS** on its row. On the command line, run `gluono repo lfs set` in the repository's folder. Gluono commits `.lfsconfig` and `.gitattributes` alone, with a message you can edit.
-1. Push with `git push`. git-lfs sends the large files to your storage through the Gluono service on your machine.
-1. On a second machine, install Gluono, sign in to GitHub and add the same storage under the same name, with its address and keys. Then select **Clone** in the window, or run `gluono repo clone <account>/<repository>`. A plain `git clone` works too.
+A package opened by hand installs the programs and does not set up git or the start at login. Run the install command afterwards, and it does both.
 
-A storage's name is what a repository's `.lfsconfig` records, together with
-the repository's prefix. Every machine of yours that clones the repository
-needs a storage of that name.
+</details>
 
-An R2 storage on the command line, as an example. Replace `<account-id>`
-with the account ID from Cloudflare's dashboard, and `<bucket>` and
-`<key-id>` with the bucket and the API token's key ID. The command asks for
-the secret key with no echo.
+<details>
+<summary><b>Uninstall</b></summary>
 
-```bash
-gluono storage add --kind s3 --provider r2 --account <account-id> --bucket <bucket> --access-key-id <key-id> --name r2-main
-```
-
-## A machine without Gluono
-
-Each configured repository's `.lfsconfig` holds an address of the Gluono
-service at `127.0.0.1`, the machine that reads it. A machine with git-lfs
-and no running Gluono service fetches none of its large files. There,
-`git clone` of such a repository fails at the first large file it checks
-out. The working tree then holds only the files git checked out before
-that one.
-
-To clone such a repository with every large file left as a pointer, set
-`GIT_LFS_SKIP_SMUDGE`:
-
-```bash
-GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/<account>/<repository>.git
-```
-
-A repository without `.lfsconfig` uses its site's own LFS, and Gluono
-changes nothing in it.
-
-## Uninstall
-
-Run the install command with `--uninstall`. It prints what `gluono
-uninstall` removes from git's configuration, asks once, removes Gluono's
-lines and the service, and then removes the package.
+Run the install command with `--uninstall`. It prints what `gluono uninstall` removes from git's configuration and reads a `y`. It then removes Gluono's lines, the service and the package.
 
 ```bash
 curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh | sh -s -- --uninstall
@@ -157,28 +177,71 @@ curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh |
 & ([scriptblock]::Create((irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1))) --uninstall
 ```
 
-Before you remove a package by hand, with `apt-get remove`, `dnf remove`
-or the Windows list of programs, run this command or `gluono uninstall`.
+The uninstall keeps `config.json` and `secrets.json`, git and git-lfs, and a later install finds the same sites and storages. Run the uninstall before you remove the package by hand, so that git's configuration names no missing program.
 
-The uninstall keeps `config.json` and `secrets.json`, git and git-lfs. An
-install later finds the same sites and storages. To remove the tokens and
-the keys as well, delete the folder that holds `secrets.json`, listed in
-the following section.
+</details>
 
-## Where the data lies
+## Questions
+
+<details>
+<summary><b>A machine without Gluono</b></summary>
+
+A configured repository's `.lfsconfig` names the Gluono service at `127.0.0.1` of the machine that reads it. A machine with git-lfs and no Gluono service clones the commits, and `git clone` fails at the first large file it checks out.
+
+To clone such a repository there with every large file left as a pointer, set `GIT_LFS_SKIP_SMUDGE`:
+
+```bash
+GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/<account>/<repository>.git
+```
+
+`<account>` and `<repository>` are the repository's account and name on GitHub.
+
+</details>
+
+<details>
+<summary><b>A second machine of yours</b></summary>
+
+Install Gluono, sign in to GitHub, and add the same storage under the same name. Then select **Clone** on the repository's row, or run `gluono repo clone` with the repository as `<account>/<repository>`. A plain `git clone` works too.
+
+A storage's name is what a repository's `.lfsconfig` records, so every machine that clones the repository needs a storage of that name. **Export** on the first machine and **Import** on the second add the sites and the storages with their names and keys.
+
+</details>
+
+<details>
+<summary><b>Where the tokens and keys are kept</b></summary>
 
 | What | Linux | macOS | Windows |
 | --- | --- | --- | --- |
 | `config.json`: sites, storages, local folders | `~/.config/gluono` | `~/Library/Application Support/Gluono` | `%APPDATA%\Gluono` |
-| `secrets.json`: site tokens, storage keys, and the machine key git signs in to the service with | `~/.config/gluono`, readable by your account alone | `~/Library/Application Support/Gluono` | `%APPDATA%\Gluono` |
-| `gluono.gitconfig`, included from your global git configuration | `~/.config/gluono` | `~/Library/Application Support/Gluono` | `%APPDATA%\Gluono` |
+| `secrets.json`: site tokens, storage keys, and the machine key that git authenticates to the service with. Your account alone reads it | `~/.config/gluono` | `~/Library/Application Support/Gluono` | `%APPDATA%\Gluono` |
 | The service's log | `~/.local/state/gluono` | `~/Library/Logs/Gluono` | `%LOCALAPPDATA%\Gluono\state` |
-| The cache | `~/.cache/gluono` | `~/Library/Caches/Gluono` | `%LOCALAPPDATA%\Gluono\cache` |
 
-On Linux, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` move these
-folders when they are set. The large files themselves are in your storage,
-under `<account>/<repository>` of each repository.
+The large files themselves are in your storage, under `<account>/<repository>` of each repository.
+
+</details>
+
+<details>
+<summary><b>A repository already on its site's LFS</b></summary>
+
+It stays there. A repository without `.lfsconfig` uses its site's own LFS, the window shows it as **Site LFS**, and Gluono changes nothing in it.
+
+</details>
+
+<details>
+<summary><b>The difference from git-annex and DVC</b></summary>
+
+git-annex is another way of working: its own commands, and files that are links into `.git/annex`. DVC adds a second set of commands and a `.dvc` file for each data file beside git's. Gluono is standard Git LFS with the storage changed. The commands are git's, and the pointer files are the ones git-lfs already writes.
+
+</details>
+
+## Acknowledgements
+
+Gluono is built on these projects:
+
+- [Git LFS](https://git-lfs.com): the protocol, and the client that git runs
+- [Tauri](https://tauri.app): the window and the tray
+- [age](https://age-encryption.org): the format of an export's encryption
 
 ## Licence
 
-Gluono is released under the MIT licence, in [LICENSE](LICENSE).
+Gluono is distributed under the [MIT](LICENSE) licence. Author: Muhan Li / iffiX.

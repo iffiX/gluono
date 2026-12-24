@@ -18,7 +18,8 @@ service agree on the object layout of a storage, which is data. Neither
 shares code with the crates.
 
 ```text
-README.md              What Gluono is, the install commands, the first use.
+README.md              What Gluono is, the comparison, the install commands.
+README.zh-CN.md        The same page in Chinese.
 Cargo.toml             The workspace: the two crates, the shared lints, the
                        release profile, and the version of a release.
 .github/workflows/     ci.yml the gates on every push, release.yml the
@@ -124,7 +125,7 @@ packaging/             build/ one script per release target, the Linux
 skills/                core-code-author/ this standard, doc-author/ how
                        every .md is written.
 images/                icons/ the program's icons, which gui/ reads at
-                       build time; window.png the README's screenshot.
+                       build time.
 tmp-docs/              The work file of the version in flight, and notes
                        about this machine. Gitignored.
 ```
