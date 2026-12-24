@@ -30,6 +30,7 @@ use crate::service::jobs::{
     start_clean, start_clone, start_configure, start_plan_clean, start_refresh_repositories,
     start_refresh_storage, start_refresh_storages, start_sign_in, start_update_check,
 };
+use crate::service::jobs::{start_plan_purge, start_purge};
 use crate::service::service_log::error_chain;
 use crate::service::start_at_login::apply_start_at_login;
 use crate::service::state_model::repository_key;
@@ -111,6 +112,18 @@ async fn run_document_action(
             let StorageParameters { storage } = parse(action, body)?;
             let (machine, storage) = storage_of(store, &storage).await?;
             start_clean(store, machine, storage).await;
+            Ok(())
+        }
+        "plan_purge" => {
+            let StorageParameters { storage } = parse(action, body)?;
+            let (machine, storage) = storage_of(store, &storage).await?;
+            start_plan_purge(store, machine, storage).await;
+            Ok(())
+        }
+        "purge_storage" => {
+            let StorageParameters { storage } = parse(action, body)?;
+            let (machine, storage) = storage_of(store, &storage).await?;
+            start_purge(store, machine, storage).await;
             Ok(())
         }
         "forget_storage" => forget(store, parse(action, body)?).await,

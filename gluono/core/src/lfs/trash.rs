@@ -3,6 +3,7 @@
 //! size, then deletes the source, so a stop at any step leaves the object in
 //! one place or in two. An object stays in the trash 30 days from the moment
 //! it entered, the stored moment of its copy, and the purge then deletes it.
+//! Emptying the trash deletes the objects of a listing at once.
 
 use std::time::{Duration, SystemTime};
 
@@ -18,6 +19,14 @@ use crate::lfs::LfsRepositoryCleanup;
 /// deleted for good.
 fn purge_moment(entered_at: SystemTime) -> SystemTime {
     entered_at + Duration::from_secs(TRASH_DAYS * TIME_DAY_SECONDS)
+}
+
+/// Returns the whole seconds since the Unix epoch of a moment. A list and a
+/// stat of one S3 object give its moment in milliseconds and in seconds.
+fn whole_seconds(moment: SystemTime) -> u64 {
+    moment
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 /// Returns the trash entry of a listed object, or `None` for a key that is
@@ -117,6 +126,20 @@ impl<'a> LfsTrash<'a> {
         Ok(listing.iter().filter_map(trash_entry_of).collect())
     }
 
+    /// Returns every object of the storage's trash, every prefix's, in the
+    /// order the storage lists them. A key of the trash outside the layout
+    /// is left out.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`StorageRequestError`] of a page of the list that failed.
+    pub async fn listing(&self) -> Result<LfsTrashListing, StorageRequestError> {
+        let listing = list_every_object(self.backend, &trash_root_list_prefix()).await?;
+        Ok(LfsTrashListing {
+            entries: listing.iter().filter_map(trash_entry_of).collect(),
+        })
+    }
+
     /// Deletes for good every object of the storage's trash that entered it
     /// 30 days before a moment or earlier. Each such object is stated again
     /// before its delete, and one that entered again since stays. A key of
@@ -131,29 +154,55 @@ impl<'a> LfsTrash<'a> {
     /// Returns the [`StorageRequestError`] of a page of the trash's list that
     /// failed. A failed delete is in the report.
     pub async fn purge(&self, now: SystemTime) -> Result<LfsPurgeReport, StorageRequestError> {
-        let listing = list_every_object(self.backend, &trash_root_list_prefix()).await?;
+        let listing = self.listing().await?;
         let mut report = LfsPurgeReport::default();
-        for object in &listing {
-            let Some(entry) = trash_entry_of(object) else {
-                continue;
-            };
+        for entry in listing.entries {
             if !entry.is_past(now) {
                 report.kept += 1;
                 continue;
             }
-            match self.backend.stat(&object.key).await {
-                Ok(info) if purge_moment(info.stored_at) <= now => {
-                    match self.backend.delete(&object.key).await {
-                        Ok(()) => report.deleted.push(entry),
-                        Err(error) => report.failed.push((entry, error)),
-                    }
-                }
-                Ok(_) => report.kept += 1,
-                Err(StorageRequestError::ObjectMissing { .. }) => {}
-                Err(error) => report.failed.push((entry, error)),
-            }
+            self.delete_entry(entry, &mut report, |info| {
+                purge_moment(info.stored_at) <= now
+            })
+            .await;
         }
         Ok(report)
+    }
+
+    /// Deletes for good each object of a listing of the trash. Each is
+    /// stated again before its delete, and one whose stored moment differs
+    /// from the listing's stays: it entered the trash again since.
+    pub async fn empty(&self, listing: &LfsTrashListing) -> LfsPurgeReport {
+        let mut report = LfsPurgeReport::default();
+        for entry in &listing.entries {
+            let listed_at = whole_seconds(entry.entered_at);
+            self.delete_entry(entry.clone(), &mut report, |info| {
+                whole_seconds(info.stored_at) == listed_at
+            })
+            .await;
+        }
+        report
+    }
+
+    /// Stats a trash entry's key again, and deletes the object when the
+    /// stat passes a check. The result goes into a report: deleted, kept,
+    /// or failed. An object already gone is in none of them.
+    async fn delete_entry(
+        &self,
+        entry: LfsTrashEntry,
+        report: &mut LfsPurgeReport,
+        is_deletable: impl FnOnce(&ObjectInfo) -> bool,
+    ) {
+        let key = trash_key(&entry.prefix, &entry.oid);
+        match self.backend.stat(&key).await {
+            Ok(info) if is_deletable(&info) => match self.backend.delete(&key).await {
+                Ok(()) => report.deleted.push(entry),
+                Err(error) => report.failed.push((entry, error)),
+            },
+            Ok(_) => report.kept += 1,
+            Err(StorageRequestError::ObjectMissing { .. }) => {}
+            Err(error) => report.failed.push((entry, error)),
+        }
     }
 
     /// Copies the object at a source key to a target key, checks the copy's
@@ -242,14 +291,35 @@ impl LfsTrashEntry {
     }
 }
 
-/// What a purge did.
+/// The objects of a storage's trash as one list read them. Only
+/// [`LfsTrash::listing`] builds one, and [`LfsTrash::empty`] deletes no
+/// other object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LfsTrashListing {
+    entries: Vec<LfsTrashEntry>,
+}
+
+impl LfsTrashListing {
+    /// Returns the objects, in the order the storage listed them.
+    pub fn entries(&self) -> &[LfsTrashEntry] {
+        &self.entries
+    }
+
+    /// Returns the bytes of the objects.
+    pub fn bytes(&self) -> u64 {
+        self.entries.iter().map(|entry| entry.size).sum()
+    }
+}
+
+/// What a purge or the emptying of the trash did.
 #[derive(Debug, Default)]
 pub struct LfsPurgeReport {
     /// The objects deleted for good.
     pub deleted: Vec<LfsTrashEntry>,
     /// The objects whose delete failed, each with its error.
     pub failed: Vec<(LfsTrashEntry, StorageRequestError)>,
-    /// The number of objects whose 30 days are not over.
+    /// The number of objects kept: their 30 days are not over, or they
+    /// entered the trash again after the listing.
     pub kept: usize,
 }
 
@@ -448,6 +518,92 @@ mod tests {
             .unwrap();
         assert!(report.deleted.is_empty());
         assert_eq!(report.kept, 1);
+    }
+
+    #[tokio::test]
+    async fn emptying_deletes_the_listed_objects_alone_and_keeps_one_that_entered_again() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = DirectoryBackend::new(scratch.path());
+        let other = RepositoryPrefix::new("acme", "tide").unwrap();
+        for n in [1, 2, 3] {
+            put(&storage, &object_key(&prefix(), &oid(n)), 10).await;
+        }
+        put(&storage, &object_key(&other, &oid(4)), 40).await;
+        clean(&storage, &[1, 2, 3]).await;
+        put(&storage, &trash_key(&other, &oid(4)), 40).await;
+        let strays = [
+            "_trash/notes.txt",
+            "_trash/acme/atlas/notes.txt",
+            "_trash/acme/atlas/00/01/0000000000000000000000000000000000000000000000000000000000000001",
+            "_trash/_trash/atlas/0000000000000000000000000000000000000000000000000000000000000001",
+            "acme/atlas/0000000000000000000000000000000000000000000000000000000000000002",
+        ];
+        for stray in strays {
+            put(&storage, &ObjectKey::parse(stray).unwrap(), 3).await;
+        }
+        let trash = LfsTrash::new(&storage);
+        let listing = trash.listing().await.unwrap();
+        let mut listed: Vec<(String, Oid)> = listing
+            .entries()
+            .iter()
+            .map(|entry| (entry.prefix.as_str().to_owned(), entry.oid.clone()))
+            .collect();
+        listed.sort();
+        assert_eq!(
+            listed,
+            [
+                ("acme/atlas".to_owned(), oid(1)),
+                ("acme/atlas".to_owned(), oid(2)),
+                ("acme/atlas".to_owned(), oid(3)),
+                ("acme/tide".to_owned(), oid(4)),
+            ]
+        );
+        assert_eq!(listing.bytes(), 70);
+        // Number 2 enters the trash again after the listing, number 3 leaves
+        // it, and number 5 enters it for the first time.
+        let again = trash_key(&prefix(), &oid(2));
+        let file = scratch.path().join(again.as_str());
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(SystemTime::now() + days(1))
+            .unwrap();
+        assert!(matches!(
+            trash.restore(&prefix(), &oid(3)).await.unwrap(),
+            LfsObjectMove::Moved { .. }
+        ));
+        put(&storage, &trash_key(&prefix(), &oid(5)), 50).await;
+        let report = trash.empty(&listing).await;
+        let mut deleted: Vec<Oid> = report
+            .deleted
+            .iter()
+            .map(|entry| entry.oid.clone())
+            .collect();
+        deleted.sort();
+        assert_eq!(deleted, [oid(1), oid(4)]);
+        assert_eq!(report.kept, 1);
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        let mut left: Vec<String> = listing_of(&storage).await;
+        left.sort();
+        let mut expected: Vec<String> = strays.iter().map(|stray| (*stray).to_owned()).collect();
+        expected.extend([
+            trash_key(&prefix(), &oid(2)).as_str().to_owned(),
+            trash_key(&prefix(), &oid(5)).as_str().to_owned(),
+            object_key(&prefix(), &oid(3)).as_str().to_owned(),
+            object_key(&other, &oid(4)).as_str().to_owned(),
+        ]);
+        expected.sort();
+        assert_eq!(left, expected);
+    }
+
+    /// Returns every key of a storage.
+    async fn listing_of(backend: &dyn Backend) -> Vec<String> {
+        listing(backend)
+            .await
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect()
     }
 
     #[tokio::test]

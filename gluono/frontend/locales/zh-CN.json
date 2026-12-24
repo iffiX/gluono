@@ -272,5 +272,15 @@
   "button.retry": "重试",
   "tray.open": "打开",
   "tray.quit": "退出",
-  "clean.none": "没有能移入回收站的过时对象"
+  "button.delete_for_good": "永久删除",
+  "button.empty_trash": "清空回收站",
+  "clean.none": "没有能移入回收站的过时对象",
+  "code.purge_incomplete": "{count} 个对象没有删除",
+  "job.plan_purge": "正在读取",
+  "job.purge": "正在删除",
+  "storage.trash_empty": "回收站是空的",
+  "trash.empty": "回收站是空的",
+  "trash.note": "删除后不能恢复。",
+  "trash.objects": "{count} 个对象",
+  "trash.title": "清空回收站"
 }

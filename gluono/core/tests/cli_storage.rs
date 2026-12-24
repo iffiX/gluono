@@ -1,5 +1,5 @@
-//! Drives `gluono storage add`, `list`, `show`, `forget` and `clean`
-//! through the built program, against a scratch root and a scratch
+//! Drives `gluono storage add`, `list`, `show`, `forget`, `clean` and
+//! `purge` through the built program, against a scratch root and a scratch
 //! directory storage.
 
 // A test fails by panicking.
@@ -471,6 +471,122 @@ fn a_storage_clean_moves_every_local_repository_s_objects_after_one_question() {
         String::from_utf8(unknown.stderr.clone()).unwrap(),
         "This machine has no storage named r2-main. gluono storage list shows the storages.\n"
     );
+}
+
+/// Returns each folder under a root that holds nothing.
+fn empty_folders(root: &Path) -> Vec<std::path::PathBuf> {
+    walk(root)
+        .into_iter()
+        .filter(|path| path.is_dir() && fs::read_dir(path).unwrap().next().is_none())
+        .collect()
+}
+
+#[test]
+fn a_purge_prints_the_trash_by_version_asks_and_deletes_it_for_good() {
+    let Some(mut scratch) = LfsScratch::with_storage() else {
+        return;
+    };
+    let atlas = build_e8(&mut scratch);
+    scratch.record_folders(&[("acme/atlas", &atlas.work)]);
+    let cleaned = scratch.gluono(
+        scratch.path(),
+        &["storage", "clean", "lab-nas", "--yes"],
+        "",
+    );
+    assert!(cleaned.status.success(), "{cleaned:?}");
+    let gone = scratch.storage.join("_trash/acme/gone");
+    fs::create_dir_all(&gone).unwrap();
+    fs::write(
+        gone.join("cd".repeat(32)),
+        "gone contents
+",
+    )
+    .unwrap();
+    let before = scratch.listing();
+    assert!(
+        empty_folders(&scratch.storage).is_empty(),
+        "{:?}",
+        empty_folders(&scratch.storage)
+    );
+
+    let dry = scratch.gluono(
+        scratch.path(),
+        &["storage", "purge", "lab-nas", "--dry-run"],
+        "",
+    );
+    assert!(dry.status.success(), "{dry:?}");
+    let commit = &atlas.commits["C1"][..10];
+    let stdout = stdout_of(&dry);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(
+        lines[0], "acme/atlas: 2 objects in the trash, 24 B",
+        "{stdout}"
+    );
+    assert_eq!(lines[1], "  model.bin: 1 version, 12 B", "{stdout}");
+    assert!(lines[2].starts_with(&format!("    {commit}  ")), "{stdout}");
+    assert!(lines[2].ends_with("  12 B"), "{stdout}");
+    assert_eq!(lines[3], "  old.bin: 1 version, 12 B", "{stdout}");
+    assert!(lines[4].starts_with(&format!("    {commit}  ")), "{stdout}");
+    assert_eq!(
+        &lines[5..],
+        [
+            "acme/gone: 1 object in the trash, 14 B",
+            "Total: 3 objects, 38 B",
+            "Nothing was deleted: --dry-run.",
+        ],
+        "{stdout}"
+    );
+    assert_eq!(scratch.listing(), before);
+
+    let refused = scratch.gluono(
+        scratch.path(),
+        &["storage", "purge", "lab-nas"],
+        "n
+",
+    );
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(
+        stdout_of(&refused).contains(
+            "Delete them from the trash of lab-nas for good? This cannot be undone. [y/N] "
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(scratch.listing(), before);
+
+    let purged = scratch.gluono(
+        scratch.path(),
+        &["storage", "purge", "lab-nas"],
+        "y
+",
+    );
+    assert!(purged.status.success(), "{purged:?}");
+    assert!(
+        stdout_of(&purged).ends_with(
+            "Deleted 3 objects, 38 B, from the trash of lab-nas.
+"
+        ),
+        "{purged:?}"
+    );
+    let left: Vec<(String, u64)> = before
+        .into_iter()
+        .filter(|(key, _)| !key.starts_with("_trash/"))
+        .collect();
+    assert_eq!(scratch.listing(), left);
+    assert!(!scratch.storage.join("_trash").exists());
+    assert!(!scratch.storage.join("_gluono").exists());
+    assert!(
+        empty_folders(&scratch.storage).is_empty(),
+        "{:?}",
+        empty_folders(&scratch.storage)
+    );
+
+    let again = scratch.gluono(
+        scratch.path(),
+        &["storage", "purge", "lab-nas", "--yes"],
+        "",
+    );
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(stdout_of(&again), "The trash of lab-nas is empty.\n");
 }
 
 #[test]

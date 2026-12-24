@@ -194,9 +194,10 @@ pub(super) fn clean_storage(
     if is_failed { ExitCode::FAILURE } else { failed }
 }
 
-/// Describes the list of a clean: each repository, each file with its
-/// versions' count and bytes, largest first, each version under it newest
-/// commit first, then the total.
+/// Describes a list of a clean or of a trash: each repository, each file
+/// with its versions' count and bytes, largest first, each version under it
+/// newest commit first, then the total. A repository with no local folder
+/// here has its line alone.
 ///
 /// # Arguments
 ///

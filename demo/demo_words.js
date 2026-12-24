@@ -276,7 +276,17 @@ document.getElementById("words").textContent = JSON.stringify({
   "button.retry": "Try again",
   "tray.open": "Open",
   "tray.quit": "Quit",
-  "clean.none": "No obsolete object can move to the trash"
+  "button.delete_for_good": "Delete for good",
+  "button.empty_trash": "Empty trash",
+  "clean.none": "No obsolete object can move to the trash",
+  "code.purge_incomplete": "{count} objects were not deleted",
+  "job.plan_purge": "Reading",
+  "job.purge": "Deleting",
+  "storage.trash_empty": "The trash is empty",
+  "trash.empty": "The trash is empty",
+  "trash.note": "The deletion cannot be undone.",
+  "trash.objects": "{count} objects",
+  "trash.title": "Empty trash"
  },
  "zh-CN": {
   "add_site.kind": "类型",
@@ -552,6 +562,16 @@ document.getElementById("words").textContent = JSON.stringify({
   "button.retry": "重试",
   "tray.open": "打开",
   "tray.quit": "退出",
-  "clean.none": "没有能移入回收站的过时对象"
+  "button.delete_for_good": "永久删除",
+  "button.empty_trash": "清空回收站",
+  "clean.none": "没有能移入回收站的过时对象",
+  "code.purge_incomplete": "{count} 个对象没有删除",
+  "job.plan_purge": "正在读取",
+  "job.purge": "正在删除",
+  "storage.trash_empty": "回收站是空的",
+  "trash.empty": "回收站是空的",
+  "trash.note": "删除后不能恢复。",
+  "trash.objects": "{count} 个对象",
+  "trash.title": "清空回收站"
  }
 });

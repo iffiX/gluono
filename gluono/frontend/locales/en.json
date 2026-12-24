@@ -272,5 +272,15 @@
   "button.retry": "Try again",
   "tray.open": "Open",
   "tray.quit": "Quit",
-  "clean.none": "No obsolete object can move to the trash"
+  "button.delete_for_good": "Delete for good",
+  "button.empty_trash": "Empty trash",
+  "clean.none": "No obsolete object can move to the trash",
+  "code.purge_incomplete": "{count} objects were not deleted",
+  "job.plan_purge": "Reading",
+  "job.purge": "Deleting",
+  "storage.trash_empty": "The trash is empty",
+  "trash.empty": "The trash is empty",
+  "trash.note": "The deletion cannot be undone.",
+  "trash.objects": "{count} objects",
+  "trash.title": "Empty trash"
 }

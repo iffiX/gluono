@@ -122,6 +122,19 @@ A key under `_trash/` outside the layout stays.
 | The service runs the purge of each storage at its start and every 24 hours. | A late purge keeps an object longer, never shorter, and each machine then lists a storage's trash once a day. |
 | The purge acts on the whole trash, every prefix's. | The 30 days hold for every object alike, and each machine of the person runs it. |
 
+Emptying the trash deletes every object of a storage's trash at once,
+whatever its age, on the person's word: **清空回收站** in the window, or
+`gluono storage purge`. `LfsTrash::listing` lists `_trash/` and keeps the keys
+of the layout, and the person reads that listing. `LfsTrash::empty` then
+deletes the objects of the listing, each stated again before its delete, on
+the purge's own path of deletion.
+
+| Rule | Reason |
+| --- | --- |
+| Only `LfsTrash::listing` builds a listing, and the emptying deletes the objects of a listing and no other. A key under `_trash/` outside the layout stays. | The person confirmed the list they read, and nothing else reaches the delete. |
+| An object whose `stored_at` differs from the listing's in whole seconds stays. | It entered the trash again after the list. An S3 list gives `LastModified` to the millisecond and a stat gives `Last-Modified` to the second. |
+| An emptying that fails on some objects ends in `purge_incomplete`, and the others are gone. | The person runs it again for the rest. |
+
 Two limits remain. The first needs an object cleaned 30 days ago, pushed
 again, and cleaned again on one machine while another machine purges. The purge's
 second stat can come before the new copy and its delete after it. The purge
@@ -155,8 +168,9 @@ for the service and for the command line alike:
 
 ## The commands
 
-The clean dialog and the commands below show one list, built by
-`version_list.rs`: by repository, by file, by version. A version is named by the commit `gluono repo lfs versions` gives
+The clean dialog, the dialog that empties the trash and the commands below
+show one list, built by `version_list.rs`: by repository, by file, by
+version. A version is named by the commit `gluono repo lfs versions` gives
 it, the oldest commit of every ref's history whose file at the path holds
 its pointer (`file_versions.rs`). A commit's time is in the local time zone,
 `2026-12-23 14:05`.
@@ -165,6 +179,7 @@ its pointer (`file_versions.rs`). A commit's time is in the local time zone,
 | --- | --- |
 | Files go largest first, then by path, and each file's versions newest commit first. A version of no known commit goes last. | The window and the command line show one plan in one order. |
 | An object goes under the first path in byte order its clone's history lists it at, or under its oid when the history has none. | The figures count it there ("The figures"). |
+| A trash's repository with no local folder here has the count and the bytes of its objects alone. | Its history is on no disk of this machine. |
 | A plan that moves nothing gives the moment the first obsolete object kept only by its 7 days can move, or none. The command line prints it in UTC. | The person learns when a clean can act. A terminal has the time zone of no page. |
 
 | Command | Does |
@@ -173,5 +188,6 @@ its pointer (`file_versions.rs`). A commit's time is in the local time zone,
 | `gluono repo lfs versions <path>` | In a local clone: each version of a file with its commit, the commit's time and size. Each is in use, obsolete, in the trash or not in the storage. |
 | `gluono repo lfs restore <oid>` | In a local clone: asks `[y/N]`, then moves an object out of the trash. A path and a commit in place of the oid name the version of that file in that commit. `--yes` moves without asking. |
 | `gluono storage clean <name>` | Plans every repository of the storage with a local folder here, asks once, moves. It takes `--yes` and `--dry-run` too. |
+| `gluono storage purge <name>` | Lists the storage's trash by repository, by file and by version with the total, asks `[y/N]`, deletes the listed objects for good. `--yes` deletes without asking, `--dry-run` deletes nothing. |
 | `gluono storage show <name>` | The window's storage details: the kind, the address, the state and the objects, then per repository in use, obsolete and trash, or the total and the trash without a local folder here. The files follow, by pattern or with `--by file` by file, largest first. |
 | `gluono repo lfs show [<account>/<name>]` | In a local clone, or in the local folder recorded for the repository named, after its LFS state: the repository's in use, obsolete and trash in its storage, as the window's repository details. A repository on its site's LFS prints none. |

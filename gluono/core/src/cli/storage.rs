@@ -14,6 +14,7 @@ use crate::cli::storage_add::{self, StorageAddArguments};
 use crate::cli::storage_clean::{self, StorageCleanArguments};
 use crate::cli::storage_forget::{self, StorageForgetArguments};
 use crate::cli::storage_list;
+use crate::cli::storage_purge::{self, StoragePurgeArguments};
 use crate::cli::storage_show::{self, StorageShowArguments};
 use crate::config::StorageAddress;
 use crate::errors::{ConfigFileError, StorageRequestError};
@@ -28,6 +29,7 @@ pub(super) fn run(invocation: &Invocation, command: &StorageCommand) -> ExitCode
         StorageCommand::Show(arguments) => storage_show::run(invocation, arguments),
         StorageCommand::Forget(arguments) => storage_forget::run(invocation, arguments),
         StorageCommand::Clean(arguments) => storage_clean::run(invocation, arguments),
+        StorageCommand::Purge(arguments) => storage_purge::run(invocation, arguments),
     }
 }
 
@@ -144,6 +146,8 @@ pub(super) enum StorageCommand {
     Add(Box<StorageAddArguments>),
     /// Move the obsolete objects of the storage's repositories with a local folder here to its trash.
     Clean(StorageCleanArguments),
+    /// Delete every object of the storage's trash for good, whatever its age.
+    Purge(StoragePurgeArguments),
     /// Remove a storage and its key from this machine. Its objects stay in the storage.
     Forget(StorageForgetArguments),
 }

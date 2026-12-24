@@ -435,7 +435,7 @@ enum Command {
         #[command(subcommand)]
         command: RepoCommand,
     },
-    /// List, show, add, clean and forget the storages of this machine.
+    /// List, show, add, clean, purge and forget the storages of this machine.
     Storage {
         #[command(subcommand)]
         command: StorageCommand,

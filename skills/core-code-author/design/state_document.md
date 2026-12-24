@@ -35,9 +35,10 @@ nothing to show is `null`.
 | `matches[]` | `pattern` (labelled as `patterns` labels it), `files`, `size`: the files of the current version each tracked pattern matches |
 | `usage` | `in_use`, `obsolete`, `trash`: the repository's prefix in its storage, after the storage's last listing |
 | `suggestions[]` | `pattern`, `count`, `size`: the extensions of files over 10 MB no tracked pattern matches ([configure.md](configure.md), "The suggestion") |
-| `storages[]` | `name`, `kind` (`s3`, `directory`), `provider` (an S3 provider's key), `state` (`ok`, `unreachable`, or `null` before the first check), `address`, `size`, `objects`, `trash`, `obsolete`, `public_url`, `prefixes[]`, `clean`, `job`, `failure` |
+| `storages[]` | `name`, `kind` (`s3`, `directory`), `provider` (an S3 provider's key), `state` (`ok`, `unreachable`, or `null` before the first check), `address`, `size`, `objects`, `trash`, `obsolete`, `public_url`, `prefixes[]`, `clean`, `purge`, `job`, `failure` |
 | `storages[].prefixes[]` | `prefix`, `size`, `objects`, `trash`, `in_use`, `obsolete`, `files[]` (`path`, `pattern`, `in_use`, `obsolete_count`, `obsolete`), as [cleaning.md](cleaning.md), "The figures", gives them |
 | `storages[].clean` | the plan of a clean, until it moves or the storage is listed again: `repositories[]` (`prefix`, `size`, `objects`, `files[]` of `path`, `count`, `size`, `versions[]`), `refused[]` (`prefix`, `failure`), `size`, `objects`, `next_move_at` (the moment the first obsolete object kept only by its 7 days can move, or `null`) |
+| `storages[].purge` | the trash read to empty it, until it deletes: `repositories[]` as the clean's, `files` `null` for a repository with no local folder here, `size`, `objects` |
 | `versions[]` | a file's versions, newest commit first, as [cleaning.md](cleaning.md), "The commands", gives them: `commit` (the commit's id, or `null`), `committed_at`, `size` |
 | `sign_in` | the sign-in in progress or its end: `kind`, `label`, `host`, `user_code`, `address`, `is_running`, `failure` |
 
@@ -61,11 +62,13 @@ field of the thing it belongs to, as `{"kind": ..., "percent": ...}`, with
 
 | Kind | On | Started by |
 | --- | --- | --- |
-| `refresh` | each signed-in site and each storage | the first request, `refresh_repositories`, `refresh_storages`, and the end of a sign-in, a configure or a clean |
+| `refresh` | each signed-in site and each storage | the first request, `refresh_repositories`, `refresh_storages`, and the end of a sign-in, a configure, a clean or a purge |
 | `clone` | a repository, with `percent` | `clone_repository` |
 | `configure` | a repository | `configure_lfs` |
 | `plan_clean` | a storage | `plan_clean` |
 | `clean` | a storage | `clean_storage` |
+| `plan_purge` | a storage | `plan_purge` |
+| `purge` | a storage | `purge_storage` |
 | `check_update` | `machine.update` | `check_update` |
 
 | Rule | Reason |
@@ -93,6 +96,8 @@ unknown parameter is refused.
 | `cancel_sign_in` | none | stops the sign-in | none |
 | `plan_clean` | `storage` | starts the plan of a clean | `storage_unknown` |
 | `clean_storage` | `storage` | starts moving the plan's objects to the trash | `storage_unknown`; its job ends in `clean_incomplete` |
+| `plan_purge` | `storage` | starts reading the trash to empty it | `storage_unknown` |
+| `purge_storage` | `storage` | starts deleting for good the objects the reading listed | `storage_unknown`; its job ends in `purge_incomplete` |
 | `forget_storage` | `storage` | removes a storage and its key from this machine | `storage_unknown`, `storage_in_use`, on the row as well |
 | `add_storage` | `provider`; optional `account`, `region`, `endpoint`, `bucket`, `is_path_style`, `path`, `access_key_id`, `secret`, `name` | writes, reads and deletes a test object in the storage, then adds it | `storage_field_missing`, `storage_field_invalid`, `storage_name_taken`, `storage_unreachable`, `storage_refused` |
 | `set_language` | `language` | writes the language into `config.json` | none |

@@ -853,6 +853,19 @@ async fn each_refusal_is_its_code_and_its_status() {
             StatusCode::NOT_FOUND,
             "storage_unknown",
         ),
+        ("plan_purge", json!({}), unprocessable, "action_invalid"),
+        (
+            "plan_purge",
+            json!({ "storage": "nope" }),
+            StatusCode::NOT_FOUND,
+            "storage_unknown",
+        ),
+        (
+            "purge_storage",
+            json!({ "storage": "nope" }),
+            StatusCode::NOT_FOUND,
+            "storage_unknown",
+        ),
         (
             "forget_storage",
             json!({ "storage": "nope" }),
@@ -1631,6 +1644,75 @@ async fn a_repository_is_cloned_configured_and_its_storage_cleaned() {
             nas["job"].is_null() && nas["clean"].is_null() && nas["state"] == "ok"
         })
         .await;
+
+    // The trash holds the converted model.bin and an object of another
+    // repository, which has no local folder here.
+    let model = vec![7u8; 4096];
+    let model_oid = gluono::backends::sha256_hex(&model);
+    let unknown_oid = "ab".repeat(32);
+    for (prefix, oid, bytes) in [
+        ("fake-account/atlas", model_oid.as_str(), model.as_slice()),
+        (
+            "fake-account/gone",
+            unknown_oid.as_str(),
+            b"gone".as_slice(),
+        ),
+    ] {
+        let file = nas.join("_trash").join(prefix).join(oid);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, bytes).unwrap();
+    }
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let answer = service
+            .ask_ok("plan_purge", json!({ "storage": "lab-nas" }))
+            .await;
+        let kind = storage(&answer, "lab-nas")["job"]["kind"].clone();
+        if kind == "plan_purge" || storage(&answer, "lab-nas")["purge"].is_object() {
+            break;
+        }
+        assert_eq!(kind, "refresh", "{answer}");
+        assert!(Instant::now() < deadline, "the refresh did not end in time");
+        service
+            .wait_for(|document| storage(document, "lab-nas")["job"].is_null())
+            .await;
+    }
+    let read = service
+        .wait_for(|document| storage(document, "lab-nas")["purge"].is_object())
+        .await;
+    let purge = &storage(&read, "lab-nas")["purge"];
+    assert_eq!(purge["objects"], 2, "{purge}");
+    assert_eq!(purge["size"], 4100, "{purge}");
+    let repositories = purge["repositories"].as_array().unwrap();
+    assert_eq!(repositories[0]["prefix"], "fake-account/atlas", "{purge}");
+    let file = &repositories[0]["files"][0];
+    assert_eq!(file["path"], "model.bin", "{purge}");
+    assert_eq!(file["count"], 1, "{purge}");
+    let version = &file["versions"][0];
+    assert_eq!(version["size"], 4096, "{purge}");
+    assert_eq!(version["commit"].as_str().unwrap().len(), 40, "{purge}");
+    assert!(
+        version["committed_at"].as_u64().unwrap() > 1_700_000_000,
+        "{purge}"
+    );
+    assert_eq!(repositories[1]["prefix"], "fake-account/gone", "{purge}");
+    assert_eq!(repositories[1]["files"], Value::Null, "{purge}");
+    assert_eq!(repositories[1]["objects"], 1, "{purge}");
+    let answer = service
+        .ask_ok("purge_storage", json!({ "storage": "lab-nas" }))
+        .await;
+    assert!(storage(&answer, "lab-nas")["purge"].is_null(), "{answer}");
+    service
+        .wait_for(|document| {
+            let nas = storage(document, "lab-nas");
+            nas["job"].is_null() && nas["trash"] == 0 && nas["state"] == "ok"
+        })
+        .await;
+    assert!(!nas.join("_trash").exists());
+    assert_eq!(
+        storage(&service.state().await, "lab-nas")["failure"],
+        Value::Null
+    );
 
     let other = root.join("other");
     fs::create_dir_all(&other).unwrap();

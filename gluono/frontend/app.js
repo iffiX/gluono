@@ -717,6 +717,7 @@ function storages_page() {
       const job = storage.job;
       const is_busy = Boolean(job);
       const clean_job = job && (job.kind === "plan_clean" || job.kind === "clean") ? job : null;
+      const purge_job = job && (job.kind === "plan_purge" || job.kind === "purge") ? job : null;
       return row({
         dot: storage_dot(storage),
         title: storage.name,
@@ -728,7 +729,8 @@ function storages_page() {
         reason: [public_count(storage)
           ? word("storage.public_count", { count: public_count(storage) }) : null,
           users.length ? word("storage.used_by", { names: users.join("、") }) : null,
-          obsolete === 0 && !clean_job ? word("storage.no_obsolete") : null]
+          obsolete === 0 && !clean_job ? word("storage.no_obsolete") : null,
+          storage.trash === 0 && !purge_job ? word("storage.trash_empty") : null]
           .filter(Boolean),
         error: storage.failure ? failure_word(storage.failure) : null,
         actions: [
@@ -738,6 +740,8 @@ function storages_page() {
           }),
           job_button("danger", "button.clean", clean_job, () => start_clean(storage),
             { disabled: obsolete === 0 || is_busy }),
+          job_button("danger", "button.empty_trash", purge_job, () => start_purge(storage),
+            { disabled: storage.trash === 0 || is_busy }),
           button("danger" + (is_armed ? ".armed" : ""),
             is_armed ? "button.forget_armed" : "button.forget", () => {
               if (!is_armed) return arm("forget:" + storage.name);
@@ -914,6 +918,50 @@ function clean_dialog(name) {
       button("ghost", "button.cancel", close),
       button("danger", "button.move_to_trash", move,
         { disabled: !clean || !clean.objects || is_planning }),
+    ] };
+  }, true);
+}
+
+// Starts the reading of a storage's trash, and opens its dialog when the
+// service took it.
+async function start_purge(storage) {
+  const answer = await ask("plan_purge", { storage: storage.name });
+  if (!answer) purge_dialog(storage.name);
+}
+
+// Emptying one storage's trash: the reading while it runs, then what the
+// trash holds by repository, the files and their versions of a repository
+// with a local folder here, the total, and the button that deletes it.
+function purge_dialog(name) {
+  const draft = { answer: null, open: new Set() };
+  dialog(word("trash.title"), name, (close, redraw) => {
+    const storage = state.storages.find((item) => item.name === name);
+    if (!storage) return null;
+    const purge = storage.purge;
+    const is_reading = storage.job && storage.job.kind === "plan_purge";
+    async function remove() {
+      draft.answer = await ask("purge_storage", { storage: name });
+      if (!draft.answer) close();
+    }
+    const body = is_reading
+      ? [h(".row", null, h("span.spin"), h("span.muted", null, word("job.plan_purge")))]
+      : purge ? [
+        purge.objects ? null : h(".reason", null, word("trash.empty")),
+        ...purge.repositories.map((repository) => repository_block(repository.prefix,
+          repository.files
+            ? version_files(repository.files, draft, repository.prefix, redraw)
+            : h(".figures", null,
+              h("span.muted", null, word("trash.objects", { count: repository.objects })),
+              h("span.num", null, size(repository.size))))),
+        list_total(purge.size),
+        h(".reason", null, word("trash.note")),
+      ] : [];
+    return { body: [...body,
+      !is_reading && storage.failure ? h(".err", null, failure_word(storage.failure)) : null,
+      answer_line(draft.answer)], actions: [
+      button("ghost", "button.cancel", close),
+      button("danger", "button.delete_for_good", remove,
+        { disabled: !purge || !purge.objects || is_reading }),
     ] };
   }, true);
 }

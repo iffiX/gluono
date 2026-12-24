@@ -1,6 +1,7 @@
 //! The jobs of the page: the two refreshes, the probe of this machine's
 //! programs, a sign-in, a clone, a configure with its conversion and push,
-//! the plan of a clean and its moves, and the update check. A `start_`
+//! the plan of a clean and its moves, the reading of a trash and its
+//! emptying, and the update check. A `start_`
 //! function writes its job into what the service holds and publishes it
 //! before the job runs, and drops a request for a job that runs.
 
@@ -22,18 +23,19 @@ use crate::errors::{
     LfsConfigureError, Refusal, RepositoryLfsError, SiteRequestError, SiteTokenError,
 };
 use crate::git_setup::{GitConfigApplier, credential_helpers_for};
-use crate::lfs::list_clean;
 use crate::lfs::{
     LfsAttributeFiles, LfsConfigureApplier, LfsConfigurePlan, LfsObjectMove, LfsTrash,
     count_pattern_matches, is_gluono_identity, local_clones_of, plan_storage_clean,
     read_clean_usages, read_folder_storage, read_storage_figures, scan_suggestions,
 };
+use crate::lfs::{list_clean, list_trash};
 use crate::service::failure_codes::{
     clone_refusal, config_refusal, lfs_refusal, site_request_refusal, site_token_refusal,
     storage_refusal, usage_refusal,
 };
 use crate::service::service_log::error_chain;
 use crate::service::start_at_login::read_start_at_login;
+use crate::service::state_model::PurgeModel;
 use crate::service::state_model::{CleanModel, HelperOwner, JobKind, repository_key};
 use crate::service::state_store::{ControlEnvironment, ControlStore};
 use crate::service::update_check::{is_newer_version, latest_release};
@@ -824,6 +826,116 @@ pub(super) async fn start_clean(
         });
         cleaning.publish().await;
         start_refresh_storage(&cleaning, &name).await;
+    });
+}
+
+/// Starts the reading of a storage's trash to empty it: its listing, and
+/// the sets and the versions of each local clone of a prefix in it. It is
+/// dropped while a job runs on the storage.
+pub(super) async fn start_plan_purge(
+    store: &Arc<ControlStore>,
+    machine: MachineConfig,
+    storage: Storage,
+) {
+    let name = storage.name.clone();
+    let is_started = store.change(|model| {
+        let held = model.storages.entry(name.clone()).or_default();
+        if held.job.is_some() {
+            return false;
+        }
+        held.job = Some(JobKind::PlanPurge);
+        held.failure = None;
+        held.purge = None;
+        true
+    });
+    if !is_started {
+        return;
+    }
+    store.publish().await;
+    let reading = Arc::clone(store);
+    store.spawn(async move {
+        let read = read_purge(&reading, &machine, &storage).await;
+        reading.change(|model| {
+            let held = model.storages.entry(name).or_default();
+            held.job = None;
+            match read {
+                Ok(purge) => held.purge = Some(purge),
+                Err(refusal) => held.failure = Some(logged(&reading, refusal)),
+            }
+        });
+        reading.publish().await;
+    });
+}
+
+/// Lists a storage's trash, and the versions of what it holds.
+async fn read_purge(
+    store: &Arc<ControlStore>,
+    machine: &MachineConfig,
+    storage: &Storage,
+) -> Result<PurgeModel, Refusal> {
+    let name = storage.name.as_str();
+    let backend = open_backend(storage, machine.secrets.storage_key(name))
+        .map_err(|error| storage_refusal(name, error))?;
+    let listing = LfsTrash::new(backend.as_ref())
+        .listing()
+        .await
+        .map_err(|error| storage_refusal(name, error))?;
+    let reading = Arc::clone(store);
+    let document = machine.document.clone();
+    let storage_name = name.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let environment = &reading.environment;
+        let clones = local_clones_of(&document, environment.named_port, &storage_name);
+        let list = list_trash(&environment.git, &clones, &listing);
+        PurgeModel { listing, list }
+    })
+    .await
+    .map_err(|_| Refusal::storage_unreachable(name))
+}
+
+/// Starts deleting for good the objects of a storage's trash its last
+/// reading listed. It is dropped while a job runs on the storage or with
+/// no reading.
+pub(super) async fn start_purge(
+    store: &Arc<ControlStore>,
+    machine: MachineConfig,
+    storage: Storage,
+) {
+    let name = storage.name.clone();
+    let listing = store.change(|model| {
+        let held = model.storages.entry(name.clone()).or_default();
+        if held.job.is_some() {
+            return None;
+        }
+        let purge = held.purge.take()?;
+        held.job = Some(JobKind::Purge);
+        held.failure = None;
+        Some(purge.listing)
+    });
+    let Some(listing) = listing else {
+        return;
+    };
+    store.publish().await;
+    let purging = Arc::clone(store);
+    store.spawn(async move {
+        let emptied: Result<usize, Refusal> = async {
+            let backend = open_backend(&storage, machine.secrets.storage_key(&name))
+                .map_err(|error| storage_refusal(&name, error))?;
+            let report = LfsTrash::new(backend.as_ref()).empty(&listing).await;
+            Ok(report.failed.len())
+        }
+        .await;
+        purging.change(|model| {
+            let held = model.storages.entry(name.clone()).or_default();
+            held.job = None;
+            held.failure = match emptied {
+                Ok(0) => None,
+                Ok(failed) => Some(logged(&purging, Refusal::purge_incomplete(&name, failed))),
+                Err(refusal) => Some(logged(&purging, refusal)),
+            };
+        });
+        purging.publish().await;
+        start_refresh_storage(&purging, &name).await;
     });
 }
 

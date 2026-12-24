@@ -239,6 +239,9 @@ refusal_codes! {
     ExportInvalid => "export_invalid",
     /// A newer Gluono wrote the export. Parameter `version`.
     ExportNewer => "export_newer",
+    /// Emptying a trash deleted some objects of its listing and failed on
+    /// others. Parameters `count`, the objects not deleted, and `name`.
+    PurgeIncomplete => "purge_incomplete",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -900,6 +903,21 @@ impl Refusal {
         Self::with_parameters(
             RefusalCode::ExportNewer,
             &[("version", &version.to_string())],
+        )
+    }
+}
+
+impl Refusal {
+    /// Refuses an emptying of a trash that failed on some objects.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The storage's name.
+    /// * `count` - The objects not deleted.
+    pub fn purge_incomplete(name: &str, count: usize) -> Self {
+        Self::with_parameters(
+            RefusalCode::PurgeIncomplete,
+            &[("name", name), ("count", &count.to_string())],
         )
     }
 }

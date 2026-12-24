@@ -1,13 +1,17 @@
-//! What a clean moves, by repository, by file and by version: the one list
-//! the window's clean dialog and the command line show. A version is named
-//! by the commit `gluono repo lfs versions` gives for it.
+//! What a clean moves or a storage's trash holds, by repository, by file
+//! and by version: the one list the window's dialogs and the command line
+//! show. A version is named by the commit `gluono repo lfs versions` gives
+//! for it. A repository with no local folder here has the count and the
+//! bytes of its objects alone.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::backends::{Oid, RepositoryPrefix};
-use crate::lfs::{LfsCleanupPlan, LfsFileVersion, read_file_versions};
+use crate::lfs::{
+    LfsCleanupPlan, LfsFileVersion, LfsTrashEntry, LfsTrashListing, LfsUsage, read_file_versions,
+};
 use crate::system::{GitOperator, GitPathCommit};
 
 /// Returns the list of what a clean's plan moves. The versions of a
@@ -41,6 +45,65 @@ pub fn list_clean(
                 .map(|folder| read_versions(git, folder, &objects))
                 .unwrap_or_default();
             LfsListedRepository::with_files(cleanup.prefix().clone(), objects, &commits)
+        })
+        .collect();
+    LfsVersionList { repositories }
+}
+
+/// Returns the list of what a storage's trash holds, in prefix order. A
+/// prefix with a local clone here that git reads has its files, each object
+/// under the first path the clone's history lists it at, or its oid when
+/// the history has none.
+///
+/// # Arguments
+///
+/// * `clones` - Each local clone's top folder and its prefix.
+pub fn list_trash(
+    git: &GitOperator,
+    clones: &[(PathBuf, RepositoryPrefix)],
+    listing: &LfsTrashListing,
+) -> LfsVersionList {
+    let mut by_prefix: BTreeMap<&str, Vec<&LfsTrashEntry>> = BTreeMap::new();
+    for entry in listing.entries() {
+        by_prefix
+            .entry(entry.prefix.as_str())
+            .or_default()
+            .push(entry);
+    }
+    let repositories = by_prefix
+        .into_values()
+        .filter_map(|entries| {
+            let prefix = &entries.first()?.prefix;
+            let objects: Vec<(Oid, u64)> = entries
+                .iter()
+                .map(|entry| (entry.oid.clone(), entry.size))
+                .collect();
+            let usage = folder_of(clones, prefix)
+                .and_then(|folder| Some((folder, LfsUsage::read(git, folder).ok()?)));
+            let Some((folder, usage)) = usage else {
+                return Some(LfsListedRepository {
+                    prefix: prefix.clone(),
+                    objects: objects.len(),
+                    bytes: objects.iter().map(|(_, size)| size).sum(),
+                    files: None,
+                });
+            };
+            let objects: Vec<(Oid, u64, String)> = objects
+                .into_iter()
+                .map(|(oid, size)| {
+                    let path = usage
+                        .object(&oid)
+                        .and_then(|(used, _)| used.paths.first().cloned())
+                        .unwrap_or_else(|| oid.as_str().to_owned());
+                    (oid, size, path)
+                })
+                .collect();
+            let commits = read_versions(git, folder, &objects);
+            Some(LfsListedRepository::with_files(
+                prefix.clone(),
+                objects,
+                &commits,
+            ))
         })
         .collect();
     LfsVersionList { repositories }
@@ -84,7 +147,7 @@ fn newest_first(a: &LfsListedVersion, b: &LfsListedVersion) -> Ordering {
     .then_with(|| a.oid.cmp(&b.oid))
 }
 
-/// What a clean moves, by repository in prefix order.
+/// What a clean moves or a trash holds, by repository in prefix order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LfsVersionList {
     /// Each repository with an object, in prefix order.

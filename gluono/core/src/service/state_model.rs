@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use crate::config::SiteKind;
 use crate::errors::Refusal;
-use crate::lfs::LfsVersionList;
 use crate::lfs::{LfsCleanupPlan, LfsPatternMatch, LfsStorageFigures, LfsSuggestion};
+use crate::lfs::{LfsTrashListing, LfsVersionList};
 use crate::sites::CachedRepository;
 
 /// Returns the key of a repository of a host: the host and `owner/name`,
@@ -118,6 +118,8 @@ pub(super) struct StorageModel {
     pub(super) figures: Option<LfsStorageFigures>,
     /// The plan of the last clean planned, with the clones it left out.
     pub(super) clean: Option<CleanModel>,
+    /// The last listing of the trash read to empty it.
+    pub(super) purge: Option<PurgeModel>,
     /// The job running on the storage.
     pub(super) job: Option<JobKind>,
     /// The failure of the last action on the storage.
@@ -136,6 +138,15 @@ pub(super) struct CleanModel {
     pub(super) list: LfsVersionList,
     /// Each prefix left out, with its refusal.
     pub(super) refused: Vec<(String, Refusal)>,
+}
+
+/// A storage's trash read to empty it.
+#[derive(Debug)]
+pub(super) struct PurgeModel {
+    /// The objects the emptying deletes.
+    pub(super) listing: LfsTrashListing,
+    /// The same objects, by repository, by file and by version.
+    pub(super) list: LfsVersionList,
 }
 
 /// A sign-in in progress, or one that failed.
@@ -167,6 +178,10 @@ pub enum JobKind {
     PlanClean,
     /// Moving the objects of a clean's plan to the trash.
     Clean,
+    /// Reading a storage's trash to empty it.
+    PlanPurge,
+    /// Deleting the objects of a storage's trash for good.
+    Purge,
     /// Checking for a newer release.
     CheckUpdate,
 }

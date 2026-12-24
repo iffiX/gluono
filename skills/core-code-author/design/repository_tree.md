@@ -64,8 +64,8 @@ gluono/                The program's parts, side by side.
                        clean moves, trash.rs, storage_clean.rs the clones of
                        a storage and its clean, storage_figures.rs the
                        figures of a storage, file_versions.rs the versions
-                       of a file, version_list.rs what a clean moves by
-                       version; configure_plan.rs what
+                       of a file, version_list.rs what a clean moves or a
+                       trash holds by version; configure_plan.rs what
                        configuring writes and commits, configure_applier.rs
                        the commits.
       git_setup/       What Gluono writes into the person's git: renderer.rs

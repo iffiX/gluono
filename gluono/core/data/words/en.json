@@ -322,5 +322,17 @@
   "import.storage_unreachable": "Imported storage {name}. Its check failed at {step}: {error}",
   "import.done": "Imported.",
   "clean.too_recent": "Nothing to clean in {name} yet: every obsolete object was stored less than 7 days ago. The first can move at {time}.",
-  "clean.version": "    {commit}  {time}  {size}"
+  "clean.version": "    {commit}  {time}  {size}",
+  "purge.repository": "{prefix}: {count} objects in the trash, {size}",
+  "purge.repository_one": "{prefix}: 1 object in the trash, {size}",
+  "purge.question": "Delete them from the trash of {name} for good? This cannot be undone.",
+  "purge.nothing": "The trash of {name} is empty.",
+  "purge.dry_run": "Nothing was deleted: --dry-run.",
+  "purge.deleted": "Deleted {count} objects, {size}, from the trash of {name}.",
+  "purge.deleted_one": "Deleted 1 object, {size}, from the trash of {name}.",
+  "purge.kept": "Kept {count} objects: they entered the trash again after the list.",
+  "purge.kept_one": "Kept 1 object: it entered the trash again after the list.",
+  "purge.not_deleted": "Not deleted: {oid}: {error}",
+  "code.purge_incomplete": "{count} objects of the trash of {name} were not deleted. gluono storage purge {name} tries them again.",
+  "code.purge_incomplete_one": "1 object of the trash of {name} was not deleted. gluono storage purge {name} tries it again."
 }

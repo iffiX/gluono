@@ -38,7 +38,7 @@ const DEMO_STATE = {
             { pattern: "*.png", files: 2, size: 1.1 * GB },
             { pattern: "*.mp4", files: 1, size: 520 * MB },
           ],
-          usage: { in_use: 6.4 * GB, obsolete: 29.7 * GB, trash: 2.1 * GB } },
+          usage: { in_use: 6.4 * GB, obsolete: 29.7 * GB, trash: 1.5 * GB } },
         { name: "tide-data", full_name: "acme/tide-data", is_public: false,
           lfs: "storage", storage: "lab-nas",
           prefix: "acme/tide-data", folder: "~/Projects/tide-data",
@@ -81,7 +81,7 @@ const DEMO_STATE = {
           lfs: "storage", storage: "r2-main",
           prefix: "acme/atlas-assets", folder: "~/Projects/atlas-assets",
           patterns: ["*.blend", "*.png", "*.mp4"],
-          usage: { in_use: 6.4 * GB, obsolete: 29.7 * GB, trash: 2.1 * GB } },
+          usage: { in_use: 6.4 * GB, obsolete: 29.7 * GB, trash: 1.5 * GB } },
       ],
     },
   ],
@@ -90,8 +90,10 @@ const DEMO_STATE = {
       address: "https://4f2a.r2.cloudflarestorage.com/gluono-main",
       size: 38.2 * GB, objects: 1204, trash: 2.1 * GB, obsolete: 29.7 * GB, public_url: null,
       prefixes: [
+        { prefix: "acme/atlas-2025", size: 0, objects: 0,
+          in_use: null, obsolete: null, trash: 0.6 * GB, files: [] },
         { prefix: "acme/atlas-assets", size: 36.1 * GB, objects: 1180,
-          in_use: 6.4 * GB, obsolete: 29.7 * GB, trash: 2.1 * GB,
+          in_use: 6.4 * GB, obsolete: 29.7 * GB, trash: 1.5 * GB,
           files: [
             { path: "wolf/wolf_body.blend", pattern: "*.blend", in_use: 1.9 * GB,
               obsolete_count: 9, obsolete: 12.6 * GB },
@@ -157,11 +159,20 @@ const DEMO_SIGNED_OUT_SITE = {
 };
 
 const DAY = 86400;
-// The time of the newest sample commit a clean moves.
+// The time of the newest sample commit a clean moves, and of the newest one
+// in the trash.
 const DEMO_NEWEST_COMMIT = new Date(2026, 11, 12, 18, 40).getTime() / 1000;
+const DEMO_NEWEST_TRASHED = new Date(2026, 10, 2, 11, 15).getTime() / 1000;
 // The storages whose obsolete objects were all stored less than 7 days ago,
 // each with the moment the first can move.
 const DEMO_YOUNG = { "lab-nas": new Date(2026, 11, 28, 14, 5).getTime() / 1000 };
+// The sample trash of a repository with a local folder here: older
+// versions of its first two files with obsolete ones, two of the first and
+// three of the second, its trash's bytes split 3 to 1. A repository with
+// none holds 14 objects.
+const DEMO_TRASH_COUNTS = [2, 3];
+const DEMO_TRASH_SHARES = [0.75, 0.25];
+const DEMO_TRASH_OBJECTS = 14;
 
 // The sample versions of a file, newest commit first: a commit id made up
 // from the path, its time, and sizes that add up to the file's total.
@@ -185,7 +196,7 @@ function demo_versions(path, count, total, newest) {
   return versions;
 }
 
-// A repository of a sample clean: its files with their versions,
+// A repository of a sample clean or trash: its files with their versions,
 // largest first, its objects and its bytes.
 function demo_repository(prefix, files, newest) {
   const listed = files.map(([path, count, total]) =>
@@ -210,6 +221,20 @@ function demo_clean(storage) {
     next_move_at: is_young ? DEMO_YOUNG[storage.name] : null };
 }
 
+// What a storage's sample trash holds.
+function demo_purge(storage) {
+  const repositories = storage.prefixes.filter((prefix) => prefix.trash > 0)
+    .map((prefix) => prefix.in_use == null
+      ? { prefix: prefix.prefix, files: null, objects: DEMO_TRASH_OBJECTS, size: prefix.trash }
+      : demo_repository(prefix.prefix, prefix.files.filter((file) => file.obsolete > 0)
+        .slice(0, DEMO_TRASH_COUNTS.length)
+        .map((file, index) => [file.path, DEMO_TRASH_COUNTS[index],
+          Math.round(prefix.trash * DEMO_TRASH_SHARES[index])]), DEMO_NEWEST_TRASHED));
+  return { repositories,
+    size: repositories.reduce((total, repository) => total + repository.size, 0),
+    objects: repositories.reduce((total, repository) => total + repository.objects, 0) };
+}
+
 // The actions the sample data follows. Any other answers the same document.
 const DEMO_ACTIONS = {
   set_language: ({ language }) => { DEMO_STATE.machine.language = language; },
@@ -225,6 +250,10 @@ const DEMO_ACTIONS = {
   plan_clean: ({ storage }) => {
     const found = DEMO_STATE.storages.find((item) => item.name === storage);
     if (found) found.clean = demo_clean(found);
+  },
+  plan_purge: ({ storage }) => {
+    const found = DEMO_STATE.storages.find((item) => item.name === storage);
+    if (found) found.purge = demo_purge(found);
   },
 };
 

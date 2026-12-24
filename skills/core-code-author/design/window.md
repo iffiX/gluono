@@ -87,7 +87,7 @@ Every button wears one of four looks:
 | Accent | a verb that does something | **克隆**, **登录**, **打开浏览器**, **添加** (a storage), **提交**, **测试并添加** |
 | Bordered | what shows or sets something, and a standalone action | **详情**, **配置 LFS**, **选择本地仓库**, **添加** (a pattern), **打开控制台**, **导出**, **导入**, **↻ 检查更新**, the refresh button |
 | Borderless | a minor action beside a main one | **取消** |
-| Red | what removes | **清理**, **忘记**, **移入回收站** |
+| Red | what removes | **清理**, **清空回收站**, **忘记**, **移入回收站**, **永久删除** |
 
 One look means one thing on every page. A disabled button of any look is
 drawn at 40% opacity, and nothing else is drawn grey but a block with
@@ -182,17 +182,19 @@ row.
 | Title | the name, and its kind as a badge |
 | State line | **已连接** or **无法连接**, the size, **过时** and its size, **回收站** and its size, parted by ` · ` |
 | Mono line | the address |
-| Reason lines | **公开下载 · `{count}` 个仓库** while any repository downloads publicly from it; **`{names}` 正在使用** while a repository with a local folder uses it; **没有过时对象** while **清理** is disabled |
+| Reason lines | **公开下载 · `{count}` 个仓库** while any repository downloads publicly from it; **`{names}` 正在使用** while a repository with a local folder uses it; **没有过时对象** while **清理** is disabled, and **回收站是空的** while **清空回收站** is |
 
 | Button | Look | Disabled while |
 | --- | --- | --- |
 | **详情** | bordered | never |
 | **清理** | red | the storage holds no obsolete object |
+| **清空回收站** | red | the storage's trash holds nothing |
 | **忘记** | red, pressed twice ([ui_behavior.md](ui_behavior.md)) | a repository with a local folder on this machine uses the storage |
 
 **忘记** removes the storage's configuration and key from this machine
 alone, and the storage's objects stay. **清理** opens the clean dialog over
-every repository in the storage. The **添加存储** row has a grey dot, the
+every repository in the storage, and **清空回收站** opens the dialog that
+empties its trash. The **添加存储** row has a grey dot, the
 kinds it takes as its state line, and **添加**, which opens the add storage
 dialog.
 
@@ -331,6 +333,25 @@ with the moment the first can move. Otherwise it is
 | --- | --- |
 | The list holds what this press moves. A version that waits for its 7 days is in no list, and no line names it beside those that move. | iffi, 2026-12-24, after a dialog that showed a total of 0 and no reason. The person reads what the press does. |
 | A file names its versions by commit and time, and draws no chart. | The commit is what the person knows a version by, and `gluono repo lfs versions` names it the same way. |
+
+### Empty trash
+
+**清空回收站**, over the storage's name, first reads the trash, with the
+spinner the clean dialog shows while it plans. Then one block per
+repository of the trash follows, titled `{account}/{name}` on one line and
+cut at the end. A repository
+with a local folder on this machine lists its files as the clean dialog
+does, each opening to its versions. A repository with no local folder here
+shows **`{count}` 个对象** and their size. **合计** and the total follow,
+then the line **删除后不能恢复。** Its buttons are **取消** and
+**永久删除**, which is red. With nothing in the trash, the dialog shows the
+line **回收站是空的** in place of the list, and **永久删除** is disabled.
+
+| Rule | Reason |
+| --- | --- |
+| **永久删除** deletes on one press. The dialog is the confirmation. | iffi, 2026-12-24: a button right of **清理** that empties the trash, with a dialog that asks to confirm the deletion. |
+| **永久删除** deletes the objects the dialog listed and no other. One that entered the trash again after the reading stays ([cleaning.md](cleaning.md), "The trash and the purge"). | The person confirmed the list they read. |
+| The deletion is a job of the storage, as a clean is. **清空回收站** on the row is its indicator, and a failure writes its code on the row. | A running job survives a page switch ("The button rule"). |
 
 ### Export
 

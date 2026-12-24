@@ -250,6 +250,13 @@ fn compose_storage(storage: &Storage, held: Option<&StorageModel>) -> ControlSto
                 objects: clean.list.object_count(),
                 next_move_at: clean.plan.next_move_at().map(unix_seconds),
             }),
+        purge: held
+            .and_then(|held| held.purge.as_ref())
+            .map(|purge| ControlPurge {
+                repositories: compose_list(&purge.list),
+                size: purge.list.bytes(),
+                objects: purge.list.object_count(),
+            }),
         job: held.and_then(|held| held.job).map(ControlJob::of),
         failure: held
             .and_then(|held| held.failure.as_ref())
@@ -503,6 +510,8 @@ pub struct ControlStorage {
     pub prefixes: Vec<LfsPrefixFigures>,
     /// The clean planned last, or `None`.
     pub clean: Option<ControlClean>,
+    /// The trash read last to empty it, or `None`.
+    pub purge: Option<ControlPurge>,
     /// The job running on the storage.
     pub job: Option<ControlJob>,
     /// The failure of the last action on the storage.
@@ -525,7 +534,18 @@ pub struct ControlClean {
     pub next_move_at: Option<u64>,
 }
 
-/// A repository of a planned clean.
+/// A storage's trash read to empty it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlPurge {
+    /// Each repository with objects in the trash, in prefix order.
+    pub repositories: Vec<ControlListedRepository>,
+    /// The bytes the emptying deletes.
+    pub size: u64,
+    /// The number of objects it deletes.
+    pub objects: usize,
+}
+
+/// A repository of a planned clean or of a trash read to empty it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ControlListedRepository {
     /// The prefix, as `<account>/<repository>`.

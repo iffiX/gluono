@@ -1,7 +1,7 @@
-//! Drives a clean, a restore and the purge of `lfs/trash.rs` through the
-//! public API against an S3 storage, with the sets of E8's history on a
-//! scratch clone. The test is ignored in a plain run:
-//! `packaging/lab/trash_check.sh` runs it against the lab's MinIO.
+//! Drives a clean, a restore, the purge and the emptying of the trash of
+//! `lfs/trash.rs` through the public API against an S3 storage, with the
+//! sets of E8's history on a scratch clone. The tests are ignored in a plain
+//! run: `packaging/lab/trash_check.sh` runs them against the lab's MinIO.
 //!
 //! The storage is read from `GLUONO_TEST_S3_ENDPOINT`, `_BUCKET`, `_REGION`,
 //! `_PATH_STYLE` (`true` or `false`), `_ACCESS_KEY_ID` and
@@ -29,7 +29,9 @@ use gluono::backends::{
     list_every_object, object_key, objects_list_prefix, trash_list_prefix,
 };
 use gluono::config::{S3Address, Secret, StorageKey};
-use gluono::lfs::{LfsCleanupInput, LfsCleanupPlan, LfsObjectMove, LfsTrash, LfsUsage};
+use gluono::lfs::{
+    LfsCleanupInput, LfsCleanupPlan, LfsObjectMove, LfsTrash, LfsUsage, list_clean, list_trash,
+};
 use gluono::system::GitOperator;
 
 const DAY: u64 = 86_400;
@@ -189,6 +191,154 @@ fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
         let left = listing(&backend, &prefix).await;
         assert_eq!(left.len(), 9, "{left:?}");
         for (key, _) in left {
+            backend
+                .delete(&ObjectKey::parse(&key).unwrap())
+                .await
+                .unwrap();
+        }
+        assert!(listing(&backend, &prefix).await.is_empty());
+    });
+}
+
+#[test]
+#[ignore = "needs an S3 storage: packaging/lab/trash_check.sh"]
+fn a_clean_s_list_and_the_emptying_of_the_trash_on_an_s3_storage() {
+    let mut scratch = LfsScratch::new().expect("git is not on the PATH");
+    let account = format!("glu027-{:08x}", getrandom::u32().unwrap());
+    let repository = format!("{account}/atlas");
+    let history = build_e8_of(&mut scratch, &repository);
+    let prefix = RepositoryPrefix::new(&account, "atlas").unwrap();
+    let git = GitOperator::new(Some(scratch.path().join("gitconfig")));
+    let usage = LfsUsage::read_for_clean(&git, &history.work, &prefix).unwrap();
+    let clones = [(history.work.clone(), prefix.clone())];
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let backend = s3_backend();
+        let trash = LfsTrash::new(&backend);
+        assert!(
+            trash.listing().await.unwrap().entries().is_empty(),
+            "the trash is not empty"
+        );
+        for name in E8_IN_USE.iter().chain(&E8_OBSOLETE) {
+            let oid = Oid::parse(&scratch.oid(name)).unwrap();
+            let contents = scratch.contents[*name].clone();
+            backend
+                .put(
+                    &object_key(&prefix, &oid),
+                    ObjectBody::from_bytes(Bytes::from(contents)),
+                )
+                .await
+                .unwrap();
+        }
+        let objects = list_every_object(&backend, &objects_list_prefix(&prefix))
+            .await
+            .unwrap();
+        let input = LfsCleanupInput {
+            prefix: &prefix,
+            listing: &objects,
+            usage: &usage,
+        };
+        let now = SystemTime::now();
+        let young = LfsCleanupPlan::new(&[input], now);
+        assert!(young.is_empty(), "{young:?}");
+        let first_move = young.next_move_at().unwrap();
+        assert!(
+            first_move > now + Duration::from_secs(6 * DAY),
+            "{first_move:?}"
+        );
+        let plan = LfsCleanupPlan::new(&[input], now + Duration::from_secs(8 * DAY));
+        let list = list_clean(&git, &clones, &plan);
+        let files = list.repositories[0].files.clone().unwrap();
+        let named: Vec<(&str, &str)> = files
+            .iter()
+            .map(|file| {
+                let commit = file.versions[0].commit.as_ref().unwrap();
+                (file.path.as_str(), commit.commit.as_str())
+            })
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("model.bin", history.commits["C1"].as_str()),
+                ("old.bin", history.commits["C1"].as_str()),
+                ("only.bin", history.commits["R1"].as_str()),
+            ],
+            "{files:?}"
+        );
+        for cleanup in plan.repositories() {
+            for (oid, moved) in trash.move_cleanup(cleanup).await {
+                assert!(
+                    matches!(moved, Ok(LfsObjectMove::Moved { .. })),
+                    "{oid:?} {moved:?}"
+                );
+            }
+        }
+        let stray = ObjectKey::parse(&format!("_trash/{account}/atlas/notes.txt")).unwrap();
+        backend
+            .put(&stray, ObjectBody::from_bytes(Bytes::from_static(b"notes")))
+            .await
+            .unwrap();
+        let trash_listing = trash.listing().await.unwrap();
+        assert_eq!(trash_listing.entries().len(), 3, "{trash_listing:?}");
+        let trashed = list_trash(&git, &clones, &trash_listing);
+        assert_eq!(trashed, list, "the trash lists what the clean moved");
+        // R1 enters the trash again: its copy is written until its stored
+        // second differs from the listing's.
+        let again = Oid::parse(&scratch.oid("R1")).unwrap();
+        let again_key = gluono::backends::trash_key(&prefix, &again);
+        let listed_at = trash_listing
+            .entries()
+            .iter()
+            .find(|entry| entry.oid == again)
+            .unwrap()
+            .entered_at;
+        let seconds = |moment: SystemTime| {
+            moment
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let contents = scratch.contents["R1"].clone();
+            backend
+                .put(&again_key, ObjectBody::from_bytes(Bytes::from(contents)))
+                .await
+                .unwrap();
+            let stored = backend.stat(&again_key).await.unwrap().stored_at;
+            if seconds(stored) != seconds(listed_at) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the stored moment did not move"
+            );
+        }
+        let report = trash.empty(&trash_listing).await;
+        assert_eq!(report.deleted.len(), 2, "{report:?}");
+        assert_eq!(report.kept, 1, "{report:?}");
+        assert!(report.failed.is_empty(), "{report:?}");
+        let left: Vec<String> = list_every_object(&backend, "_trash/")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|object| object.key.as_str().to_owned())
+            .collect();
+        let mut expected = vec![again_key.as_str().to_owned(), stray.as_str().to_owned()];
+        expected.sort();
+        let mut left_sorted = left.clone();
+        left_sorted.sort();
+        assert_eq!(left_sorted, expected);
+        for key in left {
+            backend
+                .delete(&ObjectKey::parse(&key).unwrap())
+                .await
+                .unwrap();
+        }
+        for (key, _) in listing(&backend, &prefix).await {
             backend
                 .delete(&ObjectKey::parse(&key).unwrap())
                 .await

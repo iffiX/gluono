@@ -53,8 +53,8 @@ pub use storage_clean::{
 pub use storage_figures::{
     LfsFileFigures, LfsLocalRepository, LfsPrefixFigures, LfsStorageFigures,
 };
-pub use trash::{LfsObjectMove, LfsPurgeReport, LfsTrash, LfsTrashEntry};
+pub use trash::{LfsObjectMove, LfsPurgeReport, LfsTrash, LfsTrashEntry, LfsTrashListing};
 pub use usage::{LfsCleanFacts, LfsObjectUse, LfsRemoteFacts, LfsUsage, clean_refusal};
 pub use version_list::{
-    LfsListedFile, LfsListedRepository, LfsListedVersion, LfsVersionList, list_clean,
+    LfsListedFile, LfsListedRepository, LfsListedVersion, LfsVersionList, list_clean, list_trash,
 };

@@ -384,6 +384,37 @@ function storage_document(storage) {
     sign_in: null };
 }
 
+// The buttons of the first storage's row, by their word.
+function storage_buttons(page) {
+  const row = page.storages_page()[0].children.find((node) => node.classList.contains("feat"));
+  const buttons = row.descendants().filter((node) => node.tagName === "BUTTON");
+  const reasons = row.descendants().filter((node) => node.classList.contains("reason"))
+    .map(text_of);
+  return { buttons, reasons };
+}
+
+test("a storage's row has Empty trash right of Clean, disabled while the trash is empty", () => {
+  const page = load_page();
+  page.window.gluono_state(storage_document({ trash: 0, obsolete: 0 }));
+  let { buttons, reasons } = storage_buttons(page);
+  assert.deepStrictEqual(buttons.map(text_of), ["button.details", "button.clean",
+    "button.empty_trash", "button.forget"]);
+  assert.ok(buttons[2].hasAttribute("disabled"));
+  assert.ok(buttons[2].classList.contains("danger"));
+  assert.deepStrictEqual(reasons, ["storage.no_obsolete", "storage.trash_empty"]);
+  page.window.gluono_state(Object.assign(storage_document({ trash: 120, obsolete: 0 }),
+    { revision: 2 }));
+  ({ buttons, reasons } = storage_buttons(page));
+  assert.ok(!buttons[2].hasAttribute("disabled"));
+  assert.deepStrictEqual(reasons, ["storage.no_obsolete"]);
+  page.window.gluono_state(Object.assign(storage_document({ trash: 120,
+    job: { kind: "plan_purge", percent: null } }), { revision: 3 }));
+  ({ buttons, reasons } = storage_buttons(page));
+  assert.strictEqual(text_of(buttons[2]), "job.plan_purge");
+  assert.ok(buttons[2].hasAttribute("disabled"));
+  assert.ok(buttons[1].hasAttribute("disabled"));
+});
+
 // A file of a list with two versions, the newer first.
 const LISTED_FILE = { path: "data/model.bin", count: 2, size: 300, versions: [
   { commit: "0123456789abcdef0123456789abcdef01234567", committed_at: 1798351559, size: 200 },
@@ -449,4 +480,29 @@ test("a clean with nothing to move names the moment the first object can", () =>
   assert.ok(!moving.text.includes("clean.too_recent"), moving.text);
   assert.ok(moving.text.includes("data/model.bin"), moving.text);
   assert.ok(!moving.buttons[1].hasAttribute("disabled"));
+});
+
+test("the dialog that empties the trash lists files with a local folder and counts without", () => {
+  const reading = open_storage_dialog({ trash: 400, job: { kind: "plan_purge", percent: null } },
+    "purge_dialog");
+  assert.strictEqual(reading.text, "job.plan_purge");
+  assert.ok(reading.buttons[1].hasAttribute("disabled"));
+  const read = open_storage_dialog({ trash: 400, purge: { size: 400, objects: 3, repositories: [
+    { prefix: "acme/atlas", size: 300, objects: 2, files: [LISTED_FILE] },
+    { prefix: "acme/gone", size: 100, objects: 1, files: null }] } }, "purge_dialog");
+  const blocks = read.body.children.filter((node) => node.classList.contains("block"));
+  assert.deepStrictEqual(blocks.map((node) => text_of(node.children[0])),
+    ["acme/atlas", "acme/gone"]);
+  assert.deepStrictEqual(blocks.map((node) => node.children[0].attributes.title),
+    ["acme/atlas", "acme/gone"]);
+  assert.ok(blocks[0].descendants().some((node) => node.classList.contains("version_file")));
+  assert.strictEqual(text_of(blocks[1].children[1]), "trash.objects100 B");
+  assert.ok(read.text.endsWith("clean.total400 Btrash.note"), read.text);
+  assert.deepStrictEqual(read.buttons.map(text_of), ["button.cancel", "button.delete_for_good"]);
+  assert.ok(read.buttons[1].classList.contains("danger"));
+  assert.ok(!read.buttons[1].hasAttribute("disabled"));
+  const empty = open_storage_dialog({ trash: 400, purge: { size: 0, objects: 0,
+    repositories: [] } }, "purge_dialog");
+  assert.ok(empty.text.startsWith("trash.empty"), empty.text);
+  assert.ok(empty.buttons[1].hasAttribute("disabled"));
 });

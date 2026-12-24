@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# The trash suite: a clean of E8's history, a restore and the purge of
-# gluono/core/tests/lfs_trash.rs against the lab's MinIO, from inside m1, with
-# both addressing styles.
+# The trash suite: a clean of E8's history, a restore, the purge, the list
+# of a clean and of the trash, and the emptying of the trash of
+# gluono/core/tests/lfs_trash.rs against the lab's MinIO, from inside m1,
+# with both addressing styles.
 #
-#   trash_check.sh lab <NNN>   against the MinIO of `lab.sh up <NNN> new`
+#   trash_check.sh lab <NNN> [old|new]   against the MinIO of
+#                                        `lab.sh up <NNN> <variant>`, new
+#                                        when none is named
 #
 # Each run writes its objects under a prefix glu010-<random>/atlas of the
 # bucket `gluono`, and deletes them at its end. The purge acts on the whole
@@ -14,7 +17,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECKOUT="$(cd "$HERE/../.." && pwd)"
 
 usage() {
-    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -33,14 +36,14 @@ for line in sys.stdin:
 }
 
 lab() {
-    local round="$1"
-    local m1="glu${round}-new-m1"
-    docker inspect "$m1" "glu${round}-new-minio" >/dev/null
+    local round="$1" variant="$2"
+    local m1="glu${round}-${variant}-m1"
+    docker inspect "$m1" "glu${round}-${variant}-minio" >/dev/null
     step "build"
     docker cp "$(build)" "$m1:/tmp/lfs_trash"
     local style
     for style in true false; do
-        step "path style $style: clean, restore, purge"
+        step "path style $style: clean, restore, purge, list, empty"
         docker exec -e GLUONO_TEST_S3_ENDPOINT=http://minio:9000 -e GLUONO_TEST_S3_BUCKET=gluono \
             -e GLUONO_TEST_S3_REGION=us-east-1 -e GLUONO_TEST_S3_PATH_STYLE="$style" \
             -e GLUONO_TEST_S3_ACCESS_KEY_ID=gluono -e GLUONO_TEST_S3_SECRET_ACCESS_KEY=12345678 \
@@ -50,5 +53,7 @@ lab() {
     step "lab: every case passed"
 }
 
-[[ $# -eq 2 && "$1" == lab && "$2" =~ ^[0-9]{3}$ ]] || usage
-lab "$2"
+[[ ($# -eq 2 || $# -eq 3) && "$1" == lab && "$2" =~ ^[0-9]{3}$ ]] || usage
+variant="${3:-new}"
+[[ "$variant" == old || "$variant" == new ]] || usage
+lab "$2" "$variant"
