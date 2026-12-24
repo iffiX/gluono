@@ -159,7 +159,9 @@ pub trait Platform: Send + Sync {
     fn stop_service_process(&self, port: u16) -> Result<(), ProgramRunError>;
 
     /// Starts a program that outlives this process, with no window and no
-    /// standard input or output.
+    /// standard input or output. It returns the process it started: the
+    /// program on Linux and macOS, and on Windows the launcher that started
+    /// the program and has exited.
     ///
     /// # Arguments
     ///
@@ -171,6 +173,7 @@ pub trait Platform: Send + Sync {
     ///
     /// * [`ProgramRunError::NotInstalled`] when the program does not exist.
     /// * [`ProgramRunError::Start`] when it could not be started.
+    /// * On Windows, the errors of [`crate::system::run_launcher`].
     fn start_detached(
         &self,
         program: &Path,

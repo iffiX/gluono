@@ -376,7 +376,8 @@ pub(crate) fn spawn_detached(
 ///
 /// # Errors
 ///
-/// * The errors of [`spawn_detached`].
+/// * [`ProgramRunError::NotInstalled`] when the launcher does not exist.
+/// * [`ProgramRunError::Start`] when it could not be started.
 /// * [`ProgramRunError::Wait`] when its exit could not be read.
 /// * [`ProgramRunError::TimedOut`] when it ran past `timeout`.
 /// * [`ProgramRunError::Failed`] when it exited with a failure status.
