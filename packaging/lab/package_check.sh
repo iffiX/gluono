@@ -4,7 +4,11 @@
 # refused, an install, a push and a clone through the installed gluono, an
 # upgrade over itself, an uninstall, and the files left behind.
 #
-#   package_check.sh <NNN> <system> <release directory>
+#   package_check.sh <NNN> <system> <release directory> [<other build directory>]
+#
+# The other build is a release directory of the same version built from
+# another commit: it is installed first, and the release's packages over it
+# (install_check.sh --other).
 #
 # The systems, each with the package install.sh picks there:
 #
@@ -32,14 +36,16 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECKOUT="$(cd "$HERE/../.." && pwd)"
 
 usage() {
-    sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
-[[ $# -eq 3 && "$1" =~ ^[0-9]{3}$ && -f "$3/SHA256SUMS" ]] || usage
+[[ ($# -eq 3 || ($# -eq 4 && -f "$4/SHA256SUMS")) && "$1" =~ ^[0-9]{3}$ && -f "$3/SHA256SUMS" ]] || usage
 round="$1"
 system="$2"
 release="$(cd "$3" && pwd)"
+other=()
+[[ $# -eq 3 ]] || other=(--other /other)
 desktop=(-e XDG_CURRENT_DESKTOP=lab -e DISPLAY=:99)
 case "$system" in
     ubuntu2204-deb) base=ubuntu:22.04 ;;
@@ -66,6 +72,7 @@ build_image() {
 
 mounts=(-v "$release:/release:ro" -v "$HERE/client:/lab:ro"
     -v "$CHECKOUT/packaging/ci/install_check.sh:/check/install_check.sh:ro")
+[[ $# -eq 3 ]] || mounts+=(-v "$(cd "$4" && pwd):/other:ro")
 user_session=()
 docker rm -f "$container" >/dev/null 2>&1 || true
 trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
@@ -95,4 +102,4 @@ else
 fi
 echo "== $system: $(docker exec "$container" sh -c '. /etc/os-release && echo "$PRETTY_NAME"')"
 docker exec ${user_session[@]+"${user_session[@]}"} ${desktop[@]+"${desktop[@]}"} -e PATH=/home/user/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    "$container" bash /check/install_check.sh /release --push-clone
+    "$container" bash /check/install_check.sh /release ${other[@]+"${other[@]}"} --push-clone
