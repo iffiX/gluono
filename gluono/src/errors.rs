@@ -183,6 +183,9 @@ refusal_codes! {
     /// A tracked pattern that `.gitattributes` cannot hold. Parameter
     /// `pattern`.
     PatternInvalid => "pattern_invalid",
+    /// A pattern to stop tracking that names no tracked pattern. Parameter
+    /// `pattern`.
+    PatternUnknown => "pattern_unknown",
     /// This account has no session of the system's service manager, and the
     /// service is not registered. Parameter `manager`.
     ServiceManagerMissing => "service_manager_missing",
@@ -602,6 +605,11 @@ impl Refusal {
     /// Refuses a tracked pattern that `.gitattributes` cannot hold.
     pub fn pattern_invalid(pattern: &str) -> Self {
         Self::with_parameters(RefusalCode::PatternInvalid, &[("pattern", pattern)])
+    }
+
+    /// Refuses a pattern to stop tracking that names no tracked pattern.
+    pub fn pattern_unknown(pattern: &str) -> Self {
+        Self::with_parameters(RefusalCode::PatternUnknown, &[("pattern", pattern)])
     }
 }
 

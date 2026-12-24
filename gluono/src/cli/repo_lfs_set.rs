@@ -51,7 +51,13 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
         Ok(committed) => committed,
         Err(error) => return fail(&words, &error),
     };
-    let mut tracked_patterns = committed.tracked_labels();
+    let mut tracked_patterns = match committed.labels_without(&arguments.untrack) {
+        Ok(labels) => labels,
+        Err(refusal) => {
+            print_error(&words.refusal(&refusal));
+            return ExitCode::FAILURE;
+        }
+    };
     if arguments.track.is_empty() && arguments.untrack.is_empty() {
         let suggestions = match scan_suggestions(&git, applier.folder()) {
             Ok(suggestions) => suggestions,
@@ -61,7 +67,6 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
         tracked_patterns.extend(suggestions.into_iter().map(|suggestion| suggestion.pattern));
     }
     tracked_patterns.extend(arguments.track.iter().cloned());
-    tracked_patterns.retain(|pattern| !arguments.untrack.contains(pattern));
     let choice = LfsConfigureChoice {
         storage: match (&arguments.storage, arguments.is_site_lfs) {
             (Some(name), _) => Some(LfsStorageChoice::Storage(name.clone())),

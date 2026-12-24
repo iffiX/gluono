@@ -667,8 +667,14 @@ fn a_sub_folder_s_pattern_is_removed_from_its_file_in_the_configure_s_commit() {
     let before = lab.head(&repository);
 
     let unknown = lab.gluono(&repository, &[UNTRACK, &["*.bin"]].concat());
-    assert!(unknown.status.success(), "{unknown:?}");
+    assert_eq!(unknown.status.code(), Some(1), "{unknown:?}");
+    assert_eq!(
+        stderr_of(&unknown),
+        "*.bin names no tracked pattern. gluono repo lfs show prints them.\n"
+    );
+    assert_eq!(stdout_of(&unknown), "");
     assert_eq!(lab.head(&repository), before);
+    assert_eq!(lab.status(&repository), "");
 
     fs::write(
         repository.join("assets/.gitattributes"),

@@ -117,6 +117,22 @@ impl LfsCommittedFiles {
             .collect()
     }
 
+    /// Returns the tracked patterns as [`LfsCommittedFiles::tracked_labels`]
+    /// shows them, without those to stop tracking.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`Refusal`] with the code `pattern_unknown` for the first
+    /// pattern to stop tracking that names no tracked pattern.
+    pub fn labels_without(&self, untracked: &[String]) -> Result<Vec<String>, Refusal> {
+        let mut labels = self.tracked_labels();
+        if let Some(unknown) = untracked.iter().find(|pattern| !labels.contains(pattern)) {
+            return Err(Refusal::pattern_unknown(unknown));
+        }
+        labels.retain(|label| !untracked.contains(label));
+        Ok(labels)
+    }
+
     /// Returns the tracked patterns of the other attributes files: those of
     /// the working tree, then those only the bytes of
     /// [`LfsCommittedFiles::other_files`] hold.
@@ -784,5 +800,21 @@ mod tests {
             plan(&committed(None, None), &chosen).unwrap().message,
             "LFS: track *.bin in r2-main"
         );
+    }
+
+    #[test]
+    fn a_pattern_to_stop_tracking_must_name_a_tracked_pattern() {
+        let files = with_others(
+            Some("*.psd filter=lfs diff=lfs merge=lfs -text\n"),
+            &[(
+                "design/.gitattributes",
+                "*.psd filter=lfs diff=lfs merge=lfs -text\n",
+            )],
+        );
+        let kept = files.labels_without(&["*.psd".to_owned()]).unwrap();
+        assert_eq!(kept, ["*.psd (design/)"]);
+        let refusal = files.labels_without(&["*.ps".to_owned()]).unwrap_err();
+        assert_eq!(refusal.code(), RefusalCode::PatternUnknown);
+        assert_eq!(refusal.parameters(), [("pattern", "*.ps".to_owned())]);
     }
 }
