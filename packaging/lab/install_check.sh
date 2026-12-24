@@ -87,7 +87,7 @@ step() {
 # Polls `gluono settings show` until a line matches, up to SERVICE_WAIT seconds.
 wait_for_status() {
     local pattern="$1" deadline=$((SECONDS + SERVICE_WAIT))
-    until "${run_as_user[@]}" /opt/gluono/gluono settings show | grep -Eq "$pattern"; do
+    until "${run_as_user[@]}" /opt/gluono/gluono settings show | grep -E "$pattern" >/dev/null; do
         if ((SECONDS >= deadline)); then
             echo "no status line matches '$pattern' after ${SERVICE_WAIT}s" >&2
             exit 1
@@ -104,7 +104,7 @@ if [[ "$variant" == systemd ]]; then
     echo "== systemctl --user status gluono.service"
     "${run_as_user[@]}" systemctl --user --no-pager status gluono.service | head -4 || true
 fi
-step status
+step settings show
 step uninstall --yes
 wait_for_status '^Service: .* not listening$'
 if [[ "$variant" == systemd ]]; then
@@ -112,7 +112,7 @@ if [[ "$variant" == systemd ]]; then
     echo "== systemctl --user list-unit-files gluono.service"
     "${run_as_user[@]}" systemctl --user --no-pager list-unit-files gluono.service || true
 fi
-step status
+step settings show
 after="$(home_files)"
 echo
 echo "== /home/user before the install (<) and after the uninstall (>)"
