@@ -9,8 +9,8 @@
 # Each step prints its time, and each msiexec run prints what Restart
 # Manager and StopGluonoPrograms did, from msiexec's log. The check changes
 # the machine's programs, its Path and its accounts, this account's git
-# configuration and its Run value, a second account with a scheduled task,
-# and runs on a CI runner alone.
+# configuration and its Run value, and a second account whose service the
+# check's own scheduled task starts, and runs on a CI runner alone.
 
 param(
     [Parameter(Mandatory = $true)][string]$Release,
