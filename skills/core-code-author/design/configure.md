@@ -46,10 +46,11 @@ another attributes file left out removes that pattern from its file. Any
 other text is a pattern of the top folder's `.gitattributes`.
 
 The plan reads each committed attributes file from HEAD, never from the
-working tree. A failed run leaves the plan's bytes in the working tree. A
-plan read from there finds nothing to change, and the written files are
-never committed. A change of the person's to a file the plan writes is
-caught by the first commit's check.
+working tree. A run the system stopped between its writes and its commit
+leaves the plan's bytes in the working tree. A plan read from there finds
+nothing to change, and the written files are never committed. A change of
+the person's to a file the plan writes is caught by the first commit's
+check.
 
 | Repository at HEAD | Choice | Files written |
 | --- | --- | --- |
@@ -65,7 +66,7 @@ caught by the first commit's check.
 | Rule | Reason |
 | --- | --- |
 | An added pattern goes into the top folder's `.gitattributes`. A removed pattern leaves the file whose line tracks it: the top file, a sub-folder's `.gitattributes`, or `.git/info/attributes`. | A pattern is untracked only where its line is, and the top file is the one place for a new line that covers the whole tree. |
-| The patterns the plan knows of another file are those of the working tree, and those its bytes at HEAD hold. `gluono repo lfs set --untrack` takes a pattern as `gluono repo lfs show` prints it. | A label only HEAD holds is the line a failed run removed, and a second run then commits that file again. |
+| The patterns the plan knows of another file are those of the working tree, and those its bytes at HEAD hold. `gluono repo lfs set --untrack` takes a pattern as `gluono repo lfs show` prints it. | A label only HEAD holds is the line a stopped run removed, and a second run then commits that file again. |
 | `gluono repo lfs set --untrack` of a text that names no tracked pattern is refused with `pattern_unknown` before anything is written. `labels_without` in `configure_plan.rs` decides it. The service's `configure_lfs` takes the whole list of patterns after the change, so it has no such case. | `*.psd` and `*.psd (design/)` are two patterns, and a typing error otherwise passes with no change and no word. |
 | A sub-folder's `.gitattributes` is rewritten from its bytes at HEAD, and the first commit holds it. A file HEAD lacks is rewritten from nothing, and the first commit's check refuses it with `lfs_file_uncommitted`. | Only a committed file is the plan's to rewrite, and an untracked one is the person's change. |
 | `.git/info/attributes` is rewritten from its bytes in the git directory, at the path `git rev-parse --git-path info/attributes` gives. The plan writes it, and no commit holds it. | git applies the file to the clone alone and never commits it. |
@@ -101,8 +102,10 @@ The first commit holds the plan's files alone, `.git/info/attributes`
 aside, as the person's own commit.
 
 1. `git status` lists the plan's files with changes HEAD lacks. Any such
-   change that is no leftover of a failed run is refused with
+   change that is no leftover of a stopped run is refused with
    `lfs_file_uncommitted`, before anything is written.
+1. The bytes of each file the plan writes and the index entries of its
+   committed files are read, as they are before the run.
 1. Each file is written to a file beside it and renamed over it,
    `.git/info/attributes` among them.
 1. `git add -- <files>` adds them, `.git/info/attributes` left out.
@@ -112,10 +115,15 @@ aside, as the person's own commit.
 
 | Rule | Reason |
 | --- | --- |
-| A file's changes are a leftover when the working tree holds the plan's bytes, and the index holds the plan's bytes or HEAD's. | A second run after a failed hook then commits the same files, and a change of the person's is still refused. |
+| A failed write, `git add` or commit puts back each file and index entry that step 2 read. A file the run created is removed and its entry dropped. `git update-index --index-info` writes the entries. HEAD, every other file and every other entry are untouched. | iffi, 2026-12-24: "上一次commit了然后这个第二次commit+push能成功". The next run starts from the state before the failed one, whatever the person chooses in it. A repository with no commit is put back the same way. |
+| The failure the run returns is the one that stopped it, with git's and the hooks' output. A failure to put a file or an entry back is reported after it. | The person reads why the commit failed. A file left as the run wrote it is named. |
+| A file's changes are a leftover when the working tree holds the plan's bytes, and the index holds the plan's bytes or HEAD's. A leftover of a run with another choice is refused with `lfs_file_uncommitted`. | Only a run the system stopped leaves one. `git lfs track` by the person writes the lines a plan of another choice writes. Without a record of the run, no rule tells the two apart. |
 | A new file is added before the commit. | E7, an experiment on real git recorded in the work file `tmp-docs/0.1.0.md`, showed that `git commit --only` refuses a path git does not know. |
 | The commit runs with `--only` and the paths. | E7 showed that the person's other staged and unstaged changes then stay out of the commit and stay as they were. The hooks see the plan's files alone. |
-| Gluono passes no identity, no `--no-verify` and no signing flag. | The commit has the person's identity, signature and hooks, as [product.md](product.md) settles. A test signs both commits with an SSH key, and git verifies them. |
+| The author and the committer are git's own when `git -c user.useConfigOnly=true var GIT_AUTHOR_IDENT` and the same for `GIT_COMMITTER_IDENT` succeed in the folder. `is_gluono_identity` of `configure_applier.rs` decides it. | iffi, 2026-12-24: the person's identity when they set one, Gluono's when they did not. git counts `user.*`, `author.*`, `committer.*` and the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables, in any scope. A name or an email git guesses from the host does not count. git 2.34.1 and 2.56.1 answer alike. |
+| When either fails, both commits run with Gluono's identity on that git alone. `GIT_AUTHOR_NAME` and `GIT_COMMITTER_NAME` are `Gluono`, and the two emails `gluono@noreply.invalid`, from `LFS_COMMIT_NAME` and `LFS_COMMIT_EMAIL` of `constants.rs`. Gluono writes no `user.name` and no `user.email`. | iffi, 2026-12-24: "gluono的commit 默认写gluono的虚拟邮箱和用户". A new machine has no `git config`, and git then refuses the commit. `.invalid` never resolves, so the address is nobody's. |
+| `gluono repo lfs set` prints `git has no name and email set.` and the identity with its plan, and the window shows the line of [window.md](window.md), "Configure LFS". Both read `is_gluono_identity`. | iffi, 2026-12-24: "提醒一下就好". |
+| Gluono passes no `--no-verify` and no signing flag. | The commit has the person's signature and hooks, as [product.md](product.md) settles. A test signs both commits with an SSH key, and git verifies them. |
 
 ## The second commit
 
@@ -141,7 +149,7 @@ is never rewritten: only the current versions change.
 | Rule | Reason |
 | --- | --- |
 | The conversion runs on a temporary index. | `git add --renormalize .` on the repository's index also stages every unstaged change of a tracked file, as git 2.34 showed with a text file. Limited to the candidates, it leaves the person's staged files for a plain `git commit` to take. |
-| The commit is `git commit`, with `GIT_INDEX_FILE` naming the temporary index. | The person's hooks, signing and identity apply. A file the person staged is absent from the temporary index, so it stays out of the commit. |
+| The commit is `git commit`, with `GIT_INDEX_FILE` naming the temporary index, and the identity of the first commit. | The person's hooks and signing apply. A file the person staged is absent from the temporary index, so it stays out of the commit. |
 | After both commits, `git status` shows the person's other staged and unstaged changes as before, and the converted files as unchanged. | The reset gives the index the converted entries, and touches no other entry. |
 | A file the person changed is left out, and so is a pointer already in HEAD. | Renormalizing a changed file commits the person's change. A pointer cleans to itself. |
 | The person's changes are compared before any filter. | After the first commit, `git diff HEAD` lists every unconverted file, because its clean filter now gives a pointer. |
@@ -150,22 +158,33 @@ is never rewritten: only the current versions change.
 
 ## The push
 
-The push is off by default and turned on with `--push`. After the commits, it
-runs `git push --progress` in the folder, with the person's settings for the
-remote and the branch. Each piece of git's progress goes to the caller as it
-arrives, and a failure returns git's output. A run that made no commit pushes
-nothing. `gluono repo lfs set` prints the progress on a terminal alone.
+The push is off by default and turned on with `--push`. After the commits,
+it runs when the branch holds commits its remote branch lacks, whether this
+run made them or an earlier one did. Each piece of git's progress goes to
+the caller as it arrives, and `gluono repo lfs set` prints it on a terminal
+alone. `apply` of `configure_applier.rs` runs the commits and the push for
+the command line and the service alike.
+
+| Rule | Reason |
+| --- | --- |
+| A branch with an upstream is pushed as `git push --progress`, with the person's settings. It is due when HEAD holds a commit that the ref `%(push)` of `git for-each-ref` names lacks, or that ref names no commit. | iffi, 2026-12-24: "push看网络通不通有网就过". A clone of an empty repository has an upstream and no remote-tracking branch yet. |
+| A branch with no upstream is pushed as `git push --progress --set-upstream -- <remote> refs/heads/<branch>`. The remote is the first whose address names the repository on its site, as `git config` lists the remotes. With no such remote, the push is `git push --progress`. | The branch gets its upstream on the site, and a remote named another than `origin` counts. git's own words name a branch it cannot push. |
+| A detached HEAD is pushed as `git push --progress`. | git's words name what it cannot push. |
+| A run with nothing to commit and nothing to push changes nothing and says so. With commits to push, `gluono repo lfs set` asks and pushes, and `configure_lfs` pushes. | The person who reran after a failed push gets the push. |
+| A failed push returns git's output, and the commits stay. Gluono never pulls, merges, rebases or forces. A remote ahead of the branch is refused by git, and nothing is fetched. | What the site decides is git's to say, and the person's history is the person's. |
 
 ## What a failure leaves
+
+Each row was settled by iffi on 2026-12-24: "你能不能保证commit一定成功，push看网络通不通有网就过，然后就是上一次commit了然后这个第二次commit+push能成功".
 
 | Failure | What is left | A second run |
 | --- | --- | --- |
 | A refusal | Nothing changed. | The same refusal, until its cause is gone. |
-| `git add` | The plan's files written in the working tree, and `.git/info/attributes` written. The index, HEAD and every other file as before. | Finds the leftover, writes the same bytes and commits them. A run with another choice plans other bytes, and is refused with `lfs_file_uncommitted`. |
-| The first commit with its hooks | The plan's files written in the working tree, `.git/info/attributes` written, and the index entries of the others holding them. HEAD, every other index entry and every other file as before. | The same as after a failed `git add`. |
+| Writing a file, `git add`, or the first commit with its hooks | Nothing changed: each file the plan wrote and each index entry of its committed files put back. | Plans from HEAD again, with any choice, and commits. |
+| Putting a file or an entry back | The failure of the run, then the one of putting back. What could not be put back is as the failed step left it. | Finds a leftover of the same choice and commits it. Another choice is refused with `lfs_file_uncommitted` until the person discards the leftover. |
+| The system stops the run between its writes and its commit | The plan's files written, and the index entries the run had added. | The same as after a failure of putting back. |
 | The second commit with its hooks | The first commit made. HEAD's other files, the index and the working tree as after it. The temporary index removed. | Plans no first commit, and converts. |
-| The push | Both commits made, and nothing pushed. | Plans nothing. The person runs `git push`. |
-| Writing `.git/info/attributes` | The files written before it in the working tree. The index and HEAD as before. | Plans the files left as after a failed `git add`, and writes `.git/info/attributes` again. |
+| The push | Both commits made, and nothing pushed. | Pushes them with any choice, as the branch holds commits its remote branch lacks. |
 
 Every git that Gluono starts runs with `GIT_TERMINAL_PROMPT=0`
 ([git_setup.md](git_setup.md)). The commands of this page run with no time
