@@ -294,13 +294,6 @@ pub(super) struct ServiceContext {
     pub(super) log: ServiceLog,
 }
 
-/// Binds the port `config.json` records, else the port repositories name.
-/// When another program holds it, binds the first free spare port, records
-/// it, and writes Gluono's git configuration file again with the rewrite of
-/// the named address. Returns the listener and the service's ports.
-///
-/// # Errors
-///
 /// Writes a failure to take the lock to the log, which the service that
 /// holds the lock also writes. A program with no terminal, such as
 /// `gluonow.exe`, has its refusal there alone.
@@ -312,6 +305,13 @@ async fn log_failure(options: &ControlServerOptions, error: &ServiceStartError) 
     let _ = log_writer.await;
 }
 
+/// Binds the port `config.json` records, else the port repositories name.
+/// When another program holds it, binds the first free spare port, records
+/// it, and writes Gluono's git configuration file again with the rewrite of
+/// the named address. Returns the listener and the service's ports.
+///
+/// # Errors
+///
 /// The errors of [`ControlServer::bind`], the lock's left out.
 async fn bind_own_port(
     options: &ControlServerOptions,

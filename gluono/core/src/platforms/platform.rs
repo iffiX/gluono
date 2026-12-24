@@ -148,8 +148,8 @@ pub trait Platform: Send + Sync {
     fn check_service_manager(&self) -> Result<(), ServiceRegistrationError>;
 
     /// Ends each `gluono` process of this account that listens on a port of
-    /// `127.0.0.1`, `gluonow` among them on Windows. A process of another program or of another account
-    /// there is left alone.
+    /// `127.0.0.1`, `gluonow` among them on Windows. A process of another
+    /// program or of another account there is left alone.
     ///
     /// # Arguments
     ///
