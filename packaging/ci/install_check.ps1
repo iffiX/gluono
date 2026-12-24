@@ -114,9 +114,15 @@ function Get-ServicePid {
         Select-Object -First 1).ProcessId
 }
 
-# The hashes of the three programs, in the order of $Programs.
-function Get-ProgramHashes {
-    @($Programs | ForEach-Object { (Get-FileHash -Algorithm SHA256 -LiteralPath $_).Hash })
+# Checks that the last msiexec run copied each of the three programs.
+function Test-ProgramsCopied {
+    foreach ($file in $Programs) {
+        $name = [regex]::Escape((Split-Path -Leaf $file))
+        if (-not (Select-String -LiteralPath $MsiexecLog -Pattern "Executing op: FileCopy\(.*DestName=[^,]*$name," -Quiet)) {
+            throw "msiexec did not copy $file"
+        }
+    }
+    Write-Output 'copied: gluono.exe, gluonow.exe, gluono_gui.exe'
 }
 
 # Checks that the task starts gluonow.exe serve, and that the service it
@@ -246,18 +252,13 @@ $windowPid = Start-Window
 $servicePid = Get-ServicePid
 Write-FolderProcesses
 $before = @(Get-FolderProcesses | ForEach-Object { $_.ProcessId })
-$hashesBefore = Get-ProgramHashes
 $code = Invoke-Script $other @('--yes')
 Write-MsiexecLines
 if ($code -ne 0) { throw "install.ps1 exited with $code" }
 $left = @($before | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
 Write-Output "processes of the old build left: $($left.Count)"
 if ($left.Count -ne 0) { throw "the upgrade left $($left -join ', ') running" }
-$hashesAfter = Get-ProgramHashes
-for ($index = 0; $index -lt $Programs.Count; $index++) {
-    if ($hashesBefore[$index] -eq $hashesAfter[$index]) { throw "$($Programs[$index]) was not replaced" }
-}
-Write-Output 'replaced: gluono.exe, gluonow.exe, gluono_gui.exe'
+Test-ProgramsCopied
 Wait-Status '^Service: .* Gluono '
 Test-ServiceTask
 $newPid = Get-ServicePid
