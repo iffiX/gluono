@@ -15,8 +15,9 @@ use tokio::signal::windows::{CtrlC, CtrlClose, ctrl_c, ctrl_close};
 use crate::constants::{
     ENV_USERNAME, ENV_USERPROFILE, GLUONO_COMMAND, PLATFORM_CACHE_DIR_NAME,
     PLATFORM_STATE_DIR_NAME, PLATFORM_TITLE_DIR_NAME, SERVICE_TASK_FILE_NAME,
-    SERVICE_TASK_NAME_PREFIX, SYSTEM_NETSTAT_PROGRAM, SYSTEM_SCHTASKS_PROGRAM,
-    SYSTEM_TASKKILL_PROGRAM, SYSTEM_TASKLIST_PROGRAM, SYSTEM_WINDOWS_DETACHED_FLAGS,
+    SERVICE_TASK_NAME_PREFIX, SERVICE_WINDOWLESS_PROGRAM_NAME, SYSTEM_NETSTAT_PROGRAM,
+    SYSTEM_SCHTASKS_PROGRAM, SYSTEM_TASKKILL_PROGRAM, SYSTEM_TASKLIST_PROGRAM,
+    SYSTEM_WINDOWS_DETACHED_FLAGS,
 };
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::git_setup::replace_file;
@@ -165,14 +166,22 @@ impl Platform for WindowsPlatform {
     }
 
     fn render_service_unit(&self, program: &Path) -> Result<String, Refusal> {
+        let program = self.service_program(program);
         let text = program
             .to_str()
-            .ok_or_else(|| Refusal::path_not_unicode(program))?;
+            .ok_or_else(|| Refusal::path_not_unicode(&program))?;
         let program = text.strip_prefix(r"\\?\").unwrap_or(text).to_owned();
         let account = self
             .account()
             .map_err(|_| Refusal::account_unknown(ENV_USERNAME))?;
         Ok(ServiceUnitRenderer::TaskScheduler { program, account }.render())
+    }
+
+    fn service_program(&self, program: &Path) -> PathBuf {
+        program.with_file_name(format!(
+            "{SERVICE_WINDOWLESS_PROGRAM_NAME}{}",
+            std::env::consts::EXE_SUFFIX
+        ))
     }
 
     fn service_registration(&self) -> Result<ServiceRegistration, ServiceRegistrationError> {
@@ -210,7 +219,7 @@ impl Platform for WindowsPlatform {
         }
         // A task with no running instance cannot be ended, and is deleted alike.
         let _ = self.schtasks.end(&name);
-        // Ending the task ends conhost, and the service it started runs on.
+        // A service started apart from the task is no instance of it.
         let stopped = self.stop_service_process(service_port);
         self.schtasks.remove(&name)?;
         stopped.map_err(ServiceRegistrationError::Stop)
@@ -241,14 +250,16 @@ impl Platform for WindowsPlatform {
     }
 
     fn stop_service_process(&self, port: u16) -> Result<(), ProgramRunError> {
-        let image = format!("{GLUONO_COMMAND}{}", std::env::consts::EXE_SUFFIX);
+        let images = [GLUONO_COMMAND, SERVICE_WINDOWLESS_PROGRAM_NAME]
+            .map(|program| format!("{program}{}", std::env::consts::EXE_SUFFIX));
         let account = self.account().map_err(|source| ProgramRunError::Start {
             program: SYSTEM_TASKLIST_PROGRAM.to_owned(),
             source,
         })?;
         for process in self.netstat.listeners(port)? {
             let name = self.tasklist.image_name(process, &account)?;
-            if name.is_some_and(|name| name.eq_ignore_ascii_case(&image)) {
+            if name.is_some_and(|name| images.iter().any(|image| name.eq_ignore_ascii_case(image)))
+            {
                 self.taskkill.end(process)?;
             }
         }
@@ -429,12 +440,14 @@ exit /b 0\r
 ";
 
     /// A fake tasklist: every process is `gluono.exe`, or `other.exe` once
-    /// a file `other` exists, or of another account once a file `foreign`
-    /// exists.
+    /// a file `other` exists, or `gluonow.exe` once a file `windowless`
+    /// exists, or of another account once a file `foreign` exists.
     const FAKE_TASKLIST: &str = "@echo off\r
 echo tasklist %*>>\"%~dp0calls\"\r
 if exist \"%~dp0foreign\" (echo INFO: No tasks are running which match the specified criteria.& exit /b 0)\r
-if exist \"%~dp0other\" (echo \"other.exe\",\"4242\") else (echo \"gluono.exe\",\"4242\")\r
+if exist \"%~dp0other\" (echo \"other.exe\",\"4242\"& exit /b 0)\r
+if exist \"%~dp0windowless\" (echo \"gluonow.exe\",\"4242\"& exit /b 0)\r
+echo \"gluono.exe\",\"4242\"\r
 exit /b 0\r
 ";
 
@@ -540,6 +553,10 @@ exit /b 0\r
             .render_service_unit(Path::new(r"C:\Program Files\Gluono\gluono.exe"))
             .unwrap();
         assert!(unit.contains(r"<UserId>SAMPLE-PC\sample</UserId>"));
+        assert!(
+            unit.contains(r"<Command>&quot;C:\Program Files\Gluono\gluonow.exe&quot;</Command>"),
+            "{unit}"
+        );
         platform.register_service(&unit).unwrap();
         let task = std::fs::read(fake.join("task.xml")).unwrap();
         assert_eq!(task, utf16_bytes(&unit));
@@ -622,6 +639,25 @@ exit /b 0\r
             !calls.iter().any(|call| call.starts_with("taskkill")),
             "{calls:?}"
         );
+    }
+
+    #[test]
+    fn the_service_runs_the_windowless_program_beside_gluono() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_with_fake(scratch.path());
+        assert_eq!(
+            platform.service_program(Path::new(r"C:\Program Files\Gluono\gluono.exe")),
+            Path::new(r"C:\Program Files\Gluono\gluonow.exe")
+        );
+    }
+
+    #[test]
+    fn a_service_the_windowless_program_runs_is_stopped() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_with_fake(scratch.path());
+        std::fs::write(scratch.path().join("fake").join("windowless"), "").unwrap();
+        platform.stop_service_process(23245).unwrap();
+        assert!(calls(scratch.path()).contains(&"taskkill /PID 4242 /F".to_owned()));
     }
 
     #[test]

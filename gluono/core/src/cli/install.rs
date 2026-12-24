@@ -257,7 +257,11 @@ fn register_service(
     let started = match is_started_by_manager {
         Ok(true) => Ok(()),
         Ok(false) => platform
-            .start_detached(program, &[OsStr::new(SERVICE_SUBCOMMAND)], &[])
+            .start_detached(
+                &platform.service_program(program),
+                &[OsStr::new(SERVICE_SUBCOMMAND)],
+                &[],
+            )
             .map(drop)
             .map_err(ServiceRegistrationError::from),
         Err(error) => Err(error),

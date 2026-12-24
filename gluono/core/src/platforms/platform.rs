@@ -3,7 +3,7 @@
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Child;
 
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
@@ -54,8 +54,8 @@ pub trait Platform: Send + Sync {
     ///
     /// # Arguments
     ///
-    /// * `program` - The absolute path of the program `gluono` the service
-    ///   runs.
+    /// * `program` - The absolute path of the program `gluono`. The
+    ///   registration starts [`Platform::service_program`] of it.
     ///
     /// # Errors
     ///
@@ -64,6 +64,16 @@ pub trait Platform: Send + Sync {
     /// * A [`Refusal`] with the code `account_unknown` when the environment
     ///   names no account, on Windows.
     fn render_service_unit(&self, program: &Path) -> Result<String, Refusal>;
+
+    /// Returns the program that runs the service: `program` itself, and on
+    /// Windows `gluonow.exe` beside it, which opens no console.
+    ///
+    /// # Arguments
+    ///
+    /// * `program` - The absolute path of the program `gluono`.
+    fn service_program(&self, program: &Path) -> PathBuf {
+        program.to_path_buf()
+    }
 
     /// Returns whether the service is registered and starts at log in.
     ///
@@ -138,7 +148,7 @@ pub trait Platform: Send + Sync {
     fn check_service_manager(&self) -> Result<(), ServiceRegistrationError>;
 
     /// Ends each `gluono` process of this account that listens on a port of
-    /// `127.0.0.1`. A process of another program or of another account
+    /// `127.0.0.1`, `gluonow` among them on Windows. A process of another program or of another account
     /// there is left alone.
     ///
     /// # Arguments

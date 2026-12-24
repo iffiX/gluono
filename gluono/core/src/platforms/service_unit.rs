@@ -56,10 +56,10 @@ pub enum ServiceUnitRenderer {
         /// The absolute path of the program `gluono`.
         program: String,
     },
-    /// A scheduled task at log on, on Windows. `conhost.exe --headless` runs
-    /// the service with no console window.
+    /// A scheduled task at log on, on Windows. It starts `gluonow.exe`,
+    /// which opens no console.
     TaskScheduler {
-        /// The absolute path of the program `gluono.exe`.
+        /// The absolute path of the program `gluonow.exe`.
         program: String,
         /// The account the task runs as and whose log on starts it, as
         /// `DOMAIN\name`.
@@ -174,9 +174,9 @@ mod tests {
     }
 
     #[test]
-    fn the_task_runs_the_program_headless_at_the_account_s_log_on() {
+    fn the_task_runs_the_windowless_program_at_the_account_s_log_on() {
         let task = ServiceUnitRenderer::TaskScheduler {
-            program: r"C:\Program Files\Gluono & Co\gluono.exe".to_owned(),
+            program: r"C:\Program Files\Gluono & Co\gluonow.exe".to_owned(),
             account: r"SAMPLE-PC\样例".to_owned(),
         }
         .render();
@@ -184,13 +184,13 @@ mod tests {
         assert_eq!(task.matches(r"<UserId>SAMPLE-PC\样例</UserId>").count(), 2);
         assert!(task.contains("<LogonType>InteractiveToken</LogonType>"));
         assert!(task.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
-        assert!(task.contains(r"<Command>%SystemRoot%\System32\conhost.exe</Command>"));
         assert!(
             task.contains(
-                r"<Arguments>--headless &quot;C:\Program Files\Gluono &amp; Co\gluono.exe&quot; serve</Arguments>"
+                r"<Command>&quot;C:\Program Files\Gluono &amp; Co\gluonow.exe&quot;</Command>"
             ),
             "{task}"
         );
+        assert!(task.contains("<Arguments>serve</Arguments>"), "{task}");
         assert!(!task.contains('{'), "{task}");
     }
 }

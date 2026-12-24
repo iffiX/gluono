@@ -24,8 +24,8 @@
   </Settings>
   <Actions Context="Author">
     <Exec>
-      <Command>%SystemRoot%\System32\conhost.exe</Command>
-      <Arguments>--headless {program} serve</Arguments>
+      <Command>{program}</Command>
+      <Arguments>serve</Arguments>
     </Exec>
   </Actions>
 </Task>

@@ -108,6 +108,11 @@ pub const SERVICE_TASK_NAME_PREFIX: &str = "Gluono_";
 /// `schtasks` reads it.
 pub const SERVICE_TASK_FILE_NAME: &str = "service_task.xml";
 
+/// The program that runs the service on Windows, beside `gluono.exe`: the
+/// same program linked for the Windows subsystem, which opens no console.
+/// The pair is named as `python.exe` and `pythonw.exe` are.
+pub const SERVICE_WINDOWLESS_PROGRAM_NAME: &str = "gluonow";
+
 /// The service manager of Linux, as a refusal names it.
 pub const SERVICE_MANAGER_SYSTEMD: &str = "systemd";
 

@@ -56,7 +56,8 @@ impl ServiceStarter {
     /// * `roots` - The roots: `config.json` of the configuration root
     ///   records the service's port, and the running service holds its lock
     ///   in the state root.
-    /// * `program` - The program `gluono` the service runs.
+    /// * `program` - The program `gluono`. The service runs the platform's
+    ///   service program of it.
     /// * `dev_root` - The `--dev` root, or `None` for an installed Gluono.
     ///   Under `--dev` the service is never started through the service
     ///   manager.
@@ -139,7 +140,8 @@ impl ServiceStarter {
     }
 
     /// Starts the service: through the service manager where it is
-    /// registered and can start it, else as a process of its own.
+    /// registered and can start it, else as a process of its own of the
+    /// platform's service program.
     fn start(&self) -> Result<(), ProgramRunError> {
         let platform = platforms::current(self.platform_environment.clone());
         if self.dev_root.is_none() && matches!(platform.start_service(), Ok(true)) {
@@ -161,7 +163,8 @@ impl ServiceStarter {
             ),
             None => (vec![OsStr::new(SERVICE_SUBCOMMAND)], Vec::new()),
         };
-        let child = platform.start_detached(&self.program, &arguments, &environment)?;
+        let program = platform.service_program(&self.program);
+        let child = platform.start_detached(&program, &arguments, &environment)?;
         if let Ok(mut detached) = self.detached.lock() {
             // A service this window started before and that ended is reaped.
             if let Some(mut earlier) = detached.replace(child) {
