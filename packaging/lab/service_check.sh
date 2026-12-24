@@ -22,7 +22,9 @@
 #                 assets/.gitattributes: push on m1, `gluono repo lfs show`, the
 #                 objects stored, and clone_check.sh on m2
 #   stopped       a clone on m2 while its service is stopped, word for word
-#   unknown       a push to a storage m1 lacks, in English and in Chinese
+#   unknown       a push to a storage m1 lacks, and again with the window's
+#                 language zh-CN and the service under LC_ALL=zh_CN.UTF-8:
+#                 git-lfs prints the English message both times
 #   300 objects   a push of 300 objects of 1 MB to MinIO, timed, with the
 #                 time from the first batch answer to the last signed PUT
 #   stop          SIGTERM to each service, its exit code and last log line
@@ -278,9 +280,12 @@ set -uo pipefail
 exit 0
 SCRIPT
 stop_service "$m1"
+on "$m1" <<<"gluono settings set --language zh-CN --yes"
 start_service "$m1" -e LC_ALL=zh_CN.UTF-8
 on "$m1" <<'SCRIPT'
 set -uo pipefail
+export LC_ALL=zh_CN.UTF-8
+gluono settings show | tail -n 3
 cd "$HOME/work/r-unknown"
 git push -u origin main 2>&1 | grep -iE 'no-such|batch|error' | head -n 3
 exit 0
