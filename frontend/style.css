@@ -57,6 +57,27 @@ html { color-scheme: var(--color-scheme); }
 body { margin: 0; padding: 0; background: var(--color-bg);
        color: var(--color-text);
        font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif; }
+/* A scroll bar: a thin grey line, and a thicker line that slides on it, in
+   the text colour, and in the accent under the pointer. No arrows. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-track {
+  background: linear-gradient(to right, transparent 4px,
+    var(--color-border-strong) 4px 6px, transparent 6px); }
+::-webkit-scrollbar-track:horizontal {
+  background: linear-gradient(to bottom, transparent 4px,
+    var(--color-border-strong) 4px 6px, transparent 6px); }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 999px;
+                            background: var(--color-text) padding-box; }
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active { background: var(--color-accent) padding-box; }
+/* A browser with no such pseudo-element draws its own thin bar in the same
+   two colours. */
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin;
+      scrollbar-color: var(--color-text) var(--color-border-strong); }
+}
 /* The whole window: the head on top, the open page under it, and the bar of
    pages along the bottom. */
 .wrap { position: relative; height: 100vh; display: grid;

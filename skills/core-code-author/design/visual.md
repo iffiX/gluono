@@ -52,6 +52,18 @@ and a dialog, `--color-bg` again for a dialog's blocks and the fields, and
 | A dialog that holds a change to commit lights its outer frame amber, `.card.dirty`, and nothing inside it wears that frame. | The frame answers one question: is there something here not yet committed. |
 | A block with nothing to act on is drawn at 40% opacity, `.block.greyed`, as a disabled control is. The rows of a site whose sign-in expired are such a block, `.rows.greyed`, with no frame of its own. | Grey is read as "cannot be pressed". |
 
+## Scroll bars
+
+A scroll bar is two lines: a thin grey one the length of the scrolling
+area, and a thicker one that slides on it.
+
+| Rule | Reason |
+| --- | --- |
+| The track is a 2 px line in `--color-border-strong`, and the thumb a 4 px line in `--color-text`, both centred in a bar 10 px wide. | The web view's own bar is as wide as a button and differs on each system. iffi chose the thin line on 2026-12-24. |
+| The thumb is in `--color-accent` under the pointer and while it is dragged. | The accent marks what is selected ("One meaning per colour"). |
+| The bar has no arrows and no corner. | A wheel, a touchpad and a drag move it. |
+| The bar is drawn with `::-webkit-scrollbar`. A browser with no such pseudo-element draws its own thin bar in the same two colours. | The window's web views are WebKitGTK, WebView2 and WKWebView ([window_program.md](window_program.md)), and the demo opens in any browser. |
+
 ## Tokens
 
 A palette is one block of tokens in `style.css`: `[data-theme="dark"]` and
