@@ -21,14 +21,14 @@ use crate::config::{Secret, is_storage_name};
 use crate::constants::{
     LFS_BATCH_BODY_MAX, LFS_BATCH_ROUTE, LFS_MEDIA_TYPE, LFS_OBJECT_ROUTE, LFS_VERIFY_ROUTE,
 };
-use crate::control::server::{ServiceContext, message_response};
-use crate::control::service_config::ServiceConfig;
-use crate::control::service_log::error_chain;
 use crate::errors::{GitLfsRequestError, Refusal, RefusalCode};
 use crate::lfs::{
     LfsBatchRequest, LfsBatchResponse, LfsEndpoint, LfsVerifyRequest, RelayedDownload,
     relay_download, relay_upload, verify_object,
 };
+use crate::service::server::{ServiceContext, message_response};
+use crate::service::service_config::ServiceConfig;
+use crate::service::service_log::error_chain;
 
 /// Returns the LFS routes.
 pub(super) fn routes() -> Router<Arc<ServiceContext>> {

@@ -15,12 +15,12 @@ use tokio::task::{AbortHandle, JoinSet};
 
 use crate::config::ConfigReader;
 use crate::constants::{CONFIG_FILE_NAME, CONTROL_CONFIG_POLL_INTERVAL, SECRETS_FILE_NAME};
-use crate::control::service_log::ServiceLog;
-use crate::control::state::{ControlInputs, ControlState, compose_state};
-use crate::control::state_model::ControlModel;
 use crate::git_setup::GitConfigRewriter;
 use crate::lfs::LfsState;
 use crate::platforms::Platform;
+use crate::service::service_log::ServiceLog;
+use crate::service::state::{ControlInputs, ControlState, compose_state};
+use crate::service::state_model::ControlModel;
 use crate::sites::{SiteAddresses, SiteCache};
 use crate::system::{GitLfsOperator, GitOperator};
 

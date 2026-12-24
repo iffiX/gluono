@@ -5,9 +5,9 @@
 use std::path::Path;
 
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
-use crate::control::failure_codes::{config_refusal, registration_refusal};
 use crate::errors::Refusal;
 use crate::platforms::Platform;
+use crate::service::failure_codes::{config_refusal, registration_refusal};
 
 /// Returns whether the service manager starts the service at login, as its
 /// registration reads back: `false` under `--dev` and for a service that is

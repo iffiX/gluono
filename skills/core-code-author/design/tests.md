@@ -42,7 +42,7 @@ A reader finds a module's tests from its path.
   attribute.
 - A file under `gluono/core/tests/` drives one surface, and its name is that
   surface: `cli_install.rs` drives `gluono install` through the built
-  program, `lfs_routes.rs` drives `control/lfs_routes.rs` over HTTP.
+  program, `lfs_routes.rs` drives `service/lfs_routes.rs` over HTTP.
 - A scenario that crosses modules belongs to the surface the person
   touches. `gluono settings show` against a live service is a case of
   `cli_settings_show.rs`, because the thing under test is what the person

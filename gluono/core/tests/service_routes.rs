@@ -24,12 +24,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use fakes::{DeviceAnswer, FAKE_ACCOUNT, FAKE_USER_CODE, FakeGithub, FakeS3};
-use gluono::control::{ControlServer, ControlServerOptions};
 use gluono::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use gluono::git_setup::{GitConfigApplier, GitConfigRewriter};
 use gluono::platforms::{
     Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
 };
+use gluono::service::{ControlServer, ControlServerOptions};
 use gluono::sites::SiteAddresses;
 use gluono::system::PackageManagerKind;
 use reqwest::header::{CONTENT_TYPE, HOST};

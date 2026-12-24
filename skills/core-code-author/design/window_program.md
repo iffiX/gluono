@@ -34,7 +34,7 @@ shows `http://127.0.0.1:<port>/`, with the port `config.json` records as
    runs no disabled task. Under `--dev` the start is always the detached
    process `gluono --dev serve`.
 1. Once the lock is held at two checks in a row, 250 ms apart, it reads the
-   port from `config.json` and probes it (`control::probe_service`).
+   port from `config.json` and probes it (`service::probe_service`).
 1. When Gluono's service listens on the port, the window shows its page.
 1. When another program listens there, the window shows the unreachable
    screen.

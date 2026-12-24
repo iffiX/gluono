@@ -27,7 +27,7 @@ Remove each of these the moment you see it.
   [design/architecture.md](design/architecture.md).
 - **A behaviour changed on one side alone.** A choice of what a
   repository, a storage or a site is offered, refused or shown, made in
-  `cli/` or in `control/` and missing from the other, or a library function
+  `cli/` or in `service/` and missing from the other, or a library function
   one of them skips. See [design/architecture.md](design/architecture.md).
 - **A detached task.** A `tokio::spawn` whose handle is dropped. See
   [coding_style/rust.md](coding_style/rust.md).

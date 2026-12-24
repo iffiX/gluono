@@ -13,7 +13,7 @@ use crate::constants::{
     PAGE_APP_JS, PAGE_BRIDGE_JS, PAGE_CHINESE_CATALOG, PAGE_CONTENT_SECURITY_POLICY,
     PAGE_ENGLISH_CATALOG, PAGE_INDEX_HTML, PAGE_STYLE_CSS, PAGE_WORDS_SLOT,
 };
-use crate::control::server::ServiceContext;
+use crate::service::server::ServiceContext;
 
 /// Returns the routes of the page's files.
 pub(super) fn routes() -> Router<Arc<ServiceContext>> {

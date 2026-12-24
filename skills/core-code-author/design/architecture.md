@@ -20,7 +20,7 @@ code.
 | The service, the command line and the window call the same library functions. | The window and the command line do the same things ([product.md](product.md)), and one function behind both keeps them equal. |
 | A test calls a library function with the values it chooses, in a process shared with other tests. | A function that read `HOME` or exited would reach the developer's machine or end the test run. |
 | A new subcommand is a new file in `cli/`, and its logic is a library function. | The subcommand file stays a thin wiring a reader checks at a glance. |
-| What a repository, a storage or a site is offered, refused or shown is decided by one library function, and `cli/` and `control/` both call it. Neither decides it for itself, and a change of the behaviour reaches both in the same round. | The window and the command line do the same things ([product.md](product.md)). A difference between the two is a branch only one of them tests. |
+| What a repository, a storage or a site is offered, refused or shown is decided by one library function, and `cli/` and `service/` both call it. Neither decides it for itself, and a change of the behaviour reaches both in the same round. | The window and the command line do the same things ([product.md](product.md)). A difference between the two is a branch only one of them tests. |
 
 The file rules that hold this split are in
 [../coding_style/layout.md](../coding_style/layout.md).

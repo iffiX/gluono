@@ -9,7 +9,7 @@ use crate::cli::repo_site::describe_request_error;
 use crate::cli::storage::block_on;
 use crate::config::SiteKind;
 use crate::constants::{GITHUB_API_ADDRESS, GLUONO_VERSION};
-use crate::control::{is_newer_version, latest_release};
+use crate::service::{is_newer_version, latest_release};
 use crate::sites::site_kind_host;
 
 /// Reads the latest release and prints whether it is newer.

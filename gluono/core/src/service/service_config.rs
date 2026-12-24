@@ -13,8 +13,8 @@ use tokio::sync::Mutex;
 use crate::backends::{Backend, open_backend};
 use crate::config::{ConfigReader, Secret};
 use crate::constants::{CONFIG_FILE_NAME, SECRETS_FILE_NAME};
-use crate::control::service_log::error_chain;
 use crate::errors::{Refusal, StorageRequestError};
+use crate::service::service_log::error_chain;
 use crate::words::Words;
 
 /// The configuration the service serves.

@@ -6,9 +6,9 @@
 use std::future::Future;
 use std::time::{Duration, SystemTime};
 
-use crate::control::server::ServiceContext;
-use crate::control::service_log::error_chain;
 use crate::lfs::{LfsPurgeReport, LfsTrash};
+use crate::service::server::ServiceContext;
+use crate::service::service_log::error_chain;
 
 /// Purges each storage's trash at once and after each interval, until the
 /// stop future ends. A purge still running at the stop is cut.
@@ -106,8 +106,8 @@ mod tests {
     use crate::config::{
         ConfigDocument, DirectoryAddress, SecretsDocument, Storage, StorageAddress,
     };
-    use crate::control::service_config::ServiceConfigSource;
-    use crate::control::service_log::ServiceLog;
+    use crate::service::service_config::ServiceConfigSource;
+    use crate::service::service_log::ServiceLog;
 
     const DAY: u64 = 86_400;
 

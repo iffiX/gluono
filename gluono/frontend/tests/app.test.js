@@ -12,7 +12,7 @@ const APP = fs.readFileSync(path.join(ROOT, "gluono", "frontend", "app.js"), "ut
 const ENGLISH = JSON.parse(fs.readFileSync(path.join(ROOT, "gluono", "frontend", "locales", "en.json"), "utf8"));
 const ERRORS = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "errors.rs"), "utf8");
 const HOST_ERRORS = fs.readFileSync(path.join(ROOT, "gluono", "gui", "src", "errors.rs"), "utf8");
-const STATE_MODEL = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "control", "state_model.rs"), "utf8");
+const STATE_MODEL = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "service", "state_model.rs"), "utf8");
 const WORDS = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "words.rs"), "utf8");
 
 // Every match of a pattern's first group in a text.

@@ -49,11 +49,11 @@ change it in `skills/` and leave this file pointing at it.**
 | [design/storage.md](skills/core-code-author/design/storage.md) | Touching `backends/` or a storage: the interface, the kinds, the S3 providers, the object layout, the stored moment, timeouts, retries and signed addresses. |
 | [design/packaging.md](skills/core-code-author/design/packaging.md) | Touching `packaging/build/`, `packaging/install/`, the install checks or `release.yml`: the files of a release, how each package is built, the install scripts, what an install writes and an uninstall leaves, the workflow's two paths. |
 | [design/cleaning.md](skills/core-code-author/design/cleaning.md) | Touching `lfs/usage.rs`, `cleanup_plan.rs`, `trash.rs` or a clean: the in-use and obsolete sets, the rules of a clean, the cases with no clean, the move and what a stop leaves, the purge, the figures. |
-| [design/lfs.md](skills/core-code-author/design/lfs.md) | Touching `lfs/batch.rs`, `lfs/relay.rs`, `control/` or `gluono serve`: the routes, who can call, what a batch returns for each kind, the checks, the errors git-lfs prints, an action's lifetime, starting and stopping, the log. |
+| [design/lfs.md](skills/core-code-author/design/lfs.md) | Touching `lfs/batch.rs`, `lfs/relay.rs`, `service/` or `gluono serve`: the routes, who can call, what a batch returns for each kind, the checks, the errors git-lfs prints, an action's lifetime, starting and stopping, the log. |
 | [design/configure.md](skills/core-code-author/design/configure.md) | Touching configuring a repository's LFS, `gluono repo lfs`, or cloning: the suggestion, the plan, the two commits, the push, what a failure leaves. |
 | [design/export.md](skills/core-code-author/design/export.md) | Touching `config/config_export.rs`, `config_import.rs`, `export_passphrase.rs`, `gluono settings export` or `gluono settings import`: what an export holds, its format, the passphrase's rule, what an import does, the two commands. |
 | [coding_style/javascript.md](skills/core-code-author/coding_style/javascript.md) | Touching `gluono/frontend/`, `demo/` or `worker/`: the page's code and its tests. |
-| [design/state_document.md](skills/core-code-author/design/state_document.md) | Touching `control/` beside `lfs_routes.rs`, or what the page reads or asks: the document's fields, the jobs, the actions with their parameters and codes, the routes, the stream. |
+| [design/state_document.md](skills/core-code-author/design/state_document.md) | Touching `service/` beside `lfs_routes.rs`, or what the page reads or asks: the document's fields, the jobs, the actions with their parameters and codes, the routes, the stream. |
 | [design/window.md](skills/core-code-author/design/window.md) | Touching the window or the page: the one state document, the frame, the row, the buttons, the dialogs, each page as approved. |
 | [design/window_program.md](skills/core-code-author/design/window_program.md) | Touching `gluono/gui/`, `gluono gui` or the service's registration: the host object, the stream, the tray, start at login on each system, what install and uninstall do to the service. |
 | [design/visual.md](skills/core-code-author/design/visual.md) | Touching `gluono/frontend/style.css`: the accent, the button tiers, frames, the colour variables. |
@@ -88,7 +88,7 @@ Cargo.toml  rust-toolchain.toml
 gluono/        The program's parts.
   core/        The crate `gluono`: src/ with main.rs, lib.rs, cli/,
                config/, sites/, backends/, lfs/, git_setup/, system/,
-               platforms/, control/, constants.rs, errors.rs, words.rs;
+               platforms/, service/, constants.rs, errors.rs, words.rs;
                data/ the embedded unit templates and catalogs; tests/ the
                tests of the public API and the built program.
   gui/         The crate `gluono_gui`: the window and the tray on Tauri 2.
@@ -131,7 +131,7 @@ page named beside it.
   ([coding_style/rust.md](skills/core-code-author/coding_style/rust.md))
 - **The window and the command line decide nothing alone.** What a
   repository, a storage or a site is offered, refused or shown is one
-  library function that `cli/` and `control/` both call, and a change
+  library function that `cli/` and `service/` both call, and a change
   reaches both in one round.
   ([design/architecture.md](skills/core-code-author/design/architecture.md))
 - **Every task is owned, and nothing blocks an async thread.** No dropped

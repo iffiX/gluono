@@ -12,7 +12,7 @@ use crate::cli::settings::{
     language_name, theme_name,
 };
 use crate::config::{LanguageSetting, Theme};
-use crate::control::apply_start_at_login;
+use crate::service::apply_start_at_login;
 
 /// Prints what changes, asks, then changes the language, the theme and the
 /// start at login, and prints each one as it is after.

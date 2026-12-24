@@ -9,9 +9,9 @@ use crate::cli::entry::{Invocation, open_machine, print_error};
 use crate::cli::install::git_config_rewriter;
 use crate::cli::settings::describe_config_error;
 use crate::constants::{SERVICE_PURGE_INTERVAL, SERVICE_STOP_GRACE};
-use crate::control::{ControlServer, ControlServerOptions};
 use crate::errors::ServiceStartError;
 use crate::platforms::StopSignal;
+use crate::service::{ControlServer, ControlServerOptions};
 use crate::words::Words;
 
 /// Runs the service, after creating the configuration files a new machine

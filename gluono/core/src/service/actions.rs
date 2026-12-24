@@ -20,20 +20,20 @@ use crate::config::{
     ConfigExport, ConfigImport, ConfigReader, ConfigWriter, ExportPassphrase, LanguageSetting,
     MachineConfig, Secret, Storage, StorageAddress, StorageKey, Theme,
 };
-use crate::control::failure_codes::{
+use crate::errors::Refusal;
+use crate::lfs::{LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice};
+use crate::service::failure_codes::{
     config_refusal, lfs_refusal, local_folder_refusal, storage_refusal,
 };
-use crate::control::jobs::{
+use crate::service::jobs::{
     cancel_sign_in, read_local_clone, read_machine, refresh_storage_of_folder, rewrite_git_setup,
     start_clean, start_clone, start_configure, start_plan_clean, start_refresh_repositories,
     start_refresh_storage, start_refresh_storages, start_sign_in, start_update_check,
 };
-use crate::control::service_log::error_chain;
-use crate::control::start_at_login::apply_start_at_login;
-use crate::control::state_model::repository_key;
-use crate::control::state_store::ControlStore;
-use crate::errors::Refusal;
-use crate::lfs::{LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice};
+use crate::service::service_log::error_chain;
+use crate::service::start_at_login::apply_start_at_login;
+use crate::service::state_model::repository_key;
+use crate::service::state_store::ControlStore;
 use crate::sites::{check_signed_in, choose_local_folder, local_folder_of, site_kind_of};
 
 /// What an action answers.

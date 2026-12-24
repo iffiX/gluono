@@ -15,9 +15,9 @@ use gluono::config::{ConfigReader, ServicePorts};
 use gluono::constants::{
     ENV_DEV_ROOT, ENV_DEV_SERVICE_PORT, ENV_DEV_SERVICE_SPARE_PORTS, SERVICE_SUBCOMMAND,
 };
-use gluono::control::{ServiceProbe, is_service_running, probe_service};
 use gluono::errors::ProgramRunError;
 use gluono::platforms::{self, PlatformEnvironment, Roots};
+use gluono::service::{ServiceProbe, is_service_running, probe_service};
 use tokio::time::Instant;
 
 use crate::constants::{SERVICE_PROBE_STEP, SERVICE_PROBE_TIMEOUT, WINDOW_DEV_ARGUMENT};

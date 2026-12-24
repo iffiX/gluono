@@ -18,15 +18,6 @@ use crate::config::{ConfigReader, ConfigWriter};
 use crate::constants::{
     GIT_SETUP_FILE_NAME, GITHUB_API_ADDRESS, GLUONO_VERSION, STORAGE_PROBE_TIMEOUT,
 };
-use crate::control::failure_codes::{
-    clone_refusal, config_refusal, lfs_refusal, site_request_refusal, site_token_refusal,
-    storage_refusal, usage_refusal,
-};
-use crate::control::service_log::error_chain;
-use crate::control::start_at_login::read_start_at_login;
-use crate::control::state_model::{CleanModel, HelperOwner, JobKind, repository_key};
-use crate::control::state_store::{ControlEnvironment, ControlStore};
-use crate::control::update_check::{is_newer_version, latest_release};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
 use crate::git_setup::{GitConfigApplier, credential_helpers_for};
 use crate::lfs::{
@@ -34,6 +25,15 @@ use crate::lfs::{
     count_pattern_matches, local_clones_of, plan_storage_clean, read_clean_usages,
     read_folder_storage, read_storage_figures, scan_suggestions,
 };
+use crate::service::failure_codes::{
+    clone_refusal, config_refusal, lfs_refusal, site_request_refusal, site_token_refusal,
+    storage_refusal, usage_refusal,
+};
+use crate::service::service_log::error_chain;
+use crate::service::start_at_login::read_start_at_login;
+use crate::service::state_model::{CleanModel, HelperOwner, JobKind, repository_key};
+use crate::service::state_store::{ControlEnvironment, ControlStore};
+use crate::service::update_check::{is_newer_version, latest_release};
 use crate::sites::{
     SiteState, add_site, clone_repository, fetch_site, https_clone_address, list_repositories,
     site_kind_host, site_of, site_state,
@@ -415,7 +415,7 @@ pub(super) async fn start_sign_in(store: &Arc<ControlStore>, kind: SiteKind) {
         {
             return false;
         }
-        model.sign_in = Some(crate::control::state_model::SignInModel {
+        model.sign_in = Some(crate::service::state_model::SignInModel {
             kind,
             user_code: None,
             address: None,

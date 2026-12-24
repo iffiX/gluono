@@ -34,16 +34,16 @@ use crate::constants::{
     SERVICE_LOCK_FILE_NAME, SERVICE_LOCK_STEP, SERVICE_LOCK_WAIT, SERVICE_REALM,
     SERVICE_UNREAD_BODY_MAX, SERVICE_UNREAD_BODY_TIMEOUT, SERVICE_VERSION_PATH,
 };
-use crate::control::basic_auth::{basic_password, is_machine_key};
-use crate::control::service_config::ServiceConfigSource;
-use crate::control::service_lock::ServiceLock;
-use crate::control::service_log::{ServiceLog, error_chain, log_path};
-use crate::control::state_store::{ControlEnvironment, ControlStore};
-use crate::control::trash_purge::run_trash_purges;
-use crate::control::{lfs_routes, page, routes};
 use crate::errors::{ConfigFileError, Refusal, ServiceStartError};
 use crate::git_setup::GitConfigRewriter;
 use crate::platforms::Platform;
+use crate::service::basic_auth::{basic_password, is_machine_key};
+use crate::service::service_config::ServiceConfigSource;
+use crate::service::service_lock::ServiceLock;
+use crate::service::service_log::{ServiceLog, error_chain, log_path};
+use crate::service::state_store::{ControlEnvironment, ControlStore};
+use crate::service::trash_purge::run_trash_purges;
+use crate::service::{lfs_routes, page, routes};
 use crate::sites::SiteAddresses;
 use crate::system::{GitLfsOperator, GitOperator};
 

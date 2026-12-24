@@ -25,12 +25,12 @@ use crate::constants::{
     CONTROL_ACTION_BODY_MAX, CONTROL_ACTION_ROUTE, CONTROL_EVENTS_KEEP_ALIVE, CONTROL_EVENTS_PATH,
     CONTROL_STATE_PATH,
 };
-use crate::control::actions::{ActionAnswer, run_action};
-use crate::control::jobs::start_first_refresh;
-use crate::control::server::ServiceContext;
-use crate::control::state::ControlFailure;
-use crate::control::state_store::ControlStore;
 use crate::errors::{Refusal, RefusalCode};
+use crate::service::actions::{ActionAnswer, run_action};
+use crate::service::jobs::start_first_refresh;
+use crate::service::server::ServiceContext;
+use crate::service::state::ControlFailure;
+use crate::service::state_store::ControlStore;
 
 /// Returns the page's API routes.
 pub(super) fn routes(store: Arc<ControlStore>) -> Router<Arc<ServiceContext>> {

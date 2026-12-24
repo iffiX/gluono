@@ -69,7 +69,7 @@ from `backends/backend.rs`. Each module keeps to one family:
 | `git_setup/` | `GitConfigRenderer`, `GitConfigApplier`, `GitCredentialHelper` |
 | `system/` | `GitOperator`, `GitLfsOperator`, `PackageManagerOperator` |
 | `platforms/` | `Platform`, `LinuxPlatform`, `MacosPlatform`, `WindowsPlatform` |
-| `control/` | `ControlServer`, `ControlState` |
+| `service/` | `ControlServer`, `ControlState` |
 
 A concept that already has a name in its family keeps it, and no parallel
 name is introduced. A new family, such as the window's types in `gluono/gui/`, is

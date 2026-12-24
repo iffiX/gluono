@@ -26,8 +26,8 @@ use gluono::config::{
     ConfigDocument, DirectoryAddress, LanguageSetting, S3Address, Secret, SecretsDocument, Storage,
     StorageAddress, StorageKey,
 };
-use gluono::control::{ControlServer, ControlServerOptions};
 use gluono::platforms::PlatformEnvironment;
+use gluono::service::{ControlServer, ControlServerOptions};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HOST, RANGE};
 use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{Value, json};

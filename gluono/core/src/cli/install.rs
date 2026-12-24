@@ -13,10 +13,10 @@ use crate::cli::settings::{
 };
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig, Site};
 use crate::constants::SERVICE_SUBCOMMAND;
-use crate::control::is_service_running;
 use crate::errors::{ProgramRunError, Refusal, RefusalCode, ServiceRegistrationError};
 use crate::git_setup::{GitConfigRenderer, GitConfigRewriter, IncludeState, helper_command};
 use crate::platforms::ServiceUnitPlace;
+use crate::service::is_service_running;
 use crate::system::{
     GitLfsOperator, GitOperator, GitProgram, PackageManagerOperator, command_text,
 };

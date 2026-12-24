@@ -15,11 +15,11 @@ use crate::cli::settings::{
 };
 use crate::cli::storage::block_on;
 use crate::constants::{GLUONO_VERSION, SERVICE_HOST, SERVICE_PROBE_TIMEOUT};
-use crate::control::{ServiceProbe, is_service_running, probe_service, read_start_at_login};
 use crate::errors::{ProgramRunError, ServiceRegistrationError};
 use crate::git_setup::{
     GitConfigApplier, IncludeState, credential_helpers_for, credential_urls, generic_helpers_after,
 };
+use crate::service::{ServiceProbe, is_service_running, probe_service, read_start_at_login};
 use crate::system::{GitConfigEntry, GitLfsOperator, GitOperator};
 use crate::words::Words;
 

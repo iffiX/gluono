@@ -14,11 +14,11 @@ use crate::config::{
     ConfigDocument, LanguageSetting, SecretsDocument, Storage, StorageAddress, Theme,
 };
 use crate::constants::GLUONO_VERSION;
-use crate::control::state_model::{
-    ControlModel, HelperOwner, JobKind, RepositoryModel, SignInModel, StorageModel, repository_key,
-};
 use crate::errors::Refusal;
 use crate::lfs::{LfsPatternMatch, LfsPrefixFigures, LfsState, LfsSuggestion, TrackedPattern};
+use crate::service::state_model::{
+    ControlModel, HelperOwner, JobKind, RepositoryModel, SignInModel, StorageModel, repository_key,
+};
 use crate::sites::{
     SiteState, local_folder_of, site_kind_host, site_kind_label, site_kind_name, site_state,
 };
@@ -598,8 +598,8 @@ mod tests {
     use crate::config::{
         DirectoryAddress, Repository, S3Address, Secret, Site, SiteKind, SiteToken, StorageKey,
     };
-    use crate::control::state_model::{SiteModel, StorageModel};
     use crate::lfs::{LfsFileFigures, LfsStorageFigures};
+    use crate::service::state_model::{SiteModel, StorageModel};
     use crate::sites::CachedRepository;
 
     const MACHINE_KEY: &str = "machine-key-planted-0123456789abcdef";

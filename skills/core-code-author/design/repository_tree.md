@@ -79,7 +79,7 @@ gluono/                The program's parts, side by side.
                        windows.rs, unix.rs what Linux and macOS share;
                        roots.rs and environment.rs the roots,
                        service_unit.rs the rendered unit of each system.
-      control/         The local HTTP server: server.rs, routes.rs the
+      service/         The local HTTP server: server.rs, routes.rs the
                        page's API, lfs_routes.rs, basic_auth.rs, page.rs,
                        state.rs the state document, state_model.rs,
                        state_store.rs, jobs.rs, actions.rs, failure_codes.rs,

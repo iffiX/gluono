@@ -9,10 +9,10 @@ use std::process::ExitCode;
 use crate::cli::entry::{Invocation, confirm, print_error, print_lines};
 use crate::cli::settings::{describe_git_config_error, describe_registration_error, place_text};
 use crate::constants::SERVICE_HOST;
-use crate::control::is_service_running;
 use crate::errors::ServiceRegistrationError;
 use crate::git_setup::IncludeState;
 use crate::platforms::ServiceUnitPlace;
+use crate::service::is_service_running;
 use crate::system::GitOperator;
 use crate::words::Words;
 

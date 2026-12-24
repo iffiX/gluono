@@ -4,7 +4,7 @@ The LFS service is the part of `gluono serve` that git-lfs sends its
 requests to. It serves git-lfs's Batch API for every storage of the machine.
 It relays the transfers of a storage that signs no address, and checks an
 object after its upload. `gluono/core/src/lfs/batch.rs` builds a batch's answer,
-`lfs/relay.rs` relays a transfer, and `gluono/core/src/control/` holds the server,
+`lfs/relay.rs` relays a transfer, and `gluono/core/src/service/` holds the server,
 its routes, its configuration and its log.
 
 The protocol is the one git-lfs's documents at the tag `v3.8.1` define. The
@@ -36,7 +36,7 @@ there.
 | An action's `href` names the port the service listens on. | git-lfs uses an `href` as it is, and the rewrite of the named address reaches no address of a batch's answer. A push through a moved service was seen to send each transfer to the service's own port. |
 | A path of no route returns 404 with no body. | git-lfs sends `POST <base>/locks/verify` before a push. After a 404 it writes `locksverify = false` into the repository's `.git/config` and pushes (E1). |
 | `/api/version` and the page's files are the routes without the machine key ([state_document.md](state_document.md), "Routes"). | `gluono settings show` and the window tell Gluono's service from another program on the port by it. |
-| `control/server.rs` merges the routes of each file of `control/` into one router. | A route of the page is then one more file beside `lfs_routes.rs`. |
+| `service/server.rs` merges the routes of each file of `service/` into one router. | A route of the page is then one more file beside `lfs_routes.rs`. |
 
 ## Who can call
 
@@ -102,7 +102,7 @@ one it saw refused.
 | Rule | Reason |
 | --- | --- |
 | A relayed upload streams to the storage. Its length and its SHA-256 are checked chunk by chunk, and a failed check fails the stream before its last bytes reach the storage. The PUT then returns the refusal with 400. | The directory kind then removes its temporary file, and the S3 kind sends an incomplete body the storage drops. The storage keeps nothing of a failed upload. |
-| Before a refusal is returned, the rest of a body no route read is read and dropped. The bounds are 64 MiB and 10 s. A longer or slower body is cut with its connection after the refusal. When the request has the header `Expect: 100-continue` and no route started to read its body, nothing of the body is read. `control/server.rs` does it for every route. | A connection closed with bytes unread ends in a reset, and a client still sending can lose the refusal. The client reqwest lost 99 to 100 of 100 refusals of 3 MB uploads, and 10% of 50 KB ones on a loaded machine. The server sends `100 Continue` at the first read of a body. Reading and dropping 64 MiB took 50 ms on loopback, as long as an accepted upload of that size. The 10 s let a client send 64 MiB at 6.4 MiB/s. |
+| Before a refusal is returned, the rest of a body no route read is read and dropped. The bounds are 64 MiB and 10 s. A longer or slower body is cut with its connection after the refusal. When the request has the header `Expect: 100-continue` and no route started to read its body, nothing of the body is read. `service/server.rs` does it for every route. | A connection closed with bytes unread ends in a reset, and a client still sending can lose the refusal. The client reqwest lost 99 to 100 of 100 refusals of 3 MB uploads, and 10% of 50 KB ones on a loaded machine. The server sends `100 Continue` at the first read of a body. Reading and dropping 64 MiB took 50 ms on loopback, as long as an accepted upload of that size. The 10 s let a client send 64 MiB at 6.4 MiB/s. |
 | The SHA-256 is updated on the request's task, one chunk at a time. | A chunk is at most a few hundred KiB. The SHA-256 of 256 KiB took 0.13 ms on the development machine. |
 | An upload of size 0 needs the oid of no bytes. | A body of no bytes reaches no check of the stream. |
 | A relayed download takes a `Range` of one span, `bytes=<start>-` or `bytes=<start>-<last>`, and returns 206 with its `Content-Range`. A range past the end returns 416. Any other `Range` gets the whole object. | git-lfs resumes an interrupted download with `bytes=<start>-`. |
@@ -129,7 +129,7 @@ names the storage alone.
 | Rule | Reason |
 | --- | --- |
 | A message contains no key, no signed address and no path of this machine. | git-lfs prints it in a terminal, and a person pastes it into an issue. |
-| A refusal of a relayed PUT or a verify is 400 where a batch's is 422. `status_of` in `control/lfs_routes.rs` decides every status. | git-lfs 3.0.2 and 3.8.1 count an upload or a verify refused with 422 as done (`tq/transfer_queue.go`, `handleTransferResult`). They print a hint about Content-Type headers, and `git push` exits 0 with no object stored. With 400 the push fails, and git-lfs prints the message. |
+| A refusal of a relayed PUT or a verify is 400 where a batch's is 422. `status_of` in `service/lfs_routes.rs` decides every status. | git-lfs 3.0.2 and 3.8.1 count an upload or a verify refused with 422 as done (`tq/transfer_queue.go`, `handleTransferResult`). They print a hint about Content-Type headers, and `git push` exits 0 with no object stored. With 400 the push fails, and git-lfs prints the message. |
 | An upload refused with 400 is sent 9 times in all. An object of 1 GiB refused for its SHA-256 is then read 9 times. | git-lfs retries a refused upload eight times, over 36 s in the lab, for every status but 422 and a 3xx. The statuses 400, 403, 404, 409, 410, 413, 500, 501 and 507 measured the same on both versions. A 3xx is sent once, and git-lfs prints `Invalid status for PUT` in place of the message. |
 | A batch and a relayed GET keep 422. | A batch refused with 422 fails the push and prints the message on both versions. A relayed GET refused with 422 fails the clone's checkout and prints the message, as with 400. |
 | A storage that cannot be reached or that refuses returns 502. | git-lfs reads a 5xx answer as fatal and ends the whole transfer (`lfshttp/errors.go`). A second object of the batch fails the same way. |
@@ -179,7 +179,7 @@ none after it.
 
 The service runs the purge of each storage's trash at its start and every 24
 hours ([cleaning.md](cleaning.md)). The purge and its deletes are in
-`lfs/trash.rs`, and `control/trash_purge.rs` calls it.
+`lfs/trash.rs`, and `service/trash_purge.rs` calls it.
 
 | Rule | Reason |
 | --- | --- |
