@@ -30,13 +30,13 @@ function Write-Took {
     Write-Output "== took $([int]((Get-Date) - $script:Started).TotalSeconds) s"
 }
 
-# Polls `gluono status` until a line matches, up to the wait.
+# Polls `gluono settings show` until a line matches, up to the wait.
 function Wait-Status {
     param([string]$Pattern)
     $deadline = (Get-Date).AddSeconds($ServiceWaitSeconds)
-    while (-not ((& $Program status) -match $Pattern)) {
+    while (-not ((& $Program settings show) -match $Pattern)) {
         if ((Get-Date) -gt $deadline) {
-            & $Program status
+            & $Program settings show
             throw "no status line matches '$Pattern' after $ServiceWaitSeconds s"
         }
         Start-Sleep -Seconds 2
@@ -78,7 +78,7 @@ Write-Took
 Write-Step 'install'
 $code = Invoke-Script $Release @('--yes')
 if ($code -ne 0) { throw "install.ps1 exited with $code" }
-& $Program version
+& $Program --version
 Write-Output "Path of the account: $([Environment]::GetEnvironmentVariable('Path', 'User'))"
 Get-ChildItem -LiteralPath $Folder | ForEach-Object { $_.Name }
 Get-ChildItem -LiteralPath ([Environment]::GetFolderPath('Programs')) -Filter 'Gluono*' | ForEach-Object { "Start menu: $($_.Name)" }
@@ -86,7 +86,7 @@ Write-Took
 
 Write-Step 'status'
 Wait-Status '^Service: .* Gluono '
-& $Program status
+& $Program settings show
 Write-Took
 
 Write-Step 'upgrade over itself, with the service running'
@@ -103,7 +103,7 @@ if (($before -join "`n") -ne ($after -join "`n")) { throw 'config.json or secret
 $newPid = (Get-Process gluono | Where-Object { $_.Path -eq $Program } | Select-Object -First 1).Id
 Write-Output "service process after: $newPid"
 if ($newPid -eq $servicePid) { throw 'the upgrade left the old service running' }
-& $Program status | Select-String -Pattern '^(Registration|Service):'
+& $Program settings show | Select-String -Pattern '^(Registration|Service):'
 Write-Took
 
 Write-Step 'the installer alone, as a double click runs it, over the running service'
@@ -118,7 +118,7 @@ Wait-Status '^Service: .* Gluono '
 Write-Took
 
 Write-Step 'uninstall'
-$address = ((& $Program status) -match '^Service: ' | Select-Object -First 1) -replace '^Service: (\S+) .*', '$1'
+$address = ((& $Program settings show) -match '^Service: ' | Select-Object -First 1) -replace '^Service: (\S+) .*', '$1'
 $port = [int]($address -replace '^.*:', '')
 $code = Invoke-Script $Release @('--uninstall', '--yes')
 if ($code -ne 0) { throw "install.ps1 --uninstall exited with $code" }

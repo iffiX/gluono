@@ -36,13 +36,13 @@ took() {
     echo "== took $((SECONDS - started)) s"
 }
 
-# Polls `gluono status` until a line matches, up to SERVICE_WAIT seconds.
+# Polls `gluono settings show` until a line matches, up to SERVICE_WAIT seconds.
 wait_for_status() {
     local pattern="$1" deadline=$((SECONDS + SERVICE_WAIT))
-    until "$program" status | grep -Eq "$pattern"; do
+    until "$program" settings show | grep -Eq "$pattern"; do
         if ((SECONDS >= deadline)); then
             echo "no status line matches '$pattern' after ${SERVICE_WAIT}s" >&2
-            "$program" status >&2
+            "$program" settings show >&2
             return 1
         fi
         sleep 2
@@ -64,13 +64,13 @@ kept_files() {
         sha256sum config.json secrets.json)
 }
 
-# The service's address, as `gluono status` prints it.
+# The service's address, as `gluono settings show` prints it.
 service_address() {
-    "$program" status | sed -n 's/^Service: \([^ ]*\) .*/\1/p'
+    "$program" settings show | sed -n 's/^Service: \([^ ]*\) .*/\1/p'
 }
 
 registered() {
-    "$program" status | grep -E '^(Registration|Service):' || true
+    "$program" settings show | grep -E '^(Registration|Service):' || true
 }
 
 marker="$(mktemp)"
@@ -104,18 +104,18 @@ step "install"
 GLUONO_ASSET_DIR="$release" sh "$release/install.sh" --yes ${options[@]+"${options[@]}"} | tee "$work/install"
 program="$(sed -n 's/^Installed //p' "$work/install" | tail -n 1)"
 [[ -x "$program" ]] || { echo "no program at '$program'" >&2; exit 1; }
-"$program" version
+"$program" --version
 took
 
 step "status"
-if "$program" status | grep -q '^Registration: none$'; then
+if "$program" settings show | grep -q '^Registration: none$'; then
     echo "no service manager registered the service"
     has_service=""
 else
     has_service=1
     wait_for_status '^Service: .* Gluono '
 fi
-"$program" status
+"$program" settings show
 took
 
 if [[ -n "$push_clone" ]]; then

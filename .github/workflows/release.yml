@@ -53,7 +53,7 @@ jobs:
           tar -xzf dist/gluono_*_linux_${{ matrix.arch }}.tar.gz -C program
           file program/gluono
           for image in ubuntu:22.04 alpine:3.22; do
-            docker run --rm -v "$PWD/program:/program:ro" "$image" /program/gluono version
+            docker run --rm -v "$PWD/program:/program:ro" "$image" /program/gluono --version
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -94,9 +94,9 @@ The window and the command line do the same things. Open the window from
 the list of programs, or run `gluono gui`. These steps take a repository on
 GitHub from no LFS to a clone with its large files on a second machine.
 
-1. Sign in to GitHub. In the window, select **Sign in**. On the command line, run `gluono site add github`. Both open GitHub's page, where you enter the one-time code that Gluono shows.
+1. Sign in to GitHub. In the window, select **Sign in**. On the command line, run `gluono repo site add github`. Both open GitHub's page, where you enter the one-time code that Gluono shows.
 1. Add a storage. In the window, open **Storages** and select **Add storage**. On the command line, run `gluono storage add` with the storage's kind and address. Gluono writes, reads and deletes a test object before it saves the storage.
-1. Configure the repository. In the window, select **Configure LFS** on its row. On the command line, run `gluono lfs set` in the repository's folder. Gluono commits `.lfsconfig` and `.gitattributes` alone, with a message you can edit.
+1. Configure the repository. In the window, select **Configure LFS** on its row. On the command line, run `gluono repo lfs set` in the repository's folder. Gluono commits `.lfsconfig` and `.gitattributes` alone, with a message you can edit.
 1. Push with `git push`. git-lfs sends the large files to your storage through the Gluono service on your machine.
 1. On a second machine, install Gluono, sign in to GitHub and add the same storage under the same name, with its address and keys. Then select **Clone** in the window, or run `gluono repo clone <account>/<repository>`. A plain `git clone` works too.
 
