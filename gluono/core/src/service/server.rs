@@ -131,13 +131,17 @@ impl ControlServer {
                     .read_service_ports(options.named_port)
                     .unwrap_or(ServicePorts::unmoved(options.named_port));
                 let address = SocketAddrV4::new(SERVICE_HOST, ports.own);
-                return Err(Refusal::service_running(&address.to_string()).into());
+                let error = Refusal::service_running(&address.to_string()).into();
+                log_failure(&options, &error).await;
+                return Err(error);
             }
             Err(source) => {
-                return Err(ServiceStartError::Lock {
+                let error = ServiceStartError::Lock {
                     path: options.state_root.join(SERVICE_LOCK_FILE_NAME),
                     source,
-                });
+                };
+                log_failure(&options, &error).await;
+                return Err(error);
             }
         };
         let (log, log_writer) = ServiceLog::start(&options.state_root, options.is_log_on_stderr);
@@ -297,6 +301,17 @@ pub(super) struct ServiceContext {
 ///
 /// # Errors
 ///
+/// Writes a failure to take the lock to the log, which the service that
+/// holds the lock also writes. A program with no terminal, such as
+/// `gluonow.exe`, has its refusal there alone.
+async fn log_failure(options: &ControlServerOptions, error: &ServiceStartError) {
+    let (log, log_writer) = ServiceLog::start(&options.state_root, options.is_log_on_stderr);
+    log.write(&format!("failure {}", error_chain(error)));
+    log.close();
+    // A failed writer leaves nothing more to report.
+    let _ = log_writer.await;
+}
+
 /// The errors of [`ControlServer::bind`], the lock's left out.
 async fn bind_own_port(
     options: &ControlServerOptions,
@@ -984,6 +999,9 @@ mod tests {
             other => panic!("{other:?}"),
         }
         first.run(async {}).await.unwrap();
+        let log =
+            std::fs::read_to_string(scratch.path().join("state").join("service.log")).unwrap();
+        assert!(log.contains(" failure refused: service_running\n"), "{log}");
         let again = ControlServer::bind(options).await.unwrap();
         again.run(async {}).await.unwrap();
     }

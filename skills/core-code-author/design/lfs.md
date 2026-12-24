@@ -150,7 +150,7 @@ written to its standard error.
 | Rule | Reason |
 | --- | --- |
 | SIGINT and SIGTERM stop it, and Ctrl+C or the console's closing on Windows. It takes no new connection, lets running requests end for 30 s, cuts the rest, and exits 0. | A service stopped at logout or by `systemctl` ends its transfers or reports them cut. |
-| The service first takes the lock `service.lock` of the state root ([files.md](files.md)) and holds it for its life. A lock another process holds is tried every 100 ms for 2 s, then refused with `service_running`, and `serve` exits 1. | One service runs for each account ([product.md](product.md)). The system releases the lock when the process ends, however it ends. A check of the lock by the window, `install`, `uninstall` or `gluono settings show` holds it for an instant. |
+| The service first takes the lock `service.lock` of the state root ([files.md](files.md)) and holds it for its life. A lock another process holds is tried every 100 ms for 2 s, then refused with `service_running`, which the log gets, and `serve` exits 1. | One service runs for each account ([product.md](product.md)). The system releases the lock when the process ends, however it ends. A check of the lock by the window, `install`, `uninstall` or `gluono settings show` holds it for an instant. |
 | The service binds the port `config.json` records as `service_port`, else the port repositories name, 23245. | A machine with one account then listens where the repositories point, as before. |
 | When that bind fails because the address is in use, the service binds the first free port of `SERVICE_SPARE_PORTS`, 23247 to 23254. It records the port in `config.json`, writes Gluono's git file again with the rewrite of the named address, then accepts a request. | The decision uses the bind alone, and the service sends no request to the held port. The list is below 32768, where Linux starts the ports of outgoing connections (the work file's P1). On Windows a port of a range the system reserved fails with an access error, and counts as held. |
 | A recorded port is kept when 23245 is free again. It moves again only when it is held itself at a start. | git's rewrite and the credential helper then name one port for the account's whole life. |
@@ -199,6 +199,7 @@ starts with the UTC moment, as `20261223T120005Z`, and is one of these:
 | `<method> <path> <status> in <bytes> out <bytes> <ms> ms` | when a request's answer ends |
 | `port 127.0.0.1:<port> is taken, moved to 127.0.0.1:<port>` | when the service moves to a spare port |
 | `failure <code>: <cause>` and `failure <cause>` | when a storage, a file or the server fails |
+| `failure refused: <code>` | when the service does not start: `service_running`, `service_port_taken` |
 | `purge <storage> deleted <count> kept <count>`, with `failed <count>: <cause>` after a failed delete | when a storage's purge ends |
 | `purge <storage> failure <cause>` and `purge failure <cause>` | when a storage's purge, or the read of the configuration, fails |
 | `stopping`, `stop` | at the stop signal, and when the service ends |
