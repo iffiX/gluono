@@ -11,7 +11,7 @@ draws it in the tokens of "Tokens", one block per palette.
 | Accent | `--color-accent` | what the page is for, and what is selected: the open page in the bar, a picker's chosen row, a chip that is on, a switch that is on, the chosen chart tab |
 | Green | `--color-ok`, `--color-signal-ok` | healthy: a storage that answers, a repository that uses LFS |
 | Amber | `--color-warn`, `--color-signal-warn` | a step in flight and a change not yet committed: the wait of a sign-in, a dialog's lit frame, the line of a commit that carries Gluono's identity |
-| Red | `--color-error`, `--color-signal-error` | failed, and the destructive action itself: a storage that does not answer, **清理**, **忘记**, **移入回收站** |
+| Red | `--color-error`, `--color-signal-error` | failed, and the destructive action itself: a storage that does not answer, **清理**, **清空回收站**, **忘记**, **移入回收站**, **永久删除** |
 | Blue and orange | `--color-series-1`, `--color-series-2` | in use and obsolete, in a chart and its legend |
 | Grey | `--color-text-muted` | a dot with nothing to report: a repository with no LFS, the **添加存储** row |
 
@@ -120,6 +120,8 @@ A palette is one block of tokens in `style.css`: `[data-theme="dark"]` and
 | `.ok`, `.wait`, `.bad`, `.off` | a dot: green, amber, red, grey |
 | `.about`, `.about_row`, `.about_key`, `.about_value`, `.section_label` | the fact rows and a group's small label |
 | `.figures` | names at the left and numbers in mono at the right, in a dialog |
+| `button.version_file`, `.version_lines` | a file's row of the clean and trash dialogs, pressed to open, and the lines of its versions |
+| `.block_title.one_line` | a block's title on one line, cut at the end |
 | `.overlay`, `.card.modal`, `.card_head`, `.panel_title`, `.modal_body` | a dialog, its grey title and its scrolling body |
 | `.block`, `.block_title`, `.block_head`, `.block_switch`, `.block.greyed` | a dialog's block |
 | `.form`, `.field`, `.field_switch`, `.hint`, `.form_actions` | a form, a field with its label, and its buttons at the bottom right |

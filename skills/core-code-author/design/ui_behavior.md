@@ -72,7 +72,7 @@ A repository's and a storage's details are pages, reached from their row's
 
 | Kind | When it acts |
 | --- | --- |
-| A dialog's choices | on its committing button: **提交**, **测试并添加**, **移入回收站**. **取消** drops them. |
+| A dialog's choices | on its committing button: **提交**, **测试并添加**, **移入回收站**, **永久删除**. **取消** drops them. |
 | **忘记** | on the second press |
 | Fetching what lies outside this machine | on a press on refresh |
 | The filter, the chart's tabs, a picker inside a dialog | at once, on the page alone, with nothing sent |
@@ -97,6 +97,11 @@ nobody reads by the third time.
 **清理** opens a dialog in its place: it lists what moves to the trash, by
 repository and by file, with the total, and acts on **移入回收站**. Both the
 button that opens it and the button that confirms it are red.
+
+**清空回收站** opens a dialog in the same way: it lists what the trash
+holds, by repository and by file, with the total, and deletes it for good on
+**永久删除**. A file's row of either dialog is pressed to open and to close
+the lines of its versions.
 
 ## Keys
 
