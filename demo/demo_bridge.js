@@ -24,12 +24,12 @@ const DEMO_STATE = {
       kind: "github",
       label: "GitHub",
       host: "github.com",
-      account: "iffiX",
+      account: "acme",
       state: "ok",
       repositories: [
-        { name: "atlas-assets", full_name: "iffiX/atlas-assets", is_public: false,
+        { name: "atlas-assets", full_name: "acme/atlas-assets", is_public: false,
           lfs: "storage", storage: "r2-main",
-          prefix: "iffiX/atlas-assets", folder: "~/Projects/atlas-assets",
+          prefix: "acme/atlas-assets", folder: "~/Projects/atlas-assets",
           patterns: ["*.blend", "*.png", "*.mp4"],
           matches: [
             { pattern: "*.blend", files: 3, size: 4.8 * GB },
@@ -37,34 +37,34 @@ const DEMO_STATE = {
             { pattern: "*.mp4", files: 1, size: 520 * MB },
           ],
           usage: { in_use: 6.4 * GB, obsolete: 29.7 * GB, trash: 2.1 * GB } },
-        { name: "tide-data", full_name: "iffiX/tide-data", is_public: false,
+        { name: "tide-data", full_name: "acme/tide-data", is_public: false,
           lfs: "storage", storage: "lab-nas",
-          prefix: "iffiX/tide-data", folder: "~/Projects/tide-data",
+          prefix: "acme/tide-data", folder: "~/Projects/tide-data",
           patterns: ["*.npz", "*.ckpt"],
           matches: [
             { pattern: "*.npz", files: 36, size: 0.8 * GB },
             { pattern: "*.ckpt", files: 1, size: 1.3 * GB },
           ],
           usage: { in_use: 2.1 * GB, obsolete: 0, trash: 0 } },
-        { name: "press-kit", full_name: "iffiX/press-kit", is_public: true, lfs: "site",
+        { name: "press-kit", full_name: "acme/press-kit", is_public: true, lfs: "site",
           folder: "~/Projects/press-kit",
           patterns: ["*.png", "*.webp"],
           matches: [
             { pattern: "*.png", files: 58, size: 640 * MB },
             { pattern: "*.webp", files: 0, size: 0 },
           ] },
-        { name: "field-notes", full_name: "iffiX/field-notes", is_public: false, lfs: "none",
+        { name: "field-notes", full_name: "acme/field-notes", is_public: false, lfs: "none",
           folder: "~/Projects/field-notes" },
-        { name: "fox-models", full_name: "iffiX/fox-models", is_public: true, lfs: "none",
+        { name: "fox-models", full_name: "acme/fox-models", is_public: true, lfs: "none",
           folder: "~/Projects/fox-models",
           suggestions: [
             { pattern: "*.blend", count: 12, size: 2.6 * GB },
             { pattern: "*.exr", count: 48, size: 1.1 * GB },
             { pattern: "*.mp4", count: 3, size: 240 * MB },
           ] },
-        { name: "tide-gen", full_name: "iffiX/tide-gen", is_public: false, lfs: "site",
+        { name: "tide-gen", full_name: "acme/tide-gen", is_public: false, lfs: "site",
           folder: null, patterns: ["*.ckpt"] },
-        { name: "lantern", full_name: "iffiX/lantern", is_public: true, lfs: "none",
+        { name: "lantern", full_name: "acme/lantern", is_public: true, lfs: "none",
           folder: null },
       ],
     },
@@ -72,12 +72,12 @@ const DEMO_STATE = {
       kind: "cnb",
       label: "CNB",
       host: "cnb.cool",
-      account: "iffi-X",
+      account: "acme-lab",
       state: "ok",
       repositories: [
-        { name: "atlas-assets", full_name: "iffi-X/atlas-assets", is_public: false,
+        { name: "atlas-assets", full_name: "acme-lab/atlas-assets", is_public: false,
           lfs: "storage", storage: "r2-main",
-          prefix: "iffiX/atlas-assets", folder: "~/Projects/atlas-assets",
+          prefix: "acme/atlas-assets", folder: "~/Projects/atlas-assets",
           patterns: ["*.blend", "*.png", "*.mp4"],
           usage: { in_use: 6.4 * GB, obsolete: 29.7 * GB, trash: 2.1 * GB } },
       ],
@@ -88,7 +88,7 @@ const DEMO_STATE = {
       address: "https://4f2a.r2.cloudflarestorage.com/gluono-main",
       size: 38.2 * GB, objects: 1204, trash: 2.1 * GB, obsolete: 29.7 * GB, public_url: null,
       prefixes: [
-        { prefix: "iffiX/atlas-assets", size: 36.1 * GB, objects: 1180,
+        { prefix: "acme/atlas-assets", size: 36.1 * GB, objects: 1180,
           in_use: 6.4 * GB, obsolete: 29.7 * GB, trash: 2.1 * GB,
           files: [
             { path: "wolf/wolf_body.blend", pattern: "*.blend", in_use: 1.9 * GB,
@@ -109,7 +109,7 @@ const DEMO_STATE = {
       address: "/mnt/nas/gluono",
       size: 2.1 * GB, objects: 37, trash: 0, obsolete: 0, public_url: null,
       prefixes: [
-        { prefix: "iffiX/tide-data", size: 2.1 * GB, objects: 37,
+        { prefix: "acme/tide-data", size: 2.1 * GB, objects: 37,
           in_use: 2.1 * GB, obsolete: 0, trash: 0,
           files: [
             { path: "ckpt/vae64.ckpt", pattern: "*.ckpt", in_use: 1.3 * GB,
@@ -122,7 +122,7 @@ const DEMO_STATE = {
       address: "https://s3.us-west-004.backblazeb2.com/gluono-archive",
       size: 3.4 * GB, objects: 88, trash: 0, obsolete: 0, public_url: null,
       prefixes: [
-        { prefix: "iffiX/old-renders", size: 3.4 * GB, objects: 88,
+        { prefix: "acme/old-renders", size: 3.4 * GB, objects: 88,
           in_use: 3.4 * GB, obsolete: 0, trash: 0,
           files: [
             { path: "renders/v1_turntable.mp4", pattern: "*.mp4", in_use: 2.2 * GB,
@@ -141,15 +141,15 @@ const DEMO_SIGNED_OUT_SITE = {
   kind: "gitlab",
   label: "GitLab",
   host: "gitlab.com",
-  account: "iffiX",
+  account: "acme",
   state: "sign_in_expired",
   repositories: [
-    { name: "kiln-textures", full_name: "iffiX/kiln-textures", is_public: false,
-      lfs: "storage", storage: "lab-nas", prefix: "iffiX/kiln-textures",
+    { name: "kiln-textures", full_name: "acme/kiln-textures", is_public: false,
+      lfs: "storage", storage: "lab-nas", prefix: "acme/kiln-textures",
       folder: "~/Projects/kiln-textures", patterns: ["*.exr"] },
-    { name: "glaze-notes", full_name: "iffiX/glaze-notes", is_public: false, lfs: "none",
+    { name: "glaze-notes", full_name: "acme/glaze-notes", is_public: false, lfs: "none",
       folder: null },
-    { name: "pottery-scans", full_name: "iffiX/pottery-scans", is_public: true, lfs: "site",
+    { name: "pottery-scans", full_name: "acme/pottery-scans", is_public: true, lfs: "site",
       folder: null, patterns: ["*.ply"] },
   ],
 };
@@ -220,8 +220,8 @@ const DEMO_ANSWERS = {
   import: ({ text, passphrase }) => {
     if (!text.includes("BEGIN AGE ENCRYPTED FILE")) return { code: "export_invalid", parameters: {} };
     if (passphrase !== DEMO_PASSPHRASE) return { code: "export_passphrase_wrong", parameters: {} };
-    return { added_sites: [{ host: "cnb.cool", account: "iffi-X" }], replaced_sites: [],
-      skipped_sites: [{ host: "github.com", account: "iffiX" }],
+    return { added_sites: [{ host: "cnb.cool", account: "acme-lab" }], replaced_sites: [],
+      skipped_sites: [{ host: "github.com", account: "acme" }],
       added_storages: [{ name: "b2-archive" }], replaced_storages: [],
       skipped_storages: [{ name: "r2-main" }, { name: "lab-nas" }], unreachable: ["b2-archive"] };
   },
