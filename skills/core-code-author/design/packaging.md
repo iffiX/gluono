@@ -198,7 +198,7 @@ It leaves:
 - The state root with the service's log, and the cache root with the window's web view data in `webview/`.
 - `git`, `git-lfs` and every other dependency the package manager installed.
 - On Windows, each account's `%LOCALAPPDATA%\Gluono`, which holds its state and cache roots.
-- Every other account's git setup and registration. They point at a program that no longer exists, as after a package removed by hand.
+- Every other account's git setup and registration, on Windows its `Run` and `StartupApproved` values. They point at a program that no longer exists, as after a package removed by hand. Windows then finds no program at that account's log on and starts nothing.
 
 A package removed by hand, with `apt-get remove` or the Windows list of
 programs, leaves git setup and the registration in place. They point at a
