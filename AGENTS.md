@@ -127,6 +127,11 @@ page named beside it.
   `platforms/` has `cfg(target_os)`, only `cli/` reads arguments or the
   environment or exits.
   ([coding_style/rust.md](skills/core-code-author/coding_style/rust.md))
+- **The window and the command line decide nothing alone.** What a
+  repository, a storage or a site is offered, refused or shown is one
+  library function that `cli/` and `control/` both call, and a change
+  reaches both in one round.
+  ([design/architecture.md](skills/core-code-author/design/architecture.md))
 - **Every task is owned, and nothing blocks an async thread.** No dropped
   `JoinHandle`. A git process from async code is `tokio::process`, hashing
   runs in `spawn_blocking`.
