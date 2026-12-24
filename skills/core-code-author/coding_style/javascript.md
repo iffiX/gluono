@@ -89,7 +89,7 @@ How a string is worded is [ui_text.md](../design/ui_text.md).
 | Rule | Reason |
 | --- | --- |
 | Functions and variables are `snake_case`, constants `UPPER_CASE`, and a boolean starts with `is_` or `has_`: `is_armed`, `is_public`. CSS classes and ids are `snake_case`: `card_header`, `row_actions`. | The page reads as the Rust code does. |
-| A field from the document keeps the service's spelling: `is_public_download`, `obsolete_count`. | One field has one name on both sides of the bridge. |
+| A field from the document keeps the service's spelling: `is_push_due`, `obsolete_count`. | One field has one name on both sides of the bridge. |
 | A function that builds a page ends in `_page`, one that opens a dialog in `_dialog`. | A reader finds a screen's code by its name. |
 
 ## Tests

@@ -88,7 +88,7 @@ const DEMO_STATE = {
   storages: [
     { name: "r2-main", kind: "s3", provider: "r2", state: "ok",
       address: "https://4f2a.r2.cloudflarestorage.com/gluono-main",
-      size: 38.2 * GB, objects: 1204, trash: 2.1 * GB, obsolete: 29.7 * GB, public_url: null,
+      size: 38.2 * GB, objects: 1204, trash: 2.1 * GB, obsolete: 29.7 * GB,
       prefixes: [
         { prefix: "acme/atlas-2025", size: 0, objects: 0,
           in_use: null, obsolete: null, trash: 0.6 * GB, files: [] },
@@ -111,7 +111,7 @@ const DEMO_STATE = {
       ] },
     { name: "lab-nas", kind: "directory", provider: null, state: "ok",
       address: "/mnt/nas/gluono",
-      size: 2.5 * GB, objects: 39, trash: 0, obsolete: 0.4 * GB, public_url: null,
+      size: 2.5 * GB, objects: 39, trash: 0, obsolete: 0.4 * GB,
       prefixes: [
         { prefix: "acme/tide-data", size: 2.5 * GB, objects: 39,
           in_use: 2.1 * GB, obsolete: 0.4 * GB, trash: 0,
@@ -124,7 +124,7 @@ const DEMO_STATE = {
       ] },
     { name: "b2-archive", kind: "s3", provider: "b2", state: "ok",
       address: "https://s3.us-west-004.backblazeb2.com/gluono-archive",
-      size: 3.4 * GB, objects: 88, trash: 0, obsolete: 0, public_url: null,
+      size: 3.4 * GB, objects: 88, trash: 0, obsolete: 0,
       prefixes: [
         { prefix: "acme/old-renders", size: 3.4 * GB, objects: 88,
           in_use: 3.4 * GB, obsolete: 0, trash: 0,

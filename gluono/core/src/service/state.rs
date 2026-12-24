@@ -177,7 +177,6 @@ fn compose_repository(
             .unwrap_or_default(),
         is_gluono_identity: local.is_some_and(|held| held.is_gluono_identity),
         is_push_due: local.is_some_and(|held| held.is_push_due),
-        is_public_download: false,
         job: held
             .and_then(|held: &RepositoryModel| held.job)
             .map(|(kind, percent)| ControlJob { kind, percent }),
@@ -233,7 +232,6 @@ fn compose_storage(storage: &Storage, held: Option<&StorageModel>) -> ControlSto
         objects: figures.map_or(0, |figures| figures.objects),
         trash: figures.map_or(0, |figures| figures.trash),
         obsolete: prefixes.iter().filter_map(|prefix| prefix.obsolete).sum(),
-        public_url: None,
         prefixes,
         clean: held
             .and_then(|held| held.clean.as_ref())
@@ -468,8 +466,6 @@ pub struct ControlRepository {
     /// Whether a push of the local clone's branch has commits to send,
     /// `false` with no local clone.
     pub is_push_due: bool,
-    /// Whether anyone with git-lfs downloads the repository's objects.
-    pub is_public_download: bool,
     /// The job running on the repository.
     pub job: Option<ControlJob>,
     /// The failure of the last action on the repository.
@@ -508,8 +504,6 @@ pub struct ControlStorage {
     pub trash: u64,
     /// The bytes obsolete of every prefix.
     pub obsolete: u64,
-    /// The public download's address, or `None`.
-    pub public_url: Option<String>,
     /// Each prefix with an object or a trash entry, in prefix order.
     pub prefixes: Vec<LfsPrefixFigures>,
     /// The clean planned last, or `None`.
@@ -915,6 +909,51 @@ mod tests {
         assert_eq!(state.sites[0].state, SiteState::SignInExpired);
         let text = serde_json::to_string(&state).unwrap();
         assert!(text.contains("\"state\":\"sign_in_expired\""), "{text}");
+    }
+
+    #[test]
+    fn a_repository_and_a_storage_hold_the_fields_of_the_state_document_page() {
+        let document = serde_json::to_value(compose(&model(), &secrets())).unwrap();
+        let keys = |value: &serde_json::Value| {
+            let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
+            keys.sort();
+            keys
+        };
+        let sorted = |names: &[&str]| {
+            let mut names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(
+            keys(&document["sites"][0]["repositories"][0]),
+            sorted(&[
+                "name",
+                "full_name",
+                "is_public",
+                "lfs",
+                "storage",
+                "prefix",
+                "folder",
+                "patterns",
+                "pattern_files",
+                "matches",
+                "usage",
+                "suggestions",
+                "is_gluono_identity",
+                "is_push_due",
+                "job",
+                "failure",
+            ])
+        );
+        for storage in document["storages"].as_array().unwrap() {
+            assert_eq!(
+                keys(storage),
+                sorted(&[
+                    "name", "kind", "provider", "state", "address", "size", "objects", "trash",
+                    "obsolete", "prefixes", "clean", "purge", "job", "failure",
+                ])
+            );
+        }
     }
 
     #[test]
