@@ -251,8 +251,9 @@ function row({ dot, title, badges, note, sub, reason, error, actions }) {
   return h(".feat", null,
     dot ? h("span.dot." + dot) : null,
     h(".body", null,
-      h(".title", null, title, (badges || []).map((b) =>
-        h("span.badge" + (b.warn ? ".warn" : ""), null, b.text))),
+      h(".title", null, h("span.name", { title }, title),
+        badges && badges.length ? h("span.badges", null, badges.map((b) =>
+          h("span.badge" + (b.warn ? ".warn" : ""), null, b.text))) : null),
       note ? h(".note", null, note) : null,
       sub ? h(".sub", null, sub) : null,
       reasons.map((line) => h(".reason", null, line)),

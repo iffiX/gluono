@@ -175,7 +175,10 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .feat:last-child { border-bottom: none; padding-bottom: 2px; }
 .feat > .dot { margin-top: 7px; }
 .feat .body { flex: 1 1 200px; min-width: 0; }
-.feat .title { font-weight: 600; }
+.feat .title { display: flex; align-items: baseline; font-weight: 600; }
+.feat .title .name { min-width: 0; overflow: hidden; white-space: nowrap;
+                     text-overflow: ellipsis; }
+.feat .title .badges { flex: none; white-space: nowrap; }
 .feat .title .badge { margin-left: 6px; font-weight: 400; vertical-align: middle; }
 .feat .note { color: var(--color-text-muted); font-size: 12px; }
 .reason { color: var(--color-text-faint); font-size: 12px; }

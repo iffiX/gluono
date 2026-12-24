@@ -222,7 +222,7 @@ test("the filter narrows the greyed rows of a site whose sign-in expired", () =>
   const { block } = rows_of(holder.children[0]);
   assert.ok(block.classList.contains("greyed"));
   assert.deepStrictEqual(block.children.map((row) => row.descendants()
-    .find((node) => node.classList.contains("title")).children[0].text), ["lantern"]);
+    .find((node) => node.classList.contains("title")).children[0].textContent), ["lantern"]);
 });
 
 test("a passphrase's strength is the one gluono judges by", () => {
