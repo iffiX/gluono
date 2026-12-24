@@ -16,7 +16,7 @@ use crate::cli::entry::{
 };
 use crate::cli::repo::{check_site_signed_in, repository_site};
 use crate::cli::repo_lfs::{current_folder, print_git_error};
-use crate::cli::status::describe_config_error;
+use crate::cli::settings::describe_config_error;
 use crate::cli::storage::block_on;
 use crate::errors::RepositoryCloneError;
 use crate::platforms::StopSignal;

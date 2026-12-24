@@ -9,7 +9,7 @@ use clap::Subcommand;
 
 use crate::backends::bucket_address;
 use crate::cli::entry::{Invocation, error_chain, print_error};
-use crate::cli::status::describe_config_error;
+use crate::cli::settings::describe_config_error;
 use crate::cli::storage_add::{self, StorageAddArguments};
 use crate::cli::storage_clean::{self, StorageCleanArguments};
 use crate::cli::storage_forget::{self, StorageForgetArguments};
@@ -136,14 +136,14 @@ pub(super) fn describe_usage(words: &Words, prefix: &LfsPrefixFigures) -> Vec<St
 /// The storage subcommands, one file of `cli/` each.
 #[derive(Subcommand)]
 pub(super) enum StorageCommand {
-    /// Test a storage and add it to this machine. The secret key is read from standard input, or asked for with no echo.
-    Add(Box<StorageAddArguments>),
     /// Print each storage's name, kind, address and whether it is reachable.
     List,
     /// Print a storage's state and objects, and what each repository in it holds in use, obsolete and in the trash.
     Show(StorageShowArguments),
-    /// Remove a storage and its key from this machine. Its objects stay in the storage.
-    Forget(StorageForgetArguments),
+    /// Test a storage and add it to this machine. The secret key is read from standard input, or asked for with no echo.
+    Add(Box<StorageAddArguments>),
     /// Move the obsolete objects of the storage's repositories with a local folder here to its trash.
     Clean(StorageCleanArguments),
+    /// Remove a storage and its key from this machine. Its objects stay in the storage.
+    Forget(StorageForgetArguments),
 }

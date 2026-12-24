@@ -457,7 +457,7 @@ async fn export(
     Ok(json!({ "text": text, "sites": sites, "storages": storages }).to_string())
 }
 
-/// Opens an export with its passphrase and imports it as `gluono import`
+/// Opens an export with its passphrase and imports it as `gluono settings import`
 /// does: inside the configuration lock, then Gluono's git configuration
 /// file again, then a check of each storage it wrote, all at once. It
 /// answers what it added, replaced and skipped, and the names of the

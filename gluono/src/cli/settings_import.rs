@@ -1,6 +1,6 @@
-//! `gluono import`: opens an export with its passphrase, prints what it
-//! adds and skips, asks once, then adds the sites and storages, writes
-//! git's setup again and checks each storage it wrote.
+//! `gluono settings import`: opens an export with its passphrase, prints
+//! what it adds and skips, asks once, then adds the sites and storages,
+//! writes git's setup again and checks each storage it wrote.
 
 use std::fs;
 use std::io::{self, BufRead, IsTerminal};
@@ -12,8 +12,8 @@ use tokio::task::JoinSet;
 
 use crate::backends::{check_backend, open_backend};
 use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
-use crate::cli::export::read_passphrase;
 use crate::cli::install::rewrite_git_setup;
+use crate::cli::settings_export::read_passphrase;
 use crate::cli::storage::{address_text, block_on, describe_request_error, fail_config};
 use crate::config::{ConfigExport, ConfigImport, MachineConfig, Storage};
 use crate::constants::{EXPORT_ARMOR_END, GIT_SETUP_FILE_NAME};
@@ -21,7 +21,7 @@ use crate::sites::site_kind_name;
 use crate::words::Words;
 
 /// Opens the export, asks, imports it and checks its storages.
-pub(super) fn run(invocation: &Invocation, arguments: &ImportArguments) -> ExitCode {
+pub(super) fn run(invocation: &Invocation, arguments: &SettingsImportArguments) -> ExitCode {
     let (mut machine, reader, writer, words) = match open_machine(invocation) {
         Ok(opened) => opened,
         Err(code) => return code,
@@ -98,7 +98,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &ImportArguments) -> ExitC
 
 /// Returns the export's text: the file's, or the standard input's up to
 /// the armor's last line. A terminal is asked to paste it.
-fn read_text(words: &Words, arguments: &ImportArguments) -> Result<String, ExitCode> {
+fn read_text(words: &Words, arguments: &SettingsImportArguments) -> Result<String, ExitCode> {
     if let Some(path) = &arguments.file {
         return fs::read_to_string(path).map_err(|error| {
             print_error(&words.word(
@@ -228,9 +228,9 @@ fn check_storages(words: &Words, machine: &MachineConfig, import: &ConfigImport)
         .collect()
 }
 
-/// The command line of `gluono import`.
+/// The command line of `gluono settings import`.
 #[derive(Args)]
-pub(super) struct ImportArguments {
+pub(super) struct SettingsImportArguments {
     /// The file that holds the export. Without it, the export is read from standard input.
     file: Option<PathBuf>,
     /// Replace the sites and storages this machine has under the export's names.

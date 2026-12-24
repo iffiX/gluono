@@ -1,6 +1,6 @@
-//! Drives `gluono update` through the built program, against a scratch root
-//! and the fake GitHub: a newer release, the latest one, none, and a GitHub
-//! that cannot be reached.
+//! Drives `gluono settings update` through the built program, against a
+//! scratch root and the fake GitHub: a newer release, the latest one, none,
+//! and a GitHub that cannot be reached.
 
 // A test fails by panicking.
 #![allow(
@@ -21,7 +21,7 @@ use fakes::{FakeGithub, gluono_at};
 
 fn update(scratch: &Path, fake_address: &str) -> Output {
     gluono_at(scratch, fake_address)
-        .args(["--dev", "update"])
+        .args(["--dev", "settings", "update"])
         .output()
         .unwrap()
 }
@@ -92,7 +92,7 @@ fn the_words_are_chinese_when_the_system_speaks_chinese() {
     let fake = FakeGithub::start();
     let output = gluono_at(scratch.path(), fake.address())
         .env("LC_ALL", "zh_CN.UTF-8")
-        .args(["--dev", "update"])
+        .args(["--dev", "settings", "update"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");

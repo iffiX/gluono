@@ -1,6 +1,6 @@
-//! `gluono update`: prints this machine's version and the latest release of
-//! Gluono on GitHub with its page, as the window's update check does. It
-//! installs nothing.
+//! `gluono settings update`: prints this machine's version and the latest
+//! release of Gluono on GitHub with its page, as the window's update check
+//! does. It installs nothing.
 
 use std::process::ExitCode;
 

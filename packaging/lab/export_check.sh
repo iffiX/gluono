@@ -11,14 +11,14 @@
 #
 #   export       on m1: the site github.com of account lab with the token
 #                lab-token-013, the storage lab-minio, a repository pushed
-#                with `repo lfs set --push`, then `gluono export --output`
+#                with `repo lfs set --push`, then `gluono settings export --output`
 #   age reads    on m1, with the package age: `age -d` opens the export with
 #                the passphrase, and the payload is Gluono's
 #   age writes   on m1: `age -p -a` encrypts that payload again
-#   import       on m2: `gluono install`, `gluono import` of m1's export, the
+#   import       on m2: `gluono install`, `gluono settings import` of m1's export, the
 #                service, `repo clone` and the sha256 of each large file;
 #                git's helper line and token for github.com
-#   import age   on m2, under another home: `gluono import` of the file age
+#   import age   on m2, under another home: `gluono settings import` of the file age
 #                wrote, and the same sites and storages as the first import
 #   site remove  on m2: `gluono repo site remove`, then git reads no helper for
 #                github.com, the service's helper stays, and the person's
@@ -122,7 +122,7 @@ on "$m1" <<SCRIPT
 set -euo pipefail
 sh /lab/configure_push.sh run lab-minio $REPO 1 5 2>&1 | grep -v '^To \|^ \* \|^branch\|Uploading\|^$'
 started="\$(date +%s%N)"
-printf '%s\n' "$PASSPHRASE" | gluono export --output /srv/git/m1.age
+printf '%s\n' "$PASSPHRASE" | gluono settings export --output /srv/git/m1.age
 echo "export took \$(( (\$(date +%s%N) - started) / 1000000 )) ms"
 head -1 /srv/git/m1.age
 stat -c '%a %n' /srv/git/m1.age
@@ -159,7 +159,7 @@ on "$m2" <<SCRIPT
 set -euo pipefail
 gluono install --yes > /dev/null
 started="\$(date +%s%N)"
-printf '%s\n' "$PASSPHRASE" | gluono import /srv/git/m1.age --yes
+printf '%s\n' "$PASSPHRASE" | gluono settings import /srv/git/m1.age --yes
 echo "import took \$(( (\$(date +%s%N) - started) / 1000000 )) ms"
 SCRIPT
 start_service "$m2"
@@ -190,7 +190,7 @@ step "import age: the file age wrote, under another home on m2"
 on "$m2" <<SCRIPT
 set -euo pipefail
 mkdir -p /tmp/other
-printf '%s\n' "$PASSPHRASE" | HOME=/tmp/other gluono import /srv/git/byage.age --yes
+printf '%s\n' "$PASSPHRASE" | HOME=/tmp/other gluono settings import /srv/git/byage.age --yes
 failed=0
 check() {
     if [ "\$2" = "\$3" ]; then echo "PASS \$1"; else echo "FAIL \$1: expected [\$3], got [\$2]"; failed=1; fi

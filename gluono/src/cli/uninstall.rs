@@ -6,7 +6,7 @@
 use std::process::ExitCode;
 
 use crate::cli::entry::{Invocation, confirm, print_error, print_lines};
-use crate::cli::status::{describe_git_config_error, describe_registration_error, place_text};
+use crate::cli::settings::{describe_git_config_error, describe_registration_error, place_text};
 use crate::config::ConfigReader;
 use crate::errors::ServiceRegistrationError;
 use crate::git_setup::IncludeState;

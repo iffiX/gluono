@@ -35,7 +35,10 @@ fn credential(scratch: &Path, operation: &str, request: &str) -> (Option<i32>, S
 
 /// Writes a new machine's two files into the `--dev` root.
 fn set_up(scratch: &Path) {
-    let output = gluono(scratch).args(["--dev", "status"]).output().unwrap();
+    let output = gluono(scratch)
+        .args(["--dev", "settings", "show"])
+        .output()
+        .unwrap();
     assert!(output.status.success(), "{output:?}");
 }
 

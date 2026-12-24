@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::cli::entry::{Invocation, confirm, print_error, print_lines, print_refusal};
-use crate::cli::status::{
+use crate::cli::settings::{
     describe_config_error, describe_git_config_error, describe_registration_error, place_text,
 };
 use crate::cli::storage::block_on;

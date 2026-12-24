@@ -1,6 +1,6 @@
-//! `gluono export`: encrypts this machine's sites and storages, with their
-//! tokens and keys, with a passphrase the person types twice, and prints
-//! the text or writes it to a file only this account reads.
+//! `gluono settings export`: encrypts this machine's sites and storages,
+//! with their tokens and keys, with a passphrase the person types twice,
+//! and prints the text or writes it to a file only this account reads.
 
 use std::io::{self, BufRead, IsTerminal};
 use std::path::PathBuf;
@@ -15,7 +15,7 @@ use crate::errors::Refusal;
 use crate::words::Words;
 
 /// Asks the passphrase, encrypts the export and prints or writes it.
-pub(super) fn run(invocation: &Invocation, arguments: &ExportArguments) -> ExitCode {
+pub(super) fn run(invocation: &Invocation, arguments: &SettingsExportArguments) -> ExitCode {
     let (machine, _, _, words) = match open_machine(invocation) {
         Ok(opened) => opened,
         Err(code) => return code,
@@ -135,9 +135,9 @@ fn describe_export(words: &Words, export: &ConfigExport) -> Vec<String> {
     sites.chain(storages).collect()
 }
 
-/// The command line of `gluono export`.
+/// The command line of `gluono settings export`.
 #[derive(Args)]
-pub(super) struct ExportArguments {
+pub(super) struct SettingsExportArguments {
     /// Write the text to this file, which only this account reads, and print what it holds.
     #[arg(long)]
     output: Option<PathBuf>,

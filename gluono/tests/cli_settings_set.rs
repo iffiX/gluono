@@ -1,5 +1,5 @@
-//! Drives `gluono settings show` and `set` through the built program,
-//! against a scratch root: the language, the question, and start at login,
+//! Drives `gluono settings set` through the built program, against a
+//! scratch root: the language, the theme, the question, and start at login,
 //! which `--dev` refuses.
 
 // A test fails by panicking.
@@ -31,21 +31,14 @@ fn stdout_of(output: &Output) -> String {
     String::from_utf8(output.stdout.clone()).unwrap()
 }
 
-fn language_in_config(scratch: &Path) -> serde_json::Value {
+fn appearance_in_config(scratch: &Path, field: &str) -> serde_json::Value {
     let text = fs::read_to_string(scratch.join("dev").join("config.json")).unwrap();
     let config: serde_json::Value = serde_json::from_str(&text).unwrap();
-    config["appearance"]["language"].clone()
+    config["appearance"][field].clone()
 }
 
-#[test]
-fn show_prints_the_language_and_start_at_login() {
-    let scratch = tempfile::tempdir().unwrap();
-    let output = settings(scratch.path(), &["show"], "");
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        stdout_of(&output),
-        "Language: System\nStart at login: off\n"
-    );
+fn language_in_config(scratch: &Path) -> serde_json::Value {
+    appearance_in_config(scratch, "language")
 }
 
 #[test]
@@ -66,13 +59,42 @@ fn set_language_asks_writes_and_speaks_the_new_language() {
     );
     assert_eq!(language_in_config(scratch.path()), "zh-CN");
     let shown = settings(scratch.path(), &["show"], "");
-    assert_eq!(stdout_of(&shown), "语言：简体中文\n登录时启动：关\n");
+    assert!(
+        stdout_of(&shown).ends_with("\n语言：简体中文\n主题：跟随系统\n登录时启动：关\n"),
+        "{shown:?}"
+    );
     let back = settings(scratch.path(), &["set", "--language", "en", "--yes"], "");
     assert!(back.status.success(), "{back:?}");
     assert_eq!(
         stdout_of(&back),
         "把语言设为“English”。\nLanguage: English\n"
     );
+}
+
+#[test]
+fn set_theme_asks_and_writes_the_window_s_theme() {
+    let scratch = tempfile::tempdir().unwrap();
+    let declined = settings(scratch.path(), &["set", "--theme", "dark"], "n\n");
+    assert_eq!(declined.status.code(), Some(1), "{declined:?}");
+    assert_eq!(
+        stdout_of(&declined),
+        "Sets the theme to Dark.\nChange these settings? [y/N] Nothing was changed.\n"
+    );
+    assert_eq!(appearance_in_config(scratch.path(), "theme"), "system");
+    let accepted = settings(
+        scratch.path(),
+        &["set", "--theme", "light", "--language", "en", "--yes"],
+        "",
+    );
+    assert!(accepted.status.success(), "{accepted:?}");
+    assert_eq!(
+        stdout_of(&accepted),
+        "Sets the language to English.\nSets the theme to Light.\nLanguage: English\nTheme: Light\n"
+    );
+    assert_eq!(appearance_in_config(scratch.path(), "theme"), "light");
+    assert_eq!(language_in_config(scratch.path()), "en");
+    let refused = settings(scratch.path(), &["set", "--theme", "blue", "--yes"], "");
+    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
 }
 
 #[test]

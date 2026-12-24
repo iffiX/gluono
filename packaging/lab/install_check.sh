@@ -83,10 +83,10 @@ step() {
     echo "== exit $code"
 }
 
-# Polls `gluono status` until a line matches, up to SERVICE_WAIT seconds.
+# Polls `gluono settings show` until a line matches, up to SERVICE_WAIT seconds.
 wait_for_status() {
     local pattern="$1" deadline=$((SECONDS + SERVICE_WAIT))
-    until "${run_as_user[@]}" /opt/gluono/gluono status | grep -Eq "$pattern"; do
+    until "${run_as_user[@]}" /opt/gluono/gluono settings show | grep -Eq "$pattern"; do
         if ((SECONDS >= deadline)); then
             echo "no status line matches '$pattern' after ${SERVICE_WAIT}s" >&2
             exit 1

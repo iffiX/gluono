@@ -111,7 +111,7 @@ pub(super) fn start_machine_probe(store: &Arc<ControlStore>) {
 
 /// Returns whose credential helper git runs for the service's address:
 /// Gluono's when the one helper left is from Gluono's git configuration
-/// file, as `gluono status` tells it. `None` when git's configuration cannot
+/// file, as `gluono settings show` tells it. `None` when git's configuration cannot
 /// be read.
 fn helper_owner(environment: &ControlEnvironment) -> Option<HelperOwner> {
     let url = format!("http://127.0.0.1:{}", environment.port);

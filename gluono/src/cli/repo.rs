@@ -13,7 +13,7 @@ use crate::cli::repo_folder::{self, RepoFolderArguments};
 use crate::cli::repo_lfs::{self, RepoLfsCommand};
 use crate::cli::repo_list;
 use crate::cli::repo_site::{self, RepoSiteArguments};
-use crate::cli::status::describe_config_error;
+use crate::cli::settings::describe_config_error;
 use crate::config::{ConfigDocument, MachineConfig, Site};
 use crate::errors::{LocalFolderError, Refusal};
 use crate::sites::{check_signed_in, site_of_repository};

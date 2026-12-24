@@ -1,45 +1,36 @@
-//! `gluono status`: prints one fact per line, in the order of the window's
-//! About card, then the service's registration, then git's setup: Gluono's
-//! include, the helper git uses for each of Gluono's addresses, and a
-//! generic helper read after the include. It exits 0 whenever it could read
-//! the configuration.
+//! `gluono settings show`: prints one fact per line, in the order of the
+//! window's About card, then the service's registration, then git's setup:
+//! Gluono's include, the helper git uses for each of Gluono's addresses, and
+//! a generic helper read after the include. The language, the theme and
+//! start at login of the Settings card follow. It exits 0 whenever it could
+//! read the configuration.
 
 use std::net::SocketAddrV4;
 use std::process::ExitCode;
 
-use crate::cli::entry::{Invocation, print_error, print_lines};
-use crate::cli::storage::block_on;
-use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
-use crate::constants::{GLUONO_VERSION, SERVICE_HOST, SERVICE_PROBE_TIMEOUT};
-use crate::control::{ServiceProbe, probe_service};
-use crate::errors::{
-    ConfigFileError, GitConfigFileError, ProgramRunError, ServiceRegistrationError,
+use crate::cli::entry::{Invocation, open_machine, print_lines};
+use crate::cli::settings::{
+    describe_language, describe_registration_error, describe_start_at_login, describe_theme,
+    place_text,
 };
+use crate::cli::storage::block_on;
+use crate::constants::{GLUONO_VERSION, SERVICE_HOST, SERVICE_PROBE_TIMEOUT};
+use crate::control::{ServiceProbe, probe_service, read_start_at_login};
+use crate::errors::ProgramRunError;
 use crate::git_setup::{
     GitConfigApplier, IncludeState, credential_helpers_for, credential_urls, generic_helpers_after,
 };
-use crate::platforms::ServiceUnitPlace;
 use crate::system::{GitConfigEntry, GitLfsOperator, GitOperator};
-use crate::words::{Language, Words};
+use crate::words::Words;
 
-/// Prints the facts, after creating the configuration files a new machine
+/// Prints the facts and the settings, after creating the configuration files a new machine
 /// lacks.
 pub(super) fn run(invocation: &Invocation) -> ExitCode {
-    let config_root = &invocation.roots.config_root;
-    let reader = ConfigReader::new(config_root);
-    let writer = ConfigWriter::new(config_root, invocation.platform.as_ref());
-    let machine = match MachineConfig::open(&reader, &writer) {
-        Ok(machine) => machine,
-        Err(error) => {
-            let words = Words::new(Language::from_locale_tags(&invocation.locale_tags));
-            print_error(&describe_config_error(&words, &error));
-            return ExitCode::FAILURE;
-        }
+    let (machine, _, _, words) = match open_machine(invocation) {
+        Ok(opened) => opened,
+        Err(code) => return code,
     };
-    let words = Words::new(Language::from_setting(
-        machine.document.appearance.language,
-        &invocation.locale_tags,
-    ));
+    let config_root = &invocation.roots.config_root;
     let address = SocketAddrV4::new(SERVICE_HOST, invocation.service_port).to_string();
     let probe = block_on(probe_service(
         invocation.service_port,
@@ -81,37 +72,21 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
         describe_registration(invocation, &words),
     ]);
     print_lines(&setup_lines);
-    ExitCode::SUCCESS
-}
-
-/// Returns a registration's place as a line names it: the file's path, or
-/// the task's name.
-pub(super) fn place_text(place: &ServiceUnitPlace) -> String {
-    match place {
-        ServiceUnitPlace::File(path) => path.display().to_string(),
-        ServiceUnitPlace::Task(name) => name.clone(),
-    }
-}
-
-/// Describes a failure to register, change, read or remove the service's
-/// registration.
-pub(super) fn describe_registration_error(
-    words: &Words,
-    error: &ServiceRegistrationError,
-) -> String {
-    match error {
-        ServiceRegistrationError::Refused(refusal) => words.refusal(refusal),
-        ServiceRegistrationError::Program(source) => {
-            words.word("failure.service_manager", &[("error", &source.to_string())])
-        }
-        ServiceRegistrationError::File { path, source } => words.word(
-            "failure.write",
-            &[
-                ("file", &path.display().to_string()),
-                ("error", &source.to_string()),
-            ],
+    let is_dev = invocation.dev_root.is_some();
+    let start_at_login = match read_start_at_login(invocation.platform.as_ref(), is_dev) {
+        Ok(is_on) => describe_start_at_login(&words, is_on),
+        Err(refusal) => words.word(
+            "settings.start_at_login_unknown",
+            &[("reason", &words.refusal(&refusal))],
         ),
-    }
+    };
+    let appearance = &machine.document.appearance;
+    print_lines(&[
+        describe_language(&words, appearance.language),
+        describe_theme(&words, appearance.theme),
+        start_at_login,
+    ]);
+    ExitCode::SUCCESS
 }
 
 /// Describes the service's registration: none under `--dev`, else its place
@@ -142,46 +117,6 @@ fn describe_registration(invocation: &Invocation, words: &Words) -> String {
             "status.registration_unknown",
             &[("reason", &describe_registration_error(words, &error))],
         ),
-    }
-}
-
-/// Describes a failure to read or write the person's git configuration or
-/// Gluono's own.
-pub(super) fn describe_git_config_error(words: &Words, error: &GitConfigFileError) -> String {
-    let (key, path, source) = match error {
-        GitConfigFileError::Read { path, source } => ("failure.read", path, source),
-        GitConfigFileError::Write { path, source } => ("failure.write", path, source),
-    };
-    words.word(
-        key,
-        &[
-            ("file", &path.display().to_string()),
-            ("error", &source.to_string()),
-        ],
-    )
-}
-
-/// Describes a failure to read or write the configuration files.
-pub(super) fn describe_config_error(words: &Words, error: &ConfigFileError) -> String {
-    match error {
-        ConfigFileError::Refused(refusal) => words.refusal(refusal),
-        ConfigFileError::Read { path, source } => words.word(
-            "failure.read",
-            &[
-                ("file", &path.display().to_string()),
-                ("error", &source.to_string()),
-            ],
-        ),
-        ConfigFileError::Write { path, source } => words.word(
-            "failure.write",
-            &[
-                ("file", &path.display().to_string()),
-                ("error", &source.to_string()),
-            ],
-        ),
-        ConfigFileError::MachineKey(source) => {
-            words.word("failure.machine_key", &[("error", &source.to_string())])
-        }
     }
 }
 

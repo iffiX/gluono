@@ -1,116 +1,40 @@
-//! `gluono settings show` and `set`: what the window's Settings card
-//! changes and a command can, the language and the service's start at
-//! login. The theme is the window's alone.
+//! `gluono settings`: what the window's **设置** page shows and changes.
+//! Each subcommand is a file of its own, and this file has the parts they
+//! share and the words of failures other subcommands print too.
 
 use std::process::ExitCode;
 
-use clap::{Args, Subcommand};
+use clap::Subcommand;
 
-use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
-use crate::cli::status::describe_config_error;
-use crate::config::LanguageSetting;
-use crate::control::{apply_start_at_login, read_start_at_login};
-use crate::words::{Language, Words};
+use crate::cli::entry::Invocation;
+use crate::cli::settings_export::{self, SettingsExportArguments};
+use crate::cli::settings_import::{self, SettingsImportArguments};
+use crate::cli::settings_set::{self, SettingsSetArguments};
+use crate::cli::{settings_show, settings_update};
+use crate::config::{LanguageSetting, Theme};
+use crate::errors::{ConfigFileError, GitConfigFileError, ServiceRegistrationError};
+use crate::platforms::ServiceUnitPlace;
+use crate::words::Words;
 
 /// Runs a `settings` subcommand.
 pub(super) fn run(invocation: &Invocation, command: &SettingsCommand) -> ExitCode {
     match command {
-        SettingsCommand::Show => show(invocation),
-        SettingsCommand::Set(arguments) => set(invocation, arguments),
+        SettingsCommand::Show => settings_show::run(invocation),
+        SettingsCommand::Set(arguments) => settings_set::run(invocation, arguments),
+        SettingsCommand::Update => settings_update::run(invocation),
+        SettingsCommand::Export(arguments) => settings_export::run(invocation, arguments),
+        SettingsCommand::Import(arguments) => settings_import::run(invocation, arguments),
     }
 }
 
-/// Prints the language and whether the service starts at login.
-fn show(invocation: &Invocation) -> ExitCode {
-    let (machine, _, _, words) = match open_machine(invocation) {
-        Ok(opened) => opened,
-        Err(code) => return code,
-    };
-    let is_dev = invocation.dev_root.is_some();
-    let start_at_login = match read_start_at_login(invocation.platform.as_ref(), is_dev) {
-        Ok(is_on) => describe_start_at_login(&words, is_on),
-        Err(refusal) => words.word(
-            "settings.start_at_login_unknown",
-            &[("reason", &words.refusal(&refusal))],
-        ),
-    };
-    print_lines(&[
-        describe_language(&words, machine.document.appearance.language),
-        start_at_login,
-    ]);
-    ExitCode::SUCCESS
-}
-
-/// Prints what changes, asks, then changes the language and the start at
-/// login, and prints each one as it is after.
-fn set(invocation: &Invocation, arguments: &SettingsSetArguments) -> ExitCode {
-    let (mut machine, reader, writer, words) = match open_machine(invocation) {
-        Ok(opened) => opened,
-        Err(code) => return code,
-    };
-    let language = arguments.language.as_deref().and_then(language_setting);
-    let is_on = arguments
-        .start_at_login
-        .as_deref()
-        .map(|state| state == "on");
-    let mut lines = Vec::new();
-    if let Some(language) = language {
-        let name = language_name(&words, language);
-        lines.push(words.word("settings.set_language", &[("language", &name)]));
-    }
-    match is_on {
-        Some(true) => lines.push(words.word("settings.set_start_at_login_on", &[])),
-        Some(false) => lines.push(words.word("settings.set_start_at_login_off", &[])),
-        None => {}
-    }
-    print_lines(&lines);
-    if let Err(code) = confirm(
-        &words,
-        &words.word("settings.question", &[]),
-        arguments.is_yes,
-    ) {
-        return code;
-    }
-    let mut words = words;
-    if let Some(language) = language {
-        let changed = machine.change_appearance(
-            |appearance| appearance.language = language,
-            &reader,
-            &writer,
-        );
-        if let Err(error) = changed {
-            print_error(&describe_config_error(&words, &error));
-            return ExitCode::FAILURE;
-        }
-        words = Words::new(Language::from_setting(language, &invocation.locale_tags));
-        print_lines(&[describe_language(&words, language)]);
-    }
-    if let Some(is_on) = is_on {
-        let is_dev = invocation.dev_root.is_some();
-        let config_root = &invocation.roots.config_root;
-        match apply_start_at_login(config_root, invocation.platform.as_ref(), is_dev, is_on) {
-            Ok(is_on) => print_lines(&[describe_start_at_login(&words, is_on)]),
-            Err(refusal) => {
-                print_error(&words.refusal(&refusal));
-                return ExitCode::FAILURE;
-            }
-        }
-    }
-    ExitCode::SUCCESS
-}
-
-/// Returns the setting a `--language` value names.
-fn language_setting(value: &str) -> Option<LanguageSetting> {
-    match value {
-        "system" => Some(LanguageSetting::System),
-        "en" => Some(LanguageSetting::English),
-        "zh-CN" => Some(LanguageSetting::Chinese),
-        _ => None,
-    }
+/// Describes the language setting.
+pub(super) fn describe_language(words: &Words, language: LanguageSetting) -> String {
+    let name = language_name(words, language);
+    words.word("settings.language", &[("language", &name)])
 }
 
 /// Returns a language setting's name.
-fn language_name(words: &Words, language: LanguageSetting) -> String {
+pub(super) fn language_name(words: &Words, language: LanguageSetting) -> String {
     let key = match language {
         LanguageSetting::System => "settings.language_system",
         LanguageSetting::English => "settings.language_en",
@@ -119,14 +43,24 @@ fn language_name(words: &Words, language: LanguageSetting) -> String {
     words.word(key, &[])
 }
 
-/// Describes the language setting.
-fn describe_language(words: &Words, language: LanguageSetting) -> String {
-    let name = language_name(words, language);
-    words.word("settings.language", &[("language", &name)])
+/// Describes the theme setting.
+pub(super) fn describe_theme(words: &Words, theme: Theme) -> String {
+    let name = theme_name(words, theme);
+    words.word("settings.theme", &[("theme", &name)])
+}
+
+/// Returns a theme's name.
+pub(super) fn theme_name(words: &Words, theme: Theme) -> String {
+    let key = match theme {
+        Theme::System => "settings.theme_system",
+        Theme::Dark => "settings.theme_dark",
+        Theme::Light => "settings.theme_light",
+    };
+    words.word(key, &[])
 }
 
 /// Describes whether the service starts at login.
-fn describe_start_at_login(words: &Words, is_on: bool) -> String {
+pub(super) fn describe_start_at_login(words: &Words, is_on: bool) -> String {
     let key = if is_on {
         "settings.start_at_login_on"
     } else {
@@ -135,29 +69,87 @@ fn describe_start_at_login(words: &Words, is_on: bool) -> String {
     words.word(key, &[])
 }
 
-/// The subcommands of `gluono settings`.
-#[derive(Subcommand)]
-pub(super) enum SettingsCommand {
-    /// Print the language and whether the service starts at login.
-    Show,
-    /// Change the language, the service's start at login, or both.
-    Set(SettingsSetArguments),
+/// Returns a registration's place as a line names it: the file's path, or
+/// the task's name.
+pub(super) fn place_text(place: &ServiceUnitPlace) -> String {
+    match place {
+        ServiceUnitPlace::File(path) => path.display().to_string(),
+        ServiceUnitPlace::Task(name) => name.clone(),
+    }
 }
 
-/// The command line of `gluono settings set`.
-#[derive(Args)]
-pub(super) struct SettingsSetArguments {
-    /// The language of the window and the command line.
-    #[arg(
-        long = "language",
-        value_parser = ["system", "en", "zh-CN"],
-        required_unless_present = "start_at_login"
-    )]
-    language: Option<String>,
-    /// Whether the service starts at login.
-    #[arg(long = "start-at-login", value_parser = ["on", "off"])]
-    start_at_login: Option<String>,
-    /// Change without asking.
-    #[arg(long = "yes")]
-    is_yes: bool,
+/// Describes a failure to register, change, read or remove the service's
+/// registration.
+pub(super) fn describe_registration_error(
+    words: &Words,
+    error: &ServiceRegistrationError,
+) -> String {
+    match error {
+        ServiceRegistrationError::Refused(refusal) => words.refusal(refusal),
+        ServiceRegistrationError::Program(source) => {
+            words.word("failure.service_manager", &[("error", &source.to_string())])
+        }
+        ServiceRegistrationError::File { path, source } => words.word(
+            "failure.write",
+            &[
+                ("file", &path.display().to_string()),
+                ("error", &source.to_string()),
+            ],
+        ),
+    }
+}
+
+/// Describes a failure to read or write the person's git configuration or
+/// Gluono's own.
+pub(super) fn describe_git_config_error(words: &Words, error: &GitConfigFileError) -> String {
+    let (key, path, source) = match error {
+        GitConfigFileError::Read { path, source } => ("failure.read", path, source),
+        GitConfigFileError::Write { path, source } => ("failure.write", path, source),
+    };
+    words.word(
+        key,
+        &[
+            ("file", &path.display().to_string()),
+            ("error", &source.to_string()),
+        ],
+    )
+}
+
+/// Describes a failure to read or write the configuration files.
+pub(super) fn describe_config_error(words: &Words, error: &ConfigFileError) -> String {
+    match error {
+        ConfigFileError::Refused(refusal) => words.refusal(refusal),
+        ConfigFileError::Read { path, source } => words.word(
+            "failure.read",
+            &[
+                ("file", &path.display().to_string()),
+                ("error", &source.to_string()),
+            ],
+        ),
+        ConfigFileError::Write { path, source } => words.word(
+            "failure.write",
+            &[
+                ("file", &path.display().to_string()),
+                ("error", &source.to_string()),
+            ],
+        ),
+        ConfigFileError::MachineKey(source) => {
+            words.word("failure.machine_key", &[("error", &source.to_string())])
+        }
+    }
+}
+
+/// The subcommands of `gluono settings`, one file of `cli/` each.
+#[derive(Subcommand)]
+pub(super) enum SettingsCommand {
+    /// Print Gluono's version, the service, the configuration directory, git's setup, the language, the theme and start at login.
+    Show,
+    /// Change the language, the theme, the service's start at login, or several.
+    Set(SettingsSetArguments),
+    /// Print this machine's version and the latest release of Gluono on GitHub.
+    Update,
+    /// Encrypt this machine's sites and storages, with their tokens and keys, into a text with a passphrase.
+    Export(SettingsExportArguments),
+    /// Add the sites and storages of an export to this machine. The passphrase is read from standard input when the export is in a file, or asked for with no echo.
+    Import(SettingsImportArguments),
 }

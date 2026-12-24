@@ -395,7 +395,7 @@ fn an_install_registers_the_service_and_an_uninstall_removes_it() {
     }
     let status = gluono(scratch.path())
         .env("PATH", &path)
-        .arg("status")
+        .args(["settings", "show"])
         .output()
         .unwrap();
     let lines = stdout_lines(&status);

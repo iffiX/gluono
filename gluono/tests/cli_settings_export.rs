@@ -1,4 +1,4 @@
-//! Drives `gluono export` and `gluono import` through the built program:
+//! Drives `gluono settings export` and `import` through the built program:
 //! one scratch root exports, another imports.
 
 // A test fails by panicking.
@@ -83,7 +83,7 @@ fn export_file(scratch: &Path) -> PathBuf {
     let path = scratch.join("machine.age");
     let exported = run(
         scratch,
-        &["export", "--output", path.to_str().unwrap()],
+        &["settings", "export", "--output", path.to_str().unwrap()],
         &format!("{PASSPHRASE}\n"),
     );
     assert!(exported.status.success(), "{exported:?}");
@@ -116,12 +116,12 @@ fn an_export_imported_into_a_new_machine_carries_every_site_and_storage() {
         let installed = run(target.path(), &["install", "--yes"], "");
         assert!(installed.status.success(), "{installed:?}");
     }
-    let before = run(target.path(), &["status"], "");
+    let before = run(target.path(), &["settings", "show"], "");
     assert!(before.status.success(), "{before:?}");
     let machine_key = read_json(&target_root.join("secrets.json"))["machine_key"].clone();
     let imported = run(
         target.path(),
-        &["import", path.to_str().unwrap(), "--yes"],
+        &["settings", "import", path.to_str().unwrap(), "--yes"],
         &format!("{PASSPHRASE}\n"),
     );
     assert!(imported.status.success(), "{imported:?}");
@@ -172,7 +172,11 @@ fn an_export_imported_into_a_new_machine_carries_every_site_and_storage() {
 fn an_export_printed_on_standard_output_opens_from_standard_input() {
     let source = tempfile::tempdir().unwrap();
     write_source(source.path());
-    let exported = run(source.path(), &["export"], &format!("{PASSPHRASE}\n"));
+    let exported = run(
+        source.path(),
+        &["settings", "export"],
+        &format!("{PASSPHRASE}\n"),
+    );
     assert!(exported.status.success(), "{exported:?}");
     let text = stdout_of(&exported);
     assert!(
@@ -215,7 +219,11 @@ fn a_passphrase_the_rule_refuses_exports_nothing() {
         ),
         ("Abcdefgh", "The passphrase still needs a digit.\n"),
     ] {
-        let refused = run(source.path(), &["export"], &format!("{passphrase}\n"));
+        let refused = run(
+            source.path(),
+            &["settings", "export"],
+            &format!("{passphrase}\n"),
+        );
         assert_eq!(refused.status.code(), Some(1), "{refused:?}");
         assert_eq!(stdout_of(&refused), "");
         assert_eq!(stderr_of(&refused), sentence);
@@ -225,7 +233,11 @@ fn a_passphrase_the_rule_refuses_exports_nothing() {
 #[test]
 fn an_empty_machine_has_nothing_to_export() {
     let scratch = tempfile::tempdir().unwrap();
-    let refused = run(scratch.path(), &["export"], &format!("{PASSPHRASE}\n"));
+    let refused = run(
+        scratch.path(),
+        &["settings", "export"],
+        &format!("{PASSPHRASE}\n"),
+    );
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     assert_eq!(
         stderr_of(&refused),
@@ -263,7 +275,11 @@ fn each_unreadable_export_has_its_code_and_writes_nothing() {
     lines[last].replace_range(..1, first);
     let damaged = lines.join("\n") + "\n";
     let target = tempfile::tempdir().unwrap();
-    assert!(run(target.path(), &["status"], "").status.success());
+    assert!(
+        run(target.path(), &["settings", "show"], "")
+            .status
+            .success()
+    );
     let root = config_root(target.path());
     let secrets = fs::read(root.join("secrets.json")).unwrap();
     let files = files_except_secrets(&root);
@@ -293,7 +309,7 @@ fn each_unreadable_export_has_its_code_and_writes_nothing() {
         fs::write(&file, &input).unwrap();
         let refused = run(
             target.path(),
-            &["import", file.to_str().unwrap(), "--yes"],
+            &["settings", "import", file.to_str().unwrap(), "--yes"],
             &format!("{passphrase}\n"),
         );
         assert_eq!(refused.status.code(), Some(1), "{refused:?}");
@@ -334,7 +350,7 @@ fn names_the_machine_has_are_skipped_unless_replace_is_given() {
 
     let declined = run(
         target.path(),
-        &["import", path.to_str().unwrap()],
+        &["settings", "import", path.to_str().unwrap()],
         &format!("{PASSPHRASE}\nn\n"),
     );
     assert_eq!(declined.status.code(), Some(1), "{declined:?}");
@@ -346,7 +362,7 @@ fn names_the_machine_has_are_skipped_unless_replace_is_given() {
 
     let skipped = run(
         target.path(),
-        &["import", path.to_str().unwrap(), "--yes"],
+        &["settings", "import", path.to_str().unwrap(), "--yes"],
         &format!("{PASSPHRASE}\n"),
     );
     assert!(skipped.status.success(), "{skipped:?}");
@@ -367,7 +383,13 @@ fn names_the_machine_has_are_skipped_unless_replace_is_given() {
 
     let replaced = run(
         target.path(),
-        &["import", path.to_str().unwrap(), "--replace", "--yes"],
+        &[
+            "settings",
+            "import",
+            path.to_str().unwrap(),
+            "--replace",
+            "--yes",
+        ],
         &format!("{PASSPHRASE}\n"),
     );
     assert!(replaced.status.success(), "{replaced:?}");
@@ -394,7 +416,7 @@ fn a_token_with_no_expiry_moves_as_it_is_and_signs_git_in() {
     let target = tempfile::tempdir().unwrap();
     let imported = run(
         target.path(),
-        &["import", path.to_str().unwrap(), "--yes"],
+        &["settings", "import", path.to_str().unwrap(), "--yes"],
         &format!("{PASSPHRASE}\n"),
     );
     assert!(imported.status.success(), "{imported:?}");
@@ -424,7 +446,7 @@ fn an_imported_token_the_site_rejects_ends_the_sign_in_at_its_first_use() {
     let target = tempfile::tempdir().unwrap();
     let imported = run(
         target.path(),
-        &["import", path.to_str().unwrap(), "--yes"],
+        &["settings", "import", path.to_str().unwrap(), "--yes"],
         &format!("{PASSPHRASE}\n"),
     );
     assert!(imported.status.success(), "{imported:?}");

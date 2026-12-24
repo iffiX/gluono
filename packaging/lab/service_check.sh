@@ -140,7 +140,7 @@ SCRIPT
     start_service "$machine"
 done
 on "$m1" <<'SCRIPT'
-gluono status | sed -n '1,2p;7,8p'
+gluono settings show | sed -n '1,2p;7,8p'
 SCRIPT
 
 step "purge: the trash after the services start"

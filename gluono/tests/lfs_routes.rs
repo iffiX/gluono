@@ -317,7 +317,7 @@ async fn an_empty_machine_key_is_a_configuration_the_service_cannot_read() {
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(
         response.json_value().await["message"],
-        "Gluono's service cannot read its configuration. gluono status shows why."
+        "Gluono's service cannot read its configuration. gluono settings show prints why."
     );
     let log = service.stop().await;
     assert!(

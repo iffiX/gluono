@@ -9,13 +9,11 @@ use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 
-use crate::cli::export::{self, ExportArguments};
-use crate::cli::import::{self, ImportArguments};
 use crate::cli::repo::{self, RepoCommand};
+use crate::cli::settings::describe_config_error;
 use crate::cli::settings::{self, SettingsCommand};
-use crate::cli::status::describe_config_error;
 use crate::cli::storage::{self, StorageCommand};
-use crate::cli::{credential, gui, install, serve, status, uninstall, update, version};
+use crate::cli::{credential, gui, install, serve, uninstall};
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
 use crate::constants::ENV_DEV_SERVICE_PORT;
 use crate::constants::{
@@ -45,7 +43,6 @@ pub fn entry() -> ExitCode {
         }
     };
     match arguments.command {
-        Command::Version => version::run(),
         Command::Credential { operation } => match Invocation::read(arguments.is_dev) {
             Ok(invocation) => credential::run(&invocation, &operation),
             Err(refusal) => {
@@ -54,7 +51,6 @@ pub fn entry() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Command::Status => run_with_invocation(arguments.is_dev, status::run),
         Command::Install { is_yes, is_dry_run } => {
             run_with_invocation(arguments.is_dev, |invocation| {
                 install::run(invocation, is_yes, is_dry_run)
@@ -74,13 +70,6 @@ pub fn entry() -> ExitCode {
         Command::Settings { command } => run_with_invocation(arguments.is_dev, |invocation| {
             settings::run(invocation, &command)
         }),
-        Command::Export(export_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
-            export::run(invocation, &export_arguments)
-        }),
-        Command::Import(import_arguments) => run_with_invocation(arguments.is_dev, |invocation| {
-            import::run(invocation, &import_arguments)
-        }),
-        Command::Update => run_with_invocation(arguments.is_dev, update::run),
         Command::Serve => run_with_invocation(arguments.is_dev, serve::run),
         Command::Gui => run_with_invocation(arguments.is_dev, gui::run),
     }
@@ -446,26 +435,16 @@ enum Command {
         #[command(subcommand)]
         command: RepoCommand,
     },
-    /// Add, list, show, clean and forget the storages of this machine.
+    /// List, show, add, clean and forget the storages of this machine.
     Storage {
         #[command(subcommand)]
         command: StorageCommand,
     },
-    /// Print or change the language and the service's start at login.
+    /// Print and change what the window's Settings page shows, check for an update, export and import.
     Settings {
         #[command(subcommand)]
         command: SettingsCommand,
     },
-    /// Encrypt this machine's sites and storages, with their tokens and keys, into a text with a passphrase.
-    Export(ExportArguments),
-    /// Add the sites and storages of an export to this machine. The passphrase is read from standard input when the export is in a file, or asked for with no echo.
-    Import(ImportArguments),
-    /// Print Gluono's version, the service, the configuration directory and git's setup.
-    Status,
-    /// Print this machine's version and the latest release of Gluono on GitHub.
-    Update,
-    /// Print Gluono's version.
-    Version,
     /// Install git and git-lfs when missing, set git up to use Gluono, and register the service.
     Install {
         /// Change without asking.
@@ -484,15 +463,15 @@ enum Command {
         #[arg(long = "dry-run")]
         is_dry_run: bool,
     },
+    /// Run the service on 127.0.0.1 in the foreground, until Ctrl+C.
+    Serve,
+    /// Open Gluono's window.
+    Gui,
     /// git's credential helper: git runs `gluono credential get`.
     Credential {
         /// The operation git asks for: get, store or erase.
         operation: String,
     },
-    /// Run the service on 127.0.0.1 in the foreground, until Ctrl+C.
-    Serve,
-    /// Open Gluono's window.
-    Gui,
 }
 
 #[cfg(test)]
@@ -547,6 +526,32 @@ mod tests {
                     .is_some_and(|help| !help.to_string().trim().is_empty());
                 assert!(has_help, "{path} {id} has no help row");
             }
+        }
+    }
+
+    #[test]
+    fn no_old_top_level_name_parses() {
+        for name in [
+            "site", "lfs", "status", "update", "version", "export", "import",
+        ] {
+            let error = Arguments::try_parse_from([GLUONO_COMMAND, name, "--help"])
+                .err()
+                .unwrap_or_else(|| panic!("{name} parses"));
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::InvalidSubcommand,
+                "{name}"
+            );
+        }
+        for path in [
+            &["repo", "site", "list"][..],
+            &["repo", "lfs", "show"],
+            &["settings", "show"],
+        ] {
+            let parsed = Arguments::try_parse_from(
+                std::iter::once(GLUONO_COMMAND).chain(path.iter().copied()),
+            );
+            assert!(parsed.is_ok(), "{path:?}");
         }
     }
 

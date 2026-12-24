@@ -9,7 +9,7 @@ use clap::{Args, Subcommand};
 
 use crate::cli::entry::{Invocation, confirm, error_chain, open_machine, print_error, print_lines};
 use crate::cli::install::rewrite_git_setup;
-use crate::cli::status::describe_config_error;
+use crate::cli::settings::describe_config_error;
 use crate::config::{ConfigReader, MachineConfig, Site as SiteEntry};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
 use crate::sites::{
