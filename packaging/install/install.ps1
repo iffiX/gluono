@@ -63,17 +63,26 @@ function Remove-GluonoUserPath {
     }
 }
 
-# Stops gluono.exe and gluono_gui.exe when they run from the install folder.
-# Windows refuses to replace or delete a running program's file.
+# Stops gluono_gui.exe, then gluono.exe, when they run from the install
+# folder, and looks again until neither runs. Windows refuses to replace or
+# delete a running program's file, and the silent installer then keeps the
+# old one.
 function Stop-GluonoPrograms {
     param([string]$Folder)
-    $programs = @('gluono.exe', 'gluono_gui.exe') | ForEach-Object { Join-Path $Folder $_ }
-    $running = @(Get-Process gluono, gluono_gui -ErrorAction SilentlyContinue |
-        Where-Object { $programs -contains $_.Path })
-    if ($running.Count -eq 0) { return }
-    Write-Output "Stopping $($running.Count) running program(s) of $Folder"
-    $running | Stop-Process -Force
-    $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+    $names = @('gluono_gui', 'gluono')
+    $programs = @($names | ForEach-Object { Join-Path $Folder "$_.exe" })
+    for ($try = 0; $try -lt 20; $try++) {
+        $running = @(Get-Process $names -ErrorAction SilentlyContinue |
+            Where-Object { $programs -contains $_.Path } |
+            Sort-Object { $names.IndexOf($_.ProcessName) })
+        if ($running.Count -eq 0) { return }
+        Write-Output "Stopping $($running.Count) running program(s) of $Folder"
+        foreach ($process in $running) {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            Wait-Process -Id $process.Id -Timeout 10 -ErrorAction SilentlyContinue
+        }
+    }
+    throw "Gluono's programs in $Folder still run after 20 stops."
 }
 
 function Install-Gluono {
