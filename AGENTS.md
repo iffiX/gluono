@@ -134,6 +134,11 @@ page named beside it.
   library function that `cli/` and `service/` both call, and a change
   reaches both in one round.
   ([design/architecture.md](skills/core-code-author/design/architecture.md))
+- **One behaviour on every system.** What Gluono does is the same on Linux,
+  macOS and Windows. A change to one system's side checks the other two in
+  the same round, and a difference a system forces is a written row with
+  its reason.
+  ([design/architecture.md](skills/core-code-author/design/architecture.md))
 - **Every task is owned, and nothing blocks an async thread.** No dropped
   `JoinHandle`. A git process from async code is `tokio::process`, hashing
   runs in `spawn_blocking`.

@@ -68,6 +68,11 @@ Remove each of these the moment you see it.
   "Sentence shapes" in [coding_style/comment.md](coding_style/comment.md).
 - **A comment, hint or error message that narrates reasoning** instead of
   stating the fact. See [coding_style/comment.md](coding_style/comment.md).
+- **A behaviour on one system alone.** An install, an upgrade, an uninstall,
+  a start at login, a command's output or a look of the window that differs
+  between Linux, macOS and Windows with no row that names the difference
+  and the system's fact behind it. See "One behaviour on every system" in
+  [design/architecture.md](design/architecture.md).
 - **Text that does not fit its box.** A box of the page that scrolls
   sideways, a name that sticks out of its row or is cut with no ellipsis,
   or entries of the bar of unequal width, with a name of 60 characters and
