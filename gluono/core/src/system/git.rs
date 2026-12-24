@@ -9,6 +9,9 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::constants::{
+    ENV_GIT_AUTHOR_EMAIL, ENV_GIT_AUTHOR_NAME, ENV_GIT_COMMITTER_EMAIL, ENV_GIT_COMMITTER_NAME,
+};
+use crate::constants::{
     ENV_GIT_CONFIG_GLOBAL, ENV_GIT_TERMINAL_PROMPT, SYSTEM_GIT_CONFIG_ABSENT_CODE,
     SYSTEM_GIT_NOT_REPOSITORY_CODE, SYSTEM_GIT_PROGRAM, SYSTEM_PROGRAM_TIMEOUT,
 };
@@ -210,6 +213,64 @@ fn parse_attribute_values(stdout: &[u8]) -> Vec<(String, String)> {
         .iter()
         .map(|[path, _, value]| (path.clone(), value.clone()))
         .collect()
+}
+
+/// Returns the remotes of `git config --get-regexp '^remote\..*\.url$'`'s
+/// output. A line is `remote.<name>.url <address>`.
+fn parse_remotes(stdout: &str) -> Vec<GitRemote> {
+    stdout
+        .lines()
+        .filter_map(|line| {
+            let (key, address) = line.split_once(' ')?;
+            let name = key.strip_prefix("remote.")?.strip_suffix(".url")?;
+            Some(GitRemote {
+                name: name.to_owned(),
+                address: address.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// Returns a branch's upstream from `git for-each-ref
+/// --format='%(upstream) %(push)'`'s output, or `None` when it names none.
+fn parse_upstream(stdout: &str) -> Option<GitUpstream> {
+    let line = stdout.lines().next()?;
+    let (upstream, push_ref) = line.split_once(' ').unwrap_or((line, ""));
+    (!upstream.is_empty()).then(|| GitUpstream {
+        push_ref: (!push_ref.is_empty()).then(|| push_ref.to_owned()),
+    })
+}
+
+/// Returns the entries of `git ls-files --stage -z`'s output. An entry is
+/// `<mode> <oid> <stage>\t<path>`.
+fn parse_index_entries(stdout: &[u8]) -> Vec<GitIndexEntry> {
+    nul_fields(stdout)
+        .into_iter()
+        .filter_map(|entry| {
+            let (head, path) = entry.split_once('\t')?;
+            let mut parts = head.split(' ');
+            Some(GitIndexEntry {
+                mode: parts.next()?.to_owned(),
+                oid: parts.next()?.to_owned(),
+                stage: parts.next()?.to_owned(),
+                path: path.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// Returns the variables that give a commit an identity, or none.
+fn identity_environment(identity: Option<GitIdentity<'_>>) -> Vec<(&'static str, &OsStr)> {
+    let Some(identity) = identity else {
+        return Vec::new();
+    };
+    let (name, email) = (OsStr::new(identity.name), OsStr::new(identity.email));
+    vec![
+        (ENV_GIT_AUTHOR_NAME, name),
+        (ENV_GIT_AUTHOR_EMAIL, email),
+        (ENV_GIT_COMMITTER_NAME, name),
+        (ENV_GIT_COMMITTER_EMAIL, email),
+    ]
 }
 
 /// Returns the overall percentage a piece of `git clone --progress`'s
@@ -419,6 +480,21 @@ impl GitOperator {
     /// * [`ProgramRunError::NotInstalled`] when git is not on the `PATH`.
     /// * Any other [`ProgramRunError`] when git failed to run.
     pub fn remote_addresses(&self, folder: &Path) -> Result<Vec<String>, ProgramRunError> {
+        Ok(self
+            .remotes(folder)?
+            .into_iter()
+            .map(|remote| remote.address)
+            .collect())
+    }
+
+    /// Returns a local clone's remotes, each with its address, in the order
+    /// of its configuration.
+    ///
+    /// # Errors
+    ///
+    /// * [`ProgramRunError::NotInstalled`] when git is not on the `PATH`.
+    /// * Any other [`ProgramRunError`] when git failed to run.
+    pub fn remotes(&self, folder: &Path) -> Result<Vec<GitRemote>, ProgramRunError> {
         let output = self.run_in(
             folder,
             &["config", "--local", "--get-regexp", r"^remote\..*\.url$"],
@@ -427,11 +503,7 @@ impl GitOperator {
             return Ok(Vec::new());
         }
         let output = output.into_success(SYSTEM_GIT_PROGRAM)?;
-        Ok(output
-            .stdout
-            .lines()
-            .filter_map(|line| line.split_once(' ').map(|(_, address)| address.to_owned()))
-            .collect())
+        Ok(parse_remotes(&output.stdout))
     }
 
     /// Fetches every remote of a local clone with every tag, as
@@ -744,9 +816,24 @@ impl GitOperator {
     ///
     /// Returns a [`GitCommandError`] when git failed.
     pub fn has_head(&self, folder: &Path) -> Result<bool, GitCommandError> {
+        self.has_commit(folder, "HEAD")
+    }
+
+    /// Returns whether a revision names a commit, as `HEAD` or
+    /// `refs/remotes/origin/main`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn has_commit(&self, folder: &Path, revision: &str) -> Result<bool, GitCommandError> {
         let output = self.run_in_with_input(
             folder,
-            &["rev-parse", "--quiet", "--verify", "HEAD^{commit}"],
+            &[
+                "rev-parse",
+                "--quiet",
+                "--verify",
+                &format!("{revision}^{{commit}}"),
+            ],
             &[],
             &[],
             None,
@@ -755,6 +842,90 @@ impl GitOperator {
             return Ok(false);
         }
         succeeded("rev-parse", output).map(|_| true)
+    }
+
+    /// Returns the number of commits HEAD reaches that a revision does not.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed, and when the revision
+    /// names no commit.
+    pub fn commits_missing_from(
+        &self,
+        folder: &Path,
+        revision: &str,
+    ) -> Result<u64, GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &["rev-list", "--count", "HEAD", "--not", revision, "--"],
+            &[],
+            &[],
+            None,
+        )?;
+        let output = succeeded("rev-list", output)?;
+        String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse()
+            .map_err(|_| {
+                ProgramRunError::UnexpectedOutput {
+                    program: SYSTEM_GIT_PROGRAM.to_owned(),
+                }
+                .into()
+            })
+    }
+
+    /// Returns the branch HEAD names, as `main`, or `None` for a detached
+    /// HEAD.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn current_branch(&self, folder: &Path) -> Result<Option<String>, GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &["symbolic-ref", "--quiet", "--short", "HEAD"],
+            &[],
+            &[],
+            None,
+        )?;
+        if output.status.code() == Some(SYSTEM_GIT_ANSWER_NO_CODE) {
+            return Ok(None);
+        }
+        let output = succeeded("symbolic-ref", output)?;
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .next()
+            .filter(|branch| !branch.is_empty())
+            .map(str::to_owned))
+    }
+
+    /// Returns a branch's upstream, or `None` when the branch has none.
+    ///
+    /// # Arguments
+    ///
+    /// * `branch` - The branch, as `main`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn upstream(
+        &self,
+        folder: &Path,
+        branch: &str,
+    ) -> Result<Option<GitUpstream>, GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &[
+                "for-each-ref",
+                "--format=%(upstream) %(push)",
+                &format!("refs/heads/{branch}"),
+            ],
+            &[],
+            &[],
+            None,
+        )?;
+        let output = succeeded("for-each-ref", output)?;
+        Ok(parse_upstream(&String::from_utf8_lossy(&output.stdout)))
     }
 
     /// Returns a file's bytes in the commit at HEAD, or `None` when HEAD has
@@ -791,6 +962,65 @@ impl GitOperator {
         path: &str,
     ) -> Result<Option<Vec<u8>>, GitCommandError> {
         self.blob(folder, &format!(":{path}"))
+    }
+
+    /// Returns the index entries of paths, every stage of each, as
+    /// `git ls-files --stage` lists them.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn index_entries(
+        &self,
+        folder: &Path,
+        paths: &[&str],
+    ) -> Result<Vec<GitIndexEntry>, GitCommandError> {
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut arguments = vec!["ls-files", "--stage", "-z", "--"];
+        arguments.extend_from_slice(paths);
+        let output =
+            self.run_in_with_input(folder, &arguments, &[literal_pathspecs()], &[], None)?;
+        Ok(parse_index_entries(&succeeded("ls-files", output)?.stdout))
+    }
+
+    /// Replaces index entries: every entry of each path of `removed` goes,
+    /// then each entry of `added` is written. No file and no other entry
+    /// changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn replace_index_entries(
+        &self,
+        folder: &Path,
+        removed: &[GitIndexEntry],
+        added: &[GitIndexEntry],
+    ) -> Result<(), GitCommandError> {
+        if removed.is_empty() && added.is_empty() {
+            return Ok(());
+        }
+        let mut input = Vec::new();
+        for entry in removed {
+            let zero = "0".repeat(entry.oid.len());
+            input.extend_from_slice(format!("0 {zero}\t{}\0", entry.path).as_bytes());
+        }
+        for entry in added {
+            let line = format!(
+                "{} {} {}\t{}\0",
+                entry.mode, entry.oid, entry.stage, entry.path
+            );
+            input.extend_from_slice(line.as_bytes());
+        }
+        let output = self.run_in_with_input(
+            folder,
+            &["update-index", "-z", "--index-info"],
+            &[],
+            &input,
+            None,
+        )?;
+        succeeded("update-index", output).map(|_| ())
     }
 
     /// Returns those of the paths that differ between HEAD, the index and
@@ -1011,6 +1241,29 @@ impl GitOperator {
         ))
     }
 
+    /// Returns whether the person configured git's author and committer for
+    /// a folder's repository, as `git var` reads them with
+    /// `user.useConfigOnly`. A name or an email git guesses counts as none.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git could not be run.
+    pub fn is_identity_configured(&self, folder: &Path) -> Result<bool, GitCommandError> {
+        for variable in ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"] {
+            let output = self.run_in_with_input(
+                folder,
+                &["-c", "user.useConfigOnly=true", "var", variable],
+                &[],
+                &[],
+                None,
+            )?;
+            if !output.status.success() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// Adds files of the working tree to the index.
     ///
     /// # Errors
@@ -1028,6 +1281,11 @@ impl GitOperator {
     /// `git commit --only`. The index keeps its other entries, and the
     /// person's hooks and signing run.
     ///
+    /// # Arguments
+    ///
+    /// * `identity` - The author and committer of the commit, or `None` for
+    ///   git's configured ones.
+    ///
     /// # Errors
     ///
     /// Returns a [`GitCommandError`] with git's and the hooks' output when
@@ -1037,11 +1295,13 @@ impl GitOperator {
         folder: &Path,
         message: &str,
         paths: &[&str],
+        identity: Option<GitIdentity<'_>>,
     ) -> Result<(), GitCommandError> {
         let mut arguments = vec!["commit", "--only", "--quiet", "-m", message, "--"];
         arguments.extend_from_slice(paths);
-        let output =
-            self.run_in_with_input(folder, &arguments, &[literal_pathspecs()], &[], None)?;
+        let mut environment = vec![literal_pathspecs()];
+        environment.extend(identity_environment(identity));
+        let output = self.run_in_with_input(folder, &arguments, &environment, &[], None)?;
         succeeded("commit", output).map(|_| ())
     }
 
@@ -1111,6 +1371,11 @@ impl GitOperator {
     /// Commits an index file with a message. The repository's own index is
     /// left as it is, and the person's hooks and signing run.
     ///
+    /// # Arguments
+    ///
+    /// * `identity` - The author and committer of the commit, or `None` for
+    ///   git's configured ones.
+    ///
     /// # Errors
     ///
     /// Returns a [`GitCommandError`] with git's and the hooks' output when
@@ -1120,11 +1385,14 @@ impl GitOperator {
         folder: &Path,
         index: &Path,
         message: &str,
+        identity: Option<GitIdentity<'_>>,
     ) -> Result<(), GitCommandError> {
+        let mut environment = vec![index_file(index)];
+        environment.extend(identity_environment(identity));
         let output = self.run_in_with_input(
             folder,
             &["commit", "--quiet", "-m", message],
-            &[index_file(index)],
+            &environment,
             &[],
             None,
         )?;
@@ -1153,8 +1421,15 @@ impl GitOperator {
         succeeded("reset", output).map(|_| ())
     }
 
-    /// Pushes the current branch as `git push` does with the person's
-    /// settings, and passes each piece of git's progress to a callback.
+    /// Pushes the current branch, and passes each piece of git's progress to
+    /// a callback. With no upstream named, it runs `git push` with the
+    /// person's settings.
+    ///
+    /// # Arguments
+    ///
+    /// * `upstream` - A remote and a branch, as `origin` and `main`. The
+    ///   branch is pushed to the remote's branch of its name, which becomes
+    ///   its upstream.
     ///
     /// # Errors
     ///
@@ -1162,14 +1437,19 @@ impl GitOperator {
     pub fn push(
         &self,
         folder: &Path,
+        upstream: Option<(&str, &str)>,
         on_progress: &mut dyn FnMut(&str),
     ) -> Result<(), GitCommandError> {
-        let arguments = [
+        let source = upstream.map(|(_, branch)| format!("refs/heads/{branch}"));
+        let mut arguments = vec![
             OsStr::new("-C"),
             folder.as_os_str(),
             OsStr::new("push"),
             OsStr::new("--progress"),
         ];
+        if let (Some((remote, _)), Some(source)) = (upstream, &source) {
+            arguments.extend(["--set-upstream", "--", remote, source].map(OsStr::new));
+        }
         let never = AtomicBool::new(false);
         let global_config = self.global_config.as_deref().map(Path::as_os_str);
         let environment = git_environment(global_config);
@@ -1332,6 +1612,46 @@ pub struct GitConfigEntry {
     pub key: String,
     /// The value, or `None` for a key written without `=`.
     pub value: Option<String>,
+}
+
+/// A remote of a local clone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRemote {
+    /// The remote's name, as `origin`.
+    pub name: String,
+    /// The remote's address, as `https://github.com/acme/atlas.git`.
+    pub address: String,
+}
+
+/// A branch's upstream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitUpstream {
+    /// The remote-tracking ref `git push` updates, as
+    /// `refs/remotes/origin/main`, or `None` when git names none.
+    pub push_ref: Option<String>,
+}
+
+/// An entry of the index, as `git ls-files --stage` prints it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitIndexEntry {
+    /// The mode, as `100644`.
+    pub mode: String,
+    /// The blob's id.
+    pub oid: String,
+    /// The stage, `0` for a path with no conflict.
+    pub stage: String,
+    /// The path from the top of the working tree.
+    pub path: String,
+}
+
+/// The author and committer a commit is made with, in place of git's
+/// configured ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GitIdentity<'a> {
+    /// The name, as `Gluono`.
+    pub name: &'a str,
+    /// The email, as `gluono@noreply.invalid`.
+    pub email: &'a str,
 }
 
 /// An object `git rev-list --objects` listed.
@@ -1591,6 +1911,72 @@ mod tests {
             git.git_path(&folder, "info/grafts")
                 .unwrap()
                 .ends_with("info/grafts")
+        );
+    }
+
+    #[test]
+    fn remotes_upstreams_and_index_entries_are_read_from_git_s_output() {
+        assert_eq!(
+            parse_remotes(
+                "remote.origin.url https://github.com/a/b.git\nremote.my.site.url /srv/b\n"
+            ),
+            vec![
+                GitRemote {
+                    name: "origin".to_owned(),
+                    address: "https://github.com/a/b.git".to_owned(),
+                },
+                GitRemote {
+                    name: "my.site".to_owned(),
+                    address: "/srv/b".to_owned(),
+                },
+            ]
+        );
+        assert_eq!(parse_upstream(" \n"), None);
+        assert_eq!(parse_upstream(""), None);
+        assert_eq!(
+            parse_upstream("refs/remotes/origin/main refs/remotes/origin/main\n"),
+            Some(GitUpstream {
+                push_ref: Some("refs/remotes/origin/main".to_owned()),
+            })
+        );
+        assert_eq!(
+            parse_upstream("refs/remotes/origin/trunk \n"),
+            Some(GitUpstream { push_ref: None })
+        );
+        assert_eq!(
+            parse_index_entries(b"100644 abc 0\ta b.txt\x00100644 def 2\tc\x00"),
+            vec![
+                GitIndexEntry {
+                    mode: "100644".to_owned(),
+                    oid: "abc".to_owned(),
+                    stage: "0".to_owned(),
+                    path: "a b.txt".to_owned(),
+                },
+                GitIndexEntry {
+                    mode: "100644".to_owned(),
+                    oid: "def".to_owned(),
+                    stage: "2".to_owned(),
+                    path: "c".to_owned(),
+                },
+            ]
+        );
+        assert!(identity_environment(None).is_empty());
+        let identity = GitIdentity {
+            name: "Gluono",
+            email: "gluono@noreply.invalid",
+        };
+        let names: Vec<&str> = identity_environment(Some(identity))
+            .iter()
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "GIT_AUTHOR_NAME",
+                "GIT_AUTHOR_EMAIL",
+                "GIT_COMMITTER_NAME",
+                "GIT_COMMITTER_EMAIL"
+            ]
         );
     }
 

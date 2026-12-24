@@ -17,10 +17,10 @@ use crate::cli::entry::{
 use crate::cli::repo::describe_local_folder_error;
 use crate::cli::repo_lfs::{check_folder_signed_in, command_folder, print_lfs_error, table_lines};
 use crate::constants::{LFS_ATTRIBUTES_FILE_NAME, LFS_CONFIG_FILE_NAME};
-use crate::errors::RepositoryLfsError;
+use crate::errors::{LfsConfigureError, RepositoryLfsError};
 use crate::lfs::{
-    LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice, LfsSuggestion,
-    TrackedPattern, scan_suggestions, tracking_line,
+    LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsConfigureStep, LfsStorageChoice,
+    LfsSuggestion, TrackedPattern, scan_suggestions, tracking_line,
 };
 use crate::sites::{FolderRepository, choose_local_folder};
 use crate::system::GitOperator;
@@ -102,9 +102,19 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
     if arguments.is_dry_run {
         return ExitCode::SUCCESS;
     }
+    let site_repository = repository
+        .as_ref()
+        .map(|repository| (repository.host.as_str(), repository.name.as_str()));
     if plan.files.is_empty() && !plan.is_convert {
-        print_lines(&[words.word("lfs.nothing", &[])]);
-        return ExitCode::SUCCESS;
+        let is_push_due = plan.is_push
+            && match applier.is_push_due(site_repository) {
+                Ok(is_due) => is_due,
+                Err(error) => return fail(&words, &error),
+            };
+        if !is_push_due {
+            print_lines(&[words.word("lfs.nothing", &[])]);
+            return ExitCode::SUCCESS;
+        }
     }
     if let Err(code) = confirm(&words, &words.word("lfs.question", &[]), arguments.is_yes) {
         return code;
@@ -112,74 +122,63 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
     if let Err(code) = record_folder(invocation, &git, &words, folder, repository.as_ref(), &plan) {
         return code;
     }
-    apply(&words, &applier, &plan)
+    apply(&words, &applier, &plan, site_repository)
 }
 
 /// Makes the commits and the push of a plan, and prints each result and
 /// what a failure left.
-fn apply(words: &Words, applier: &LfsConfigureApplier<'_>, plan: &LfsConfigurePlan) -> ExitCode {
-    let is_committed = match applier.commit_files(plan) {
-        Ok(is_committed) => is_committed,
-        Err(error) => {
-            print_lfs_error(words, &error);
-            if matches!(error, RepositoryLfsError::Git(_)) {
-                print_error(&words.word("lfs.commit_failed", &[]));
-            }
-            return ExitCode::FAILURE;
-        }
-    };
-    if is_committed {
-        print_lines(&[words.word(
+fn apply(
+    words: &Words,
+    applier: &LfsConfigureApplier<'_>,
+    plan: &LfsConfigurePlan,
+    repository: Option<(&str, &str)>,
+) -> ExitCode {
+    let is_shown = is_progress_shown();
+    let mut stderr = io::stderr();
+    let applied = applier.apply(plan, repository, &mut |step| match step {
+        LfsConfigureStep::Committed => print_lines(&[words.word(
             "lfs.committed",
             &[("files", &file_names(plan)), ("message", &plan.message)],
-        )]);
-    }
-    let mut converted = Vec::new();
-    if plan.is_convert {
-        converted = match applier.convert(plan) {
-            Ok(converted) => converted,
-            Err(error) => {
-                print_lfs_error(words, &error);
-                let key = if is_committed {
-                    "lfs.convert_failed"
-                } else {
-                    "lfs.convert_failed_alone"
-                };
-                print_error(&words.word(key, &[]));
-                return ExitCode::FAILURE;
-            }
-        };
-        if !converted.is_empty() {
-            print_lines(&[words.word(
-                "lfs.converted",
-                &[
-                    ("count", &converted.len().to_string()),
-                    ("message", &plan.convert_message),
-                ],
-            )]);
-        }
-    }
-    if !is_committed && converted.is_empty() {
-        if plan.files.is_empty() {
-            print_lines(&[words.word("lfs.nothing", &[])]);
-        }
-        return ExitCode::SUCCESS;
-    }
-    if plan.is_push {
-        let is_shown = is_progress_shown();
-        let mut stderr = io::stderr();
-        let pushed = applier.push(&mut |piece| {
+        )]),
+        LfsConfigureStep::Converted(converted) => print_lines(&[words.word(
+            "lfs.converted",
+            &[
+                ("count", &converted.len().to_string()),
+                ("message", &plan.convert_message),
+            ],
+        )]),
+        LfsConfigureStep::PushProgress(piece) => {
             if is_shown {
                 // A closed standard error drops git's progress.
                 let _ = stderr.write_all(piece.as_bytes());
             }
-        });
-        if let Err(error) = pushed {
-            print_lfs_error(words, &error);
-            print_error(&words.word("lfs.push_failed", &[]));
+        }
+    });
+    let outcome = match applied {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            print_lfs_error(words, error.cause());
+            let key = match &error {
+                LfsConfigureError::Commit(RepositoryLfsError::Git(_)) => Some("lfs.commit_failed"),
+                LfsConfigureError::Commit(_) => None,
+                LfsConfigureError::Convert {
+                    is_committed: true, ..
+                } => Some("lfs.convert_failed"),
+                LfsConfigureError::Convert { .. } => Some("lfs.convert_failed_alone"),
+                LfsConfigureError::Push(_) => Some("lfs.push_failed"),
+            };
+            if let Some(key) = key {
+                print_error(&words.word(key, &[]));
+            }
             return ExitCode::FAILURE;
         }
+    };
+    if outcome.is_pushed {
         print_lines(&[words.word("lfs.pushed", &[])]);
+    }
+    let is_changed = outcome.is_committed || !outcome.converted.is_empty() || outcome.is_pushed;
+    if !is_changed && plan.files.is_empty() {
+        print_lines(&[words.word("lfs.nothing", &[])]);
     }
     ExitCode::SUCCESS
 }

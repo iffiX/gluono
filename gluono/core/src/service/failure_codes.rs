@@ -95,6 +95,7 @@ pub(super) fn lfs_refusal(error: &RepositoryLfsError) -> Refusal {
         RepositoryLfsError::Refused(refusal) => refusal.clone(),
         RepositoryLfsError::Git(error) => git_refusal(error),
         RepositoryLfsError::File { path, .. } => Refusal::config_file_failed(path),
+        RepositoryLfsError::NotRestored { failure, .. } => lfs_refusal(failure),
     }
 }
 

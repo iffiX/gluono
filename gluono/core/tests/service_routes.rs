@@ -1644,6 +1644,103 @@ async fn a_repository_is_cloned_configured_and_its_storage_cleaned() {
     service.stop().await;
 }
 
+/// Asks for a configure of `atlas` on `lab-nas` with a push, and returns
+/// the row when its job ended.
+async fn configure_atlas_and_push(service: &Service, patterns: &[&str]) -> Value {
+    service
+        .ask_ok(
+            "configure_lfs",
+            json!({
+                "host": "github.com", "repository": "fake-account/atlas", "storage": "lab-nas",
+                "is_site_lfs": false, "patterns": patterns, "is_convert": true,
+                "is_push": true, "message": null,
+            }),
+        )
+        .await;
+    let ended = service
+        .wait_for(|document| row(document, "fake-account/atlas")["job"].is_null())
+        .await;
+    row(&ended, "fake-account/atlas").clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clone_of_an_empty_repository_with_no_identity_is_configured_as_gluono_and_pushed() {
+    if !has_git_lfs() {
+        return;
+    }
+    let fake = FakeGithub::start();
+    let token = fake.state().grant();
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().to_path_buf();
+    let remotes = root.join("remotes");
+    let remotes_text = fakes::slash_path(&remotes);
+    let address = if remotes_text.starts_with('/') {
+        format!("file://{remotes_text}/")
+    } else {
+        format!("file:///{remotes_text}/")
+    };
+    fs::write(
+        root.join("gitconfig"),
+        format!(
+            "[init]\n\tdefaultBranch = main\n[url \"{address}\"]\n\tinsteadOf = https://github.com/\n\
+             [protocol \"file\"]\n\tallow = always\n"
+        ),
+    )
+    .unwrap();
+    let remote = remotes.join(FAKE_ACCOUNT).join("atlas.git");
+    fs::create_dir_all(&remote).unwrap();
+    run_git(&root, &remote, &["init", "-q", "--bare"]);
+    let nas = root.join("nas");
+    fs::create_dir_all(&nas).unwrap();
+    let parent = root.join("clones");
+    fs::create_dir_all(&parent).unwrap();
+    let machine = Machine {
+        token: Some(token),
+        storages: vec![directory_storage("lab-nas", &nas)],
+        ..Machine::default()
+    };
+    let service = Service::start_in(scratch, &fake, machine).await;
+    service
+        .wait_for(|document| row(document, "fake-account/atlas").is_object())
+        .await;
+    let clone =
+        json!({ "host": "github.com", "repository": "fake-account/atlas", "parent": parent });
+    service.ask_ok("clone_repository", clone).await;
+    service
+        .wait_for(|document| {
+            let atlas = row(document, "fake-account/atlas");
+            atlas["job"].is_null() && atlas["folder"].is_string()
+        })
+        .await;
+    let folder = parent.join("atlas");
+    let main = |service: &Service| git_stdout(service, &remote, &["rev-parse", "main"]);
+    let head = |service: &Service| git_stdout(service, &folder, &["rev-parse", "HEAD"]);
+
+    let atlas = configure_atlas_and_push(&service, &["*.bin"]).await;
+    assert_eq!(atlas["failure"], Value::Null);
+    assert_eq!(
+        git_stdout(&service, &folder, &["log", "--format=%an <%ae>|%cn <%ce>"]),
+        "Gluono <gluono@noreply.invalid>|Gluono <gluono@noreply.invalid>\n"
+    );
+    assert_eq!(main(&service), head(&service));
+
+    let away = remotes.join(FAKE_ACCOUNT).join("away.git");
+    fs::rename(&remote, &away).unwrap();
+    let atlas = configure_atlas_and_push(&service, &["*.bin", "*.psd"]).await;
+    assert_eq!(atlas["failure"]["code"], "git_failed");
+    assert_eq!(atlas["failure"]["parameters"]["command"], "push");
+    assert_eq!(
+        git_stdout(&service, &folder, &["log", "-1", "--format=%s"]),
+        "LFS: track *.psd in lab-nas\n"
+    );
+    fs::rename(&away, &remote).unwrap();
+    let atlas = configure_atlas_and_push(&service, &["*.bin", "*.psd"]).await;
+    assert_eq!(atlas["failure"], Value::Null);
+    assert_eq!(main(&service), head(&service));
+
+    service.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_update_check_writes_the_latest_release() {
     let fake = FakeGithub::start();

@@ -17,6 +17,7 @@
 
 mod fakes;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -26,9 +27,11 @@ use fakes::{
     write_signed_in,
 };
 
-/// The identity and branch of the scratch global file.
-const IDENTITY: &str =
-    "[user]\n\tname = Lab\n\temail = lab@lab.invalid\n[init]\n\tdefaultBranch = main\n";
+/// The identity of the scratch global file.
+const IDENTITY: &str = "[user]\n\tname = Lab\n\temail = lab@lab.invalid\n";
+
+/// The author and committer of a configure's commits with no identity.
+const GLUONO_IDENTITY: &str = "Gluono <gluono@noreply.invalid>|Gluono <gluono@noreply.invalid>\n";
 
 /// The bytes of the large file committed before LFS tracks it.
 const BIG_SIZE: usize = 64 * 1024;
@@ -43,6 +46,14 @@ impl Lab {
     /// Returns a set-up scratch machine, or `None` when git or git-lfs is
     /// not installed.
     fn new() -> Option<Self> {
+        Self::with_global(IDENTITY)
+    }
+
+    /// Returns a set-up scratch machine whose global file starts with a text
+    /// of the test's own, or `None` when git or git-lfs is not installed. The
+    /// file names the branch `main`, and `https://github.com/<account>/`
+    /// reaches the bare remotes of `remotes/`.
+    fn with_global(global: &str) -> Option<Self> {
         let has_programs = local_command(Path::new("git"))
             .args(["lfs", "version"])
             .output()
@@ -55,7 +66,14 @@ impl Lab {
         };
         let dev = lab.path().join("dev");
         write_signed_in(&dev, "fake-access-token", None, None);
-        fs::write(dev.join("gitconfig"), IDENTITY).unwrap();
+        let remotes = lab.path().join("remotes");
+        fs::create_dir_all(&remotes).unwrap();
+        let global = format!(
+            "{global}[init]\n\tdefaultBranch = main\n[url \"{}/\"]\n\t\
+             insteadOf = https://github.com/{FAKE_ACCOUNT}/\n[protocol \"file\"]\n\tallow = always\n",
+            file_address(&remotes)
+        );
+        fs::write(dev.join("gitconfig"), global).unwrap();
         let installed = gluono(lab.path())
             .args(["--dev", "install", "--yes"])
             .output()
@@ -128,10 +146,84 @@ impl Lab {
         let big: Vec<u8> = (0..BIG_SIZE).map(|n| (n * 7 % 251) as u8).collect();
         fs::write(folder.join("big.bin"), big).unwrap();
         self.git(&folder, &["add", "-A"]);
-        self.git(&folder, &["commit", "-q", "-m", "Start."]);
+        self.commit_as_the_person(&folder, "Start.");
         let remote = format!("https://github.com/{FAKE_ACCOUNT}/{name}.git");
         self.git(&folder, &["remote", "add", "origin", &remote]);
         folder
+    }
+
+    /// Commits the index with an identity given on git's command line alone.
+    fn commit_as_the_person(&self, repository: &Path, message: &str) {
+        self.git(
+            repository,
+            &[
+                "-c",
+                "user.name=Lab",
+                "-c",
+                "user.email=lab@lab.invalid",
+                "commit",
+                "-q",
+                "-m",
+                message,
+            ],
+        );
+    }
+
+    /// Makes an empty bare remote, `remotes/<name>.git`, that
+    /// `https://github.com/<account>/<name>.git` reaches.
+    fn remote(&self, name: &str) -> PathBuf {
+        let remote = self.path().join("remotes").join(format!("{name}.git"));
+        let created = git(self.path(), &self.global_config())
+            .args(["init", "-q", "--bare"])
+            .arg(&remote)
+            .output()
+            .unwrap();
+        assert!(created.status.success(), "{created:?}");
+        remote
+    }
+
+    /// Returns the commit a bare remote's `main` names, or the empty text.
+    fn remote_main(&self, remote: &Path) -> String {
+        let output = self.git_output(remote, &["rev-parse", "--verify", "-q", "main"]);
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// Returns the author and the committer of each commit of a range, as
+    /// `name <email>|name <email>` lines.
+    fn identities(&self, repository: &Path, range: &str) -> String {
+        self.git(repository, &["log", "--format=%an <%ae>|%cn <%ce>", range])
+    }
+
+    /// Returns every file of the working tree with its bytes,
+    /// `.git/info/attributes` among them, and HEAD, the index's entries and
+    /// `git status`. The index file's own bytes are left out: git rewrites
+    /// its cached file sizes on every write.
+    fn snapshot(&self, repository: &Path) -> Snapshot {
+        let mut files = BTreeMap::new();
+        let mut folders = vec![repository.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(&folder).unwrap() {
+                let path = entry.unwrap().path();
+                let name = path.strip_prefix(repository).unwrap().to_path_buf();
+                if path.is_dir() {
+                    if name != Path::new(".git") {
+                        folders.push(path);
+                    }
+                } else {
+                    files.insert(name, fs::read(&path).unwrap());
+                }
+            }
+        }
+        if let Ok(bytes) = fs::read(repository.join(".git/info/attributes")) {
+            files.insert(PathBuf::from(".git/info/attributes"), bytes);
+        }
+        let head = self.git_output(repository, &["rev-parse", "--verify", "-q", "HEAD"]);
+        Snapshot {
+            files,
+            head: String::from_utf8(head.stdout).unwrap(),
+            entries: self.git(repository, &["ls-files", "--stage"]),
+            status: self.status(repository),
+        }
     }
 
     /// Stages a change to `c.txt` and leaves one to `b.txt` unstaged.
@@ -178,6 +270,15 @@ impl Lab {
     }
 }
 
+/// A repository's working tree, index and HEAD at a moment.
+#[derive(Debug, PartialEq, Eq)]
+struct Snapshot {
+    files: BTreeMap<PathBuf, Vec<u8>>,
+    head: String,
+    entries: String,
+    status: String,
+}
+
 fn stdout_of(output: &Output) -> String {
     String::from_utf8(output.stdout.clone()).unwrap()
 }
@@ -191,6 +292,19 @@ fn file_address(folder: &Path) -> String {
     let path = folder.display().to_string().replace('\\', "/");
     format!("file:///{}", path.trim_start_matches('/'))
 }
+
+/// A configure on site LFS with a push. No service runs in a test, and
+/// git-lfs pushes site LFS objects to a `file://` remote itself.
+const SET_SITE_PUSH: &[&str] = &[
+    "repo",
+    "lfs",
+    "set",
+    "--site-lfs",
+    "--track",
+    "*.bin",
+    "--push",
+    "--yes",
+];
 
 const SET_ON_NAS: &[&str] = &[
     "repo",
@@ -389,7 +503,7 @@ fn hooks_see_the_two_files_then_the_converted_files_alone() {
 }
 
 #[test]
-fn a_failing_pre_commit_hook_leaves_the_files_written_and_added_and_a_second_run_commits() {
+fn a_failing_pre_commit_hook_leaves_the_repository_as_before_and_another_choice_then_commits() {
     let Some(lab) = Lab::new() else {
         return;
     };
@@ -400,8 +514,8 @@ fn a_failing_pre_commit_hook_leaves_the_files_written_and_added_and_a_second_run
         "#!/bin/sh\necho 'lint: big.bin is too large' >&2\nexit 1\n",
     );
     lab.change_as_the_person(&repository);
-    let before = lab.status(&repository);
-    let head = lab.head(&repository);
+    let status = lab.status(&repository);
+    let before = lab.snapshot(&repository);
     let output = lab.gluono(&repository, SET_ON_NAS);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = stderr_of(&output);
@@ -411,28 +525,236 @@ fn a_failing_pre_commit_hook_leaves_the_files_written_and_added_and_a_second_run
     );
     assert!(stderr.contains("lint: big.bin is too large"), "{stderr}");
     assert!(
-        stderr.contains("The files are written. Correct the cause"),
+        stderr.contains("The files and the index are as before."),
         "{stderr}"
     );
-    assert_eq!(lab.head(&repository), head);
-    assert_eq!(
-        lab.git(&repository, &["diff", "--cached", "--name-only"]),
-        ".gitattributes\n.lfsconfig\nc.txt\n"
-    );
-    assert_eq!(lab.git(&repository, &["show", ":c.txt"]), "c.txt\nstaged\n");
-    assert_eq!(
-        fs::read_to_string(repository.join("b.txt")).unwrap(),
-        "b.txt\nunstaged\n"
-    );
+    assert_eq!(lab.snapshot(&repository), before);
     fs::remove_file(repository.join(".git").join("hooks").join("pre-commit")).unwrap();
-    let again = lab.gluono(&repository, SET_ON_NAS);
+    let again = lab.gluono(
+        &repository,
+        &[
+            "repo",
+            "lfs",
+            "set",
+            "--storage",
+            "lab-nas",
+            "--track",
+            "*.psd",
+            "--track",
+            "*.bin",
+            "--yes",
+        ],
+    );
     assert!(again.status.success(), "{again:?}");
     assert_eq!(
-        lab.commit_paths(&repository, "HEAD~1"),
-        [".gitattributes", ".lfsconfig"]
+        lab.git(&repository, &["show", "HEAD~1:.gitattributes"]),
+        "*.psd filter=lfs diff=lfs merge=lfs -text\n*.bin filter=lfs diff=lfs merge=lfs -text\n"
     );
     assert_eq!(lab.commit_paths(&repository, "HEAD"), ["big.bin"]);
-    assert_eq!(lab.status(&repository), before);
+    assert_eq!(lab.status(&repository), status);
+}
+
+#[test]
+fn a_failing_hook_in_a_repository_with_no_commit_leaves_it_as_before() {
+    let Some(lab) = Lab::with_global("") else {
+        return;
+    };
+    let repository = lab.path().join("fresh");
+    lab.git(
+        lab.path(),
+        &["clone", "-q", &file_address(&lab.remote("fresh")), "fresh"],
+    );
+    lab.git(
+        &repository,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            &format!("https://github.com/{FAKE_ACCOUNT}/fresh.git"),
+        ],
+    );
+    fs::write(repository.join("notes.txt"), "staged by the person\n").unwrap();
+    lab.git(&repository, &["add", "notes.txt"]);
+    fs::write(repository.join("draft.txt"), "untracked\n").unwrap();
+    lab.write_hook(&repository, "pre-commit", "#!/bin/sh\nexit 1\n");
+    let before = lab.snapshot(&repository);
+    let output = lab.gluono(&repository, SET_ON_NAS);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(lab.snapshot(&repository), before);
+    fs::remove_file(repository.join(".git").join("hooks").join("pre-commit")).unwrap();
+    let again = lab.gluono(
+        &repository,
+        &[
+            "repo",
+            "lfs",
+            "set",
+            "--storage",
+            "lab-nas",
+            "--track",
+            "*.psd",
+            "--yes",
+        ],
+    );
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(
+        lab.commit_paths(&repository, "HEAD"),
+        [".gitattributes", ".lfsconfig"]
+    );
+    assert_eq!(lab.identities(&repository, "HEAD"), GLUONO_IDENTITY);
+    assert_eq!(lab.status(&repository), "A  notes.txt\n?? draft.txt\n");
+}
+
+#[test]
+fn no_identity_gives_both_commits_gluono_s_author_and_committer() {
+    let Some(lab) = Lab::with_global("") else {
+        return;
+    };
+    let repository = lab.repository("plain");
+    let output = lab.gluono(&repository, SET_ON_NAS);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(lab.commit_paths(&repository, "HEAD"), ["big.bin"]);
+    assert_eq!(
+        lab.identities(&repository, "HEAD~2..HEAD"),
+        GLUONO_IDENTITY.repeat(2)
+    );
+    let local = lab.git_output(&repository, &["config", "--get-regexp", "^user\\."]);
+    assert!(local.stdout.is_empty(), "{local:?}");
+    let global = fs::read_to_string(lab.global_config()).unwrap();
+    assert!(!global.contains("[user]"), "{global}");
+}
+
+#[test]
+fn a_configured_identity_gives_the_person_s_author_and_committer() {
+    let Some(lab) = Lab::with_global(
+        "[author]\n\tname = Ann\n\temail = ann@lab.invalid\n\
+         [committer]\n\tname = Cid\n\temail = cid@lab.invalid\n",
+    ) else {
+        return;
+    };
+    let repository = lab.repository("own");
+    let output = lab.gluono(&repository, SET_ON_NAS);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        lab.identities(&repository, "HEAD~2..HEAD"),
+        "Ann <ann@lab.invalid>|Cid <cid@lab.invalid>\n".repeat(2)
+    );
+}
+
+#[test]
+fn a_clone_of_an_empty_repository_with_no_identity_commits_as_gluono_and_pushes() {
+    let Some(lab) = Lab::with_global("") else {
+        return;
+    };
+    let remote = lab.remote("empty");
+    let address = format!("https://github.com/{FAKE_ACCOUNT}/empty.git");
+    lab.git(lab.path(), &["clone", "-q", &address, "empty"]);
+    let repository = lab.path().join("empty");
+    let push = [SET_ON_NAS, &["--push"]].concat();
+    let output = lab.gluono(&repository, &push);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        stdout_of(&output).contains("Pushed the current branch."),
+        "{output:?}"
+    );
+    assert_eq!(lab.identities(&repository, "HEAD"), GLUONO_IDENTITY);
+    assert_eq!(lab.remote_main(&remote), lab.head(&repository));
+    let again = lab.gluono(
+        &repository,
+        &[
+            "repo", "lfs", "set", "--track", "*.bin", "--track", "*.psd", "--push", "--yes",
+        ],
+    );
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(lab.identities(&repository, "HEAD~1..HEAD"), GLUONO_IDENTITY);
+    assert_eq!(lab.remote_main(&remote), lab.head(&repository));
+}
+
+#[test]
+fn a_branch_with_no_upstream_is_pushed_to_the_site_s_remote_and_gets_one() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let remote = lab.remote("upstream");
+    let other = lab.remote("elsewhere");
+    let repository = lab.repository("upstream");
+    lab.git(&repository, &["remote", "rename", "origin", "site"]);
+    lab.git(
+        &repository,
+        &["remote", "add", "aaa", &file_address(&other)],
+    );
+    let output = lab.gluono(&repository, SET_SITE_PUSH);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(lab.remote_main(&remote), lab.head(&repository));
+    assert_eq!(lab.remote_main(&other), "");
+    assert_eq!(
+        lab.git(
+            &repository,
+            &["rev-parse", "--abbrev-ref", "main@{upstream}"]
+        ),
+        "site/main\n"
+    );
+}
+
+#[test]
+fn a_run_with_nothing_to_commit_pushes_an_earlier_run_s_commits() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let remote = lab.remote("later");
+    let repository = lab.repository("later");
+    lab.git(&repository, &["push", "-q", "-u", "origin", "main"]);
+    let away = lab.path().join("remotes").join("away.git");
+    fs::rename(&remote, &away).unwrap();
+    let failed = lab.gluono(&repository, SET_SITE_PUSH);
+    assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+    let stderr = stderr_of(&failed);
+    assert!(stderr.contains("git push failed"), "{stderr}");
+    assert!(stderr.contains("The commits are made."), "{stderr}");
+    assert_eq!(lab.commit_paths(&repository, "HEAD"), ["big.bin"]);
+    fs::rename(&away, &remote).unwrap();
+    let pushed = lab.gluono(&repository, &[SET_SITE_PUSH, &["--no-convert"]].concat());
+    assert!(pushed.status.success(), "{pushed:?}");
+    let stdout = stdout_of(&pushed);
+    assert!(stdout.contains("Pushed the current branch."), "{stdout}");
+    assert!(!stdout.contains("Committed"), "{stdout}");
+    assert_eq!(lab.remote_main(&remote), lab.head(&repository));
+    let head = lab.head(&repository);
+    let again = lab.gluono(&repository, SET_SITE_PUSH);
+    assert!(again.status.success(), "{again:?}");
+    let stdout = stdout_of(&again);
+    assert!(stdout.contains("Nothing to change."), "{stdout}");
+    assert!(!stdout.contains("Pushed"), "{stdout}");
+    assert_eq!(lab.head(&repository), head);
+}
+
+#[test]
+fn a_remote_ahead_of_the_local_branch_returns_git_s_refusal_and_changes_nothing() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let remote = lab.remote("ahead");
+    let repository = lab.repository("ahead");
+    lab.git(&repository, &["push", "-q", "-u", "origin", "main"]);
+    let other = lab.path().join("other");
+    lab.git(
+        lab.path(),
+        &["clone", "-q", &file_address(&remote), "other"],
+    );
+    fs::write(other.join("theirs.txt"), "theirs\n").unwrap();
+    lab.git(&other, &["add", "theirs.txt"]);
+    lab.commit_as_the_person(&other, "Theirs.");
+    lab.git(&other, &["push", "-q", "origin", "main"]);
+    let theirs = lab.remote_main(&remote);
+    let output = lab.gluono(&repository, SET_SITE_PUSH);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = stderr_of(&output);
+    assert!(stderr.contains("git push failed"), "{stderr}");
+    assert!(stderr.contains("rejected"), "{stderr}");
+    assert_eq!(lab.remote_main(&remote), theirs);
+    assert_eq!(lab.commit_paths(&repository, "HEAD"), ["big.bin"]);
+    let fetched = lab.git_output(&repository, &["cat-file", "-e", theirs.trim()]);
+    assert!(!fetched.status.success(), "{fetched:?}");
+    assert!(!repository.join("theirs.txt").exists());
 }
 
 #[test]
@@ -878,7 +1200,7 @@ fn a_sub_folder_line_that_unsets_a_parent_s_pattern_stays_when_the_parent_s_goes
 }
 
 #[test]
-fn a_failed_commit_leaves_a_sub_folder_file_written_and_a_second_run_commits_it() {
+fn a_failed_commit_puts_a_sub_folder_file_back_and_a_second_run_commits_it() {
     let Some(lab) = Lab::new() else {
         return;
     };
@@ -896,7 +1218,11 @@ fn a_failed_commit_leaves_a_sub_folder_file_written_and_a_second_run_commits_it(
     let failed = lab.gluono(&repository, &[UNTRACK, &["*.bin (assets/)"]].concat());
     assert!(!failed.status.success(), "{failed:?}");
     assert_eq!(lab.head(&repository), before);
-    assert_eq!(lab.status(&repository), "M  assets/.gitattributes\n");
+    assert_eq!(lab.status(&repository), "");
+    assert_eq!(
+        fs::read_to_string(repository.join("assets/.gitattributes")).unwrap(),
+        "*.bin filter=lfs diff=lfs merge=lfs -text\n"
+    );
     fs::remove_file(repository.join(".git/hooks/pre-commit")).unwrap();
     let again = lab.gluono(&repository, &[UNTRACK, &["*.bin (assets/)"]].concat());
     assert!(again.status.success(), "{again:?}");
@@ -999,7 +1325,8 @@ fn site_lfs_pushes_the_current_branch_and_a_branch_with_no_upstream_fails() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = stderr_of(&output);
     assert!(stderr.contains("git push failed"), "{stderr}");
-    assert!(stderr.contains("Push them with git push."), "{stderr}");
+    assert!(stderr.contains("no upstream branch"), "{stderr}");
+    assert!(stderr.contains("The commits are made."), "{stderr}");
     assert_eq!(
         lab.git(&repository, &["log", "-1", "--format=%s"]),
         "LFS: track *.iso in site LFS\n"

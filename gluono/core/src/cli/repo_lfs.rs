@@ -246,6 +246,11 @@ pub(super) fn print_lfs_error(words: &Words, error: &RepositoryLfsError) {
                 ("error", &source.to_string()),
             ],
         )),
+        RepositoryLfsError::NotRestored { failure, restore } => {
+            print_lfs_error(words, failure);
+            print_error(&words.word("lfs.restore_failed", &[]));
+            print_lfs_error(words, restore);
+        }
     }
 }
 

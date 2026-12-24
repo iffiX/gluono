@@ -1,7 +1,8 @@
 //! Applies the plan of configuring a repository's LFS: writes the files,
-//! commits them alone, `.git/info/attributes` aside, converts the files already committed in a second
-//! commit, and pushes. Each commit is `git commit`, with the person's
-//! identity, signing and hooks.
+//! commits them alone, `.git/info/attributes` aside, converts the files
+//! already committed in a second commit, and pushes. Each commit is
+//! `git commit` with the person's signing and hooks, and with Gluono's
+//! identity when the person configured none.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -9,14 +10,15 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::constants::{
-    LFS_ATTRIBUTES_FILE_NAME, LFS_CONFIG_FILE_NAME, LFS_CONVERT_INDEX_FILE_NAME,
-    LFS_INFO_ATTRIBUTES_LABEL, LFS_INFO_ATTRIBUTES_NAME,
+    LFS_ATTRIBUTES_FILE_NAME, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME, LFS_CONFIG_FILE_NAME,
+    LFS_CONVERT_INDEX_FILE_NAME, LFS_INFO_ATTRIBUTES_LABEL, LFS_INFO_ATTRIBUTES_NAME,
 };
-use crate::errors::{GitCommandError, Refusal, RepositoryLfsError};
+use crate::errors::{GitCommandError, LfsConfigureError, Refusal, RepositoryLfsError};
 use crate::lfs::{
     LfsAttributeFiles, LfsAttributesBytes, LfsCommittedFiles, LfsConfigurePlan, LfsPlannedFile,
 };
-use crate::system::GitOperator;
+use crate::sites::is_remote_of;
+use crate::system::{GitIdentity, GitIndexEntry, GitOperator};
 
 /// Returns a folder as its canonical path when it is the top folder of a
 /// git working tree.
@@ -40,6 +42,38 @@ pub fn top_folder(git: &GitOperator, folder: &Path) -> Result<PathBuf, Repositor
         return Err(Refusal::folder_not_repository(folder).into());
     }
     Ok(canonical)
+}
+
+/// Returns whether a configure's commits in a folder carry Gluono's identity:
+/// git has no author or no committer the person configured for the folder's
+/// repository.
+///
+/// # Errors
+///
+/// Returns a [`GitCommandError`] when git could not be run.
+pub fn is_gluono_identity(git: &GitOperator, folder: &Path) -> Result<bool, GitCommandError> {
+    Ok(!git.is_identity_configured(folder)?)
+}
+
+/// Returns a file's bytes, or `None` when there is no such file.
+fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, RepositoryLfsError> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(RepositoryLfsError::File {
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
+}
+
+/// Returns the index entries of a path, every stage of it.
+fn entries_of(entries: &[GitIndexEntry], path: &str) -> Vec<GitIndexEntry> {
+    entries
+        .iter()
+        .filter(|entry| entry.path == path)
+        .cloned()
+        .collect()
 }
 
 /// Replaces a file with bytes. They go into a file beside it, flushed to the
@@ -140,26 +174,173 @@ impl<'a> LfsConfigureApplier<'a> {
         })
     }
 
+    /// Runs a plan: the first commit, the conversion when the plan asks for
+    /// it, and the push when the plan asks for it and the branch holds
+    /// commits its remote branch lacks. It passes each finished step to a
+    /// callback, and returns what it made.
+    ///
+    /// # Arguments
+    ///
+    /// * `repository` - The site's host and the repository, as `github.com`
+    ///   and `owner/name`. A branch with no upstream is pushed to the remote
+    ///   that names it.
+    /// * `on_step` - Called with each finished step and each piece of the
+    ///   push's progress.
+    ///
+    /// # Errors
+    ///
+    /// * [`LfsConfigureError::Commit`] when the first commit was refused or
+    ///   failed. The plan's files and their index entries are then as before
+    ///   the run, and the refusal `lfs_file_uncommitted` changes nothing.
+    /// * [`LfsConfigureError::Convert`] when the conversion failed.
+    /// * [`LfsConfigureError::Push`] when the push failed, with git's
+    ///   output.
+    pub fn apply(
+        &self,
+        plan: &LfsConfigurePlan,
+        repository: Option<(&str, &str)>,
+        on_step: &mut dyn FnMut(LfsConfigureStep<'_>),
+    ) -> Result<LfsConfigureOutcome, LfsConfigureError> {
+        let identity = self.commit_identity().map_err(LfsConfigureError::Commit)?;
+        let is_committed = self
+            .commit_files(plan, identity)
+            .map_err(LfsConfigureError::Commit)?;
+        if is_committed {
+            on_step(LfsConfigureStep::Committed);
+        }
+        let mut converted = Vec::new();
+        if plan.is_convert {
+            converted =
+                self.convert(plan, identity)
+                    .map_err(|error| LfsConfigureError::Convert {
+                        is_committed,
+                        error,
+                    })?;
+            if !converted.is_empty() {
+                on_step(LfsConfigureStep::Converted(&converted));
+            }
+        }
+        let push = if plan.is_push {
+            self.push_due(repository).map_err(LfsConfigureError::Push)?
+        } else {
+            None
+        };
+        if let Some(push) = &push {
+            let upstream = match push {
+                LfsPush::AsConfigured => None,
+                LfsPush::SetUpstream { remote, branch } => Some((remote.as_str(), branch.as_str())),
+            };
+            self.git
+                .push(&self.folder, upstream, &mut |piece| {
+                    on_step(LfsConfigureStep::PushProgress(piece));
+                })
+                .map_err(|error| LfsConfigureError::Push(error.into()))?;
+        }
+        let is_pushed = push.is_some();
+        Ok(LfsConfigureOutcome {
+            is_committed,
+            converted,
+            is_pushed,
+        })
+    }
+
+    /// Returns whether a push of the current branch has commits to send:
+    /// HEAD holds commits the remote branch lacks, or git alone can tell.
+    ///
+    /// # Arguments
+    ///
+    /// * `repository` - The site's host and the repository, as `github.com`
+    ///   and `owner/name`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RepositoryLfsError::Git`] when git failed.
+    pub fn is_push_due(
+        &self,
+        repository: Option<(&str, &str)>,
+    ) -> Result<bool, RepositoryLfsError> {
+        Ok(self.push_due(repository)?.is_some())
+    }
+
+    /// Returns the push the current branch needs, or `None` when its remote
+    /// branch holds every commit of HEAD. A branch with no upstream and a
+    /// remote that names the repository gets that remote as its upstream.
+    fn push_due(
+        &self,
+        repository: Option<(&str, &str)>,
+    ) -> Result<Option<LfsPush>, RepositoryLfsError> {
+        if !self.git.has_head(&self.folder)? {
+            return Ok(None);
+        }
+        let Some(branch) = self.git.current_branch(&self.folder)? else {
+            return Ok(Some(LfsPush::AsConfigured));
+        };
+        if let Some(upstream) = self.git.upstream(&self.folder, &branch)? {
+            let Some(push_ref) = upstream.push_ref else {
+                return Ok(Some(LfsPush::AsConfigured));
+            };
+            return Ok(self
+                .is_ahead_of(&push_ref)?
+                .then_some(LfsPush::AsConfigured));
+        }
+        let remote = match repository {
+            Some((host, name)) => self
+                .git
+                .remotes(&self.folder)
+                .map_err(GitCommandError::from)?
+                .into_iter()
+                .find(|remote| is_remote_of(&remote.address, host, name)),
+            None => None,
+        };
+        let Some(remote) = remote else {
+            return Ok(Some(LfsPush::AsConfigured));
+        };
+        let tracking = format!("refs/remotes/{}/{branch}", remote.name);
+        Ok(self
+            .is_ahead_of(&tracking)?
+            .then_some(LfsPush::SetUpstream {
+                remote: remote.name,
+                branch,
+            }))
+    }
+
+    /// Returns whether HEAD holds a commit a remote-tracking ref lacks. A
+    /// ref that names no commit lacks every one.
+    fn is_ahead_of(&self, tracking: &str) -> Result<bool, RepositoryLfsError> {
+        if !self.git.has_commit(&self.folder, tracking)? {
+            return Ok(true);
+        }
+        Ok(self.git.commits_missing_from(&self.folder, tracking)? > 0)
+    }
+
+    /// Returns the identity of a configure's commits: Gluono's when git has
+    /// no author or no committer the person configured, else `None`.
+    fn commit_identity(&self) -> Result<Option<GitIdentity<'static>>, RepositoryLfsError> {
+        if !is_gluono_identity(self.git, &self.folder)? {
+            return Ok(None);
+        }
+        Ok(Some(GitIdentity {
+            name: LFS_COMMIT_NAME,
+            email: LFS_COMMIT_EMAIL,
+        }))
+    }
+
     /// Writes the plan's files, adds those the first commit holds to the
     /// index and commits them alone with the plan's message. It returns
     /// whether it made the commit, and changes nothing when the plan has no
     /// file.
     ///
     /// A committed file of the plan with changes the commit at HEAD lacks
-    /// is refused, before anything is written. The changes a failed earlier
+    /// is refused, before anything is written. The changes a stopped earlier
     /// run left, the plan's bytes in the working tree and in the index or
     /// none in the index, are no such changes. `.git/info/attributes` is
-    /// written and never added. A failed commit leaves the files written
-    /// and their index entries added, and the other entries untouched.
-    ///
-    /// # Errors
-    ///
-    /// * [`RepositoryLfsError::Refused`] with the code
-    ///   `lfs_file_uncommitted`. Nothing is written then.
-    /// * [`RepositoryLfsError::File`] when a file could not be written.
-    /// * [`RepositoryLfsError::Git`] when `git add` or `git commit` failed,
-    ///   with git's and the hooks' output.
-    pub fn commit_files(&self, plan: &LfsConfigurePlan) -> Result<bool, RepositoryLfsError> {
+    /// written and never added. A failed write, `git add` or commit puts
+    /// back each file and each index entry of the plan as it was.
+    fn commit_files(
+        &self,
+        plan: &LfsConfigurePlan,
+        identity: Option<GitIdentity<'_>>,
+    ) -> Result<bool, RepositoryLfsError> {
         let names: Vec<&str> = plan
             .files
             .iter()
@@ -179,21 +360,111 @@ impl<'a> LfsConfigureApplier<'a> {
                 }
             }
         }
+        let mut written = Vec::with_capacity(plan.files.len());
         for file in &plan.files {
             let path = if file.is_committed() {
                 self.folder.join(&file.name)
             } else {
                 self.info_attributes_path()?
             };
-            replace_bytes(&path, &file.bytes)
-                .map_err(|source| RepositoryLfsError::File { path, source })?;
+            written.push(LfsWrittenFile {
+                before: read_bytes(&path)?,
+                path,
+                bytes: &file.bytes,
+            });
+        }
+        let entries = self.git.index_entries(&self.folder, &names)?;
+        let committed = self.write_and_commit(plan, &names, &written, identity);
+        if let Err(failure) = committed {
+            return Err(match self.restore(&names, &written, &entries) {
+                Ok(()) => failure,
+                Err(restore) => RepositoryLfsError::NotRestored {
+                    failure: Box::new(failure),
+                    restore: Box::new(restore),
+                },
+            });
+        }
+        committed
+    }
+
+    /// Writes each file of the plan, then adds and commits the committed
+    /// ones. It returns whether it made the commit.
+    fn write_and_commit(
+        &self,
+        plan: &LfsConfigurePlan,
+        names: &[&str],
+        written: &[LfsWrittenFile<'_>],
+        identity: Option<GitIdentity<'_>>,
+    ) -> Result<bool, RepositoryLfsError> {
+        for file in written {
+            replace_bytes(&file.path, file.bytes).map_err(|source| RepositoryLfsError::File {
+                path: file.path.clone(),
+                source,
+            })?;
         }
         if names.is_empty() {
             return Ok(false);
         }
-        self.git.add(&self.folder, &names)?;
-        self.git.commit_only(&self.folder, &plan.message, &names)?;
+        self.git.add(&self.folder, names)?;
+        self.git
+            .commit_only(&self.folder, &plan.message, names, identity)?;
         Ok(true)
+    }
+
+    /// Puts back each written file's bytes, or removes a file that did not
+    /// exist, and puts back the index entries of the committed files. A file
+    /// or an entry that is as it was is left alone. Every one is tried, and
+    /// the first failure is returned.
+    fn restore(
+        &self,
+        names: &[&str],
+        written: &[LfsWrittenFile<'_>],
+        entries: &[GitIndexEntry],
+    ) -> Result<(), RepositoryLfsError> {
+        let mut first = None;
+        for file in written {
+            let restored = match read_bytes(&file.path) {
+                Ok(now) if now == file.before => Ok(()),
+                Ok(_) => match &file.before {
+                    Some(bytes) => replace_bytes(&file.path, bytes),
+                    None => fs::remove_file(&file.path),
+                }
+                .map_err(|source| RepositoryLfsError::File {
+                    path: file.path.clone(),
+                    source,
+                }),
+                Err(error) => Err(error),
+            };
+            if let Err(error) = restored {
+                first.get_or_insert(error);
+            }
+        }
+        let restored = self.restore_index_entries(names, entries);
+        if let Err(error) = restored {
+            first.get_or_insert(error);
+        }
+        first.map_or(Ok(()), Err)
+    }
+
+    /// Puts back the index entries of paths that differ from the entries
+    /// they had.
+    fn restore_index_entries(
+        &self,
+        names: &[&str],
+        entries: &[GitIndexEntry],
+    ) -> Result<(), RepositoryLfsError> {
+        let now = self.git.index_entries(&self.folder, names)?;
+        let (mut removed, mut added) = (Vec::new(), Vec::new());
+        for name in names {
+            let (was, is) = (entries_of(entries, name), entries_of(&now, name));
+            if was != is {
+                removed.extend(is);
+                added.extend(was);
+            }
+        }
+        Ok(self
+            .git
+            .replace_index_entries(&self.folder, &removed, &added)?)
     }
 
     /// Converts the committed files a tracked pattern matches into LFS
@@ -205,16 +476,13 @@ impl<'a> LfsConfigureApplier<'a> {
     /// equals HEAD's and its working tree file holds HEAD's bytes. A file
     /// the person changed is left out. The commit is built in a temporary
     /// index from HEAD, and the repository's own index then takes the new
-    /// entries of the converted files alone.
-    ///
-    /// # Errors
-    ///
-    /// * [`RepositoryLfsError::Git`] when git failed, with git's and the
-    ///   hooks' output. A failed commit leaves HEAD, the index and the
-    ///   working tree as they were.
-    /// * [`RepositoryLfsError::File`] when the temporary index could not be
-    ///   removed before it was filled.
-    pub fn convert(&self, plan: &LfsConfigurePlan) -> Result<Vec<String>, RepositoryLfsError> {
+    /// entries of the converted files alone. A failed commit leaves HEAD,
+    /// the index and the working tree as they were.
+    fn convert(
+        &self,
+        plan: &LfsConfigurePlan,
+        identity: Option<GitIdentity<'_>>,
+    ) -> Result<Vec<String>, RepositoryLfsError> {
         if !self.git.has_head(&self.folder)? {
             return Ok(Vec::new());
         }
@@ -239,7 +507,8 @@ impl<'a> LfsConfigureApplier<'a> {
         // The path from the top folder, since git cannot open a verbatim Windows
         // path, as `\\?\C:\...`.
         let index_for_git = index.strip_prefix(&self.folder).unwrap_or(&index);
-        let converted = self.commit_conversion(index_for_git, &candidates, &plan.convert_message);
+        let converted =
+            self.commit_conversion(index_for_git, &candidates, &plan.convert_message, identity);
         // A temporary index left behind holds nothing the repository reads.
         let _ = fs::remove_file(&index);
         let converted = converted?;
@@ -247,17 +516,6 @@ impl<'a> LfsConfigureApplier<'a> {
             self.git.reset_paths(&self.folder, &converted)?;
         }
         Ok(converted)
-    }
-
-    /// Pushes the current branch as `git push` does, and passes each piece of
-    /// git's progress to a callback.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`RepositoryLfsError::Git`] with git's output when the push
-    /// failed.
-    pub fn push(&self, on_progress: &mut dyn FnMut(&str)) -> Result<(), RepositoryLfsError> {
-        Ok(self.git.push(&self.folder, on_progress)?)
     }
 
     /// Returns the path of `.git/info/attributes` in the git directory.
@@ -268,7 +526,7 @@ impl<'a> LfsConfigureApplier<'a> {
             .map_err(GitCommandError::from)?)
     }
 
-    /// Returns whether a file's changes are the plan's bytes a failed earlier
+    /// Returns whether a file's changes are the plan's bytes a stopped earlier
     /// run left: in the working tree, and in the index or not added.
     fn is_left_by_earlier_run(&self, file: &LfsPlannedFile) -> Result<bool, RepositoryLfsError> {
         let path = self.folder.join(&file.name);
@@ -320,13 +578,61 @@ impl<'a> LfsConfigureApplier<'a> {
         index: &Path,
         candidates: &[String],
         message: &str,
+        identity: Option<GitIdentity<'_>>,
     ) -> Result<Vec<String>, RepositoryLfsError> {
         self.git.read_head_into(&self.folder, index)?;
         self.git.renormalize_into(&self.folder, index, candidates)?;
         let converted = self.git.staged_paths_in(&self.folder, index)?;
         if !converted.is_empty() {
-            self.git.commit_index(&self.folder, index, message)?;
+            self.git
+                .commit_index(&self.folder, index, message, identity)?;
         }
         Ok(converted)
     }
+}
+
+/// What a configure run made.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LfsConfigureOutcome {
+    /// Whether the first commit was made.
+    pub is_committed: bool,
+    /// The files the second commit converted, as paths from the top.
+    pub converted: Vec<String>,
+    /// Whether the current branch was pushed.
+    pub is_pushed: bool,
+}
+
+/// A step of a configure run, passed to the caller as it finishes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LfsConfigureStep<'a> {
+    /// The first commit was made.
+    Committed,
+    /// The second commit converted these files.
+    Converted(&'a [String]),
+    /// A piece of git's progress of the push.
+    PushProgress(&'a str),
+}
+
+/// A file a configure writes, with its bytes before the run.
+struct LfsWrittenFile<'a> {
+    /// The file.
+    path: PathBuf,
+    /// Its bytes before the run, or `None` when it did not exist.
+    before: Option<Vec<u8>>,
+    /// The bytes the plan writes.
+    bytes: &'a [u8],
+}
+
+/// The push a branch needs.
+enum LfsPush {
+    /// `git push` with the person's settings.
+    AsConfigured,
+    /// The branch pushed to a remote's branch of its name, which becomes its
+    /// upstream.
+    SetUpstream {
+        /// The remote, as `origin`.
+        remote: String,
+        /// The branch, as `main`.
+        branch: String,
+    },
 }

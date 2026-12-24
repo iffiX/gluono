@@ -18,7 +18,9 @@ use crate::config::{ConfigReader, ConfigWriter};
 use crate::constants::{
     GIT_SETUP_FILE_NAME, GITHUB_API_ADDRESS, GLUONO_VERSION, STORAGE_PROBE_TIMEOUT,
 };
-use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
+use crate::errors::{
+    LfsConfigureError, Refusal, RepositoryLfsError, SiteRequestError, SiteTokenError,
+};
 use crate::git_setup::{GitConfigApplier, credential_helpers_for};
 use crate::lfs::{
     LfsAttributeFiles, LfsConfigureApplier, LfsConfigurePlan, LfsObjectMove, LfsTrash,
@@ -659,16 +661,14 @@ pub(super) async fn start_configure(
     store.spawn(async move {
         let running = Arc::clone(&configuring);
         let applying = folder.clone();
+        let (applied_host, applied_name) = (host.clone(), full_name.clone());
         let applied = tokio::task::spawn_blocking(move || {
             let git = &running.environment.git;
             let applier = LfsConfigureApplier::new(git, &applying)?;
-            applier.commit_files(&plan)?;
-            if plan.is_convert {
-                applier.convert(&plan)?;
-            }
-            if plan.is_push {
-                applier.push(&mut |_| {})?;
-            }
+            let repository = Some((applied_host.as_str(), applied_name.as_str()));
+            applier
+                .apply(&plan, repository, &mut |_| {})
+                .map_err(LfsConfigureError::into_cause)?;
             Ok(())
         })
         .await
@@ -677,9 +677,12 @@ pub(super) async fn start_configure(
         configuring.change(|model| {
             let held = model.repositories.entry(key).or_default();
             held.job = None;
-            held.failure = applied
-                .err()
-                .map(|error| logged(&configuring, lfs_refusal(&error)));
+            held.failure = applied.err().map(|error: RepositoryLfsError| {
+                if let RepositoryLfsError::NotRestored { restore, .. } = &error {
+                    logged(&configuring, lfs_refusal(restore));
+                }
+                logged(&configuring, lfs_refusal(&error))
+            });
         });
         configuring.publish().await;
         refresh_storage_of_folder(&configuring, &folder).await;

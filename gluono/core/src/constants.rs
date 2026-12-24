@@ -300,6 +300,15 @@ pub const LFS_INFO_ATTRIBUTES_LABEL: &str = ".git/info/attributes";
 /// The pathspec of every `.gitattributes` under a folder, its own included.
 pub const LFS_ATTRIBUTES_PATHSPEC: &str = ":(glob)**/.gitattributes";
 
+/// The author's and committer's name of a configure's commits when git has no
+/// identity the person configured.
+pub const LFS_COMMIT_NAME: &str = "Gluono";
+
+/// The author's and committer's email of a configure's commits when git has
+/// no identity the person configured. `.invalid` is a top-level name that
+/// never resolves.
+pub const LFS_COMMIT_EMAIL: &str = "gluono@noreply.invalid";
+
 // --- cleaning ---
 
 /// Objects uploaded within this many days are never cleaned. The commit of
@@ -467,6 +476,18 @@ pub const ENV_GIT_INDEX_FILE: &str = "GIT_INDEX_FILE";
 
 /// Makes git read every pathspec as a literal path.
 pub const ENV_GIT_LITERAL_PATHSPECS: &str = "GIT_LITERAL_PATHSPECS";
+
+/// The author's name of a commit, in place of git's configured one.
+pub const ENV_GIT_AUTHOR_NAME: &str = "GIT_AUTHOR_NAME";
+
+/// The author's email of a commit, in place of git's configured one.
+pub const ENV_GIT_AUTHOR_EMAIL: &str = "GIT_AUTHOR_EMAIL";
+
+/// The committer's name of a commit, in place of git's configured one.
+pub const ENV_GIT_COMMITTER_NAME: &str = "GIT_COMMITTER_NAME";
+
+/// The committer's email of a commit, in place of git's configured one.
+pub const ENV_GIT_COMMITTER_EMAIL: &str = "GIT_COMMITTER_EMAIL";
 
 /// git's repository-local variables, as `git rev-parse --local-env-vars`
 /// lists them on git 2.34 and 2.56. Each one points git at a repository

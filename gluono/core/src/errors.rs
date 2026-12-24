@@ -1332,6 +1332,53 @@ pub enum RepositoryLfsError {
         #[source]
         source: io::Error,
     },
+    /// A configure's first commit failed, and its files could not all be
+    /// put back as they were before the run.
+    #[error("{failure}, and putting the files back failed: {restore}")]
+    NotRestored {
+        /// The failure that stopped the run.
+        #[source]
+        failure: Box<RepositoryLfsError>,
+        /// The failure of putting the files back.
+        restore: Box<RepositoryLfsError>,
+    },
+}
+
+/// A configure run that stopped, by the step that failed.
+#[derive(Debug, thiserror::Error)]
+pub enum LfsConfigureError {
+    /// The first commit was refused or failed. The plan's files and their
+    /// index entries are as before the run.
+    #[error("the commit of the files failed")]
+    Commit(#[source] RepositoryLfsError),
+    /// The conversion failed. The first commit stays when it was made.
+    #[error("the conversion failed")]
+    Convert {
+        /// Whether the first commit was made.
+        is_committed: bool,
+        /// The cause.
+        #[source]
+        error: RepositoryLfsError,
+    },
+    /// The push failed, and the commits stay.
+    #[error("the push failed")]
+    Push(#[source] RepositoryLfsError),
+}
+
+impl LfsConfigureError {
+    /// Returns the failure that stopped the run.
+    pub fn cause(&self) -> &RepositoryLfsError {
+        match self {
+            Self::Commit(error) | Self::Convert { error, .. } | Self::Push(error) => error,
+        }
+    }
+
+    /// Returns the failure that stopped the run, taken out of the step.
+    pub fn into_cause(self) -> RepositoryLfsError {
+        match self {
+            Self::Commit(error) | Self::Convert { error, .. } | Self::Push(error) => error,
+        }
+    }
 }
 
 /// A failure to clone a repository into a local folder.

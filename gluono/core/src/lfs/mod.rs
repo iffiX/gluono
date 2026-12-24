@@ -27,7 +27,9 @@ pub use batch::{
     LfsObjectRequest, LfsObjectResponse, LfsOperation,
 };
 pub use cleanup_plan::{LfsCleanupInput, LfsCleanupObject, LfsCleanupPlan, LfsRepositoryCleanup};
-pub use configure_applier::{LfsConfigureApplier, top_folder};
+pub use configure_applier::{
+    LfsConfigureApplier, LfsConfigureOutcome, LfsConfigureStep, is_gluono_identity, top_folder,
+};
 pub use configure_plan::{
     LfsAttributesBytes, LfsCommittedFiles, LfsConfigureChoice, LfsConfigurePlan, LfsPlannedFile,
     LfsStorageChoice,
