@@ -361,14 +361,14 @@
         </InstallExecuteSequence>
         {{/if}}
 
-        <!-- StopGluonoPrograms: every gluono_gui.exe, then every gluono.exe,
-             that runs from the install folder, of every account, stopped as
-             the system before a file is replaced or removed, and looked for
-             again until neither runs. Windows refuses to replace a running
+        <!-- StopGluonoPrograms: every gluono_gui.exe, then every gluonow.exe
+             and gluono.exe, that runs from the install folder, of every
+             account, stopped as the system before a file is replaced or
+             removed, and looked for again until none runs. Windows refuses to replace a running
              program's file, and the installer then leaves the new one for the
              next restart. The command fails the install after 20 rounds. -->
         <SetProperty Id="StopGluonoPrograms" Before="StopGluonoPrograms" Sequence="execute"
-            Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;$names = @('gluono_gui.exe', 'gluono.exe'); $programs = @($names | ForEach-Object [\{]Join-Path '[INSTALLDIR]' $_[\}]); for ($try = 0; $try -lt 20; $try++) [\{]$running = @(Get-CimInstance Win32_Process | Where-Object [\{]$programs -contains $_.ExecutablePath[\}] | Sort-Object [\{]$names.IndexOf($_.Name)[\}]); if ($running.Count -eq 0) [\{]exit 0[\}]; foreach ($process in $running) [\{]'Stopping ' + $process.ProcessId + ' ' + $process.ExecutablePath; Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $process.ProcessId -Timeout 10 -ErrorAction SilentlyContinue[\}][\}]; exit 1&quot;" />
+            Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;$names = @('gluono_gui.exe', 'gluonow.exe', 'gluono.exe'); $programs = @($names | ForEach-Object [\{]Join-Path '[INSTALLDIR]' $_[\}]); for ($try = 0; $try -lt 20; $try++) [\{]$running = @(Get-CimInstance Win32_Process | Where-Object [\{]$programs -contains $_.ExecutablePath[\}] | Sort-Object [\{]$names.IndexOf($_.Name)[\}]); if ($running.Count -eq 0) [\{]exit 0[\}]; foreach ($process in $running) [\{]'Stopping ' + $process.ProcessId + ' ' + $process.ExecutablePath; Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $process.ProcessId -Timeout 10 -ErrorAction SilentlyContinue[\}][\}]; exit 1&quot;" />
         <CustomAction Id="StopGluonoPrograms" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
         <InstallExecuteSequence>
             <Custom Action="StopGluonoPrograms" After="InstallInitialize" />

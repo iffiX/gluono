@@ -112,7 +112,7 @@ The programs lie where the package of each system puts them
 | Linux | deb, rpm | `/usr/bin/gluono` | `/usr/bin/gluono_gui` |
 | Linux | tar | `~/.local/bin/gluono` | none |
 | macOS | dmg | `/Applications/Gluono.app/Contents/MacOS/gluono`, linked as `/usr/local/bin/gluono` | `/Applications/Gluono.app/Contents/MacOS/gluono_gui` |
-| Windows | MSI | `C:\Program Files\Gluono\gluono.exe`, on the system `Path` | `C:\Program Files\Gluono\gluono_gui.exe` |
+| Windows | MSI | `C:\Program Files\Gluono\gluono.exe`, on the system `Path`, and `gluonow.exe` beside it, the service's program | `C:\Program Files\Gluono\gluono_gui.exe` |
 
 ## The `--dev` root
 

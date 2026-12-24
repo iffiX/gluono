@@ -38,7 +38,7 @@ prints it, and `gluono --version` reads the same field at compile time.
 | `gluono_<version>_linux_x86_64.rpm` | the same | Fedora with a desktop |
 | `gluono_<version>_linux_x86_64.tar.gz`, `gluono_<version>_linux_aarch64.tar.gz` | `gluono` alone, linked statically against musl | a Linux machine with no desktop, any distribution |
 | `gluono_<version>_macos_universal.dmg` | `Gluono.app`, with `gluono_gui` and `gluono` in `Contents/MacOS`, each for Apple silicon and Intel | macOS |
-| `gluono_<version>_windows_x86_64.msi` | an MSI for the whole machine of `gluono_gui.exe` and `gluono.exe`, with a Start menu entry | Windows |
+| `gluono_<version>_windows_x86_64.msi` | an MSI for the whole machine of `gluono_gui.exe`, `gluono.exe` and `gluonow.exe`, with a Start menu entry | Windows |
 | `install.sh`, `install.ps1` | the install scripts | |
 | `SHA256SUMS` | one line `<sha256>  <name>` for every other file | |
 
@@ -61,6 +61,7 @@ settings are `packaging/build/tauri_bundle.json`, merged over
 | Rule | Reason |
 | --- | --- |
 | `gluono` is built first and placed as Tauri's external binary `gluono/gui/binaries/gluono-<target>`. The bundler puts it beside `gluono_gui`: `/usr/bin` on Linux, `Contents/MacOS` on macOS, the install folder on Windows. | `gluono gui` and `gluono_gui` start each other from their own folder ([window_program.md](window_program.md)). |
+| On Windows `build_windowless.sh` links `gluono` a second time for the Windows subsystem, as `gluonow.exe`, and the MSI takes both as external binaries. No other system builds it. | One source and one `main.rs` make both programs, and the task and the window program start the service with no console ([window_program.md](window_program.md)). A second binary target would be built on every system, where it does nothing. |
 | The Linux desktop packages are built on Ubuntu 22.04. | A program linked against a newer glibc does not start on an older one, and 22.04 is the oldest system Gluono supports. |
 | The tar's `gluono` is linked statically against musl. | It starts on any distribution, Alpine among them. |
 | Every release build passes `--remap-path-prefix` for the checkout and `CARGO_HOME`. | The source paths of the dependencies otherwise stay in the program and name the build machine's folders. |
@@ -69,7 +70,7 @@ settings are `packaging/build/tauri_bundle.json`, merged over
 | The deb and the rpm depend on `ca-certificates`, the package of the system's root certificates, by that name in both formats. | The service verifies GitHub and every S3 storage over HTTPS with the system's root certificates, and the window's HTTP client reads them when it is built: with none, the window exits at its start. A minimal Debian or Ubuntu has no `ca-certificates` (iffi, 2026-12-24). |
 | The MSI installs for the whole machine, in `C:\Program Files\Gluono`, after one administrator confirmation. | As the deb, the rpm and the dmg: the programs once, and each account's own setup by `gluono install` (iffi, 2026-12-24). |
 | The MSI comes from Tauri's `msi` target with a WiX source of Gluono's own, `windows_msi.wxs`: the bundler's `main.wxs` with no desktop shortcut, no uninstall shortcut, the Start menu entry in the Start menu itself, the install folder in the system `Path`, and `StopGluonoPrograms`. | The bundler's template has no setting that drops the desktop shortcut. A move of `tauri-cli` compares the new bundler's `main.wxs` with the pinned one's and carries each change into `windows_msi.wxs`. |
-| `StopGluonoPrograms` is a deferred action that runs as the system after `InstallInitialize`, at an install, an upgrade and a removal. It stops every `gluono_gui.exe`, then every `gluono.exe`, that runs from the install folder, of every account, and looks again until neither runs. After 20 rounds it fails the install. It finds them through `Win32_Process`. | Windows refuses to replace a running program's file, and msiexec then leaves the new file for the next restart and exits 3010. Restart Manager, which msiexec runs at `InstallValidate`, logs that it shut down every program that held a file, and `gluono serve` under the login task runs on (2026-12-24, on the runner and in the VM). |
+| `StopGluonoPrograms` is a deferred action that runs as the system after `InstallInitialize`, at an install, an upgrade and a removal. It stops every `gluono_gui.exe`, then every `gluonow.exe` and `gluono.exe`, that runs from the install folder, of every account, and looks again until none runs. After 20 rounds it fails the install. It finds them through `Win32_Process`. | Windows refuses to replace a running program's file, and msiexec then leaves the new file for the next restart and exits 3010. Restart Manager, which msiexec runs at `InstallValidate`, logs that it shut down every program that held a file, and the service under the login task runs on (2026-12-24, on the runner and in the VM). |
 | The packages take the icon from `images/icons/` and from nowhere else, by the rule of its [README](../../../images/icons/README.md). `icons.sh` scales the sizes from 32 px up out of `gluono_1024.png` into `gluono/gui/icons/`, gitignored, with `cargo tauri icon` of the pinned `tauri-cli`. | One tool on the three build machines, and one file to replace. |
 | The licence is `license` of `[workspace.package]`, MIT, and the bundler writes it into the rpm's field. `LICENSE` goes to `/usr/share/doc/gluono/copyright` in the deb, `/usr/share/licenses/gluono/LICENSE` in the rpm, `Gluono.app/Contents/Resources/LICENSE` on macOS, and the install folder on Windows. | One field names the licence, and each format's own place holds its text. Tauri's `licenseFile` adds a page to agree to in the MSI and an agreement to the disk image, which stops `hdiutil attach` in a script. |
 
@@ -144,7 +145,7 @@ An install runs in this order:
 | Fedora | rpm, through `dnf install` | the same | `sudo`, once |
 | any Linux | tar | `~/.local/bin/gluono` | none |
 | macOS | dmg | `/Applications/Gluono.app`, and the link `/usr/local/bin/gluono` to `Gluono.app/Contents/MacOS/gluono` | `sudo`, once |
-| Windows | MSI, through `msiexec /i` | `C:\Program Files\Gluono\gluono_gui.exe`, `gluono.exe` and `LICENSE`, the Start menu entry `Gluono` of every account, the key `HKLM\Software\gluono\Gluono`, the MSI's entry among the machine's programs, the folder in the system `Path` | one confirmation |
+| Windows | MSI, through `msiexec /i` | `C:\Program Files\Gluono\gluono_gui.exe`, `gluono.exe`, `gluonow.exe` and `LICENSE`, the Start menu entry `Gluono` of every account, the key `HKLM\Software\gluono\Gluono`, the MSI's entry among the machine's programs, the folder in the system `Path` | one confirmation |
 
 `gluono install` then writes what [files.md](files.md),
 [git_setup.md](git_setup.md) and [window_program.md](window_program.md)

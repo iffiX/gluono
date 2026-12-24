@@ -5,14 +5,14 @@
 #
 # The script downloads SHA256SUMS and the MSI, refuses an MSI whose checksum
 # differs, and runs msiexec after one administrator confirmation:
-# gluono_gui.exe and gluono.exe go to C:\Program Files\Gluono with an entry
-# in the Start menu, and the folder joins the system Path. It then runs
-# `gluono install` for this account in this window. An install over an
-# installed Gluono upgrades it, the same build included: the MSI stops the
-# programs of the install folder of every account, the script checks that
-# gluono.exe reports the MSI's version, and `gluono install` starts this
-# account's service. A further account of the machine runs `gluono install`
-# alone.
+# gluono_gui.exe, gluono.exe and gluonow.exe go to C:\Program Files\Gluono
+# with an entry in the Start menu, and the folder joins the system Path. It
+# then runs `gluono install` for this account in this window. An install
+# over an installed Gluono upgrades it, the same build included: the MSI
+# stops the programs of the install folder of every account, the script
+# checks that gluono.exe reports the MSI's version, and `gluono install`
+# starts this account's service. A further account of the machine runs
+# `gluono install` alone.
 #
 # $env:GLUONO_VERSION names a release, such as 0.1.0; the latest when unset.
 # $env:GLUONO_ASSET_DIR names a directory that holds SHA256SUMS and the

@@ -25,7 +25,9 @@ $ServiceWaitSeconds = 30
 $WindowWaitSeconds = 10
 $Folder = Join-Path $env:ProgramFiles 'Gluono'
 $Program = Join-Path $Folder 'gluono.exe'
+$Windowless = Join-Path $Folder 'gluonow.exe'
 $Window = Join-Path $Folder 'gluono_gui.exe'
+$Programs = @($Program, $Windowless, $Window)
 $ConfigRoot = Join-Path $env:APPDATA 'Gluono'
 $Task = "Gluono_$env:USERNAME"
 $MsiexecLog = Join-Path ([IO.Path]::GetTempPath()) 'gluono_msiexec.log'
@@ -105,11 +107,34 @@ function Write-FolderProcesses {
     }
 }
 
-# The service process of this account, by the program's path and `serve`.
+# The service process of this account: gluonow.exe with `serve`.
 function Get-ServicePid {
-    (Get-FolderProcesses | Where-Object { $_.Name -eq 'gluono.exe' -and $_.CommandLine -match ' serve' } |
+    (Get-FolderProcesses | Where-Object { $_.Name -eq 'gluonow.exe' -and $_.CommandLine -match ' serve' } |
         Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User -eq $env:USERNAME } |
         Select-Object -First 1).ProcessId
+}
+
+# The hashes of the three programs, in the order of $Programs.
+function Get-ProgramHashes {
+    @($Programs | ForEach-Object { (Get-FileHash -Algorithm SHA256 -LiteralPath $_).Hash })
+}
+
+# Checks that the task starts gluonow.exe serve, and that the service it
+# runs is gluonow.exe with no console of its own.
+function Test-ServiceTask {
+    $xml = (& schtasks.exe /Query /TN $Task /XML) -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw "the task $Task is not there" }
+    $command = [regex]::Match($xml, '<Command>([^<]*)</Command>').Groups[1].Value
+    $arguments = [regex]::Match($xml, '<Arguments>([^<]*)</Arguments>').Groups[1].Value
+    Write-Output "task action: $command $arguments"
+    if ($command -ne "&quot;$Windowless&quot;" -and $command -ne "`"$Windowless`"") { throw "the task starts $command, not $Windowless" }
+    if ($arguments -ne 'serve') { throw "the task's arguments are '$arguments', not serve" }
+    if ($xml -match 'conhost') { throw 'the task names conhost.exe' }
+    $servicePid = Get-ServicePid
+    if (-not $servicePid) { throw 'no gluonow.exe serve of this account runs' }
+    $consoles = @(Get-CimInstance Win32_Process -Filter "Name = 'conhost.exe'" | Where-Object { $_.ParentProcessId -eq $servicePid })
+    Write-Output "service process: $servicePid, console hosts under it: $($consoles.Count)"
+    if ($consoles.Count -ne 0) { throw "the service $servicePid has a console host" }
 }
 
 # The entries of the system Path that name the install folder.
@@ -155,6 +180,9 @@ Write-MsiexecLines
 if ($code -ne 0) { throw "install.ps1 exited with $code" }
 & $Program --version
 Get-ChildItem -LiteralPath $Folder | ForEach-Object { $_.Name }
+foreach ($file in $Programs) {
+    if (-not (Test-Path -LiteralPath $file)) { throw "$file is not installed" }
+}
 $entries = Get-PathEntries
 Write-Output "system Path entries of $Folder`: $($entries -join ', ')"
 if ($entries.Count -ne 1) { throw "the system Path names $Folder $($entries.Count) times" }
@@ -171,6 +199,7 @@ Write-Took
 Write-Step 'status'
 Wait-Status '^Service: .* Gluono '
 & $Program settings show
+Test-ServiceTask
 Write-Took
 
 Write-Step 'upgrade over itself, with the service running'
@@ -203,7 +232,7 @@ if ($LASTEXITCODE -ne 0) { throw "net user could not add $SecondName" }
 # A task with a password runs for an account that may log on as a batch
 # job, as an administrator may.
 & net.exe localgroup Administrators $SecondName /add | Out-Null
-$action = New-ScheduledTaskAction -Execute $Program -Argument 'serve'
+$action = New-ScheduledTaskAction -Execute $Windowless -Argument 'serve'
 Register-ScheduledTask -TaskName $SecondTask -Action $action -User $SecondName -Password $SecondPassword -RunLevel Limited -Force | Out-Null
 Start-ScheduledTask -TaskName $SecondTask
 $deadline = (Get-Date).AddSeconds($ServiceWaitSeconds)
@@ -217,13 +246,20 @@ $windowPid = Start-Window
 $servicePid = Get-ServicePid
 Write-FolderProcesses
 $before = @(Get-FolderProcesses | ForEach-Object { $_.ProcessId })
+$hashesBefore = Get-ProgramHashes
 $code = Invoke-Script $other @('--yes')
 Write-MsiexecLines
 if ($code -ne 0) { throw "install.ps1 exited with $code" }
 $left = @($before | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
 Write-Output "processes of the old build left: $($left.Count)"
 if ($left.Count -ne 0) { throw "the upgrade left $($left -join ', ') running" }
+$hashesAfter = Get-ProgramHashes
+for ($index = 0; $index -lt $Programs.Count; $index++) {
+    if ($hashesBefore[$index] -eq $hashesAfter[$index]) { throw "$($Programs[$index]) was not replaced" }
+}
+Write-Output 'replaced: gluono.exe, gluonow.exe, gluono_gui.exe'
 Wait-Status '^Service: .* Gluono '
+Test-ServiceTask
 $newPid = Get-ServicePid
 Write-Output "service process: $servicePid, then $newPid; window $windowPid stopped; $SecondName's service $secondPid stopped"
 & $Program --version
@@ -237,7 +273,9 @@ $port = [int]($address -replace '^.*:', '')
 $code = Invoke-Script $Release @('--uninstall', '--yes')
 Write-MsiexecLines
 if ($code -ne 0) { throw "install.ps1 --uninstall exited with $code" }
-if (Test-Path -LiteralPath $Program) { throw "$Program is still there" }
+foreach ($file in $Programs) {
+    if (Test-Path -LiteralPath $file) { throw "$file is still there" }
+}
 $listening = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $port -State Listen -ErrorAction SilentlyContinue
 if ($listening) { throw "something still listens on $address" }
 & schtasks.exe /Query /TN $Task 2>$null | Out-Null

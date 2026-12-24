@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the Windows package on Windows, in Git for Windows' bash: an MSI
 # for the whole machine from windows_msi.wxs, with gluono_gui.exe,
-# gluono.exe beside it and the Start menu entry, named as a release names
-# it.
+# gluono.exe and gluonow.exe beside it and the Start menu entry, named as a
+# release names it.
 #
 #   build_windows.sh <output directory>
 #
@@ -23,12 +23,15 @@ target="${CARGO_TARGET_DIR:-$CHECKOUT/target}"
 export RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$CHECKOUT")=gluono --remap-path-prefix=$(cygpath -w "${CARGO_HOME:-$HOME/.cargo}")=cargo"
 cd "$CHECKOUT"
 cargo build --release --locked -p gluono --target "$TRIPLE"
+"$HERE/build_windowless.sh" "$target/$TRIPLE/release" --release --locked --target "$TRIPLE"
 mkdir -p gluono/gui/binaries
 cp "$target/$TRIPLE/release/gluono.exe" "gluono/gui/binaries/gluono-$TRIPLE.exe"
+cp "$target/$TRIPLE/release/gluonow.exe" "gluono/gui/binaries/gluonow-$TRIPLE.exe"
 "$HERE/icons.sh"
 # LICENSE lies beside the programs in the install folder.
 cargo tauri build --ci --target "$TRIPLE" --bundles msi \
     --config packaging/build/tauri_bundle.json \
+    --config '{"bundle": {"externalBin": ["binaries/gluono", "binaries/gluonow"]}}' \
     --config '{"bundle": {"resources": {"../../LICENSE": "LICENSE"}}}' -- --locked
 cp "$target/$TRIPLE/release/bundle/msi/Gluono_${version}_x64_en-US.msi" \
     "$output/gluono_${version}_windows_x86_64.msi"

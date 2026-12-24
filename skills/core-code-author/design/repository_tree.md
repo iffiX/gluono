@@ -113,7 +113,8 @@ gluono/                The program's parts, side by side.
 demo/                  The page over sample data, opened in a browser:
                        index.html, demo_bridge.js, demo_scene.js,
                        demo_words.js.
-packaging/             build/ one script per release target, the Linux
+packaging/             build/ one script per release target, the
+                       windowless link of the Windows program, the Linux
                        build machine, the icon sizes, the bundler's
                        settings and the MSI's WiX source; install/
                        install.sh and install.ps1, the one-command install
