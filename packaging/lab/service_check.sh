@@ -148,7 +148,7 @@ for machine in "$m1" "$m2"; do
         on "$machine" -e GLUONO_ASSET_DIR=/tmp/release -e XDG_CURRENT_DESKTOP=lab <<SCRIPT
 set -euo pipefail
 sh /tmp/release/install.sh --yes ${install_options[*]} | grep '^Install'
-echo "\$(hostname): \$(command -v gluono), \$(gluono version)"
+echo "\$(hostname): \$(command -v gluono), \$(gluono --version)"
 SCRIPT
     fi
     on "$machine" <<SCRIPT
