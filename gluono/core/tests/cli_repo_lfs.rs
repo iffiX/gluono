@@ -605,6 +605,99 @@ fn a_failing_hook_in_a_repository_with_no_commit_leaves_it_as_before() {
 }
 
 #[test]
+fn a_gitignore_that_names_the_files_still_lets_a_configure_commit_them() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.repository("hidden");
+    fs::write(
+        repository.join(".gitignore"),
+        ".gitattributes\n.lfsconfig\n*.bin\nsecret.txt\n",
+    )
+    .unwrap();
+    lab.git(&repository, &["add", ".gitignore"]);
+    lab.commit_as_the_person(&repository, "Ignore.");
+    fs::write(repository.join("secret.txt"), "the person's\n").unwrap();
+    lab.write_hook(&repository, "pre-commit", "#!/bin/sh\nexit 1\n");
+    let before = lab.snapshot(&repository);
+    let failed = lab.gluono(&repository, SET_ON_NAS);
+    assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+    assert_eq!(lab.snapshot(&repository), before);
+    fs::remove_file(repository.join(".git").join("hooks").join("pre-commit")).unwrap();
+    let output = lab.gluono(&repository, SET_ON_NAS);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        lab.commit_paths(&repository, "HEAD~1"),
+        [".gitattributes", ".lfsconfig"]
+    );
+    assert_eq!(lab.commit_paths(&repository, "HEAD"), ["big.bin"]);
+    assert_eq!(lab.git(&repository, &["ls-files", "secret.txt"]), "");
+    let untrack = lab.gluono(
+        &repository,
+        &["repo", "lfs", "set", "--untrack", "*.bin", "--yes"],
+    );
+    assert!(untrack.status.success(), "{untrack:?}");
+    assert_eq!(lab.commit_paths(&repository, "HEAD"), [".gitattributes"]);
+    assert_eq!(lab.git(&repository, &["show", "HEAD:.gitattributes"]), "");
+    assert_eq!(lab.git(&repository, &["ls-files", "secret.txt"]), "");
+}
+
+#[test]
+fn a_gitignore_of_everything_in_a_repository_with_no_commit_keeps_the_person_s_files_out() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.path().join("star");
+    fs::create_dir_all(&repository).unwrap();
+    lab.git(&repository, &["init", "-q"]);
+    lab.git(
+        &repository,
+        &[
+            "remote",
+            "add",
+            "origin",
+            &format!("https://github.com/{FAKE_ACCOUNT}/star.git"),
+        ],
+    );
+    fs::write(repository.join(".gitignore"), "*\n").unwrap();
+    fs::write(repository.join("notes.txt"), "the person's\n").unwrap();
+    let output = lab.gluono(&repository, SET_ON_NAS);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        lab.commit_paths(&repository, "HEAD"),
+        [".gitattributes", ".lfsconfig"]
+    );
+    assert_eq!(
+        lab.git(&repository, &["ls-files"]),
+        ".gitattributes\n.lfsconfig\n"
+    );
+}
+
+#[test]
+fn an_ignored_lfsconfig_of_the_person_s_is_refused_and_untouched() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.repository("theirs");
+    fs::write(repository.join(".gitignore"), ".lfsconfig\n").unwrap();
+    lab.git(&repository, &["add", ".gitignore"]);
+    lab.commit_as_the_person(&repository, "Ignore.");
+    fs::write(
+        repository.join(".lfsconfig"),
+        "[lfs]\n\turl = https://lfs.example.invalid\n",
+    )
+    .unwrap();
+    let before = lab.snapshot(&repository);
+    let output = lab.gluono(&repository, SET_ON_NAS);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stderr_of(&output).contains(".lfsconfig has changes nobody committed"),
+        "{output:?}"
+    );
+    assert_eq!(lab.snapshot(&repository), before);
+}
+
+#[test]
 fn no_identity_gives_both_commits_gluono_s_author_and_committer() {
     let Some(lab) = Lab::with_global("") else {
         return;

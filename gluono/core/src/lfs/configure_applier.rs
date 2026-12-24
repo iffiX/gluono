@@ -405,7 +405,7 @@ impl<'a> LfsConfigureApplier<'a> {
         if names.is_empty() {
             return Ok(false);
         }
-        self.git.add(&self.folder, names)?;
+        self.git.force_add(&self.folder, names)?;
         self.git
             .commit_only(&self.folder, &plan.message, names, identity)?;
         Ok(true)

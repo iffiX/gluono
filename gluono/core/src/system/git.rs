@@ -1033,7 +1033,8 @@ impl GitOperator {
     }
 
     /// Returns those of the paths that differ between HEAD, the index and
-    /// the working tree, or exist untracked, as `git status` lists them.
+    /// the working tree, or exist untracked, an ignore rule naming them or
+    /// not, as `git status` lists them.
     ///
     /// # Errors
     ///
@@ -1048,7 +1049,7 @@ impl GitOperator {
             "--porcelain=v1",
             "-z",
             "--untracked-files=all",
-            "--ignored=no",
+            "--ignored=matching",
             "--",
         ];
         arguments.extend_from_slice(paths);
@@ -1273,13 +1274,14 @@ impl GitOperator {
         Ok(true)
     }
 
-    /// Adds files of the working tree to the index.
+    /// Adds files of the working tree to the index, as `git add --force`,
+    /// an ignore rule naming them or not.
     ///
     /// # Errors
     ///
     /// Returns a [`GitCommandError`] when git failed.
-    pub fn add(&self, folder: &Path, paths: &[&str]) -> Result<(), GitCommandError> {
-        let mut arguments = vec!["add", "--"];
+    pub fn force_add(&self, folder: &Path, paths: &[&str]) -> Result<(), GitCommandError> {
+        let mut arguments = vec!["add", "--force", "--"];
         arguments.extend_from_slice(paths);
         let output =
             self.run_in_with_input(folder, &arguments, &[literal_pathspecs()], &[], None)?;
