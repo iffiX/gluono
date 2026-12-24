@@ -186,7 +186,7 @@ program that no longer exists.
 | The workflow starts on `workflow_dispatch` and on a tag alone. The job `publish` runs only when `github.event_name` is `push` and the ref is a tag `v*`. | A branch push and a manual run never publish. |
 | `publish` alone has `contents: write`. | Every build job reads the repository and nothing more. |
 | `publish` needs `install_check`. | A release whose install scripts fail on Windows or macOS is never published. |
-| A workflow's `name` is its file's name, lower case with under_score: `release.yml` is `release`. A job's `name` is lower case, and a proper noun keeps its capital: `macOS disk image`. A step's name is a sentence. | The name in the Actions list is the file a person opens. |
+| A workflow's `name` is its file's name, lower case with under_score: `release.yml` is `release`. A job's `name` is lower case, a proper noun too: `macos disk image`, `windows msi`. A step's name is a sentence. | The name in the Actions list is the file a person opens, and every job's name is written one way (iffi, 2026-12-24). |
 
 ## Where each part is checked
 

@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   linux_desktop:
-    name: Linux deb and rpm
+    name: linux deb and rpm
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,7 +30,7 @@ jobs:
           retention-days: 7
 
   linux_static:
-    name: Linux headless on ${{ matrix.arch }}
+    name: linux headless on ${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +63,7 @@ jobs:
           retention-days: 7
 
   macos:
-    name: macOS disk image
+    name: macos disk image
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,7 +84,7 @@ jobs:
           retention-days: 7
 
   windows:
-    name: Windows MSI
+    name: windows msi
     runs-on: windows-latest
     defaults:
       run:
@@ -118,7 +118,7 @@ jobs:
           retention-days: 7
 
   release_files:
-    name: release files and SHA256SUMS
+    name: release files and checksums
     needs: [linux_desktop, linux_static, macos, windows]
     runs-on: ubuntu-latest
     steps:
