@@ -1040,7 +1040,8 @@ impl GitOperator {
     ) -> Result<(), GitCommandError> {
         let mut arguments = vec!["commit", "--only", "--quiet", "-m", message, "--"];
         arguments.extend_from_slice(paths);
-        let output = self.run_in_with_input(folder, &arguments, &[], &[], None)?;
+        let output =
+            self.run_in_with_input(folder, &arguments, &[literal_pathspecs()], &[], None)?;
         succeeded("commit", output).map(|_| ())
     }
 

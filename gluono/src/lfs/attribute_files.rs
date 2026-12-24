@@ -78,8 +78,8 @@ impl TrackedPattern {
         }
     }
 
-    /// Returns whether the top folder's `.gitattributes` holds it, the one
-    /// file configuring LFS rewrites.
+    /// Returns whether the top folder's `.gitattributes` holds it, the file
+    /// configuring LFS adds a pattern to.
     pub fn is_top(&self) -> bool {
         self.file == LFS_ATTRIBUTES_FILE_NAME
     }
@@ -225,10 +225,16 @@ impl LfsAttributeFiles {
         text
     }
 
+    /// Returns the path of each file, as [`TrackedPattern::file`] names it,
+    /// in git's order.
+    pub fn paths(&self) -> Vec<&str> {
+        self.files.iter().map(|file| file.path.as_str()).collect()
+    }
+
     /// Returns the macros whose definition sets `filter=lfs`, from the top
     /// file and `.git/info/attributes`, the files git takes definitions
     /// from.
-    fn lfs_macros(&self) -> BTreeSet<String> {
+    pub fn lfs_macros(&self) -> BTreeSet<String> {
         let mut macros = BTreeSet::new();
         for file in self.files.iter().filter(|file| file.is_defining) {
             filter_lines(&file.text, &mut macros, true);

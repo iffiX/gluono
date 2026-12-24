@@ -331,9 +331,8 @@ function answer_line(answer) {
 }
 
 // The tracked patterns of a draft: each one removable, and a field that
-// adds one. The patterns of other attributes files come first, each shown
-// with its folder and with no ×.
-function patterns_editor(draft, redraw, fixed) {
+// adds one.
+function patterns_editor(draft, redraw) {
   function add() {
     const pattern = draft.pattern_input.trim();
     if (!pattern || draft.patterns.some((item) => item.pattern === pattern)) return;
@@ -342,17 +341,15 @@ function patterns_editor(draft, redraw, fixed) {
     redraw();
   }
   return [
-    draft.patterns.length || fixed.length
-      ? h(".chips", null, fixed.map((label) => h("span.chip.on.fixed", null, label)),
-        draft.patterns.map((item) =>
-          h("button.chip.on", { type: "button", onclick: () => {
-            draft.patterns = draft.patterns.filter((other) => other !== item);
-            redraw();
-          } }, item.pattern,
-          item.count ? h("span.count", null, item.count + " · " + size(item.size)) : null,
-          h("span.count", null, "×"))))
+    draft.patterns.length
+      ? h(".chips", null, draft.patterns.map((item) =>
+        h("button.chip.on", { type: "button", onclick: () => {
+          draft.patterns = draft.patterns.filter((other) => other !== item);
+          redraw();
+        } }, item.pattern,
+        item.count ? h("span.count", null, item.count + " · " + size(item.size)) : null,
+        h("span.count", null, "×"))))
       : h(".reason", null, word("configure.patterns_none")),
-    fixed.length ? h(".reason", null, word("configure.patterns_fixed")) : null,
     h(".row", null,
       h("input", { placeholder: word("configure.pattern_add"), value: draft.pattern_input,
         oninput: (event) => { draft.pattern_input = event.target.value; },
@@ -516,14 +513,27 @@ function public_reason(repository, storage) {
   return word("public.unavailable");
 }
 
-// The files the first commit of a configure holds. A repository with no LFS
-// that chooses site LFS commits .gitattributes alone.
-function configure_files(is_new, draft, is_patterns_changed, is_public_changed) {
+// The files a configure writes. A repository with no LFS that chooses site
+// LFS writes .gitattributes alone. A configured one writes .lfsconfig when
+// its public download changed, .gitattributes for a pattern added or
+// removed there, and the file of each pattern of another attributes file
+// removed, in git's order.
+function configure_files(is_new, draft, repository, is_public_changed) {
   if (is_new) {
     return draft.storage === SITE_LFS ? [".gitattributes"] : [".lfsconfig", ".gitattributes"];
   }
-  return [is_public_changed ? ".lfsconfig" : null,
-    is_patterns_changed ? ".gitattributes" : null].filter(Boolean);
+  const before = repository.patterns || [];
+  const pattern_files = repository.pattern_files || {};
+  const patterns = draft.patterns.map((item) => item.pattern);
+  const removed = before.filter((pattern) => !patterns.includes(pattern));
+  const added = patterns.filter((pattern) => !before.includes(pattern));
+  const files = [is_public_changed ? ".lfsconfig" : null,
+    added.length || removed.some((pattern) => !pattern_files[pattern]) ? ".gitattributes" : null];
+  for (const pattern of removed) {
+    const file = pattern_files[pattern];
+    if (file && !files.includes(file)) files.push(file);
+  }
+  return files.filter(Boolean);
 }
 
 // Configure LFS, top to bottom: where the files go, which files, whether
@@ -545,12 +555,10 @@ function configure_dialog(site, repository) {
     const reason = public_reason(repository, storage);
     if (reason) draft.is_public_download = false;
     const patterns = draft.patterns.map((item) => item.pattern);
-    const is_patterns_changed = patterns.join("\n") !== before.join("\n");
     const is_public_changed =
       draft.is_public_download !== Boolean(repository.is_public_download);
-    const is_changed = is_new ? draft.patterns.length > 0
-      : is_patterns_changed || is_public_changed;
-    const files = configure_files(is_new, draft, is_patterns_changed, is_public_changed);
+    const files = configure_files(is_new, draft, repository, is_public_changed);
+    const is_changed = is_new ? draft.patterns.length > 0 : files.length > 0;
     const message = draft.message != null ? draft.message : default_message(draft, before);
     async function commit() {
       draft.is_sending = true;
@@ -579,7 +587,7 @@ function configure_dialog(site, repository) {
           h(".reason", null, found.length
             ? word("configure.patterns_found", { count: found.length })
             : word("configure.patterns_hint")),
-          ...patterns_editor(draft, redraw, repository.fixed_patterns || [])),
+          ...patterns_editor(draft, redraw)),
         h(".block.block_switch", null,
           toggle(word("public.switch"), draft.is_public_download,
             reason || word("public.note"),

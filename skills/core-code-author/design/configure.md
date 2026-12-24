@@ -1,9 +1,9 @@
 # Configuring a repository's LFS
 
 Configuring a repository's LFS is the action the window calls **配置 LFS**
-and the command line runs as `gluono lfs set`. In the top folder of the
-person's local clone, it writes `.lfsconfig` and `.gitattributes` and commits
-those two files alone. A second commit then converts the files already
+and the command line runs as `gluono lfs set`. In the person's local clone,
+it writes `.lfsconfig` and the attributes files whose patterns change, and
+commits those files alone. A second commit then converts the files already
 committed, and a push follows when the person asks. This page also covers
 cloning, the second way a repository gets its local folder.
 
@@ -29,33 +29,45 @@ yet, grouped into patterns, as the window's **跟踪规则** block shows them.
 ## The plan
 
 The plan is a pure function in `configure_plan.rs`. It takes the two files of
-the commit at HEAD and the tracked patterns of the clone's other attributes
-files. It also takes what the person chose, the repository's prefix and this
-machine's storages. It returns the files to write with their bytes and the
-two commit messages. The dry run, the command and the window's dialog all
-show one plan, and the dialog's **文件** list is the plan's files.
+the commit at HEAD and the clone's other attributes files. It also takes what
+the person chose, the repository's prefix and this machine's storages. It
+returns the files to write with their bytes and the two commit messages. The
+dry run, the command and the window's dialog all show one plan, and the
+dialog's **文件** list is the plan's files.
 
-The plan reads the two files from HEAD, never from the working tree. A failed
-run leaves the plan's bytes in the working tree. A plan read from there finds
-nothing to change, and the written files are never committed. A change of the
-person's to the two files is caught by the first commit's check.
+The person chooses every tracked pattern after, each as
+[sites.md](sites.md) labels it: `*.png` of the top folder's
+`.gitattributes`, `*.psd (design/)` of `design/.gitattributes`. A label of
+another attributes file left out removes that pattern from its file. Any
+other text is a pattern of the top folder's `.gitattributes`.
+
+The plan reads each committed attributes file from HEAD, never from the
+working tree. A failed run leaves the plan's bytes in the working tree. A
+plan read from there finds nothing to change, and the written files are
+never committed. A change of the person's to a file the plan writes is
+caught by the first commit's check.
 
 | Repository at HEAD | Choice | Files written |
 | --- | --- | --- |
 | No LFS | a storage | `.lfsconfig`, and `.gitattributes` when there are patterns |
 | No LFS | site LFS | `.gitattributes` alone |
 | No LFS | neither, with patterns | none: refused with `storage_not_chosen` |
-| A storage | that storage, or none | `.gitattributes`, when the patterns changed |
+| A storage | that storage, or none | each attributes file whose patterns changed |
 | A storage | another storage, or site LFS | none: refused with `storage_fixed` |
-| Site LFS | site LFS, or none | `.gitattributes`, when the patterns changed |
+| Site LFS | site LFS, or none | each attributes file whose patterns changed |
 | Site LFS | a storage | none: refused with `site_lfs_fixed` |
 | Any | the patterns and storage it has | none, and no first commit. The conversion still runs. |
 
 | Rule | Reason |
 | --- | --- |
-| The plan writes the top folder's `.gitattributes` alone. A pattern of a sub-folder's `.gitattributes` or of `.git/info/attributes` is shown as tracked, with its folder, and its file stays as it is. | Each file is the person's own, and the top file is the one a commit of Gluono's holds. |
+| An added pattern goes into the top folder's `.gitattributes`. A removed pattern leaves the file whose line tracks it: the top file, a sub-folder's `.gitattributes`, or `.git/info/attributes`. | A pattern is untracked only where its line is, and the top file is the one place for a new line that covers the whole tree. |
+| The patterns the plan knows of another file are those of the working tree, and those its bytes at HEAD hold. `gluono lfs set --untrack` takes a pattern as `gluono lfs show` prints it, and a text that names no pattern changes nothing. | A label only HEAD holds is the line a failed run removed, and a second run then commits that file again. |
+| A sub-folder's `.gitattributes` is rewritten from its bytes at HEAD, and the first commit holds it. A file HEAD lacks is rewritten from nothing, and the first commit's check refuses it with `lfs_file_uncommitted`. | Only a committed file is the plan's to rewrite, and an untracked one is the person's change. |
+| `.git/info/attributes` is rewritten from its bytes in the git directory, at the path `git rev-parse --git-path info/attributes` gives. The plan writes it, and no commit holds it. | git applies the file to the clone alone and never commits it. |
+| A pattern set through a macro loses its line, and the macro's definition in the top file or in `.git/info/attributes` stays. | git applies the filter of a sub-folder's line through the top file's macros ([sites.md](sites.md)), so the line is what tracks the pattern. |
+| A sub-folder's line that unsets a parent's pattern is no tracked pattern and stays when the parent's pattern goes. `git check-attr filter` then says `unset` under that folder and `unspecified` elsewhere, as git 2.34 showed. | Neither line then gives a path the LFS filter, and the person's line keeps its meaning. |
+| A removal that leaves a file with no line writes it empty. The top file, a sub-folder's file and `.git/info/attributes` alike. | One rule for every attributes file, and the file stays where the person put it. |
 | A pattern of another attributes file counts toward the repository's state. With no `.lfsconfig` of Gluono's it makes site LFS, and a storage is then refused with `site_lfs_fixed`. | Its files are already in the site's LFS. |
-| `gluono lfs set --untrack` of a pattern that only another attributes file tracks is refused with `pattern_fixed`, naming that file. The window's dialog shows such a pattern as a chip with no × ([window.md](window.md)). | Only that file's own line untracks it. |
 | `.lfsconfig` names the storage as `[lfs]`, then `url = http://127.0.0.1:<port>/s/<storage>/<account>/<repository>`. | The address shape is settled in [product.md](product.md). The port is 23246 under `--dev`. |
 | The prefix is the owner and the name of the repository on its site. It comes from the folder recorded in `config.json`, else from the first remote that names a repository on a site's host. | A repository's prefix is fixed by its site ([storage.md](storage.md)). A clone the person never pointed at still has its remote. |
 | A storage is refused with `repository_unknown` when there is no prefix. Site LFS is chosen with or without one. | Only `.lfsconfig` holds the prefix. |
@@ -63,9 +75,12 @@ person's to the two files is caught by the first commit's check.
 | An existing `.lfsconfig` with no `lfs.url` and no `lfs.pushurl` keeps its bytes, and the `[lfs]` section is appended in its line ending. One with either is refused with `lfs_server_other`. | The person's other settings stay. A `pushurl` of another server wins over the appended `url` for every push. |
 | A storage this machine does not have is refused with `storage_unknown`. | The first push to it fails. |
 | A pattern that is empty, holds a line end, starts with `#` or `!`, or ends with `/` is refused with `pattern_invalid`. | git reads such a line as a comment, rejects it, or matches no file with it. |
-| The first message is `LFS: track <patterns> in <storage>`, `LFS: untrack <patterns>` when patterns only go, or `LFS: store large files in <storage>`. The storage is the one the repository has after. The person's message replaces it. The second message is `LFS: convert the committed files of <patterns>`. | The window starts the message as `LFS: track <patterns> in <storage>` ([window.md](window.md)). |
+| The first message is `LFS: track <patterns> in <storage>`, `LFS: untrack <patterns>` with each removed pattern as it is labelled when patterns only go, or `LFS: store large files in <storage>`. The storage is the one the repository has after. The person's message replaces it. The second message is `LFS: convert the committed files of <patterns>`. | The window starts the message as `LFS: track <patterns> in <storage>` ([window.md](window.md)). |
 
-### Rewriting `.gitattributes`
+### Rewriting an attributes file
+
+These rules hold for every attributes file the plan writes. Only the top
+folder's `.gitattributes` takes an added pattern.
 
 | Rule | Reason |
 | --- | --- |
@@ -77,21 +92,24 @@ person's to the two files is caught by the first commit's check.
 
 ## The first commit
 
-The first commit holds `.lfsconfig` and `.gitattributes` alone, as the
-person's own commit.
+The first commit holds the plan's files alone, `.git/info/attributes`
+aside, as the person's own commit.
 
 1. `git status` lists the plan's files with changes HEAD lacks. Any such
    change that is no leftover of a failed run is refused with
    `lfs_file_uncommitted`, before anything is written.
-1. Each file is written to a file beside it and renamed over it.
-1. `git add -- <files>` adds them.
-1. `git commit --only -m <message> -- <files>` commits them.
+1. Each file is written to a file beside it and renamed over it,
+   `.git/info/attributes` among them.
+1. `git add -- <files>` adds them, `.git/info/attributes` left out.
+1. `git commit --only -m <message> -- <files>` commits them, with every
+   path read literally. A plan that writes `.git/info/attributes` alone
+   makes no commit.
 
 | Rule | Reason |
 | --- | --- |
 | A file's changes are a leftover when the working tree holds the plan's bytes, and the index holds the plan's bytes or HEAD's. | A second run after a failed hook then commits the same files, and a change of the person's is still refused. |
 | A new file is added before the commit. | E7, an experiment on real git recorded in the work file `tmp-docs/0.1.0.md`, showed that `git commit --only` refuses a path git does not know. |
-| The commit runs with `--only` and the paths. | E7 showed that the person's other staged and unstaged changes then stay out of the commit and stay as they were. The hooks see the two files alone. |
+| The commit runs with `--only` and the paths. | E7 showed that the person's other staged and unstaged changes then stay out of the commit and stay as they were. The hooks see the plan's files alone. |
 | Gluono passes no identity, no `--no-verify` and no signing flag. | The commit has the person's identity, signature and hooks, as [product.md](product.md) settles. A test signs both commits with an SSH key, and git verifies them. |
 
 ## The second commit
@@ -138,10 +156,11 @@ nothing. `gluono lfs set` prints the progress on a terminal alone.
 | Failure | What is left | A second run |
 | --- | --- | --- |
 | A refusal | Nothing changed. | The same refusal, until its cause is gone. |
-| `git add` | The plan's files written in the working tree. The index, HEAD and every other file as before. | Finds the leftover, writes the same bytes and commits them. A run with another choice plans other bytes, and is refused with `lfs_file_uncommitted`. |
-| The first commit with its hooks | The plan's files written in the working tree, and their index entries holding them. HEAD, every other index entry and every other file as before. | The same as after a failed `git add`. |
+| `git add` | The plan's files written in the working tree, and `.git/info/attributes` written. The index, HEAD and every other file as before. | Finds the leftover, writes the same bytes and commits them. A run with another choice plans other bytes, and is refused with `lfs_file_uncommitted`. |
+| The first commit with its hooks | The plan's files written in the working tree, `.git/info/attributes` written, and the index entries of the others holding them. HEAD, every other index entry and every other file as before. | The same as after a failed `git add`. |
 | The second commit with its hooks | The first commit made. HEAD's other files, the index and the working tree as after it. The temporary index removed. | Plans no first commit, and converts. |
 | The push | Both commits made, and nothing pushed. | Plans nothing. The person runs `git push`. |
+| Writing `.git/info/attributes` | The files written before it in the working tree. The index and HEAD as before. | Plans the files left as after a failed `git add`, and writes `.git/info/attributes` again. |
 
 Every git that Gluono starts runs with `GIT_TERMINAL_PROMPT=0`
 ([git_setup.md](git_setup.md)). The commands of this page run with no time

@@ -192,7 +192,6 @@
   "code.repository_unknown": "这个目录不是这台机器上任何托管平台的仓库的克隆。用 gluono site add github 登录它的托管平台。",
   "code.lfs_server_other": ".lfsconfig 指向 LFS 服务器 {address}。删掉这个地址才能用存储。",
   "code.pattern_invalid": "{pattern} 不能当跟踪规则。写成匹配文件的形式，比如 *.psd 或 assets/**。",
-  "code.pattern_fixed": "{pattern} 写在 {file} 里，到那个文件里删掉这一行。",
   "install.dev_service": "--dev 不注册服务。用 gluono --dev serve 启动它。",
   "install.service_file": "在 {place} 注册服务：",
   "install.service_task": "把服务注册为计划任务 {place}：",

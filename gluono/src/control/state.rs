@@ -18,7 +18,7 @@ use crate::control::state_model::{
     ControlModel, HelperOwner, JobKind, RepositoryModel, SignInModel, StorageModel, repository_key,
 };
 use crate::errors::Refusal;
-use crate::lfs::{LfsPatternMatch, LfsPrefixFigures, LfsState, LfsSuggestion};
+use crate::lfs::{LfsPatternMatch, LfsPrefixFigures, LfsState, LfsSuggestion, TrackedPattern};
 use crate::sites::{
     SiteState, local_folder_of, site_kind_host, site_kind_label, site_kind_name, site_state,
 };
@@ -148,7 +148,6 @@ fn compose_repository(
         Some(LfsState::SiteLfs { .. } | LfsState::NoLfs) | None => (None, None),
     };
     let tracked = state.map(LfsState::tracked_patterns).unwrap_or_default();
-    let (top, other): (Vec<_>, Vec<_>) = tracked.iter().partition(|pattern| pattern.is_top());
     let usage = match (&storage, &prefix, local_state) {
         (Some(storage), Some(prefix), Some(_)) => usage_of(inputs.model, storage, prefix),
         _ => None,
@@ -161,8 +160,12 @@ fn compose_repository(
         storage,
         prefix,
         folder: folder.map(|folder| folder.display().to_string()),
-        patterns: top.iter().map(|pattern| pattern.pattern.clone()).collect(),
-        fixed_patterns: other.iter().map(|pattern| pattern.label()).collect(),
+        patterns: tracked.iter().map(TrackedPattern::label).collect(),
+        pattern_files: tracked
+            .iter()
+            .filter(|pattern| !pattern.is_top())
+            .map(|pattern| (pattern.label(), pattern.file.clone()))
+            .collect(),
         matches: local.map(|held| held.matches.clone()).unwrap_or_default(),
         usage,
         suggestions: local
@@ -413,12 +416,12 @@ pub struct ControlRepository {
     pub prefix: Option<String>,
     /// The local folder, or `None`.
     pub folder: Option<String>,
-    /// The tracked patterns of the top folder's `.gitattributes`, the ones
-    /// configuring LFS changes.
+    /// The tracked patterns of every attributes file, as
+    /// [`TrackedPattern::label`] shows them, in git's order of the files.
     pub patterns: Vec<String>,
-    /// The tracked patterns of every other attributes file, each shown with
-    /// its folder.
-    pub fixed_patterns: Vec<String>,
+    /// The file of each pattern of `patterns` that is not in the top
+    /// folder's `.gitattributes`, by its label.
+    pub pattern_files: BTreeMap<String, String>,
     /// What each tracked pattern matches in the local clone.
     pub matches: Vec<LfsPatternMatch>,
     /// The bytes in use, obsolete and in the trash, for a repository on a
@@ -596,7 +599,7 @@ mod tests {
         DirectoryAddress, Repository, S3Address, Secret, Site, SiteKind, SiteToken, StorageKey,
     };
     use crate::control::state_model::{SiteModel, StorageModel};
-    use crate::lfs::{LfsFileFigures, LfsStorageFigures, TrackedPattern};
+    use crate::lfs::{LfsFileFigures, LfsStorageFigures};
     use crate::sites::CachedRepository;
 
     const MACHINE_KEY: &str = "machine-key-planted-0123456789abcdef";
@@ -773,8 +776,15 @@ mod tests {
         );
         let lantern = &site.repositories[1];
         assert_eq!(lantern.lfs, "site");
-        assert_eq!(lantern.patterns, ["*.png"]);
-        assert_eq!(lantern.fixed_patterns, ["*.bin (assets/)"]);
+        assert_eq!(lantern.patterns, ["*.png", "*.bin (assets/)"]);
+        assert_eq!(
+            lantern.pattern_files,
+            BTreeMap::from([(
+                "*.bin (assets/)".to_owned(),
+                "assets/.gitattributes".to_owned()
+            )])
+        );
+        assert!(atlas.pattern_files.is_empty());
         assert_eq!(lantern.folder, None);
         assert_eq!(lantern.usage, None);
     }

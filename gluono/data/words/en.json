@@ -192,7 +192,6 @@
   "code.repository_unknown": "This folder is no clone of a repository of a site on this machine. Sign in to its site with gluono site add github.",
   "code.lfs_server_other": ".lfsconfig names the LFS server {address}. Remove that address to use a storage.",
   "code.pattern_invalid": "{pattern} cannot be a tracked pattern. Name files, as *.psd or assets/**.",
-  "code.pattern_fixed": "{pattern} is tracked in {file}. Remove its line there.",
   "install.dev_service": "--dev registers no service. Start it with gluono --dev serve.",
   "install.service_file": "Registers the service in {place}:",
   "install.service_task": "Registers the service as the scheduled task {place}:",

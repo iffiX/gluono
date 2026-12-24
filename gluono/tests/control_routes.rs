@@ -984,7 +984,11 @@ async fn a_recorded_folder_gone_from_disk_shows_the_site_s_state_and_refuses_a_c
         .await;
     let press_kit = row(&missing, "fake-account/press-kit");
     assert_eq!(press_kit["lfs"], "site");
-    assert_eq!(press_kit["fixed_patterns"], json!(["*.psd (assets/)"]));
+    assert_eq!(press_kit["patterns"], json!(["*.psd (assets/)"]));
+    assert_eq!(
+        press_kit["pattern_files"],
+        json!({ "*.psd (assets/)": "assets/.gitattributes" })
+    );
     assert_eq!(press_kit["folder"], folder.display().to_string());
     assert_eq!(
         press_kit["failure"]["parameters"]["folder"],
@@ -1000,6 +1004,143 @@ async fn a_recorded_folder_gone_from_disk_shows_the_site_s_state_and_refuses_a_c
         .await;
     assert_eq!(code, "folder_missing");
     assert!(!folder.exists());
+    service.stop().await;
+}
+
+/// The top folder's `.gitattributes` of the sample clone.
+const PRESS_KIT_TOP: &str = "*.png filter=lfs diff=lfs merge=lfs -text\n";
+
+/// Starts a service with the storage `lab-nas` and records the clone
+/// `press-kit` on it: `*.png` tracked at the top, `*.psd` in
+/// `design/.gitattributes`, and each large file given left untracked.
+/// Returns the service and the clone's folder.
+async fn start_with_press_kit(fake: &FakeGithub, large: &[(&str, u64)]) -> (Service, PathBuf) {
+    let token = fake.state().grant();
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().to_path_buf();
+    fs::write(
+        root.join("gitconfig"),
+        "[user]\n\tname = Lab\n\temail = lab@lab.invalid\n[init]\n\tdefaultBranch = main\n",
+    )
+    .unwrap();
+    let nas = root.join("nas");
+    fs::create_dir_all(&nas).unwrap();
+    let folder = root.join("press-kit");
+    fs::create_dir_all(folder.join("design")).unwrap();
+    run_git(&root, &folder, &["init", "-q"]);
+    fs::write(folder.join(".gitattributes"), PRESS_KIT_TOP).unwrap();
+    fs::write(folder.join("design/.gitattributes"), "*.psd filter=lfs\n").unwrap();
+    run_git(
+        &root,
+        &folder,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/fake-account/press-kit.git",
+        ],
+    );
+    for (path, size) in large {
+        let file = folder.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::File::create(file).unwrap().set_len(*size).unwrap();
+    }
+    let machine = Machine {
+        token: Some(token),
+        storages: vec![directory_storage("lab-nas", &nas)],
+        ..Machine::default()
+    };
+    let service = Service::start_in(scratch, fake, machine).await;
+    fs::write(
+        folder.join(".lfsconfig"),
+        format!(
+            "[lfs]\n\turl = http://127.0.0.1:{}/s/lab-nas/fake-account/press-kit\n",
+            service.port
+        ),
+    )
+    .unwrap();
+    run_git(
+        &root,
+        &folder,
+        &["add", ".gitattributes", ".lfsconfig", "design"],
+    );
+    run_git(&root, &folder, &["commit", "-q", "-m", "Start."]);
+    service
+        .wait_for(|document| row(document, "fake-account/press-kit").is_object())
+        .await;
+    let chosen =
+        json!({ "host": "github.com", "repository": "fake-account/press-kit", "folder": folder });
+    service.ask_ok("choose_local_folder", chosen).await;
+    (service, folder)
+}
+
+/// Returns the standard output of git in a service's clone.
+fn git_stdout(service: &Service, folder: &Path, arguments: &[&str]) -> String {
+    let output = fakes::git(service.path(), &service.path().join("gitconfig"))
+        .current_dir(folder)
+        .args(arguments)
+        .output()
+        .unwrap();
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// Asks for a configure of `press-kit` that keeps its storage.
+async fn configure_press_kit(service: &Service, patterns: &[&str]) {
+    service
+        .ask_ok(
+            "configure_lfs",
+            json!({
+                "host": "github.com", "repository": "fake-account/press-kit", "storage": null,
+                "is_site_lfs": false, "patterns": patterns, "is_convert": false,
+                "is_push": false, "message": null,
+            }),
+        )
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_configure_removes_a_pattern_of_a_sub_folder_s_file_in_its_commit() {
+    if !fakes::has_git() {
+        return;
+    }
+    let fake = FakeGithub::start();
+    let (service, folder) = start_with_press_kit(&fake, &[]).await;
+    let read = service
+        .wait_for(|document| row(document, "fake-account/press-kit")["lfs"] == "storage")
+        .await;
+    let press_kit = row(&read, "fake-account/press-kit");
+    assert_eq!(press_kit["patterns"], json!(["*.png", "*.psd (design/)"]));
+    assert_eq!(
+        press_kit["pattern_files"],
+        json!({ "*.psd (design/)": "design/.gitattributes" })
+    );
+    configure_press_kit(&service, &["*.png"]).await;
+    let configured = service
+        .wait_for(|document| {
+            let press_kit = row(document, "fake-account/press-kit");
+            press_kit["job"].is_null() && press_kit["patterns"] == json!(["*.png"])
+        })
+        .await;
+    let press_kit = row(&configured, "fake-account/press-kit");
+    assert_eq!(press_kit["failure"], Value::Null);
+    assert_eq!(press_kit["pattern_files"], json!({}));
+    assert_eq!(
+        git_stdout(
+            &service,
+            &folder,
+            &["show", "--name-only", "--format=%s", "HEAD"]
+        ),
+        "LFS: untrack *.psd (design/)\n\ndesign/.gitattributes\n"
+    );
+    assert_eq!(fs::read(folder.join("design/.gitattributes")).unwrap(), b"");
+    assert_eq!(
+        fs::read_to_string(folder.join(".gitattributes")).unwrap(),
+        PRESS_KIT_TOP
+    );
+    assert_eq!(
+        git_stdout(&service, &folder, &["status", "--porcelain=v1"]),
+        ""
+    );
     service.stop().await;
 }
 

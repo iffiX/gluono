@@ -615,62 +615,283 @@ fn show_prints_the_storage_and_what_each_pattern_matches() {
     assert!(stdout.contains("  *.psd  0 files  0"), "{stdout}");
 }
 
+/// Returns the value git gives a path's `filter` attribute, as
+/// `lfs`, `unset` or `unspecified`.
+fn filter_of(lab: &Lab, repository: &Path, path: &str) -> String {
+    let line = lab.git(repository, &["check-attr", "filter", "--", path]);
+    line.trim_end().rsplit(": ").next().unwrap().to_owned()
+}
+
+/// Writes files of a repository and commits them.
+fn commit_files(lab: &Lab, repository: &Path, files: &[(&str, &str)]) {
+    for (path, text) in files {
+        let file = repository.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    lab.git(repository, &["add", "-A"]);
+    lab.git(repository, &["commit", "-q", "-m", "Attributes."]);
+}
+
+const UNTRACK: &[&str] = &["lfs", "set", "--no-convert", "--yes", "--untrack"];
+
 #[test]
-fn a_sub_folder_s_pattern_is_shown_with_its_folder_kept_and_never_removed() {
+fn a_sub_folder_s_pattern_is_removed_from_its_file_in_the_configure_s_commit() {
     let Some(lab) = Lab::new() else {
         return;
     };
     let repository = lab.repository("nested");
-    fs::create_dir_all(repository.join("assets")).unwrap();
-    fs::write(
-        repository.join("assets/.gitattributes"),
-        "*.bin filter=lfs diff=lfs merge=lfs -text\n",
-    )
-    .unwrap();
-    fs::write(repository.join("assets/tex.bin"), "texture\n").unwrap();
-    lab.git(&repository, &["add", "-A"]);
-    lab.git(&repository, &["commit", "-q", "-m", "Assets."]);
+    commit_files(
+        &lab,
+        &repository,
+        &[
+            (
+                "assets/.gitattributes",
+                "# Assets.\n*.bin filter=lfs diff=lfs merge=lfs -text\n*.txt text\n",
+            ),
+            ("assets/tex.bin", "texture\n"),
+        ],
+    );
     let output = lab.gluono(&repository, &["lfs", "show"]);
-    assert!(output.status.success(), "{output:?}");
     let stdout = stdout_of(&output);
     assert!(stdout.contains("LFS: site LFS\n"), "{stdout}");
     assert!(stdout.contains("  *.bin (assets/)  1 file  "), "{stdout}");
-    let untrack = lab.gluono(&repository, &["lfs", "set", "--untrack", "*.bin", "--yes"]);
-    assert!(!untrack.status.success(), "{untrack:?}");
-    assert!(
-        stderr_of(&untrack).contains("*.bin is tracked in assets/.gitattributes."),
-        "{untrack:?}"
-    );
-    let storage = lab.gluono(
-        &repository,
-        &[
-            "lfs",
-            "set",
-            "--storage",
-            "lab-nas",
-            "--track",
-            "*.psd",
-            "--yes",
-        ],
-    );
-    assert!(!storage.status.success(), "{storage:?}");
+    assert_eq!(filter_of(&lab, &repository, "assets/tex.bin"), "lfs");
     let before = lab.head(&repository);
-    let added = lab.gluono(
-        &repository,
-        &["lfs", "set", "--track", "*.psd", "--no-convert", "--yes"],
-    );
-    assert!(added.status.success(), "{added:?}");
-    let stdout = stdout_of(&added);
+
+    let unknown = lab.gluono(&repository, &[UNTRACK, &["*.bin"]].concat());
+    assert!(unknown.status.success(), "{unknown:?}");
+    assert_eq!(lab.head(&repository), before);
+
+    fs::write(
+        repository.join("assets/.gitattributes"),
+        "# Mine.\n*.bin filter=lfs diff=lfs merge=lfs -text\n",
+    )
+    .unwrap();
+    let refused = lab.gluono(&repository, &[UNTRACK, &["*.bin (assets/)"]].concat());
+    assert!(!refused.status.success(), "{refused:?}");
     assert!(
-        stdout.contains("Tracked patterns: *.psd, *.bin (assets/)"),
+        stderr_of(&refused).contains("assets/.gitattributes has changes nobody committed."),
+        "{refused:?}"
+    );
+    lab.git(&repository, &["checkout", "--", "assets/.gitattributes"]);
+
+    let untrack = lab.gluono(&repository, &[UNTRACK, &["*.bin (assets/)"]].concat());
+    assert!(untrack.status.success(), "{untrack:?}");
+    let stdout = stdout_of(&untrack);
+    assert!(
+        stdout.contains("Writes assets/.gitattributes:\n  - *.bin\n"),
         "{stdout}"
     );
-    assert_ne!(lab.head(&repository), before);
+    assert_eq!(lab.git(&repository, &["rev-parse", "HEAD~1"]), before);
+    assert_eq!(
+        lab.commit_paths(&repository, "HEAD"),
+        ["assets/.gitattributes"]
+    );
+    assert_eq!(
+        lab.git(&repository, &["log", "-1", "--format=%s"]),
+        "LFS: untrack *.bin (assets/)\n"
+    );
+    assert_eq!(
+        fs::read_to_string(repository.join("assets/.gitattributes")).unwrap(),
+        "# Assets.\n*.txt text\n"
+    );
+    assert_eq!(
+        filter_of(&lab, &repository, "assets/tex.bin"),
+        "unspecified"
+    );
+    let status = lab.status(&repository);
+    assert!(!status.contains(".gitattributes"), "{status}");
+    let output = lab.gluono(&repository, &["lfs", "show"]);
+    assert!(stdout_of(&output).contains("LFS: no LFS\n"), "{output:?}");
+}
+
+#[test]
+fn a_top_and_a_sub_folder_pattern_go_in_one_commit_that_empties_both_files() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.repository("both");
+    commit_files(
+        &lab,
+        &repository,
+        &[
+            (
+                ".gitattributes",
+                "*.psd filter=lfs diff=lfs merge=lfs -text\n",
+            ),
+            (
+                "de[s]ign y/.gitattributes",
+                "*.ai filter=lfs diff=lfs merge=lfs -text\n",
+            ),
+        ],
+    );
+    lab.change_as_the_person(&repository);
+    let before = lab.head(&repository);
+    let untrack = lab.gluono(
+        &repository,
+        &[UNTRACK, &["*.psd", "--untrack", "*.ai (de[s]ign y/)"]].concat(),
+    );
+    assert!(untrack.status.success(), "{untrack:?}");
+    assert_eq!(lab.git(&repository, &["rev-parse", "HEAD~1"]), before);
+    assert_eq!(
+        lab.commit_paths(&repository, "HEAD"),
+        [".gitattributes", "de[s]ign y/.gitattributes"]
+    );
+    assert_eq!(
+        lab.git(&repository, &["log", "-1", "--format=%s"]),
+        "LFS: untrack *.psd, *.ai (de[s]ign y/)\n"
+    );
+    for file in [".gitattributes", "de[s]ign y/.gitattributes"] {
+        assert_eq!(fs::read(repository.join(file)).unwrap(), b"", "{file}");
+    }
+    assert_eq!(filter_of(&lab, &repository, "a.psd"), "unspecified");
+    assert_eq!(
+        filter_of(&lab, &repository, "de[s]ign y/x.ai"),
+        "unspecified"
+    );
+    assert_eq!(lab.status(&repository), " M b.txt\nM  c.txt\n");
+}
+
+#[test]
+fn a_pattern_of_info_attributes_is_written_and_no_commit_holds_it() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.repository("info");
+    let info = repository.join(".git/info/attributes");
+    fs::write(
+        &info,
+        "# Local.\n*.dat filter=lfs diff=lfs merge=lfs -text\n",
+    )
+    .unwrap();
+    let output = lab.gluono(&repository, &["lfs", "show"]);
+    let stdout = stdout_of(&output);
+    assert!(stdout.contains("LFS: site LFS\n"), "{stdout}");
+    assert!(
+        stdout.contains("  *.dat (.git/info/attributes)  "),
+        "{stdout}"
+    );
+    assert_eq!(filter_of(&lab, &repository, "x.dat"), "lfs");
+    let before = lab.head(&repository);
+    let untrack = lab.gluono(
+        &repository,
+        &[UNTRACK, &["*.dat (.git/info/attributes)"]].concat(),
+    );
+    assert!(untrack.status.success(), "{untrack:?}");
+    let stdout = stdout_of(&untrack);
+    assert!(
+        stdout.contains("Writes .git/info/attributes:\n  - *.dat\n"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("Commits"), "{stdout}");
+    assert!(!stdout.contains("Nothing to change"), "{stdout}");
+    assert_eq!(lab.head(&repository), before);
+    assert_eq!(fs::read_to_string(&info).unwrap(), "# Local.\n");
+    assert_eq!(filter_of(&lab, &repository, "x.dat"), "unspecified");
+    assert_eq!(lab.status(&repository), "");
+}
+
+#[test]
+fn a_macro_line_of_a_sub_folder_goes_and_the_top_definition_stays() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.repository("macro");
+    let top = "[attr]big filter=lfs diff=lfs merge=lfs -text\n";
+    commit_files(
+        &lab,
+        &repository,
+        &[
+            (".gitattributes", top),
+            ("models/.gitattributes", "*.ckpt big\n*.txt text\n"),
+        ],
+    );
+    let output = lab.gluono(&repository, &["lfs", "show"]);
+    assert!(
+        stdout_of(&output).contains("  *.ckpt (models/)  "),
+        "{output:?}"
+    );
+    assert_eq!(filter_of(&lab, &repository, "models/m.ckpt"), "lfs");
+    let untrack = lab.gluono(&repository, &[UNTRACK, &["*.ckpt (models/)"]].concat());
+    assert!(untrack.status.success(), "{untrack:?}");
+    assert_eq!(
+        lab.commit_paths(&repository, "HEAD"),
+        ["models/.gitattributes"]
+    );
+    assert_eq!(
+        fs::read_to_string(repository.join("models/.gitattributes")).unwrap(),
+        "*.txt text\n"
+    );
+    assert_eq!(
+        fs::read_to_string(repository.join(".gitattributes")).unwrap(),
+        top
+    );
+    assert_eq!(filter_of(&lab, &repository, "models/m.ckpt"), "unspecified");
+}
+
+#[test]
+fn a_sub_folder_line_that_unsets_a_parent_s_pattern_stays_when_the_parent_s_goes() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.repository("unset");
+    commit_files(
+        &lab,
+        &repository,
+        &[
+            (
+                ".gitattributes",
+                "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+            ),
+            ("assets/.gitattributes", "*.bin -filter\n"),
+        ],
+    );
+    assert_eq!(filter_of(&lab, &repository, "x.bin"), "lfs");
+    assert_eq!(filter_of(&lab, &repository, "assets/y.bin"), "unset");
+    let output = lab.gluono(&repository, &["lfs", "show"]);
+    let stdout = stdout_of(&output);
+    assert!(stdout.contains("  *.bin  "), "{stdout}");
+    assert!(!stdout.contains("(assets/)"), "{stdout}");
+    let untrack = lab.gluono(&repository, &[UNTRACK, &["*.bin"]].concat());
+    assert!(untrack.status.success(), "{untrack:?}");
     assert_eq!(lab.commit_paths(&repository, "HEAD"), [".gitattributes"]);
     assert_eq!(
         fs::read_to_string(repository.join("assets/.gitattributes")).unwrap(),
-        "*.bin filter=lfs diff=lfs merge=lfs -text\n"
+        "*.bin -filter\n"
     );
+    assert_eq!(filter_of(&lab, &repository, "x.bin"), "unspecified");
+    assert_eq!(filter_of(&lab, &repository, "assets/y.bin"), "unset");
+}
+
+#[test]
+fn a_failed_commit_leaves_a_sub_folder_file_written_and_a_second_run_commits_it() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let repository = lab.repository("again");
+    commit_files(
+        &lab,
+        &repository,
+        &[(
+            "assets/.gitattributes",
+            "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+        )],
+    );
+    let before = lab.head(&repository);
+    lab.write_hook(&repository, "pre-commit", "#!/bin/sh\nexit 1\n");
+    let failed = lab.gluono(&repository, &[UNTRACK, &["*.bin (assets/)"]].concat());
+    assert!(!failed.status.success(), "{failed:?}");
+    assert_eq!(lab.head(&repository), before);
+    assert_eq!(lab.status(&repository), "M  assets/.gitattributes\n");
+    fs::remove_file(repository.join(".git/hooks/pre-commit")).unwrap();
+    let again = lab.gluono(&repository, &[UNTRACK, &["*.bin (assets/)"]].concat());
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(
+        lab.commit_paths(&repository, "HEAD"),
+        ["assets/.gitattributes"]
+    );
+    assert_eq!(lab.status(&repository), "");
 }
 
 #[test]

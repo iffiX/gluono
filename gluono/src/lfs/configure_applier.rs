@@ -1,5 +1,5 @@
 //! Applies the plan of configuring a repository's LFS: writes the files,
-//! commits them alone, converts the files already committed in a second
+//! commits them alone, `.git/info/attributes` aside, converts the files already committed in a second
 //! commit, and pushes. Each commit is `git commit`, with the person's
 //! identity, signing and hooks.
 
@@ -10,9 +10,12 @@ use std::path::{Path, PathBuf};
 
 use crate::constants::{
     LFS_ATTRIBUTES_FILE_NAME, LFS_CONFIG_FILE_NAME, LFS_CONVERT_INDEX_FILE_NAME,
+    LFS_INFO_ATTRIBUTES_LABEL, LFS_INFO_ATTRIBUTES_NAME,
 };
 use crate::errors::{GitCommandError, Refusal, RepositoryLfsError};
-use crate::lfs::{LfsAttributeFiles, LfsCommittedFiles, LfsConfigurePlan, LfsPlannedFile};
+use crate::lfs::{
+    LfsAttributeFiles, LfsAttributesBytes, LfsCommittedFiles, LfsConfigurePlan, LfsPlannedFile,
+};
 use crate::system::GitOperator;
 
 /// Returns a folder as its canonical path when it is the top folder of a
@@ -88,7 +91,9 @@ impl<'a> LfsConfigureApplier<'a> {
     }
 
     /// Returns `.lfsconfig` and `.gitattributes` of the commit at HEAD, and
-    /// the tracked patterns of every other attributes file git applies.
+    /// every other attributes file git applies: each `.gitattributes` with
+    /// its bytes at HEAD and `.git/info/attributes` with its bytes, and
+    /// their tracked patterns in the working tree.
     ///
     /// # Errors
     ///
@@ -96,12 +101,35 @@ impl<'a> LfsConfigureApplier<'a> {
     /// * [`RepositoryLfsError::File`] when an attributes file that exists
     ///   cannot be read.
     pub fn committed_files(&self) -> Result<LfsCommittedFiles, RepositoryLfsError> {
-        let other_patterns = LfsAttributeFiles::read(self.git, &self.folder)?
+        let attribute_files = LfsAttributeFiles::read(self.git, &self.folder)?;
+        let other_patterns = attribute_files
             .tracked_patterns()
             .into_iter()
             .filter(|pattern| !pattern.is_top())
             .collect();
+        let paths: Vec<&str> = attribute_files
+            .paths()
+            .into_iter()
+            .filter(|path| *path != LFS_ATTRIBUTES_FILE_NAME)
+            .collect();
+        let mut other_files = Vec::with_capacity(paths.len());
+        for path in paths {
+            let bytes = if path == LFS_INFO_ATTRIBUTES_LABEL {
+                let info = self.info_attributes_path()?;
+                Some(
+                    fs::read(&info)
+                        .map_err(|source| RepositoryLfsError::File { path: info, source })?,
+                )
+            } else {
+                self.git.committed_file(&self.folder, path)?
+            };
+            other_files.push(LfsAttributesBytes {
+                path: path.to_owned(),
+                bytes,
+            });
+        }
         Ok(LfsCommittedFiles {
+            other_files,
             other_patterns,
             lfs_config: self
                 .git
@@ -112,14 +140,16 @@ impl<'a> LfsConfigureApplier<'a> {
         })
     }
 
-    /// Writes the plan's files, adds them to the index and commits them
-    /// alone with the plan's message. It returns `false` and changes nothing
-    /// when the plan has no file.
+    /// Writes the plan's files, adds those the first commit holds to the
+    /// index and commits them alone with the plan's message. It returns
+    /// whether it made the commit, and changes nothing when the plan has no
+    /// file.
     ///
-    /// A file of the plan with changes the commit at HEAD lacks is refused,
-    /// before anything is written. The changes a failed earlier run left,
-    /// the plan's bytes in the working tree and in the index or none in the
-    /// index, are no such changes. A failed commit leaves the files written
+    /// A committed file of the plan with changes the commit at HEAD lacks
+    /// is refused, before anything is written. The changes a failed earlier
+    /// run left, the plan's bytes in the working tree and in the index or
+    /// none in the index, are no such changes. `.git/info/attributes` is
+    /// written and never added. A failed commit leaves the files written
     /// and their index entries added, and the other entries untouched.
     ///
     /// # Errors
@@ -130,25 +160,36 @@ impl<'a> LfsConfigureApplier<'a> {
     /// * [`RepositoryLfsError::Git`] when `git add` or `git commit` failed,
     ///   with git's and the hooks' output.
     pub fn commit_files(&self, plan: &LfsConfigurePlan) -> Result<bool, RepositoryLfsError> {
-        if plan.files.is_empty() {
-            return Ok(false);
-        }
-        let names: Vec<&str> = plan.files.iter().map(|file| file.name).collect();
-        for changed in self.git.changed_files(&self.folder, &names)? {
-            let left = plan
-                .files
-                .iter()
-                .find(|file| file.name == changed)
-                .map(|file| self.is_left_by_earlier_run(file))
-                .transpose()?;
-            if left != Some(true) {
-                return Err(Refusal::lfs_file_uncommitted(&changed).into());
+        let names: Vec<&str> = plan
+            .files
+            .iter()
+            .filter(|file| file.is_committed())
+            .map(|file| file.name.as_str())
+            .collect();
+        if !names.is_empty() {
+            for changed in self.git.changed_files(&self.folder, &names)? {
+                let left = plan
+                    .files
+                    .iter()
+                    .find(|file| file.name == changed)
+                    .map(|file| self.is_left_by_earlier_run(file))
+                    .transpose()?;
+                if left != Some(true) {
+                    return Err(Refusal::lfs_file_uncommitted(&changed).into());
+                }
             }
         }
         for file in &plan.files {
-            let path = self.folder.join(file.name);
+            let path = if file.is_committed() {
+                self.folder.join(&file.name)
+            } else {
+                self.info_attributes_path()?
+            };
             replace_bytes(&path, &file.bytes)
                 .map_err(|source| RepositoryLfsError::File { path, source })?;
+        }
+        if names.is_empty() {
+            return Ok(false);
         }
         self.git.add(&self.folder, &names)?;
         self.git.commit_only(&self.folder, &plan.message, &names)?;
@@ -219,17 +260,25 @@ impl<'a> LfsConfigureApplier<'a> {
         Ok(self.git.push(&self.folder, on_progress)?)
     }
 
+    /// Returns the path of `.git/info/attributes` in the git directory.
+    fn info_attributes_path(&self) -> Result<PathBuf, RepositoryLfsError> {
+        Ok(self
+            .git
+            .git_path(&self.folder, LFS_INFO_ATTRIBUTES_NAME)
+            .map_err(GitCommandError::from)?)
+    }
+
     /// Returns whether a file's changes are the plan's bytes a failed earlier
     /// run left: in the working tree, and in the index or not added.
     fn is_left_by_earlier_run(&self, file: &LfsPlannedFile) -> Result<bool, RepositoryLfsError> {
-        let path = self.folder.join(file.name);
+        let path = self.folder.join(&file.name);
         if fs::read(&path).ok().as_deref() != Some(file.bytes.as_slice()) {
             return Ok(false);
         }
-        if self.git.is_staged_as_committed(&self.folder, file.name)? {
+        if self.git.is_staged_as_committed(&self.folder, &file.name)? {
             return Ok(true);
         }
-        let staged = self.git.staged_file(&self.folder, file.name)?;
+        let staged = self.git.staged_file(&self.folder, &file.name)?;
         Ok(staged.as_deref() == Some(file.bytes.as_slice()))
     }
 

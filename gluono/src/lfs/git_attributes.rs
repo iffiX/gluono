@@ -63,20 +63,12 @@ pub fn tracked_patterns_of_lines(lines: &[(String, bool)]) -> Vec<String> {
 ///   added.
 pub fn rewrite_tracked_patterns(text: &[u8], tracked_patterns: &[String]) -> Vec<u8> {
     let current = parse_tracked_patterns(&String::from_utf8_lossy(text));
-    let mut lfs_macros = BTreeSet::new();
-    let mut rewritten = Vec::with_capacity(text.len());
-    for line in text.split_inclusive(|byte| *byte == b'\n') {
-        let line_text = String::from_utf8_lossy(line);
-        let line_text = line_text.trim_end_matches(['\n', '\r']);
-        let is_dropped = matches!(
-            classify_line(line_text, &mut lfs_macros, true),
-            Some((pattern, Some(true)))
-                if current.contains(&pattern) && !tracked_patterns.contains(&pattern)
-        );
-        if !is_dropped {
-            rewritten.extend_from_slice(line);
-        }
-    }
+    let removed: Vec<String> = current
+        .iter()
+        .filter(|pattern| !tracked_patterns.contains(pattern))
+        .cloned()
+        .collect();
+    let mut rewritten = remove_tracked_patterns(text, &removed, &BTreeSet::new(), true);
     let line_end: &[u8] = if text.windows(2).any(|pair| pair == b"\r\n") {
         b"\r\n"
     } else {
@@ -93,6 +85,39 @@ pub fn rewrite_tracked_patterns(text: &[u8], tracked_patterns: &[String]) -> Vec
         rewritten.extend_from_slice(line_end);
     }
     rewritten
+}
+
+/// Returns an attributes text without each line of a removed pattern that
+/// sets its filter to LFS, directly or through a macro. Every other line
+/// stays byte for byte and in its place, a macro's definition among them.
+///
+/// # Arguments
+///
+/// * `text` - The file's bytes, empty for a missing file.
+/// * `removed` - The patterns to stop tracking.
+/// * `lfs_macros` - The macros of other files whose definition sets
+///   `filter=lfs`.
+/// * `is_defining` - Whether the text's own macro definitions count.
+pub fn remove_tracked_patterns(
+    text: &[u8],
+    removed: &[String],
+    lfs_macros: &BTreeSet<String>,
+    is_defining: bool,
+) -> Vec<u8> {
+    let mut lfs_macros = lfs_macros.clone();
+    let mut kept = Vec::with_capacity(text.len());
+    for line in text.split_inclusive(|byte| *byte == b'\n') {
+        let line_text = String::from_utf8_lossy(line);
+        let line_text = line_text.trim_end_matches(['\n', '\r']);
+        let is_dropped = matches!(
+            classify_line(line_text, &mut lfs_macros, is_defining),
+            Some((pattern, Some(true))) if removed.contains(&pattern)
+        );
+        if !is_dropped {
+            kept.extend_from_slice(line);
+        }
+    }
+    kept
 }
 
 /// Returns the line, without its end, that tracks a pattern.

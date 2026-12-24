@@ -29,7 +29,8 @@ pub use batch::{
 pub use cleanup_plan::{LfsCleanupInput, LfsCleanupObject, LfsCleanupPlan, LfsRepositoryCleanup};
 pub use configure_applier::{LfsConfigureApplier, top_folder};
 pub use configure_plan::{
-    LfsCommittedFiles, LfsConfigureChoice, LfsConfigurePlan, LfsPlannedFile, LfsStorageChoice,
+    LfsAttributesBytes, LfsCommittedFiles, LfsConfigureChoice, LfsConfigurePlan, LfsPlannedFile,
+    LfsStorageChoice,
 };
 pub use git_attributes::parse_tracked_patterns;
 pub use git_attributes::{

@@ -250,13 +250,26 @@ site.
 | **存储** | a picker of **平台 LFS** and each storage, its kind as the detail. For an unconfigured repository the person picks one, under the hint **提交后不能更改**. A configured repository's picker is disabled on its storage, under **已提交，不能更改**. |
 | **跟踪规则** | **大于 10 MB 的文件有 `{count}` 种扩展名，已加入** when the scan found any, else **符合规则的文件由 LFS 保存**. Each pattern is a chip with ×, a suggested one with its count and size; **没有规则** while there is none. A field, `*.psd 或 assets/**`, and **添加** add one. |
 | **公开下载** | one switch, with the line **装了 git-lfs 的任何人都能下载这个仓库的大文件**. It is disabled with its reason in place of the line for a private repository, for site LFS and for a storage of another kind than S3. |
-| **提交** | **文件**, the files the commit holds; **提交说明**, filled with a message the person can edit; the switch **转换已有文件**, on; the switch **提交后推送**, off. |
+| **提交** | **文件**, the files the plan writes; **提交说明**, filled with a message the person can edit; the switch **转换已有文件**, on; the switch **提交后推送**, off. |
+
+The **跟踪规则** block of a repository with LFS and of one without is one
+block:
+
+| Rule | Reason |
+| --- | --- |
+| The chips are every tracked pattern of the document's `patterns`, on one line that wraps. | The person sees in one place what LFS takes. |
+| A pattern of another attributes file than the top folder's `.gitattributes` is labelled with its folder, as `*.psd (design/)`, or with `.git/info/attributes`. Its chip has its ×, as every chip has. | The label tells where the line is, and a removal edits that file ([configure.md](configure.md), "The plan"). |
 
 An unconfigured repository commits `.lfsconfig` and `.gitattributes`. A
-configured one commits `.gitattributes` when its patterns changed and
-`.lfsconfig` when its public download changed. With nothing to commit, the
-**提交** block stays in its place, greyed, and **提交** is disabled. The
-message starts as `LFS: track <patterns> in <storage>`.
+configured one writes `.lfsconfig` when its public download changed, and
+`.gitattributes` when a pattern was added or one of its own removed. It also
+writes the file of each pattern of another attributes file removed. **文件** lists
+them, `.lfsconfig` first and the others in git's order of the attributes
+files. `.git/info/attributes` is written and committed by no commit. With
+nothing to write, the **提交** block stays in its place, greyed, and
+**提交** is disabled. The message starts as
+`LFS: track <patterns> in <storage>`, or `LFS: untrack <patterns>` when
+patterns only go.
 
 ### Add storage
 

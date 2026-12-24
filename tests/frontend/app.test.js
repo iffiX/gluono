@@ -280,23 +280,54 @@ test("an import's result lists each site and storage by kind and name", () => {
     "github.com · fake-account", "details.storage", "r2-main", "details.storage", "lab-nas"]);
 });
 
-test("a pattern of another attributes file is a chip with no × and its reason line", () => {
+// Opens the configure dialog of a repository over the fake document, and
+// returns its frame.
+function open_configure(repository) {
   const page = load_page();
-  const draft = { patterns: [{ pattern: "*.psd" }], pattern_input: "" };
-  const [chips, reason] = page.patterns_editor(draft, () => {}, ["*.bin (assets/)"]);
-  const [fixed, removable] = chips.children;
-  assert.strictEqual(fixed.tagName, "SPAN");
-  assert.ok(fixed.classList.contains("fixed"));
-  assert.strictEqual(fixed.textContent, "*.bin (assets/)");
-  assert.strictEqual(removable.tagName, "BUTTON");
-  assert.strictEqual(removable.textContent, "*.psd×");
-  assert.strictEqual(reason.textContent, "configure.patterns_fixed");
-  const [alone, none] = page.patterns_editor({ patterns: [], pattern_input: "" }, () => {},
-    ["*.bin (assets/)"]);
-  assert.strictEqual(alone.children.length, 1);
-  assert.strictEqual(none.textContent, "configure.patterns_fixed");
-  const [empty, no_reason] = page.patterns_editor({ patterns: [], pattern_input: "" },
-    () => {}, []);
-  assert.strictEqual(empty.textContent, "configure.patterns_none");
-  assert.strictEqual(no_reason, null);
+  const wrap = new FakeNode("div");
+  page.document.querySelector = (selector) => (selector === ".wrap" ? wrap : null);
+  page.window.gluono_state({ revision: 1, machine: { language: "en", theme: "dark" },
+    sites: [], storages: [{ name: "lab-nas", kind: "directory" }], sign_in: null });
+  const site = { host: "github.com", account: "fake-account" };
+  page.configure_dialog(site, Object.assign({ name: "lantern",
+    full_name: "fake-account/lantern", is_public: false, lfs: "storage", storage: "lab-nas",
+    folder: "/work/lantern", is_public_download: false, job: null, failure: null }, repository));
+  return wrap.children[0];
+}
+
+// The chips of a configure dialog, the files of its commit block and its
+// reason lines.
+function configure_parts(overlay) {
+  const nodes = overlay.descendants();
+  const chips = nodes.filter((node) => node.classList.contains("chip"));
+  const files = nodes.find((node) => node.classList.contains("field")
+    && node.children[0].textContent === "configure.files").children[1].textContent;
+  const reasons = nodes.filter((node) => node.classList.contains("reason"))
+    .map((node) => node.textContent);
+  return { chips, files, reasons };
+}
+
+test("every tracked pattern is a chip with × and its removal puts its file in the commit", () => {
+  const overlay = open_configure({
+    patterns: ["*.png", "*.psd (design/)", "*.dat (.git/info/attributes)"],
+    pattern_files: { "*.psd (design/)": "design/.gitattributes",
+      "*.dat (.git/info/attributes)": ".git/info/attributes" },
+    suggestions: [] });
+  let parts = configure_parts(overlay);
+  assert.deepStrictEqual(parts.chips.map((chip) => chip.tagName), ["BUTTON", "BUTTON", "BUTTON"]);
+  assert.deepStrictEqual(parts.chips.map((chip) => chip.textContent),
+    ["*.png×", "*.psd (design/)×", "*.dat (.git/info/attributes)×"]);
+  assert.ok(!parts.reasons.includes("configure.patterns_fixed"), parts.reasons.join(" "));
+  assert.ok(!("configure.patterns_fixed" in ENGLISH));
+  assert.strictEqual(parts.files, ".gitattributes");
+  assert.ok(!overlay.children[0].classList.contains("dirty"));
+  parts.chips[1].onclick();
+  parts = configure_parts(overlay);
+  assert.strictEqual(parts.files, "design/.gitattributes");
+  assert.ok(overlay.children[0].classList.contains("dirty"));
+  parts.chips[1].onclick();
+  parts.chips[0].onclick();
+  parts = configure_parts(overlay);
+  assert.strictEqual(parts.files, ".gitattributes  design/.gitattributes  .git/info/attributes");
+  assert.strictEqual(parts.chips.length, 0);
 });

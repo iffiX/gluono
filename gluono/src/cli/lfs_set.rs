@@ -1,6 +1,6 @@
 //! `gluono lfs set`: chooses a repository's storage and tracked patterns,
 //! prints the plan, and after a `[y/N]` question commits `.lfsconfig` and
-//! `.gitattributes` alone, converts the files already committed in a second
+//! the attributes files alone, converts the files already committed in a second
 //! commit, and pushes. Without `--track` and `--untrack`, the plan takes the
 //! suggestion, as the window's dialog does.
 
@@ -16,11 +16,11 @@ use crate::cli::entry::{
 };
 use crate::cli::lfs::{current_folder, print_lfs_error, table_lines};
 use crate::cli::repo::describe_local_folder_error;
-use crate::constants::LFS_ATTRIBUTES_FILE_NAME;
-use crate::errors::{GitCommandError, Refusal, RepositoryLfsError};
+use crate::constants::{LFS_ATTRIBUTES_FILE_NAME, LFS_CONFIG_FILE_NAME};
+use crate::errors::{GitCommandError, RepositoryLfsError};
 use crate::lfs::{
     LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice, LfsSuggestion,
-    TrackedPattern, parse_tracked_patterns, scan_suggestions, tracking_line,
+    TrackedPattern, scan_suggestions, tracking_line,
 };
 use crate::sites::{FolderRepository, check_signed_in, choose_local_folder, repository_of_folder};
 use crate::system::GitOperator;
@@ -58,23 +58,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &LfsSetArguments) -> ExitC
         print_error(&words.refusal(&refusal));
         return ExitCode::FAILURE;
     }
-    let current = committed
-        .git_attributes
-        .as_deref()
-        .map(|bytes| parse_tracked_patterns(&String::from_utf8_lossy(bytes)))
-        .unwrap_or_default();
-    let fixed = arguments.untrack.iter().find_map(|pattern| {
-        let other = committed
-            .other_patterns
-            .iter()
-            .find(|other| other.pattern == *pattern)?;
-        (!current.contains(pattern)).then(|| Refusal::pattern_fixed(pattern, &other.file))
-    });
-    if let Some(refusal) = fixed {
-        print_error(&words.refusal(&refusal));
-        return ExitCode::FAILURE;
-    }
-    let mut tracked_patterns = current.clone();
+    let mut tracked_patterns = committed.tracked_labels();
     if arguments.track.is_empty() && arguments.untrack.is_empty() {
         let suggestions = match scan_suggestions(&git, applier.folder()) {
             Ok(suggestions) => suggestions,
@@ -178,7 +162,9 @@ fn apply(words: &Words, applier: &LfsConfigureApplier<'_>, plan: &LfsConfigurePl
         }
     }
     if !is_committed && converted.is_empty() {
-        print_lines(&[words.word("lfs.nothing", &[])]);
+        if plan.files.is_empty() {
+            print_lines(&[words.word("lfs.nothing", &[])]);
+        }
         return ExitCode::SUCCESS;
     }
     if plan.is_push {
@@ -296,21 +282,23 @@ fn describe_plan(
     };
     lines.push(words.word("lfs.patterns", &[("patterns", &patterns)]));
     for file in &plan.files {
-        lines.push(words.word("lfs.plan_write", &[("file", file.name)]));
+        lines.push(words.word("lfs.plan_write", &[("file", &file.name)]));
+        if file.name == LFS_CONFIG_FILE_NAME {
+            for line in String::from_utf8_lossy(&file.bytes).lines() {
+                lines.push(format!("    {line}"));
+            }
+            continue;
+        }
         if file.name == LFS_ATTRIBUTES_FILE_NAME {
             for pattern in &plan.added_patterns {
                 lines.push(format!("  + {}", tracking_line(pattern)));
             }
-            for pattern in &plan.removed_patterns {
-                lines.push(format!("  - {pattern}"));
-            }
-        } else {
-            for line in String::from_utf8_lossy(&file.bytes).lines() {
-                lines.push(format!("    {line}"));
-            }
+        }
+        for removed in plan.removed_patterns.iter().filter(|p| p.file == file.name) {
+            lines.push(format!("  - {}", removed.pattern));
         }
     }
-    if plan.files.is_empty() {
+    if !plan.files.iter().any(|file| file.is_committed()) {
         lines.push(words.word("lfs.plan_no_commit", &[]));
     } else {
         lines.push(words.word(
@@ -327,11 +315,13 @@ fn describe_plan(
     lines
 }
 
-/// Returns the names of a plan's files, as `.lfsconfig, .gitattributes`.
+/// Returns the names of the files a plan's first commit holds, as
+/// `.lfsconfig, .gitattributes`.
 fn file_names(plan: &LfsConfigurePlan) -> String {
     plan.files
         .iter()
-        .map(|file| file.name)
+        .filter(|file| file.is_committed())
+        .map(|file| file.name.as_str())
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -348,7 +338,7 @@ pub(super) struct LfsSetArguments {
     /// A pattern to track, as '*.blend' or 'assets/**'. Repeat it for more. The plan then leaves the suggestion out.
     #[arg(long = "track", value_name = "PATTERN")]
     track: Vec<String>,
-    /// A tracked pattern to stop tracking. Repeat it for more. The plan then leaves the suggestion out.
+    /// A tracked pattern to stop tracking, as gluono lfs show prints it: '*.psd' or '*.psd (design/)'. Repeat it for more. The plan then leaves the suggestion out.
     #[arg(long = "untrack", value_name = "PATTERN")]
     untrack: Vec<String>,
     /// Leave the files already committed as they are.

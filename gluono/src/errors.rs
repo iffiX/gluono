@@ -236,10 +236,6 @@ refusal_codes! {
     ExportInvalid => "export_invalid",
     /// A newer Gluono wrote the export. Parameter `version`.
     ExportNewer => "export_newer",
-    /// A pattern to stop tracking is tracked in an attributes file other
-    /// than the top folder's `.gitattributes`. Parameters `pattern` and
-    /// `file`.
-    PatternFixed => "pattern_fixed",
 }
 
 /// A failure a person reads and can act on: a code and its named parameters.
@@ -834,19 +830,6 @@ impl Refusal {
         Self::with_parameters(
             RefusalCode::CleanIncomplete,
             &[("name", name), ("count", &count.to_string())],
-        )
-    }
-
-    /// Refuses to stop tracking a pattern of an attributes file other than
-    /// the top folder's `.gitattributes`.
-    ///
-    /// # Arguments
-    ///
-    /// * `file` - The file, as `assets/.gitattributes`.
-    pub fn pattern_fixed(pattern: &str, file: &str) -> Self {
-        Self::with_parameters(
-            RefusalCode::PatternFixed,
-            &[("pattern", pattern), ("file", file)],
         )
     }
 }
