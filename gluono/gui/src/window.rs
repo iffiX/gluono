@@ -27,7 +27,7 @@ use crate::constants::{
     HOST_CAPABILITY_ID, HOST_EVENTS_RECONNECT_PAUSE, HOST_EVENTS_SILENCE_MAX, HOST_PERMISSIONS,
     HOST_SCRIPT, HOST_URL_SCHEMES, SCREEN_RETRY_PATH, SCREEN_SCHEME, SCREEN_UNREACHABLE_PATH,
     SCREEN_WAITING_PATH, SERVICE_START_WAIT, WINDOW_DEV_IDENTIFIER_SUFFIX, WINDOW_HEIGHT,
-    WINDOW_LABEL, WINDOW_TITLE, WINDOW_WIDTH,
+    WINDOW_LABEL, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH, WINDOW_TITLE, WINDOW_WIDTH,
 };
 use crate::errors::{HostRefusal, WindowStartError};
 use crate::host_request::{HostAnswer, HostRequest, ServiceClient, service_origin};
@@ -260,6 +260,7 @@ fn setup(app: &AppHandle, state: &Arc<WindowState>) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::CustomProtocol(waiting))
         .title(WINDOW_TITLE)
         .inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
+        .min_inner_size(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
         .data_directory(state.webview_root.clone())
         .initialization_script(script)
         .on_navigation(move |url| on_navigation(&navigation_app, &navigation_state, url))

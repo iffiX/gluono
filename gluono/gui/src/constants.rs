@@ -16,6 +16,12 @@ pub const WINDOW_WIDTH: f64 = 440.0;
 /// The window's height when it opens, in logical pixels.
 pub const WINDOW_HEIGHT: f64 = 760.0;
 
+/// The narrowest the window gets, in logical pixels.
+pub const WINDOW_MIN_WIDTH: f64 = 380.0;
+
+/// The shortest the window gets, in logical pixels.
+pub const WINDOW_MIN_HEIGHT: f64 = 480.0;
+
 /// The ending of the application's identifier under `--dev`. A checkout's
 /// window then runs beside an installed one.
 pub const WINDOW_DEV_IDENTIFIER_SUFFIX: &str = ".dev";

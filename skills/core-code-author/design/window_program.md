@@ -20,7 +20,8 @@ the system's service manager starts at login. The page itself is
 ## The window
 
 The window opens at 440 by 760 pixels on the waiting screen, an empty page in
-the page's background. The program then reaches this account's service and
+the page's background. It gets no narrower than 380 pixels and no shorter
+than 480: the bar's three entries fit in 380 on every web view. The program then reaches this account's service and
 shows `http://127.0.0.1:<port>/`, with the port `config.json` records as
 `service_port`, else 23245.
 
