@@ -28,7 +28,8 @@ through nothing else. The page needs of it:
 - every new document, delivered to the page whole through
   `window.gluono_state(document)`;
 - `ask(action, parameters)`, which asks the service for an action and
-  returns the new document or a code;
+  returns the new document, the action's own answer for `export` and
+  `import`, or a code;
 - `pick_folder(start)`, which returns a folder the person picks, or
   `null`, from a dialog that opens at `start` when one is given: **克隆**
   gives the last clone's parent folder, **选择本地仓库** gives none;
@@ -298,3 +299,34 @@ Its buttons are **取消** and **移入回收站**, which is red. When nothing
 can move, as when every obsolete object was stored less than 7 days ago,
 the line **过时对象存入未满 7 天** stands where the list would be, and
 **移入回收站** is disabled.
+
+### Export
+
+**导出** has one block: **口令**, with the strength at the field's top right,
+its grade (**太短**, **太单一**, **弱**, **一般**, **较好**, **很强**) and a
+bar in red, amber, the accent or green. Under the field is the hint
+**至少 8 个字符，含小写字母、大写字母和数字**, or in its place the first part
+the passphrase still lacks. **再输一次** follows, with **两次输入不一致** under
+it while the two differ. Its buttons are **取消** and **导出**, which is
+enabled once the passphrase passes the rule and the two are equal, and
+shows **正在导出** while the service encrypts.
+
+The answer replaces the block: **导出的文字**, the armored text in mono and
+read-only, then the line **`{sites}` 个托管平台、`{storages}` 个存储，带令牌和密钥**
+and **复制**, which turns **已复制**. Its one button is **关闭**. The
+passphrase is cleared from the dialog when the answer arrives. The rule and
+the strength are [export.md](export.md), "The passphrase's rule".
+
+### Import
+
+**导入** has three blocks: **导出的文字**, a text field in mono; **口令**; and
+the switch **替换已有的** with the line **同名的托管平台和存储换成导出里的**,
+off. Its buttons are **取消** and **导入**, which is enabled once both fields
+hold text, and shows **正在导入** while the service imports. A refusal is
+one red line over the buttons.
+
+The answer replaces the blocks: **已添加**, **已替换** and **已跳过**, each
+present when it holds something, list each site as **托管平台** and
+`{host} · {account}` and each storage as **存储** and its name. One red line
+**连不上存储 `{name}`** follows for each storage that failed its check, which
+stays imported. Its one button is **关闭**.
