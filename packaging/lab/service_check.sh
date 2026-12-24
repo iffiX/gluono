@@ -16,6 +16,9 @@
 #   minio, nas    push_repo.sh on m1 with a 1 MB and a 200 MB file, and
 #                 clone_check.sh on m2, timed
 #   wrong key     a push whose credential helper returns a wrong key, timed
+#   corrupt       a push of an object whose bytes no longer match its oid at
+#                 the same size: its exit code, its last lines, the time, and
+#                 whether the remote and the directory got anything
 #   two addresses .lfsconfig with url (lab-nas-down) and pushurl (lab-nas),
 #                 and the batch requests each machine's service logged
 #   sub-folder    a repository whose only tracked pattern is in
@@ -202,6 +205,33 @@ GIT_TERMINAL_PROMPT=0 timeout 60 git \
 code=${PIPESTATUS[0]}
 echo "exit $code after $(( ($(date +%s%N) - start) / 1000000 )) ms"
 git reset -q --hard HEAD~1
+exit 0
+SCRIPT
+
+step "corrupt: a push of an object whose bytes no longer match its oid"
+on "$m1" <<'SCRIPT'
+set -uo pipefail
+work="$HOME/work/r-corrupt"
+rm -rf "$work" /srv/git/r-corrupt.git /srv/git/nas/lab/r-corrupt
+git init -q --bare /srv/git/r-corrupt.git
+git init -q "$work"
+cd "$work"
+printf '[lfs]\n\turl = http://127.0.0.1:23245/s/lab-nas/lab/r-corrupt\n' > .lfsconfig
+echo '*.bin filter=lfs diff=lfs merge=lfs -text' > .gitattributes
+head -c 2000000 /dev/urandom > file1.bin
+git add .
+git commit -q -m "Add a file."
+oid=$(git cat-file -p :file1.bin | sed -n 's/^oid sha256://p')
+object=".git/lfs/objects/${oid:0:2}/${oid:2:2}/$oid"
+chmod u+w "$object"
+printf X | dd of="$object" bs=1 seek=100 conv=notrunc status=none
+git remote add origin file:///srv/git/r-corrupt.git
+start=$(date +%s%N)
+git push origin main 2>&1 | grep -v '^Uploading' | sed "s/$oid/<oid>/g" | tail -n 3
+code=${PIPESTATUS[0]}
+echo "exit $code after $(( ($(date +%s%N) - start) / 1000000 )) ms"
+echo "main in the remote: $(git -C /srv/git/r-corrupt.git rev-parse -q --verify main > /dev/null && echo yes || echo no)"
+echo "objects in /srv/git/nas/lab/r-corrupt: $(find /srv/git/nas/lab/r-corrupt -type f 2> /dev/null | wc -l)"
 exit 0
 SCRIPT
 
