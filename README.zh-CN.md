@@ -131,9 +131,9 @@ gluono repo lfs set --storage r2-main --track '*.blend' --push
 | 有桌面的当前版 Fedora | rpm，通过 `dnf` | 窗口、托盘、登录时启动的服务 | 一次 |
 | 其他 x86_64 或 aarch64 的 Linux，以及服务器 | 只有 `gluono`，在 `~/.local/bin` | 命令行；有 systemd 时服务在登录时启动 | 缺少 git 或 git-lfs 时一次 |
 | macOS | `/Applications` 里的 `Gluono.app`，和 `/usr/local/bin` 里的 `gluono` | 窗口、托盘、登录时启动的服务 | 一次 |
-| Windows | 安装给你的账户，在开始菜单里 | 窗口、托盘、登录时启动的服务 | 不需要 |
+| Windows | MSI，安装给整台机器：程序在 `C:\Program Files\Gluono`，开始菜单和系统的 `Path` 里各有一项 | 窗口、托盘、登录时启动的服务 | 一次 |
 
-deb、rpm 和 macOS 的应用在一台机器上只安装一次。这台机器的其他账户各自运行 `gluono install` 完成配置，不需要管理员密码。
+deb、rpm、macOS 的应用和 Windows 的 MSI 在一台机器上只安装一次。这台机器的其他账户各自运行 `gluono install` 完成配置，不需要管理员密码。
 
 </details>
 
@@ -158,7 +158,7 @@ curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh |
 macOS 和 Windows 的安装包没有开发者签名。安装命令不经过浏览器下载，系统不显示以下提示。在浏览器里下载的安装包，打开时系统会显示这些提示，中文系统显示对应的中文：
 
 - macOS，第一次打开 Gluono 时：系统显示 **"Gluono" Not Opened**，选择 **Done**。打开 **System Settings** > **Privacy & Security**，找到 **"Gluono" was blocked to protect your Mac**，选择 **Allow Anyway**。再次打开 Gluono，选择 **Open Anyway**。
-- Windows，安装程序启动时：SmartScreen 显示 **Windows protected your PC**，选择 **More info**，再选择 **Run anyway**。
+- Windows，打开 MSI 时：SmartScreen 显示 **Windows protected your PC**，选择 **More info**，再选择 **Run anyway**。接着是 MSI 的安装向导，然后 Windows 显示一次管理员确认。
 
 手动打开的安装包只安装程序，不配置 git，也不设置登录时启动。之后运行一次安装命令，这两项就会配置好。
 

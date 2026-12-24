@@ -1,90 +1,101 @@
-# Installs Gluono on Windows for this account, or removes it.
+# Installs Gluono on Windows for the whole machine, or removes it.
 #
 #   irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1))) --uninstall
 #
-# The script downloads SHA256SUMS and the installer, refuses an installer
-# whose checksum differs, and runs it for this account alone, with no
-# administrator rights: gluono_gui.exe and gluono.exe go to
-# %LOCALAPPDATA%\Gluono with an entry in the Start menu, and the folder
-# joins the account's Path. It then runs `gluono install` in this window.
-# An install over an older one upgrades it: the installer stops the running
-# service, the script checks that gluono.exe reports the installer's
-# version, and `gluono install` starts the new one.
+# The script downloads SHA256SUMS and the MSI, refuses an MSI whose checksum
+# differs, and runs msiexec after one administrator confirmation:
+# gluono_gui.exe and gluono.exe go to C:\Program Files\Gluono with an entry
+# in the Start menu, and the folder joins the system Path. It then runs
+# `gluono install` for this account in this window. An install over an
+# installed Gluono upgrades it, the same build included: the MSI stops the
+# programs of the install folder of every account, the script checks that
+# gluono.exe reports the MSI's version, and `gluono install` starts this
+# account's service. A further account of the machine runs `gluono install`
+# alone.
 #
 # $env:GLUONO_VERSION names a release, such as 0.1.0; the latest when unset.
 # $env:GLUONO_ASSET_DIR names a directory that holds SHA256SUMS and the
-# installer; nothing is downloaded.
+# MSI; nothing is downloaded.
 #
 #   --yes         passed on to gluono install and gluono uninstall
-#   --uninstall   gluono uninstall, then the installer's uninstall
+#   --uninstall   gluono uninstall for this account, then the MSI's removal
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $GluonoReleases = 'https://github.com/iffiX/gluono/releases'
-$GluonoAsset = '^([0-9a-f]{64}) [ *]?(gluono_[0-9][^_ ]*_windows_x86_64_setup\.exe)$'
-# The installer's entry among the account's programs, as the NSIS installer
-# writes it.
-$GluonoUninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Gluono'
+$GluonoAsset = '^([0-9a-f]{64}) [ *]?(gluono_[0-9][^_ ]*_windows_x86_64\.msi)$'
+# Where Windows lists the machine's programs, in the 64-bit view.
+$GluonoUninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+# msiexec's log of the last install or removal.
+$GluonoMsiexecLog = Join-Path ([IO.Path]::GetTempPath()) 'gluono_msiexec.log'
+# What msiexec answers when a file is left for the next restart.
+$GluonoRestartCodes = @(1641, 3010)
 
-# The folder Gluono is installed in for this account, or $null.
-function Get-GluonoFolder {
-    $entry = Get-ItemProperty -LiteralPath $GluonoUninstallKey -ErrorAction SilentlyContinue
-    if (-not $entry -or -not $entry.InstallLocation) { return $null }
-    return $entry.InstallLocation.Trim('"')
+# Gluono among the machine's programs, as its product code and its folder,
+# or $null.
+function Get-GluonoProduct {
+    $machine = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
+    $programs = $machine.OpenSubKey($GluonoUninstallKey)
+    try {
+        foreach ($code in $programs.GetSubKeyNames()) {
+            $entry = $programs.OpenSubKey($code)
+            if ($entry.GetValue('DisplayName') -eq 'Gluono' -and $entry.GetValue('WindowsInstaller') -eq 1) {
+                return [pscustomobject]@{ Code = $code; Folder = ([string]$entry.GetValue('InstallLocation')).Trim('"') }
+            }
+        }
+    } finally {
+        $programs.Close()
+        $machine.Close()
+    }
+    return $null
+}
+
+# The product code an MSI file holds.
+function Get-GluonoMsiProductCode {
+    param([string]$Path)
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($Path, 0))
+    $view = $database.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $database, @("SELECT Value FROM Property WHERE Property = 'ProductCode'"))
+    try {
+        $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+        $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+        return $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, 1)
+    } finally {
+        $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) | Out-Null
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($database)
+    }
+}
+
+# Runs msiexec as an administrator, after Windows' one confirmation, and
+# stops with one line unless it finished with nothing left for a restart.
+function Invoke-GluonoMsiexec {
+    param([string[]]$Arguments, [string]$Done)
+    try {
+        $run = Start-Process -FilePath msiexec.exe -Verb RunAs -Wait -PassThru `
+            -ArgumentList ($Arguments + @('/qn', '/norestart', '/l*v', "`"$GluonoMsiexecLog`""))
+    } catch {
+        throw "Windows did not grant administrator rights; nothing was $Done."
+    }
+    if ($run.ExitCode -in $GluonoRestartCodes) {
+        throw "msiexec exited with $($run.ExitCode): a file of Gluono waits for a restart of Windows. msiexec's log: $GluonoMsiexecLog"
+    }
+    if ($run.ExitCode -ne 0) {
+        throw "msiexec exited with $($run.ExitCode); nothing was $Done. msiexec's log: $GluonoMsiexecLog"
+    }
+}
+
+# The machine's and the account's Path in this window, as they are stored.
+function Import-GluonoPath {
+    $stored = @([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'))
+    $env:Path = (@($stored | Where-Object { $_ }) -join ';')
 }
 
 # Whether a person can answer a question in this window.
 function Test-GluonoTerminal {
     return [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
-}
-
-# The account's Path, as stored, split into its folders. A caller wraps it in
-# @(), since PowerShell returns an array of one folder as the folder alone.
-function Get-GluonoUserPath {
-    $path = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if (-not $path) { return @() }
-    return @($path.Split(';') | Where-Object { $_ })
-}
-
-function Add-GluonoUserPath {
-    param([string]$Folder)
-    $folders = @(Get-GluonoUserPath)
-    if ($folders -notcontains $Folder) {
-        [Environment]::SetEnvironmentVariable('Path', (($folders + $Folder) -join ';'), 'User')
-    }
-    if (($env:Path.Split(';')) -notcontains $Folder) { $env:Path = "$env:Path;$Folder" }
-}
-
-function Remove-GluonoUserPath {
-    param([string]$Folder)
-    $folders = @(Get-GluonoUserPath)
-    if ($folders -contains $Folder) {
-        [Environment]::SetEnvironmentVariable('Path', (@($folders | Where-Object { $_ -ne $Folder }) -join ';'), 'User')
-    }
-}
-
-# Stops gluono_gui.exe, then gluono.exe, when they run from the install
-# folder, and looks again until neither runs. Windows refuses to replace or
-# delete a running program's file, and the silent installer then keeps the
-# old one.
-function Stop-GluonoPrograms {
-    param([string]$Folder)
-    $names = @('gluono_gui', 'gluono')
-    $programs = @($names | ForEach-Object { Join-Path $Folder "$_.exe" })
-    for ($try = 0; $try -lt 20; $try++) {
-        $running = @(Get-Process $names -ErrorAction SilentlyContinue |
-            Where-Object { $programs -contains $_.Path } |
-            Sort-Object { $names.IndexOf($_.ProcessName) })
-        if ($running.Count -eq 0) { return }
-        Write-Output "Stopping $($running.Count) running program(s) of $Folder"
-        foreach ($process in $running) {
-            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            Wait-Process -Id $process.Id -Timeout 10 -ErrorAction SilentlyContinue
-        }
-    }
-    throw "Gluono's programs in $Folder still run after 20 stops."
 }
 
 function Install-Gluono {
@@ -111,36 +122,38 @@ function Install-Gluono {
         }
         $line = Get-Content -LiteralPath (Join-Path $source 'SHA256SUMS') |
             Where-Object { $_ -match $GluonoAsset } | Select-Object -First 1
-        if (-not $line) { throw 'The release has no installer for Windows: no line of SHA256SUMS names one.' }
+        if (-not $line) { throw 'The release has no MSI for Windows: no line of SHA256SUMS names one.' }
         $null = $line -match $GluonoAsset
         $expected = $Matches[1]
         $name = $Matches[2]
         if (-not $env:GLUONO_ASSET_DIR) {
             Invoke-WebRequest -UseBasicParsing -Uri "$base/$name" -OutFile (Join-Path $work $name)
         }
-        $installer = Join-Path $source $name
-        if (-not (Test-Path -LiteralPath $installer)) { throw "There is no $name in $source." }
-        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash.ToLowerInvariant() -ne $expected) {
+        $package = (Resolve-Path -LiteralPath (Join-Path $source $name) -ErrorAction SilentlyContinue).Path
+        if (-not $package) { throw "There is no $name in $source." }
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $package).Hash.ToLowerInvariant() -ne $expected) {
             throw "$name does not match its line in SHA256SUMS; nothing was installed."
         }
-        $previous = Get-GluonoFolder
-        if ($previous) { Stop-GluonoPrograms $previous }
-        Write-Output "Installing $name"
-        $run = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
-        if ($run.ExitCode -ne 0) { throw "$name exited with $($run.ExitCode); Gluono was not installed." }
+        $arguments = @('/i', "`"$package`"")
+        $installed = Get-GluonoProduct
+        # The same build again installs its files again; any other build
+        # replaces the installed one.
+        if ($installed -and $installed.Code -eq (Get-GluonoMsiProductCode $package)) {
+            $arguments += @('REINSTALL=ALL', 'REINSTALLMODE=amus')
+        }
+        Write-Output "Installing $name for every account of this machine; Windows asks for an administrator's confirmation."
+        Invoke-GluonoMsiexec -Arguments $arguments -Done 'installed'
     } finally {
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     }
-    $folder = Get-GluonoFolder
-    if (-not $folder) { throw "$name finished, and Gluono is not among this account's programs." }
-    Add-GluonoUserPath $folder
-    $program = Join-Path $folder 'gluono.exe'
-    # An installer that could not replace a running program's file keeps the
-    # old one and still exits 0.
-    $version = $name -replace '^gluono_([^_]+)_windows_x86_64_setup\.exe$', '$1'
+    $product = Get-GluonoProduct
+    if (-not $product) { throw "$name finished, and Gluono is not among this machine's programs." }
+    Import-GluonoPath
+    $program = Join-Path $product.Folder 'gluono.exe'
+    $version = $name -replace '^gluono_([^_]+)_windows_x86_64\.msi$', '$1'
     $reported = & $program --version | Select-Object -First 1
     if ($reported -ne "gluono $version") {
-        throw "$program reports '$reported' after the installer of $version; the old program is still in place."
+        throw "$program reports '$reported' after the MSI of $version; the old program is still in place."
     }
     Write-Output "Installed $program"
     if ($Yes) { & $program install --yes } else { & $program install }
@@ -149,14 +162,14 @@ function Install-Gluono {
 
 function Uninstall-Gluono {
     param([bool]$Yes)
-    $folder = Get-GluonoFolder
-    if (-not $folder) { throw 'Gluono is not installed for this account.' }
+    $product = Get-GluonoProduct
+    if (-not $product) { throw 'Gluono is not installed on this machine.' }
     if (-not $Yes -and -not (Test-GluonoTerminal)) {
         throw 'There is no terminal to answer the uninstall. Run the script again with --yes.'
     }
-    $program = Join-Path $folder 'gluono.exe'
+    $program = Join-Path $product.Folder 'gluono.exe'
     & $program uninstall --dry-run
-    Write-Output "Remove the programs in $folder and $folder from Path"
+    Write-Output "Remove the programs in $($product.Folder) for every account of this machine, and the folder from the system Path"
     if (-not $Yes) {
         $answer = Read-Host 'Remove Gluono? [y/N]'
         if ($answer -notin @('y', 'Y', 'yes', 'Yes')) {
@@ -168,13 +181,9 @@ function Uninstall-Gluono {
     if ($LASTEXITCODE -ne 0) {
         Write-Warning "gluono uninstall exited with $LASTEXITCODE; the programs are removed all the same."
     }
-    Remove-GluonoUserPath $folder
-    Stop-GluonoPrograms $folder
-    $uninstaller = Join-Path $folder 'uninstall.exe'
-    # _?= runs the uninstaller in place, so the wait covers it. It ends the line, unquoted.
-    $run = Start-Process -FilePath $uninstaller -ArgumentList "/S _?=$folder" -Wait -PassThru
-    if ($run.ExitCode -ne 0) { throw "uninstall.exe exited with $($run.ExitCode)." }
-    Remove-Item -LiteralPath $uninstaller -Force -ErrorAction SilentlyContinue
+    Write-Output "Removing Gluono; Windows asks for an administrator's confirmation."
+    Invoke-GluonoMsiexec -Arguments @('/x', $product.Code) -Done 'removed'
+    Import-GluonoPath
     Write-Output 'Gluono was removed. Its config.json and secrets.json stay on this machine.'
 }
 

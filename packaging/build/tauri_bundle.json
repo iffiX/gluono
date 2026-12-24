@@ -38,13 +38,8 @@
       }
     },
     "windows": {
-      "nsis": {
-        "installMode": "currentUser",
-        "installerIcon": "../../images/icons/gluono.ico",
-        "uninstallerIcon": "../../images/icons/gluono.ico",
-        "installerHooks": "../../packaging/build/windows_hooks.nsh",
-        "languages": ["English", "SimpChinese"],
-        "displayLanguageSelector": false
+      "wix": {
+        "template": "../../packaging/build/windows_msi.wxs"
       }
     }
   }

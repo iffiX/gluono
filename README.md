@@ -131,9 +131,9 @@ gluono repo lfs set --storage r2-main --track '*.blend' --push
 | The current Fedora with a desktop | the rpm, through `dnf` | the window, the tray, the service at login | one time |
 | Any other Linux on x86_64 or aarch64, or a server | `gluono` alone, in `~/.local/bin` | the command line, the service at login with systemd | one time when git or git-lfs is missing |
 | macOS | `Gluono.app` in `/Applications`, and `gluono` in `/usr/local/bin` | the window, the tray, the service at login | one time |
-| Windows | Gluono for your account, in the Start menu | the window, the tray, the service at login | none |
+| Windows | the MSI, for the machine: Gluono in `C:\Program Files\Gluono`, in the Start menu and on the system `Path` | the window, the tray, the service at login | one time |
 
-The deb, the rpm and the macOS app are installed one time for the machine. Each further account of that machine runs `gluono install` to set itself up, with no administrator password.
+The deb, the rpm, the macOS app and the Windows MSI are installed one time for the machine. Each further account of that machine runs `gluono install` to set itself up, with no administrator password.
 
 </details>
 
@@ -158,7 +158,7 @@ On a Linux system without systemd, such as Alpine or a container, the install st
 The macOS and Windows packages have no developer's signature. The install commands download them with no browser, and the system shows none of these prompts. A package downloaded in a browser shows them when you open it:
 
 - macOS, the first time Gluono opens: macOS shows **"Gluono" Not Opened**. Select **Done**. Open **System Settings** > **Privacy & Security**, scroll to **"Gluono" was blocked to protect your Mac**, and select **Allow Anyway**. Open Gluono again, and select **Open Anyway**.
-- Windows, when the setup program starts: SmartScreen shows **Windows protected your PC**. Select **More info**, then **Run anyway**.
+- Windows, when you open the MSI: SmartScreen shows **Windows protected your PC**. Select **More info**, then **Run anyway**. The MSI's setup pages follow, then Windows' administrator confirmation, one time.
 
 A package opened by hand installs the programs and does not set up git or the start at login. Run the install command afterwards, and it does both.
 

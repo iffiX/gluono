@@ -105,15 +105,14 @@ manager reads it ([window_program.md](window_program.md)). `--dev` writes none.
 ## The programs
 
 The programs lie where the package of each system puts them
-([packaging.md](packaging.md)). On Windows the install folder is also the
-parent of the state and the cache roots.
+([packaging.md](packaging.md)).
 
 | System | Package | `gluono` | `gluono_gui` |
 | --- | --- | --- | --- |
 | Linux | deb, rpm | `/usr/bin/gluono` | `/usr/bin/gluono_gui` |
 | Linux | tar | `~/.local/bin/gluono` | none |
 | macOS | dmg | `/Applications/Gluono.app/Contents/MacOS/gluono`, linked as `/usr/local/bin/gluono` | `/Applications/Gluono.app/Contents/MacOS/gluono_gui` |
-| Windows | setup.exe | `%LOCALAPPDATA%\Gluono\gluono.exe` | `%LOCALAPPDATA%\Gluono\gluono_gui.exe` |
+| Windows | MSI | `C:\Program Files\Gluono\gluono.exe`, on the system `Path` | `C:\Program Files\Gluono\gluono_gui.exe` |
 
 ## The `--dev` root
 

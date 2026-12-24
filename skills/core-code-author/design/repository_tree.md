@@ -114,8 +114,8 @@ demo/                  The page over sample data, opened in a browser:
                        index.html, demo_bridge.js, demo_scene.js,
                        demo_words.js.
 packaging/             build/ one script per release target, the Linux
-                       build machine, the icon sizes and the bundler's
-                       settings; install/
+                       build machine, the icon sizes, the bundler's
+                       settings and the MSI's WiX source; install/
                        install.sh and install.ps1, the one-command install
                        scripts; ci/ the post-install checks; lab/ the
                        containers and the MinIO the experiments and the
