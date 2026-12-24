@@ -74,6 +74,20 @@ add `--headless`:
 curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh | sh -s -- --headless
 ```
 
+### A package downloaded in a browser
+
+The macOS and Windows packages carry no developer's signature. The
+install commands above download them with no browser, and the system asks
+none of the questions below. A package downloaded in a browser asks them
+when it is opened:
+
+- macOS, the first time Gluono opens: macOS shows **"Gluono" Not Opened**.
+  Press **Done**. Open **System Settings**, then **Privacy & Security**,
+  scroll down to **"Gluono" was blocked to protect your Mac**, and press
+  **Allow Anyway**. Open Gluono again, and press **Open Anyway**.
+- Windows, when the setup program starts: SmartScreen shows **Windows
+  protected your PC**. Press **More info**, then **Run anyway**.
+
 ## The first five minutes
 
 The window and the command line do the same things. Open the window from
