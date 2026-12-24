@@ -43,6 +43,13 @@ pub const SERVICE_BIND_RETRY_STEP: Duration = Duration::from_secs(1);
 /// How long a stopping service lets running requests end before it exits.
 pub const SERVICE_STOP_GRACE: Duration = Duration::from_secs(30);
 
+/// The bytes the service reads and drops of a body no route read before it
+/// answers. A longer body is cut with its connection.
+pub const SERVICE_UNREAD_BODY_MAX: u64 = 64 * 1024 * 1024;
+
+/// How long the service reads a body no route read before it answers.
+pub const SERVICE_UNREAD_BODY_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// The time between two purges of each storage's trash the service runs.
 pub const SERVICE_PURGE_INTERVAL: Duration = Duration::from_secs(24 * 3600);
 

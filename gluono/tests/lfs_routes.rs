@@ -567,6 +567,247 @@ async fn an_upload_of_a_wrong_hash_or_length_leaves_nothing() {
     service.stop().await;
 }
 
+/// The length of a refused upload's body: more than the buffers of a
+/// loopback connection hold, and under `SERVICE_UNREAD_BODY_MAX`.
+const UNREAD_BODY_LENGTH: usize = 16 * 1024 * 1024;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_upload_still_being_sent_gets_its_whole_answer() {
+    let service = nas_service().await;
+    let (_, oid) = object_of(5, 11);
+    let length = UNREAD_BODY_LENGTH;
+    let body = Bytes::from(vec![7u8; length]);
+    let prefix = service.prefix_url("lab-nas");
+    let base = service.url("/s");
+    let upper = oid.to_uppercase();
+    let evil = "evil.example:80";
+    let cases = [
+        (
+            format!("{prefix}/objects/{oid}?size={}", length + 1),
+            Some(MACHINE_KEY),
+            None,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!(
+                "The upload of {oid} is not {} bytes long. Nothing was stored.",
+                length + 1
+            ),
+        ),
+        (
+            format!("{prefix}/objects/{oid}?size={length}"),
+            Some("wrong"),
+            None,
+            StatusCode::FORBIDDEN,
+            "Gluono's service refused the machine key. gluono settings show prints the \
+             credential helpers git uses for the service."
+                .to_owned(),
+        ),
+        (
+            format!("{prefix}/objects/{oid}?size={length}"),
+            None,
+            None,
+            StatusCode::UNAUTHORIZED,
+            "Gluono's service needs the machine key. Run gluono install on this machine."
+                .to_owned(),
+        ),
+        (
+            format!("{prefix}/objects/{oid}?size={length}"),
+            Some(MACHINE_KEY),
+            Some(evil),
+            StatusCode::FORBIDDEN,
+            "Gluono's service takes requests for 127.0.0.1 and localhost alone.".to_owned(),
+        ),
+        (
+            format!("{prefix}/objects/{upper}?size={length}"),
+            Some(MACHINE_KEY),
+            None,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("{upper} is no LFS object id. An id is 64 lowercase hex digits."),
+        ),
+        (
+            format!("{base}/nope/sample-account/atlas-assets/objects/{oid}?size={length}"),
+            Some(MACHINE_KEY),
+            None,
+            StatusCode::NOT_FOUND,
+            "This machine has no storage named nope. gluono storage list shows the storages."
+                .to_owned(),
+        ),
+        (
+            format!("{base}/Lab_Nas/sample-account/atlas-assets/objects/{oid}?size={length}"),
+            Some(MACHINE_KEY),
+            None,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Lab_Nas is no storage name. Use lowercase letters, digits and hyphens, at most 63."
+                .to_owned(),
+        ),
+        (
+            format!("{base}/lab-nas/_trash/atlas-assets/objects/{oid}?size={length}"),
+            Some(MACHINE_KEY),
+            None,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "_trash/atlas-assets is no prefix. An account and a repository use ASCII letters, \
+             digits, -, _ and . alone."
+                .to_owned(),
+        ),
+    ];
+    for (url, key, host, status, message) in &cases {
+        let mut request = service.client.put(url).body(body.clone());
+        if let Some(key) = key {
+            request = request.basic_auth("gluono", Some(key));
+        }
+        if let Some(host) = host {
+            request = request.header(HOST, *host);
+        }
+        let response = request.send().await.unwrap();
+        assert_eq!(response.status(), *status, "{url}");
+        assert_eq!(
+            response.json_value().await["message"],
+            message.as_str(),
+            "{url}"
+        );
+    }
+    assert!(files_under(&service.nas()).is_empty());
+    let log = service.stop().await;
+    assert_eq!(
+        log.matches(&format!(" in {length} out ")).count(),
+        cases.len(),
+        "{log}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upload_refused_after_part_of_its_body_gets_its_whole_answer() {
+    let service = nas_service().await;
+    let (data, oid) = object_of(1000, 13);
+    let mut body = data;
+    body.resize(UNREAD_BODY_LENGTH, 7);
+    let (sender, receiver) = mpsc::unbounded_channel::<io::Result<Bytes>>();
+    for chunk in body.chunks(64 * 1024) {
+        sender.send(Ok(Bytes::copy_from_slice(chunk))).unwrap();
+    }
+    drop(sender);
+    let response = service
+        .with_key(service.client.put(format!(
+            "{}/objects/{oid}?size=1000",
+            service.prefix_url("lab-nas")
+        )))
+        .body(reqwest::Body::wrap_stream(ReceiverStream(receiver)))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        response.json_value().await["message"],
+        format!("The upload of {oid} is not 1000 bytes long. Nothing was stored.")
+    );
+    assert!(files_under(&service.nas()).is_empty());
+    let log = service.stop().await;
+    assert!(
+        log.contains(&format!(" 422 in {UNREAD_BODY_LENGTH} out ")),
+        "{log}"
+    );
+}
+
+/// Sends a PUT's head over a connection of its own, then its body in chunks
+/// of 1 MiB until the body ends or the connection is cut. Returns the task
+/// that sends and the connection's reading half.
+async fn raw_upload(
+    service: &Service,
+    path: &str,
+    extra_header: &str,
+    body_length: u64,
+    is_body_sent: bool,
+) -> (JoinHandle<io::Result<u64>>, tokio::net::tcp::OwnedReadHalf) {
+    use tokio::io::AsyncWriteExt;
+    let stream = tokio::net::TcpStream::connect(("127.0.0.1", service.port))
+        .await
+        .unwrap();
+    let (reader, mut writer) = stream.into_split();
+    let head = format!(
+        "PUT {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: {}\r\n{extra_header}\
+         Content-Length: {body_length}\r\n\r\n",
+        service.port,
+        service.authorization()
+    );
+    let sending = tokio::spawn(async move {
+        writer.write_all(head.as_bytes()).await?;
+        let chunk = vec![7u8; 1024 * 1024];
+        let mut sent: u64 = 0;
+        while is_body_sent && sent < body_length {
+            writer.write_all(&chunk).await?;
+            sent += chunk.len() as u64;
+        }
+        Ok(sent)
+    });
+    (sending, reader)
+}
+
+/// Returns the bytes of the request line's `in <bytes>` in a log line.
+fn bytes_in(line: &str) -> u64 {
+    line.split(" in ")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|bytes| bytes.parse().ok())
+        .unwrap_or_else(|| panic!("{line}"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_upload_over_the_bound_is_answered_and_cut() {
+    use tokio::io::AsyncReadExt;
+    let bound = gluono::constants::SERVICE_UNREAD_BODY_MAX;
+    let service = nas_service().await;
+    let (_, oid) = object_of(5, 12);
+    let declared: u64 = 4 * bound;
+    let path = format!(
+        "/s/lab-nas/sample-account/atlas-assets/objects/{oid}?size={}",
+        declared + 1
+    );
+    let (sending, mut reader) = raw_upload(&service, &path, "", declared, true).await;
+    let mut answer = Vec::new();
+    // A connection cut with bytes unread can end in a reset.
+    let _ = reader.read_to_end(&mut answer).await;
+    assert!(sending.await.unwrap().is_err());
+    let log = service.stop().await;
+    let line = log.lines().find(|line| line.contains(" PUT ")).unwrap();
+    assert!(line.contains(" 422 in "), "{line}");
+    let received = bytes_in(line);
+    assert!(
+        received >= bound && received < bound + 1024 * 1024,
+        "{line}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_upload_that_awaits_100_continue_is_answered_with_no_body_read() {
+    use tokio::io::AsyncReadExt;
+    let service = nas_service().await;
+    let (_, oid) = object_of(5, 14);
+    let declared: u64 = 1 << 30;
+    let path = format!(
+        "/s/lab-nas/sample-account/atlas-assets/objects/{oid}?size={}",
+        declared + 1
+    );
+    let (sending, mut reader) =
+        raw_upload(&service, &path, "Expect: 100-continue\r\n", declared, false).await;
+    assert_eq!(sending.await.unwrap().unwrap(), 0);
+    let mut answer = Vec::new();
+    reader.read_to_end(&mut answer).await.unwrap();
+    let answer = String::from_utf8(answer).unwrap();
+    assert!(
+        answer.starts_with("HTTP/1.1 422 Unprocessable Entity\r\n"),
+        "{answer}"
+    );
+    assert!(
+        answer.ends_with(&format!(
+            "{{\"message\":\"The upload of {oid} is not {} bytes long. Nothing was stored.\"}}",
+            declared + 1
+        )),
+        "{answer}"
+    );
+    let log = service.stop().await;
+    let line = log.lines().find(|line| line.contains(" PUT ")).unwrap();
+    assert_eq!(bytes_in(line), 0, "{line}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn names_oids_and_prefixes_are_checked() {
     let service = nas_service().await;

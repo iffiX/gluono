@@ -1,8 +1,9 @@
 //! The local HTTP server on `127.0.0.1`: the bind of its port with retries,
-//! the checks every request passes, a log line per request, and a stop
-//! that lets running requests end within a bound.
+//! the checks every request passes, the drain of a body no route read, a log
+//! line per request, and a stop that lets running requests end within a
+//! bound.
 
-use std::future::{Future, IntoFuture};
+use std::future::{Future, IntoFuture, poll_fn};
 use std::io;
 use std::net::SocketAddrV4;
 use std::path::PathBuf;
@@ -15,7 +16,9 @@ use std::time::{Duration, Instant, SystemTime};
 use axum::Router;
 use axum::body::{Body, BodyDataStream, Bytes, HttpBody};
 use axum::extract::{Request, State};
-use axum::http::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HOST, WWW_AUTHENTICATE};
+use axum::http::header::{
+    AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, HOST, WWW_AUTHENTICATE,
+};
 use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -27,7 +30,8 @@ use tokio::task::JoinHandle;
 
 use crate::constants::{
     GLUONO_COMMAND, GLUONO_VERSION, LFS_MEDIA_TYPE, SERVICE_BIND_RETRY_STEP, SERVICE_HOST,
-    SERVICE_PROBE_TIMEOUT, SERVICE_REALM, SERVICE_VERSION_PATH,
+    SERVICE_PROBE_TIMEOUT, SERVICE_REALM, SERVICE_UNREAD_BODY_MAX, SERVICE_UNREAD_BODY_TIMEOUT,
+    SERVICE_VERSION_PATH,
 };
 use crate::control::basic_auth::{basic_password, is_machine_key};
 use crate::control::service_config::ServiceConfigSource;
@@ -329,8 +333,8 @@ async fn version() -> Response {
     ([(CONTENT_TYPE, "application/json")], body.to_string()).into_response()
 }
 
-/// Checks a request's host and its machine key, runs it, and logs it when
-/// its answer's body ends.
+/// Checks a request's host and its machine key, runs it, drains what is
+/// left of its body, and logs it when its answer's body ends.
 async fn guard(
     State(context): State<Arc<ServiceContext>>,
     request: Request,
@@ -346,16 +350,64 @@ async fn guard(
         sent: 0,
     };
     let (parts, body) = request.into_parts();
+    let is_continue_awaited = parts
+        .headers
+        .get(EXPECT)
+        .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"100-continue"));
+    let (unread_sender, mut unread) = oneshot::channel();
     let counted = CountedChunks {
-        body: body.into_data_stream(),
+        body: Some(body.into_data_stream()),
         received: Arc::clone(&line.received),
+        is_started: false,
+        is_ended: false,
+        unread: Some(unread_sender),
     };
     let mut request = Request::from_parts(parts, Body::from_stream(counted));
     let response = match admit(&context, &mut request).await {
         Ok(()) => next.run(request).await,
-        Err(response) => response,
+        Err(response) => {
+            drop(request);
+            response
+        }
     };
+    if let Ok(rest) = unread.try_recv()
+        && (rest.is_started || !is_continue_awaited)
+    {
+        drain(
+            rest.chunks,
+            &line.received,
+            SERVICE_UNREAD_BODY_MAX,
+            SERVICE_UNREAD_BODY_TIMEOUT,
+        )
+        .await;
+    }
     logged(response, line)
+}
+
+/// Reads and drops a body no route read, up to a number of bytes and for a
+/// time at most, and adds the bytes read to `received`. A body cut at
+/// either bound closes its connection after the answer.
+async fn drain(
+    mut chunks: BodyDataStream,
+    received: &AtomicU64,
+    bytes_max: u64,
+    timeout: Duration,
+) {
+    let reading = async {
+        let mut drained: u64 = 0;
+        while drained < bytes_max {
+            match poll_fn(|context| Pin::new(&mut chunks).poll_next(context)).await {
+                Some(Ok(chunk)) => {
+                    let length = chunk.len() as u64;
+                    drained += length;
+                    received.fetch_add(length, Ordering::Relaxed);
+                }
+                Some(Err(_)) | None => break,
+            }
+        }
+    };
+    // A body still arriving at the timeout is cut.
+    let _ = tokio::time::timeout(timeout, reading).await;
 }
 
 /// Checks the request's `Host` and, on every route but the version and the
@@ -476,23 +528,61 @@ impl Drop for LogLine {
     }
 }
 
-/// A request's body that counts the bytes it yields.
+/// A request's body that counts the bytes it yields. Dropped before its
+/// end, it sends the rest of the body to the guard.
 struct CountedChunks {
-    body: BodyDataStream,
+    body: Option<BodyDataStream>,
     received: Arc<AtomicU64>,
+    is_started: bool,
+    is_ended: bool,
+    unread: Option<oneshot::Sender<UnreadBody>>,
 }
 
 impl Stream for CountedChunks {
     type Item = Result<Bytes, axum::Error>;
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let chunk = Pin::new(&mut self.body).poll_next(context);
-        if let Poll::Ready(Some(Ok(bytes))) = &chunk {
-            self.received
-                .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        self.is_started = true;
+        let Some(body) = self.body.as_mut() else {
+            return Poll::Ready(None);
+        };
+        let chunk = Pin::new(body).poll_next(context);
+        match &chunk {
+            Poll::Ready(Some(Ok(bytes))) => {
+                self.received
+                    .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+            }
+            Poll::Ready(Some(Err(_)) | None) => self.is_ended = true,
+            Poll::Pending => {}
         }
         chunk
     }
+}
+
+impl Drop for CountedChunks {
+    fn drop(&mut self) {
+        let Some(chunks) = self.body.take() else {
+            return;
+        };
+        if self.is_ended || chunks.is_end_stream() {
+            return;
+        }
+        if let Some(unread) = self.unread.take() {
+            // A guard that ended already has no receiver.
+            let _ = unread.send(UnreadBody {
+                chunks,
+                is_started: self.is_started,
+            });
+        }
+    }
+}
+
+/// The rest of a request's body no route read.
+struct UnreadBody {
+    chunks: BodyDataStream,
+    /// Whether a route read part of it. Before the first read the server
+    /// has sent no `100 Continue` to a client that awaits one.
+    is_started: bool,
 }
 
 /// An answer's body that counts the bytes it yields, with the log line it
@@ -545,6 +635,72 @@ mod tests {
         ] {
             assert!(!is_own_host(host, 23245), "{host}");
         }
+    }
+
+    /// A body of chunks of 1 KiB that ends after a count, or never.
+    struct KibChunks {
+        left: Option<usize>,
+        yielded: Arc<AtomicU64>,
+    }
+
+    impl Stream for KibChunks {
+        type Item = Result<Bytes, io::Error>;
+
+        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            match self.left {
+                Some(0) => Poll::Ready(None),
+                Some(left) => {
+                    self.left = Some(left - 1);
+                    self.yielded.fetch_add(1, Ordering::Relaxed);
+                    Poll::Ready(Some(Ok(Bytes::from(vec![7; 1024]))))
+                }
+                None if self.yielded.load(Ordering::Relaxed) == 0 => {
+                    self.yielded.fetch_add(1, Ordering::Relaxed);
+                    Poll::Ready(Some(Ok(Bytes::from(vec![7; 1024]))))
+                }
+                None => Poll::Pending,
+            }
+        }
+    }
+
+    fn kib_body(left: Option<usize>) -> (BodyDataStream, Arc<AtomicU64>) {
+        let yielded = Arc::new(AtomicU64::new(0));
+        let chunks = KibChunks {
+            left,
+            yielded: Arc::clone(&yielded),
+        };
+        (Body::from_stream(chunks).into_data_stream(), yielded)
+    }
+
+    #[tokio::test]
+    async fn a_drain_reads_a_body_to_its_end_under_the_bound() {
+        let (body, yielded) = kib_body(Some(5));
+        let received = AtomicU64::new(0);
+        drain(body, &received, 64 * 1024, Duration::from_secs(10)).await;
+        assert_eq!(received.load(Ordering::Relaxed), 5 * 1024);
+        assert_eq!(yielded.load(Ordering::Relaxed), 5);
+    }
+
+    #[tokio::test]
+    async fn a_drain_stops_at_the_bound() {
+        let (body, yielded) = kib_body(Some(100));
+        let received = AtomicU64::new(0);
+        drain(body, &received, 3 * 1024, Duration::from_secs(10)).await;
+        assert_eq!(received.load(Ordering::Relaxed), 3 * 1024);
+        assert_eq!(yielded.load(Ordering::Relaxed), 3);
+    }
+
+    #[tokio::test]
+    async fn a_drain_of_a_body_that_never_ends_stops_at_the_timeout() {
+        let (body, _) = kib_body(None);
+        let received = AtomicU64::new(0);
+        let drained = tokio::time::timeout(
+            Duration::from_secs(10),
+            drain(body, &received, 64 * 1024, Duration::from_millis(50)),
+        )
+        .await;
+        assert!(drained.is_ok());
+        assert_eq!(received.load(Ordering::Relaxed), 1024);
     }
 
     #[tokio::test]
