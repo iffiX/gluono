@@ -40,7 +40,8 @@ function Test-GluonoTerminal {
     return [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
 }
 
-# The account's Path, as stored, split into its folders.
+# The account's Path, as stored, split into its folders. A caller wraps it in
+# @(), since PowerShell returns an array of one folder as the folder alone.
 function Get-GluonoUserPath {
     $path = [Environment]::GetEnvironmentVariable('Path', 'User')
     if (-not $path) { return @() }
@@ -49,7 +50,7 @@ function Get-GluonoUserPath {
 
 function Add-GluonoUserPath {
     param([string]$Folder)
-    $folders = Get-GluonoUserPath
+    $folders = @(Get-GluonoUserPath)
     if ($folders -notcontains $Folder) {
         [Environment]::SetEnvironmentVariable('Path', (($folders + $Folder) -join ';'), 'User')
     }
@@ -58,7 +59,7 @@ function Add-GluonoUserPath {
 
 function Remove-GluonoUserPath {
     param([string]$Folder)
-    $folders = Get-GluonoUserPath
+    $folders = @(Get-GluonoUserPath)
     if ($folders -contains $Folder) {
         [Environment]::SetEnvironmentVariable('Path', (@($folders | Where-Object { $_ -ne $Folder }) -join ';'), 'User')
     }
