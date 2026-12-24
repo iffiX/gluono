@@ -59,7 +59,7 @@ documents. The Chinese column is the page's wording.
 | prefix | 前缀 | The path under which one repository's objects lie in a storage: always `<account>/<repository>` of the site the repository is configured from. No window shows it as a field and nothing edits it. |
 | tracked patterns | 跟踪规则 | The lines of `.gitattributes` that hand files to LFS: `*.blend`, `assets/**`. |
 | site LFS | 平台 LFS | The LFS a site hosts itself, used by a repository with no `.lfsconfig`. |
-| in use | 在用 | An object a branch tip or a tag points at. |
+| in use | 在用 | An object a branch tip, a tag or the commit a worktree has checked out points at. |
 | obsolete | 过时 | An object only older commits point at. |
 | clean | 清理 | Moving obsolete objects to the trash. |
 | trash | 回收站 | Where a cleaned object waits 30 days before it is deleted. |
