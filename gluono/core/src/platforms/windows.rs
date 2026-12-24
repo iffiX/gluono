@@ -1,10 +1,10 @@
 //! Windows: the roots under the account's application data, the
 //! owner-only file as an access list that grants this account alone, the
-//! console events that stop the service, and the service as a scheduled
-//! task at the account's log on.
+//! console events that stop the service, and the service as a value of
+//! the account's `Run` key, which Windows starts at its log on.
 
 use std::ffi::OsStr;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -14,21 +14,21 @@ use tokio::signal::windows::{CtrlC, CtrlClose, ctrl_c, ctrl_close};
 
 use crate::constants::{
     ENV_USERNAME, ENV_USERPROFILE, GLUONO_COMMAND, PLATFORM_CACHE_DIR_NAME,
-    PLATFORM_STATE_DIR_NAME, PLATFORM_TITLE_DIR_NAME, SERVICE_TASK_FILE_NAME,
-    SERVICE_TASK_NAME_PREFIX, SERVICE_WINDOWLESS_PROGRAM_NAME, SYSTEM_NETSTAT_PROGRAM,
-    SYSTEM_SCHTASKS_PROGRAM, SYSTEM_TASKKILL_PROGRAM, SYSTEM_TASKLIST_PROGRAM,
+    PLATFORM_STATE_DIR_NAME, PLATFORM_TITLE_DIR_NAME, SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME,
+    SERVICE_STARTUP_APPROVED_KEY, SERVICE_STARTUP_DISABLED_DATA, SERVICE_STARTUP_ENABLED_DATA,
+    SERVICE_SUBCOMMAND, SERVICE_WINDOWLESS_PROGRAM_NAME, SYSTEM_NETSTAT_PROGRAM,
+    SYSTEM_REG_PROGRAM, SYSTEM_TASKKILL_PROGRAM, SYSTEM_TASKLIST_PROGRAM,
     SYSTEM_WINDOWS_DETACHED_FLAGS, SYSTEM_WINDOWS_NO_WINDOW_FLAG,
 };
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
-use crate::git_setup::replace_file;
 use crate::platforms::{
     Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
     ServiceUnitRenderer,
 };
 use crate::system::program::spawn_detached;
 use crate::system::{
-    NetstatOperator, PackageManagerKind, SchtasksOperator, TaskkillOperator, TasklistOperator,
-    is_task_disabled, restrict_to_account,
+    NetstatOperator, PackageManagerKind, RegOperator, TaskkillOperator, TasklistOperator,
+    restrict_to_account,
 };
 
 /// Returns a path's text with forward slashes and without the `\\?\` prefix,
@@ -39,14 +39,19 @@ fn forward_slash_text(path: &Path) -> Option<String> {
     Some(text.replace('\\', "/"))
 }
 
-/// Returns a text as UTF-16 with its byte order mark, the encoding the
-/// task's XML declares.
-fn utf16_bytes(text: &str) -> Vec<u8> {
-    let mut bytes = vec![0xFF, 0xFE];
-    for unit in text.encode_utf16() {
-        bytes.extend_from_slice(&unit.to_le_bytes());
-    }
-    bytes
+/// Returns whether the data of a value under the `StartupApproved` key
+/// turns its start at log on on: its first byte even, as Windows' Settings
+/// and Task Manager write it.
+fn is_startup_enabled(data: &str) -> bool {
+    data.get(..2)
+        .and_then(|byte| u8::from_str_radix(byte, 16).ok())
+        .is_none_or(|byte| byte % 2 == 0)
+}
+
+/// Returns the program of a `Run` value's data: its first word, in quotes.
+fn run_value_program(data: &str) -> Option<&str> {
+    let (program, _) = data.strip_prefix('"')?.split_once('"')?;
+    Some(program)
 }
 
 /// Starts a program with no console window and in a process group of its
@@ -66,7 +71,7 @@ pub(crate) fn hide_console_window(command: &mut Command) {
 #[derive(Debug, Clone)]
 pub struct WindowsPlatform {
     environment: PlatformEnvironment,
-    schtasks: SchtasksOperator,
+    reg: RegOperator,
     netstat: NetstatOperator,
     tasklist: TasklistOperator,
     taskkill: TaskkillOperator,
@@ -77,29 +82,11 @@ impl WindowsPlatform {
     pub fn new(environment: PlatformEnvironment) -> Self {
         Self {
             environment,
-            schtasks: SchtasksOperator::new(SYSTEM_SCHTASKS_PROGRAM),
+            reg: RegOperator::new(SYSTEM_REG_PROGRAM),
             netstat: NetstatOperator::new(SYSTEM_NETSTAT_PROGRAM),
             tasklist: TasklistOperator::new(SYSTEM_TASKLIST_PROGRAM),
             taskkill: TaskkillOperator::new(SYSTEM_TASKKILL_PROGRAM),
         }
-    }
-
-    /// Returns the scheduled task's name: `Gluono_<account's name>`, with
-    /// each character a task's name cannot hold as `_`.
-    fn task_name(&self) -> Result<String, Refusal> {
-        let name = self
-            .environment
-            .user_name
-            .as_ref()
-            .ok_or_else(|| Refusal::account_unknown(ENV_USERNAME))?;
-        let name: String = name
-            .chars()
-            .map(|character| match character {
-                '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-                _ => character,
-            })
-            .collect();
-        Ok(format!("{SERVICE_TASK_NAME_PREFIX}{name}"))
     }
 
     /// Returns the application data directory, or its default under the
@@ -114,6 +101,15 @@ impl WindowsPlatform {
                 .map(|home| home.join("AppData").join(default))
                 .ok_or_else(|| Refusal::home_unknown(ENV_USERPROFILE)),
         }
+    }
+
+    /// Returns whether the start at log on of the service's `Run` value is
+    /// on: no data under the `StartupApproved` key, or data that turns it on.
+    fn is_start_approved(&self) -> Result<bool, ProgramRunError> {
+        Ok(self
+            .reg
+            .query(SERVICE_STARTUP_APPROVED_KEY, SERVICE_RUN_VALUE_NAME)?
+            .is_none_or(|data| is_startup_enabled(&data)))
     }
 
     /// Returns the account as `icacls` names it: `DOMAIN\name`, or `name`.
@@ -169,7 +165,9 @@ impl Platform for WindowsPlatform {
     }
 
     fn service_unit_place(&self) -> Result<ServiceUnitPlace, Refusal> {
-        Ok(ServiceUnitPlace::Task(self.task_name()?))
+        Ok(ServiceUnitPlace::RunValue(format!(
+            "{SERVICE_RUN_KEY}\\{SERVICE_RUN_VALUE_NAME}"
+        )))
     }
 
     fn render_service_unit(&self, program: &Path) -> Result<String, Refusal> {
@@ -178,10 +176,7 @@ impl Platform for WindowsPlatform {
             .to_str()
             .ok_or_else(|| Refusal::path_not_unicode(&program))?;
         let program = text.strip_prefix(r"\\?\").unwrap_or(text).to_owned();
-        let account = self
-            .account()
-            .map_err(|_| Refusal::account_unknown(ENV_USERNAME))?;
-        Ok(ServiceUnitRenderer::TaskScheduler { program, account }.render())
+        Ok(ServiceUnitRenderer::RunValue { program }.render())
     }
 
     fn service_program(&self, program: &Path) -> PathBuf {
@@ -192,43 +187,37 @@ impl Platform for WindowsPlatform {
     }
 
     fn service_registration(&self) -> Result<ServiceRegistration, ServiceRegistrationError> {
-        Ok(match self.schtasks.query_xml(&self.task_name()?)? {
-            Some(xml) => ServiceRegistration {
-                is_registered: true,
-                is_start_at_login: !is_task_disabled(&xml),
-            },
-            None => ServiceRegistration::absent(),
+        if self
+            .reg
+            .query(SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME)?
+            .is_none()
+        {
+            return Ok(ServiceRegistration::absent());
+        }
+        Ok(ServiceRegistration {
+            is_registered: true,
+            is_start_at_login: self.is_start_approved()?,
         })
     }
 
     fn register_service(&self, unit: &str) -> Result<(), ServiceRegistrationError> {
-        let name = self.task_name()?;
-        let path = self.roots()?.state_root.join(SERVICE_TASK_FILE_NAME);
-        let file_error = |source| ServiceRegistrationError::File {
-            path: path.clone(),
-            source,
-        };
-        if let Some(directory) = path.parent() {
-            fs::create_dir_all(directory).map_err(file_error)?;
-        }
-        replace_file(&path, &utf16_bytes(unit)).map_err(file_error)?;
-        let created = self.schtasks.create(&name, &path);
-        // The file was schtasks's input alone. The creation's result is the one returned.
-        let _ = fs::remove_file(&path);
-        created?;
+        self.reg
+            .set(SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME, "REG_SZ", unit)?;
         Ok(())
     }
 
     fn unregister_service(&self, service_port: u16) -> Result<(), ServiceRegistrationError> {
-        let name = self.task_name()?;
-        if self.schtasks.query_xml(&name)?.is_none() {
+        if self
+            .reg
+            .query(SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME)?
+            .is_none()
+        {
             return Ok(());
         }
-        // A task with no running instance cannot be ended, and is deleted alike.
-        let _ = self.schtasks.end(&name);
-        // A service started apart from the task is no instance of it.
         let stopped = self.stop_service_process(service_port);
-        self.schtasks.remove(&name)?;
+        self.reg.remove(SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME)?;
+        self.reg
+            .remove(SERVICE_STARTUP_APPROVED_KEY, SERVICE_RUN_VALUE_NAME)?;
         stopped.map_err(ServiceRegistrationError::Stop)
     }
 
@@ -236,20 +225,32 @@ impl Platform for WindowsPlatform {
         &self,
         is_start_at_login: bool,
     ) -> Result<(), ServiceRegistrationError> {
-        self.schtasks
-            .change_enabled(&self.task_name()?, is_start_at_login)?;
+        let data = if is_start_at_login {
+            SERVICE_STARTUP_ENABLED_DATA
+        } else {
+            SERVICE_STARTUP_DISABLED_DATA
+        };
+        self.reg.set(
+            SERVICE_STARTUP_APPROVED_KEY,
+            SERVICE_RUN_VALUE_NAME,
+            "REG_BINARY",
+            data,
+        )?;
         Ok(())
     }
 
     fn start_service(&self) -> Result<bool, ServiceRegistrationError> {
-        let name = self.task_name()?;
-        match self.schtasks.query_xml(&name)? {
-            Some(xml) if !is_task_disabled(&xml) => {
-                self.schtasks.run_now(&name)?;
-                Ok(true)
-            }
-            _ => Ok(false),
+        let Some(unit) = self.reg.query(SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME)? else {
+            return Ok(false);
+        };
+        let Some(program) = run_value_program(&unit) else {
+            return Ok(false);
+        };
+        if !self.is_start_approved()? {
+            return Ok(false);
         }
+        self.start_detached(Path::new(program), &[OsStr::new(SERVICE_SUBCOMMAND)], &[])?;
+        Ok(true)
     }
 
     fn check_service_manager(&self) -> Result<(), ServiceRegistrationError> {
@@ -465,54 +466,37 @@ if exist \"%~dp0kill_fails\" exit /b 1\r
 exit /b 0\r
 ";
 
-    /// A fake schtasks with its state in files of its directory: `task.xml`
-    /// the registered task, `disabled` and `running` its state, and `calls`
-    /// every call.
-    const FAKE_SCHTASKS: &str = "@echo off\r
+    /// A fake reg with its state in files of its directory: `run` the
+    /// `Run` value's data, `approved` the `StartupApproved` value's data,
+    /// and `calls` every call.
+    const FAKE_REG: &str = "@echo off\r
 set state=%~dp0\r
 echo %*>>\"%state%calls\"\r
-if /I \"%~1\"==\"/Create\" goto create\r
-if /I \"%~1\"==\"/Query\" goto query\r
-if /I \"%~1\"==\"/Change\" goto change\r
-if /I \"%~1\"==\"/Run\" goto run\r
-if /I \"%~1\"==\"/End\" goto end\r
-if /I \"%~1\"==\"/Delete\" goto delete\r
+set file=run\r
+echo %2| findstr /C:StartupApproved >nul && set file=approved\r
+if /I \"%~1\"==\"query\" goto query\r
+if /I \"%~1\"==\"add\" goto add\r
+if /I \"%~1\"==\"delete\" goto delete\r
 exit /b 9\r
-:create\r
-copy /Y \"%~5\" \"%state%task.xml\" >nul\r
-exit /b 0\r
 :query\r
-if not exist \"%state%task.xml\" exit /b 1\r
-if exist \"%state%disabled\" goto query_disabled\r
-echo ^<Task^>^<Settings^>^<Hidden^>false^</Hidden^>^</Settings^>^</Task^>\r
+if not exist \"%state%%file%\" exit /b 1\r
+set /p data=<\"%state%%file%\"\r
+echo     Gluono    REG_SZ    %data%\r
 exit /b 0\r
-:query_disabled\r
-echo ^<Task^>^<Settings^>^<Enabled^>false^</Enabled^>^</Settings^>^</Task^>\r
-exit /b 0\r
-:change\r
-if not exist \"%state%task.xml\" exit /b 1\r
-if /I \"%~4\"==\"/DISABLE\" (type nul > \"%state%disabled\") else (if exist \"%state%disabled\" del \"%state%disabled\")\r
-exit /b 0\r
-:run\r
-if not exist \"%state%task.xml\" exit /b 1\r
-if exist \"%state%disabled\" exit /b 1\r
-type nul > \"%state%running\"\r
-exit /b 0\r
-:end\r
-if not exist \"%state%running\" exit /b 1\r
-del \"%state%running\"\r
+:add\r
+>\"%state%%file%\" echo %8\r
 exit /b 0\r
 :delete\r
-if not exist \"%state%task.xml\" exit /b 1\r
-del \"%state%task.xml\"\r
+if not exist \"%state%%file%\" exit /b 1\r
+del \"%state%%file%\"\r
 exit /b 0\r
 ";
 
     fn platform_with_fake(scratch: &Path) -> WindowsPlatform {
         let fake = scratch.join("fake");
         std::fs::create_dir_all(&fake).unwrap();
-        let program = fake.join("schtasks.cmd");
-        std::fs::write(&program, FAKE_SCHTASKS).unwrap();
+        let reg = fake.join("reg.cmd");
+        std::fs::write(&reg, FAKE_REG).unwrap();
         let netstat = fake.join("netstat.cmd");
         std::fs::write(&netstat, FAKE_NETSTAT).unwrap();
         let tasklist = fake.join("tasklist.cmd");
@@ -527,7 +511,7 @@ exit /b 0\r
                 user_domain: Some("SAMPLE-PC".to_owned()),
                 ..PlatformEnvironment::default()
             },
-            schtasks: SchtasksOperator::new(program.to_str().unwrap()),
+            reg: RegOperator::new(reg.to_str().unwrap()),
             netstat: NetstatOperator::new(netstat.to_str().unwrap()),
             tasklist: TasklistOperator::new(tasklist.to_str().unwrap()),
             taskkill: TaskkillOperator::new(taskkill.to_str().unwrap()),
@@ -543,13 +527,15 @@ exit /b 0\r
     }
 
     #[test]
-    fn a_task_is_registered_turned_on_and_off_read_back_and_removed_twice() {
+    fn a_run_value_is_registered_turned_on_and_off_read_back_and_removed_twice() {
         let scratch = tempfile::tempdir().unwrap();
         let platform = platform_with_fake(scratch.path());
         let fake = scratch.path().join("fake");
         assert_eq!(
             platform.service_unit_place().unwrap(),
-            ServiceUnitPlace::Task("Gluono_sample".to_owned())
+            ServiceUnitPlace::RunValue(
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Gluono".to_owned()
+            )
         );
         assert_eq!(
             platform.service_registration().unwrap(),
@@ -559,19 +545,9 @@ exit /b 0\r
         let unit = platform
             .render_service_unit(Path::new(r"C:\Program Files\Gluono\gluono.exe"))
             .unwrap();
-        assert!(unit.contains(r"<UserId>SAMPLE-PC\sample</UserId>"));
-        assert!(
-            unit.contains(r"<Command>&quot;C:\Program Files\Gluono\gluonow.exe&quot;</Command>"),
-            "{unit}"
-        );
+        assert_eq!(unit, r#""C:\Program Files\Gluono\gluonow.exe" serve"#);
         platform.register_service(&unit).unwrap();
-        let task = std::fs::read(fake.join("task.xml")).unwrap();
-        assert_eq!(task, utf16_bytes(&unit));
-        let state_root = scratch.path().join(r"Local\Gluono\state");
-        assert!(!state_root.join("service_task.xml").exists());
-        platform.set_service_start_at_login(true).unwrap();
-        assert!(platform.start_service().unwrap());
-        assert!(fake.join("running").exists());
+        assert!(fake.join("run").exists());
         assert_eq!(
             platform.service_registration().unwrap(),
             ServiceRegistration {
@@ -582,25 +558,30 @@ exit /b 0\r
         platform.set_service_start_at_login(false).unwrap();
         assert!(!platform.service_registration().unwrap().is_start_at_login);
         assert!(!platform.start_service().unwrap());
+        platform.set_service_start_at_login(true).unwrap();
+        assert!(platform.service_registration().unwrap().is_start_at_login);
         platform.unregister_service(23245).unwrap();
-        assert!(!fake.join("task.xml").exists());
-        assert!(!fake.join("running").exists());
+        assert!(!fake.join("run").exists());
+        assert!(!fake.join("approved").exists());
         let before = calls(scratch.path()).len();
         platform.unregister_service(23245).unwrap();
         assert_eq!(calls(scratch.path()).len(), before + 1);
         let calls = calls(scratch.path());
-        let create = format!(
-            "/Create /TN Gluono_sample /XML {} /F",
-            state_root.join("service_task.xml").display()
-        );
-        // A batch file's arguments arrive quoted where Rust quotes them.
+        let run_key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+        let approved_key =
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
         assert!(
-            calls.iter().any(|call| call.replace('"', "") == create),
+            calls
+                .iter()
+                .any(|call| call.starts_with(&format!("add {run_key} /v Gluono /t REG_SZ /d "))),
             "{calls:?}"
         );
-        assert!(calls.contains(&"/Run /TN Gluono_sample".to_owned()));
-        assert!(calls.contains(&"/Change /TN Gluono_sample /DISABLE".to_owned()));
-        assert!(calls.contains(&"/End /TN Gluono_sample".to_owned()));
+        assert!(calls.contains(&format!(
+            "add {approved_key} /v Gluono /t REG_BINARY /d 030000000000000000000000 /f"
+        )));
+        assert!(calls.contains(&format!(
+            "add {approved_key} /v Gluono /t REG_BINARY /d 020000000000000000000000 /f"
+        )));
         assert!(calls.contains(&"netstat -ano -p TCP".to_owned()));
         assert!(
             calls.iter().any(|call| call.replace('"', "")
@@ -609,7 +590,21 @@ exit /b 0\r
         );
         assert!(calls.contains(&"taskkill /PID 4242 /F".to_owned()));
         assert!(!calls.iter().any(|call| call.contains("4343")), "{calls:?}");
-        assert!(calls.contains(&"/Delete /TN Gluono_sample /F".to_owned()));
+        assert!(calls.contains(&format!("delete {run_key} /v Gluono /f")));
+        assert!(calls.contains(&format!("delete {approved_key} /v Gluono /f")));
+    }
+
+    #[test]
+    fn the_startup_data_of_windows_settings_is_read() {
+        assert!(is_startup_enabled("020000000000000000000000"));
+        assert!(is_startup_enabled("06000000a1b2c3d4e5f60708"));
+        assert!(!is_startup_enabled("030000000000000000000000"));
+        assert!(is_startup_enabled(""));
+        assert_eq!(
+            run_value_program(r#""C:\样例\gluonow.exe" serve"#),
+            Some(r"C:\样例\gluonow.exe")
+        );
+        assert_eq!(run_value_program("gluonow.exe serve"), None);
     }
 
     #[test]
@@ -623,7 +618,7 @@ exit /b 0\r
         platform.register_service(&unit).unwrap();
         std::fs::write(fake.join("other"), "").unwrap();
         platform.unregister_service(23245).unwrap();
-        assert!(!fake.join("task.xml").exists());
+        assert!(!fake.join("run").exists());
         let calls = calls(scratch.path());
         assert!(
             !calls.iter().any(|call| call.starts_with("taskkill")),
@@ -668,7 +663,7 @@ exit /b 0\r
     }
 
     #[test]
-    fn a_service_that_cannot_be_stopped_still_loses_its_task() {
+    fn a_service_that_cannot_be_stopped_still_loses_its_run_value() {
         let scratch = tempfile::tempdir().unwrap();
         let platform = platform_with_fake(scratch.path());
         let fake = scratch.path().join("fake");
@@ -682,24 +677,6 @@ exit /b 0\r
             matches!(error, ServiceRegistrationError::Stop(_)),
             "{error:?}"
         );
-        assert!(!fake.join("task.xml").exists());
-        assert!(calls(scratch.path()).contains(&"/Delete /TN Gluono_sample /F".to_owned()));
-    }
-
-    #[test]
-    fn a_task_without_the_account_s_name_is_refused() {
-        let scratch = tempfile::tempdir().unwrap();
-        let mut platform = platform_with_fake(scratch.path());
-        platform.environment.user_name = None;
-        let refusal = platform.service_unit_place().unwrap_err();
-        assert_eq!(refusal.code(), RefusalCode::AccountUnknown);
-    }
-
-    #[test]
-    fn a_task_name_has_no_character_a_task_cannot_hold() {
-        let scratch = tempfile::tempdir().unwrap();
-        let mut platform = platform_with_fake(scratch.path());
-        platform.environment.user_name = Some("a/b:样例".to_owned());
-        assert_eq!(platform.task_name().unwrap(), "Gluono_a_b_样例");
+        assert!(!fake.join("run").exists());
     }
 }

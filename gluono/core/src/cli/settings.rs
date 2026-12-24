@@ -74,7 +74,7 @@ pub(super) fn describe_start_at_login(words: &Words, is_on: bool) -> String {
 pub(super) fn place_text(place: &ServiceUnitPlace) -> String {
     match place {
         ServiceUnitPlace::File(path) => path.display().to_string(),
-        ServiceUnitPlace::Task(name) => name.clone(),
+        ServiceUnitPlace::RunValue(name) => name.clone(),
     }
 }
 

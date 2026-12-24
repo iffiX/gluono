@@ -23,7 +23,7 @@ window needs and by the service manager.
 | The floor of the window is WebKitGTK 4.1. It arrives with Ubuntu 22.04 and Debian 12. | The window links WebKitGTK 4.1, and an older system has 4.0 alone. |
 | The RHEL family takes the tar. | Rocky Linux 9 has no WebKitGTK 4.1, EPEL and CRB included. AlmaLinux 10 has it in EPEL alone, beside the AppIndicator library. With EPEL and CRB on, the rpm installs there and its libraries resolve (2026-12-24). |
 | A system with no systemd is a tier of its own, whatever its age. | The large distributions moved to systemd by 2015. A system without it is a choice, as Alpine's, or a container. |
-| macOS and Windows have no tier. | launchd and the Task Scheduler are part of every release of the system. |
+| macOS and Windows have no tier. | launchd and the `Run` key are part of every release of the system. |
 | On Linux the service runs while the account has a session. Gluono never runs `loginctl enable-linger`, and the install script names no such step. | A service that outlives every session of its account opens the question of who uses it (iffi, 2026-12-24). With systemd 249 and 259 and `KillUserProcesses=no`, the user manager stops within 20 s after the last process of the last session ends. A process left behind, as in tmux, keeps it running. |
 
 ## The files of a release

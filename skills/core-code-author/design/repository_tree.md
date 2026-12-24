@@ -74,7 +74,7 @@ gluono/                The program's parts, side by side.
       system/          Wrappers around the programs Gluono starts:
                        program.rs a run with a timeout, git.rs, git_lfs.rs,
                        package_manager.rs, systemctl.rs, launchctl.rs,
-                       lsof.rs, kill.rs, schtasks.rs, netstat.rs,
+                       lsof.rs, kill.rs, reg.rs, netstat.rs,
                        tasklist.rs, taskkill.rs, icacls.rs.
       platforms/       What differs between Linux, macOS and Windows:
                        platform.rs the interface, linux.rs, macos.rs,

@@ -45,9 +45,8 @@ pub trait Platform: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Returns a [`Refusal`] with the code `home_unknown` or
-    /// `account_unknown` when the environment places no home directory or
-    /// names no account.
+    /// Returns a [`Refusal`] with the code `home_unknown` when the
+    /// environment places no home directory.
     fn service_unit_place(&self) -> Result<ServiceUnitPlace, Refusal>;
 
     /// Returns the text of the service's registration on this system.
@@ -59,10 +58,8 @@ pub trait Platform: Send + Sync {
     ///
     /// # Errors
     ///
-    /// * A [`Refusal`] with the code `path_not_unicode` when the path is no
-    ///   Unicode text.
-    /// * A [`Refusal`] with the code `account_unknown` when the environment
-    ///   names no account, on Windows.
+    /// Returns a [`Refusal`] with the code `path_not_unicode` when the path
+    /// is no Unicode text.
     fn render_service_unit(&self, program: &Path) -> Result<String, Refusal>;
 
     /// Returns the program that runs the service: `program` itself, and on

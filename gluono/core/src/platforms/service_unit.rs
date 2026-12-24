@@ -1,13 +1,13 @@
 //! The service's registration with the system's service manager: a systemd
-//! user unit, a LaunchAgent or a scheduled task, rendered from the templates
-//! under `gluono/core/data/services/`. Rendering is pure, and each system's
+//! user unit or a LaunchAgent, rendered from the templates under
+//! `gluono/core/data/services/`, or the command line of a value of the
+//! account's `Run` key on Windows. Rendering is pure, and each system's
 //! platform applies the text.
 
 use std::path::PathBuf;
 
 use crate::constants::{
-    SERVICE_LAUNCHD_LABEL, SERVICE_LAUNCHD_TEMPLATE, SERVICE_SYSTEMD_TEMPLATE,
-    SERVICE_TASK_TEMPLATE,
+    SERVICE_LAUNCHD_LABEL, SERVICE_LAUNCHD_TEMPLATE, SERVICE_SUBCOMMAND, SERVICE_SYSTEMD_TEMPLATE,
 };
 
 /// Returns a word of a systemd unit's command line: in double quotes, with
@@ -56,14 +56,12 @@ pub enum ServiceUnitRenderer {
         /// The absolute path of the program `gluono`.
         program: String,
     },
-    /// A scheduled task at log on, on Windows. It starts `gluonow.exe`,
-    /// which opens no console.
-    TaskScheduler {
+    /// A value of the account's `Run` key on Windows, which Windows starts
+    /// at the account's log on. It starts `gluonow.exe`, which opens no
+    /// console.
+    RunValue {
         /// The absolute path of the program `gluonow.exe`.
         program: String,
-        /// The account the task runs as and whose log on starts it, as
-        /// `DOMAIN\name`.
-        account: String,
     },
 }
 
@@ -77,9 +75,7 @@ impl ServiceUnitRenderer {
             Self::Launchd { program } => SERVICE_LAUNCHD_TEMPLATE
                 .replace("{label}", SERVICE_LAUNCHD_LABEL)
                 .replace("{program}", &xml_text(program)),
-            Self::TaskScheduler { program, account } => SERVICE_TASK_TEMPLATE
-                .replace("{account}", &xml_text(account))
-                .replace("{program}", &xml_text(&format!("\"{program}\""))),
+            Self::RunValue { program } => format!("\"{program}\" {SERVICE_SUBCOMMAND}"),
         }
     }
 }
@@ -89,8 +85,8 @@ impl ServiceUnitRenderer {
 pub enum ServiceUnitPlace {
     /// A file: the systemd user unit or the LaunchAgent.
     File(PathBuf),
-    /// A scheduled task, by its name.
-    Task(String),
+    /// A value of the registry: its key and its name.
+    RunValue(String),
 }
 
 /// The service's registration as the system's service manager reports it.
@@ -174,23 +170,11 @@ mod tests {
     }
 
     #[test]
-    fn the_task_runs_the_windowless_program_at_the_account_s_log_on() {
-        let task = ServiceUnitRenderer::TaskScheduler {
+    fn the_run_value_starts_the_windowless_program_at_the_account_s_log_on() {
+        let value = ServiceUnitRenderer::RunValue {
             program: r"C:\Program Files\Gluono & Co\gluonow.exe".to_owned(),
-            account: r"SAMPLE-PC\样例".to_owned(),
         }
         .render();
-        assert!(task.starts_with("<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n"));
-        assert_eq!(task.matches(r"<UserId>SAMPLE-PC\样例</UserId>").count(), 2);
-        assert!(task.contains("<LogonType>InteractiveToken</LogonType>"));
-        assert!(task.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
-        assert!(
-            task.contains(
-                r"<Command>&quot;C:\Program Files\Gluono &amp; Co\gluonow.exe&quot;</Command>"
-            ),
-            "{task}"
-        );
-        assert!(task.contains("<Arguments>serve</Arguments>"), "{task}");
-        assert!(!task.contains('{'), "{task}");
+        assert_eq!(value, r#""C:\Program Files\Gluono & Co\gluonow.exe" serve"#);
     }
 }

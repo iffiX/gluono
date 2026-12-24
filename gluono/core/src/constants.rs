@@ -85,9 +85,6 @@ pub const SERVICE_SYSTEMD_TEMPLATE: &str = include_str!("../data/services/gluono
 /// The template of the LaunchAgent on macOS.
 pub const SERVICE_LAUNCHD_TEMPLATE: &str = include_str!("../data/services/gluono.plist");
 
-/// The template of the scheduled task on Windows.
-pub const SERVICE_TASK_TEMPLATE: &str = include_str!("../data/services/gluono_task.xml");
-
 /// The systemd user unit's name, and its file's name.
 pub const SERVICE_SYSTEMD_UNIT_NAME: &str = "gluono.service";
 
@@ -101,17 +98,30 @@ pub const SERVICE_LAUNCHD_LABEL: &str = "com.gluono.service";
 /// The LaunchAgent's file name in `~/Library/LaunchAgents`.
 pub const SERVICE_LAUNCHD_FILE_NAME: &str = "com.gluono.service.plist";
 
-/// The start of the scheduled task's name. The account's name follows it.
-pub const SERVICE_TASK_NAME_PREFIX: &str = "Gluono_";
-
-/// The file in the state root that holds the scheduled task's XML while
-/// `schtasks` reads it.
-pub const SERVICE_TASK_FILE_NAME: &str = "service_task.xml";
-
 /// The program that runs the service on Windows, beside `gluono.exe`: the
 /// same program linked for the Windows subsystem, which opens no console.
 /// The pair is named as `python.exe` and `pythonw.exe` are.
 pub const SERVICE_WINDOWLESS_PROGRAM_NAME: &str = "gluonow";
+
+/// The registry key whose values Windows starts at the account's log on.
+pub const SERVICE_RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+/// The registry key where Windows keeps whether each value of
+/// `SERVICE_RUN_KEY` starts at log on.
+pub const SERVICE_STARTUP_APPROVED_KEY: &str =
+    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+/// The name of the service's value under `SERVICE_RUN_KEY` and
+/// `SERVICE_STARTUP_APPROVED_KEY`.
+pub const SERVICE_RUN_VALUE_NAME: &str = "Gluono";
+
+/// The data under `SERVICE_STARTUP_APPROVED_KEY` that turns a value's start
+/// at log on on, as Windows' Settings and Task Manager write it.
+pub const SERVICE_STARTUP_ENABLED_DATA: &str = "020000000000000000000000";
+
+/// The data under `SERVICE_STARTUP_APPROVED_KEY` that turns a value's start
+/// at log on off, as Windows' Settings and Task Manager write it.
+pub const SERVICE_STARTUP_DISABLED_DATA: &str = "030000000000000000000000";
 
 /// The service manager of Linux, as a refusal names it.
 pub const SERVICE_MANAGER_SYSTEMD: &str = "systemd";
@@ -569,8 +579,8 @@ pub const SYSTEM_LAUNCHCTL_PROGRAM: &str = "launchctl";
 /// The program that prints the account's user id on macOS.
 pub const SYSTEM_ID_PROGRAM: &str = "id";
 
-/// The Task Scheduler's control program on Windows.
-pub const SYSTEM_SCHTASKS_PROGRAM: &str = "schtasks";
+/// The registry's control program on Windows.
+pub const SYSTEM_REG_PROGRAM: &str = "reg";
 
 /// The program that lists the TCP connections and listeners on Windows.
 pub const SYSTEM_NETSTAT_PROGRAM: &str = "netstat";

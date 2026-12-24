@@ -277,7 +277,11 @@ fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, GitConfigFileError> {
 /// Replaces a file's bytes. The bytes go to a new file beside the file's
 /// target, which takes the old file's permissions and is renamed over it. A
 /// symbolic link keeps pointing at its target.
-pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+///
+/// # Errors
+///
+/// Returns the [`io::Error`] of a file that could not be written or renamed.
+pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let target = match fs::canonicalize(path) {
         Ok(target) => target,
         Err(error) if error.kind() == io::ErrorKind::NotFound => path.to_path_buf(),

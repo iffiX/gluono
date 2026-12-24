@@ -197,7 +197,7 @@
   "code.pattern_unknown": "{pattern} names no tracked pattern. gluono repo lfs show prints them.",
   "install.dev_service": "--dev registers no service. Start it with gluono --dev serve.",
   "install.service_file": "Registers the service in {place}:",
-  "install.service_task": "Registers the service as the scheduled task {place}:",
+  "install.service_run_value": "Registers the service as the registry value {place}:",
   "install.service_start_at_login_on": "Turns the service's start at login on.",
   "install.service_start_at_login_off": "Leaves the service's start at login off.",
   "install.service_running": "Gluono's service runs already.",

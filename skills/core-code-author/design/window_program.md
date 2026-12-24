@@ -31,8 +31,8 @@ shows `http://127.0.0.1:<port>/`, with the port `config.json` records as
    when the service is registered, else as the detached process `gluono
    serve`, which outlives the window program and has no manager to restart
    it. On macOS and Windows a registration with start at login off counts
-   as none here: launchd loads no disabled service, and the Task Scheduler
-   runs no disabled task. Under `--dev` the start is always the detached
+   as none here: launchd loads no disabled service, and Windows starts no
+   `Run` value that its `StartupApproved` data turns off. Under `--dev` the start is always the detached
    process `gluono --dev serve`.
 1. Once the lock is held at two checks in a row, 250 ms apart, it reads the
    port from `config.json` and probes it (`service::probe_service`).
@@ -116,21 +116,21 @@ start at login is that manager's on and off.
 | --- | --- | --- | --- | --- | --- |
 | Linux | systemd, user manager | `~/.config/systemd/user/gluono.service` (`$XDG_CONFIG_HOME` first) | `systemctl --user enable` and `disable` | `systemctl --user start` | `stop`, `disable`, delete, `daemon-reload` |
 | macOS | launchd, domain `gui/<uid>` | `~/Library/LaunchAgents/com.gluono.service.plist` | `launchctl enable` and `disable` | `bootstrap`, or `kickstart` when loaded | `bootout`, delete |
-| Windows | Task Scheduler | the task `Gluono_<account>`, at the account's log on | `schtasks /Change /ENABLE` and `/DISABLE` | `schtasks /Run` | `/End`, `taskkill` of the `gluono` or `gluonow` that listens on the port, `/Delete` |
+| Windows | the account's `Run` key, which Windows starts at its log on | the value `Gluono` of `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | the value `Gluono` of `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`, as Windows' Settings writes it, through `reg` | the value's command, started detached | `taskkill` of the `gluono` or `gluonow` that listens on the port, then both values deleted |
 
 The unit files are templates in `gluono/core/data/services/`. The pure
-`platforms::ServiceUnitRenderer` fills in the program's path, and the account
-on Windows. `Platform::register_service` and the functions beside it apply
+`platforms::ServiceUnitRenderer` fills in the program's path, and on Windows
+renders the `Run` value's command line. `Platform::register_service` and the functions beside it apply
 the result, and every manager runs through `system/`.
 
 | Rule | Reason |
 | --- | --- |
 | The manager restarts the service after a crash and after nothing else: `Restart=on-abnormal`, and `KeepAlive` with `Crashed`. | A service that exits because another copy holds the port is not started again in a loop. |
-| On Windows the task runs `"<install folder>\gluonow.exe" serve` itself, with the account's interactive token, the limited run level and no time limit. `gluonow.exe` is `gluono.exe` linked for the Windows subsystem, and the pair is named as `python.exe` and `pythonw.exe` are (iffi, 2026-12-24). | A console program started by a task opens a window, and a windowed program started with pipes and no console loses its pipes, so one program cannot be both. A terminal, a script and git, which runs `gluono.exe credential` with pipes, take `gluono.exe`. |
-| On Windows every start of the service starts `gluonow.exe`: the task, the window program when no registration starts the service, and `gluono install`. `Platform::service_program` names it beside `gluono.exe`. `gluono serve` typed in a terminal runs `gluono.exe`, with its lines in the terminal. | A service started apart from the task opens no console either. |
+| On Windows the `Run` value is `"<install folder>\gluonow.exe" serve`, which Windows starts at the account's log on, in its session, as the account, with no time limit. `gluonow.exe` is `gluono.exe` linked for the Windows subsystem, and the pair is named as `python.exe` and `pythonw.exe` are (iffi, 2026-12-24). | Microsoft Defender flagged and quarantined `gluono.exe` after it registered a scheduled task, in 7 of 7 trials from the account's folder and on the draft of 0.1.0 from the MSI, and flagged no install that wrote the `Run` value (R024). A console program started at log on opens a window, and a windowed program started with pipes and no console loses its pipes, so one program cannot be both. A terminal, a script and git, which runs `gluono.exe credential` with pipes, take `gluono.exe`. |
+| On Windows every start of the service starts `gluonow.exe`: the `Run` value at log on, the window program, and `gluono install`. `Platform::service_program` names it beside `gluono.exe`. `gluono serve` typed in a terminal runs `gluono.exe`, with its lines in the terminal. | A service started apart from the log on opens no console either. |
 | `gluonow.exe` prints nothing, whatever its command. What `gluonow.exe serve` prints is in `service.log` as well, its refusal at the start among it ([lfs.md](lfs.md), "The log"). | A windowed program has no standard output or error, as `pythonw.exe` has none. |
-| On Windows every program Gluono runs and reads, git and `schtasks` among them, runs with `CREATE_NO_WINDOW`. A program run on the person's terminal, the package manager's install, keeps the terminal. | A console program that `gluonow.exe` or the window program starts opens a console window of its own, since neither has a console to lend it. |
-| On Windows the removal stops the `gluono` or `gluonow` process of this account that listens on `127.0.0.1` at the account's port, after `/End`. `netstat -ano` names the listener's process, `tasklist` with the filter `USERNAME eq <domain>\<name>` its program, and `taskkill` ends it. | A service started apart from the task, by the window program or by `gluono serve` in a terminal, is no instance of the task, and `/End` leaves it running. Another account's service can listen on the port of an account whose service is stopped. |
+| On Windows every program Gluono runs and reads, git and `reg` among them, runs with `CREATE_NO_WINDOW`. A program run on the person's terminal, the package manager's install, keeps the terminal. | A console program that `gluonow.exe` or the window program starts opens a console window of its own, since neither has a console to lend it. |
+| On Windows the removal stops the `gluono` or `gluonow` process of this account that listens on `127.0.0.1` at the account's port. `netstat -ano` names the listener's process, `tasklist` with the filter `USERNAME eq <domain>\<name>` its program, and `taskkill` ends it. | Windows keeps no handle of what a `Run` value starts, so the listener is the service, whoever started it: the log on, the window program or `gluono serve` in a terminal. Another account's service can listen on the port of an account whose service is stopped. |
 | An account with no session of its service manager, systemd's user manager or launchd's GUI domain, gets no registration. The install starts the service once, a start at login set on is refused with `service_manager_missing`, and after a restart nothing starts the service until the person runs `gluono serve`. | A container, a system without systemd, an account entered by `su` or ssh alone has no such session, and git setup works with the service started by hand. |
 | `--dev` registers nothing. | A checkout changes nothing outside `gluono_dev_root/` ([development.md](development.md)). |
 
@@ -169,7 +169,7 @@ missing service manager when the account has none.
 | Part | Check |
 | --- | --- |
 | The rendered units | Unit tests of `service_unit.rs`, as text. |
-| The registration on each system | Unit tests in `platforms/` against a fake `systemctl`, `launchctl` and `schtasks`: registered, on, off, read back, removed, removed twice, no session. The stop of a service with none against a fake process directory, `lsof` and shell. |
+| The registration on each system | Unit tests in `platforms/` against a fake `systemctl`, `launchctl` and `reg`: registered, on, off, read back, removed, removed twice, no session. The stop of a service with none against a fake process directory, `lsof` and shell. |
 | A real install and uninstall | `packaging/lab/install_check.sh`, in a container with systemd and in one without. `packaging/ci/service_check.sh` on each CI runner. |
 | The host and the stream, with no web view | Unit tests of `host_request.rs` and `service_events.rs` against a local server. |
 | The window in WebKitGTK | `gluono/gui/tests/window.rs` against a fake service, under a virtual display in the container of `packaging/lab/gui_check.sh`. |

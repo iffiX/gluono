@@ -195,7 +195,7 @@ fn describe_service_plan(
     let place = place_text(&service.place);
     let key = match service.place {
         ServiceUnitPlace::File(_) => "install.service_file",
-        ServiceUnitPlace::Task(_) => "install.service_task",
+        ServiceUnitPlace::RunValue(_) => "install.service_run_value",
     };
     let mut lines = vec![words.word(key, &[("place", &place)])];
     lines.extend(service.unit.lines().map(|line| format!("    {line}")));

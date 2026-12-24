@@ -313,8 +313,8 @@ fn an_uninstall_with_nothing_installed_changes_nothing() {
 fn without_dev_the_file_git_names_gets_the_include() {
     let _port = lock_service_port();
     let scratch = tempfile::tempdir().unwrap();
-    // Windows finds its own schtasks before the PATH, and a test registers
-    // no task with the system.
+    // Windows finds its own reg before the PATH, and a test writes no value
+    // into the account's registry.
     if !has_git() || std::env::consts::OS == "windows" {
         return;
     }
@@ -696,22 +696,4 @@ fn a_program_path_that_is_no_unicode_is_refused() {
         "{stderr}"
     );
     assert!(!scratch.path().join("dev").join("gitconfig").exists());
-}
-
-#[test]
-fn an_install_on_windows_without_the_account_s_name_is_refused() {
-    let scratch = tempfile::tempdir().unwrap();
-    if !has_git() || std::env::consts::OS != "windows" {
-        return;
-    }
-    let output = gluono(scratch.path())
-        .env_remove("USERNAME")
-        .args(["install", "--dry-run"])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    assert_eq!(
-        String::from_utf8(output.stderr).unwrap(),
-        "USERNAME is not set. Set it to this account's name.\n"
-    );
 }

@@ -100,7 +100,7 @@ manager reads it ([window_program.md](window_program.md)). `--dev` writes none.
 | --- | --- |
 | Linux | `$XDG_CONFIG_HOME/systemd/user/gluono.service`, else `~/.config/systemd/user/gluono.service` |
 | macOS | `~/Library/LaunchAgents/com.gluono.service.plist` |
-| Windows | the scheduled task `Gluono_<account>`. `install` writes its definition to `service_task.xml` in the state root, and deletes the file once `schtasks /Create` has read it. |
+| Windows | the value `Gluono` of `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, and its start at log on in the value `Gluono` of `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run` |
 
 ## The programs
 
