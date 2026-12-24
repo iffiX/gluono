@@ -517,20 +517,14 @@ fn show_prints_each_repository_s_usage_and_its_files_by_pattern_or_by_file() {
         stdout_of(&after).contains("In use: 24 B\nObsolete: 0\nTrash: 12 B\n"),
         "{after:?}"
     );
-    let chinese = run_with_input(
+    let english = run_with_input(
         gluono(scratch.path())
             .env("LC_ALL", "zh_CN.UTF-8")
             .current_dir(scratch.path())
             .args(["--dev", "storage", "show", "lab-nas"]),
         "",
     );
-    assert!(
-        stdout_of(&chinese).contains(
-            "仓库：acme/tide\n在用：24 B\n过时：0\n回收站：12 B\n按规则：\n  *.bin  2 个文件 · 24 \
-             B  在用 24 B  过时 0 个版本 · 0\n"
-        ),
-        "{chinese:?}"
-    );
+    assert_eq!(stdout_of(&english), stdout_of(&after));
 }
 
 #[test]

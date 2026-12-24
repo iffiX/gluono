@@ -270,7 +270,10 @@ document.getElementById("words").textContent = JSON.stringify({
   "import.replaced": "Replaced",
   "import.skipped": "Skipped",
   "import.title": "Import",
-  "job.import": "Importing"
+  "job.import": "Importing",
+  "button.retry": "Try again",
+  "tray.open": "Open",
+  "tray.quit": "Quit"
  },
  "zh-CN": {
   "add_site.kind": "类型",
@@ -540,6 +543,9 @@ document.getElementById("words").textContent = JSON.stringify({
   "import.replaced": "已替换",
   "import.skipped": "已跳过",
   "import.title": "导入",
-  "job.import": "正在导入"
+  "job.import": "正在导入",
+  "button.retry": "重试",
+  "tray.open": "打开",
+  "tray.quit": "退出"
  }
 });

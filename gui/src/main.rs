@@ -14,6 +14,7 @@ mod service_events;
 mod service_start;
 mod tray;
 mod window;
+mod window_words;
 
 fn main() -> std::process::ExitCode {
     entry::entry()

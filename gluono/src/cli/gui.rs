@@ -11,11 +11,11 @@ use crate::constants::{
     ENV_DEV_ROOT, ENV_DEV_SERVICE_PORT, WINDOW_DEV_ARGUMENT, WINDOW_PROGRAM_NAME,
 };
 use crate::errors::Refusal;
-use crate::words::{Language, Words};
+use crate::words::Words;
 
 /// Starts the window program as a process that outlives this one.
 pub(super) fn run(invocation: &Invocation) -> ExitCode {
-    let words = Words::new(Language::from_locale_tags(&invocation.locale_tags));
+    let words = Words::new();
     let program = match std::env::current_exe() {
         Ok(program) => program.with_file_name(format!("{WINDOW_PROGRAM_NAME}{EXE_SUFFIX}")),
         Err(error) => {

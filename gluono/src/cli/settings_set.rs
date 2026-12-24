@@ -13,7 +13,6 @@ use crate::cli::settings::{
 };
 use crate::config::{LanguageSetting, Theme};
 use crate::control::apply_start_at_login;
-use crate::words::{Language, Words};
 
 /// Prints what changes, asks, then changes the language, the theme and the
 /// start at login, and prints each one as it is after.
@@ -50,7 +49,6 @@ pub(super) fn run(invocation: &Invocation, arguments: &SettingsSetArguments) -> 
     ) {
         return code;
     }
-    let mut words = words;
     if language.is_some() || theme.is_some() {
         let changed = machine.change_appearance(
             |appearance| {
@@ -70,7 +68,6 @@ pub(super) fn run(invocation: &Invocation, arguments: &SettingsSetArguments) -> 
         }
     }
     if let Some(language) = language {
-        words = Words::new(Language::from_setting(language, &invocation.locale_tags));
         print_lines(&[describe_language(&words, language)]);
     }
     if let Some(theme) = theme {
@@ -113,7 +110,7 @@ fn theme_setting(value: &str) -> Option<Theme> {
 /// The command line of `gluono settings set`.
 #[derive(Args)]
 pub(super) struct SettingsSetArguments {
-    /// The language of the window and the command line.
+    /// The window's language. The command line prints English.
     #[arg(
         long = "language",
         value_parser = ["system", "en", "zh-CN"],

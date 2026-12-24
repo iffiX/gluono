@@ -21,7 +21,7 @@ use crate::platforms::ServiceUnitPlace;
 use crate::system::{
     GitLfsOperator, GitOperator, GitProgram, PackageManagerOperator, command_text,
 };
-use crate::words::{Language, Words};
+use crate::words::Words;
 
 /// Prints what an install changes, asks, then installs what is missing and
 /// sets git up. Under `--dry-run` it prints and stops.
@@ -36,15 +36,11 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
     let document = match reader.read_document() {
         Ok(document) => document.unwrap_or_default(),
         Err(error) => {
-            let words = Words::new(Language::from_locale_tags(&invocation.locale_tags));
-            print_error(&describe_config_error(&words, &error));
+            print_error(&describe_config_error(&Words::new(), &error));
             return ExitCode::FAILURE;
         }
     };
-    let words = Words::new(Language::from_setting(
-        document.appearance.language,
-        &invocation.locale_tags,
-    ));
+    let words = Words::new();
     let git = GitOperator::new(invocation.git_global_config.clone());
     let git_lfs = GitLfsOperator::new(invocation.git_global_config.clone());
     let missing = missing_programs(&git, &git_lfs);

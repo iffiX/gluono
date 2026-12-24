@@ -74,7 +74,6 @@ impl Service {
             git_global_config: Some(scratch.path().join("gitconfig")),
             site_addresses: None,
             is_dev: true,
-            locale_tags: Vec::new(),
             bind_retry_window: Duration::from_secs(1),
             stop_grace,
             purge_interval: Duration::from_secs(24 * 3600),
@@ -850,7 +849,7 @@ async fn a_storage_added_while_running_is_served() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_is_in_the_configured_language() {
+async fn a_message_is_english_whatever_the_window_s_language() {
     let service = Service::start_with(
         |_| Vec::new(),
         LanguageSetting::Chinese,
@@ -861,7 +860,7 @@ async fn a_message_is_in_the_configured_language() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(
         answer["message"],
-        "这台机器上没有叫 nope 的存储。gluono storage list 列出所有存储。"
+        "This machine has no storage named nope. gluono storage list shows the storages."
     );
     service.stop().await;
 }

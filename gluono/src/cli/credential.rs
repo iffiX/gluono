@@ -13,7 +13,7 @@ use crate::cli::settings::describe_config_error;
 use crate::config::ConfigReader;
 use crate::git_setup::{GitCredentialHelper, GitCredentialRequest};
 use crate::sites::{check_rejected_token, site_token_for_host};
-use crate::words::{Language, Words};
+use crate::words::Words;
 
 /// Reads git's request and prints the credential for `get`.
 pub(super) fn run(invocation: &Invocation, operation: &str) -> ExitCode {
@@ -35,7 +35,7 @@ pub(super) fn run(invocation: &Invocation, operation: &str) -> ExitCode {
         )
     {
         // git reports the missing credential, and this line names the fix.
-        let words = Words::new(Language::from_locale_tags(&invocation.locale_tags));
+        let words = Words::new();
         print_error(&describe_site_error(&words, host, &error));
         return ExitCode::SUCCESS;
     }
@@ -43,7 +43,7 @@ pub(super) fn run(invocation: &Invocation, operation: &str) -> ExitCode {
         Ok(Some(secrets)) => secrets,
         Ok(None) => return ExitCode::SUCCESS,
         Err(error) => {
-            let words = Words::new(Language::from_locale_tags(&invocation.locale_tags));
+            let words = Words::new();
             print_error(&describe_config_error(&words, &error));
             return ExitCode::FAILURE;
         }
@@ -75,7 +75,7 @@ fn erase(invocation: &Invocation, request: &GitCredentialRequest) {
         password,
         invocation.site_addresses.as_ref(),
     ) {
-        let words = Words::new(Language::from_locale_tags(&invocation.locale_tags));
+        let words = Words::new();
         print_error(&describe_site_error(&words, host, &error));
     }
 }

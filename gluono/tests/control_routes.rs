@@ -114,7 +114,6 @@ impl Service {
                 web: fake.address().to_owned(),
             }),
             is_dev,
-            locale_tags: Vec::new(),
             bind_retry_window: Duration::from_secs(1),
             stop_grace: Duration::from_secs(10),
             purge_interval: Duration::from_secs(24 * 3600),

@@ -18,8 +18,8 @@ use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
 use crate::constants::ENV_DEV_SERVICE_PORT;
 use crate::constants::{
     DEV_GIT_CONFIG_FILE_NAME, DEV_ROOT_DIR_NAME, ENV_APPDATA, ENV_CARGO_MANIFEST_DIR, ENV_DEV_ROOT,
-    ENV_GIT_CONFIG_GLOBAL, ENV_HOME, ENV_LOCALAPPDATA, ENV_LOCALE_VARIABLES, ENV_USERDOMAIN,
-    ENV_USERNAME, ENV_USERPROFILE, ENV_XDG_CACHE_HOME, ENV_XDG_CONFIG_HOME, ENV_XDG_STATE_HOME,
+    ENV_GIT_CONFIG_GLOBAL, ENV_HOME, ENV_LOCALAPPDATA, ENV_USERDOMAIN, ENV_USERNAME,
+    ENV_USERPROFILE, ENV_XDG_CACHE_HOME, ENV_XDG_CONFIG_HOME, ENV_XDG_STATE_HOME,
     GIT_SETUP_FILE_NAME, GLUONO_COMMAND, GLUONO_VERSION, SERVICE_DEV_PORT, SERVICE_PORT,
 };
 use crate::constants::{
@@ -30,7 +30,7 @@ use crate::git_setup::{GitConfigApplier, choose_global_config, global_config_fil
 use crate::platforms::{self, Platform, PlatformEnvironment, Roots};
 use crate::sites::SiteAddresses;
 use crate::system::GitOperator;
-use crate::words::{Language, Words};
+use crate::words::Words;
 
 /// Runs `gluono` with this process's arguments and environment.
 pub fn entry() -> ExitCode {
@@ -45,11 +45,7 @@ pub fn entry() -> ExitCode {
     match arguments.command {
         Command::Credential { operation } => match Invocation::read(arguments.is_dev) {
             Ok(invocation) => credential::run(&invocation, &operation),
-            Err(refusal) => {
-                let words = Words::new(Language::from_locale_tags(&read_locale_tags()));
-                print_error(&words.refusal(&refusal));
-                ExitCode::FAILURE
-            }
+            Err(refusal) => print_refusal(&refusal),
         },
         Command::Install { is_yes, is_dry_run } => {
             run_with_invocation(arguments.is_dev, |invocation| {
@@ -75,11 +71,10 @@ pub fn entry() -> ExitCode {
     }
 }
 
-/// Prints a refusal in the system's language to the standard error, and
-/// returns the failure exit code.
+/// Prints a refusal to the standard error, and returns the failure exit
+/// code.
 pub(super) fn print_refusal(refusal: &Refusal) -> ExitCode {
-    let words = Words::new(Language::from_locale_tags(&read_language_tags()));
-    print_error(&words.refusal(refusal));
+    print_error(&Words::new().refusal(refusal));
     ExitCode::FAILURE
 }
 
@@ -125,7 +120,7 @@ pub(super) fn is_progress_shown() -> bool {
 }
 
 /// Returns this machine's configuration, its reader and writer, and the
-/// words of its language, after creating the files a new machine lacks. A
+/// command line's words, after creating the files a new machine lacks. A
 /// failure is printed and returned as the exit code.
 pub(super) fn open_machine(
     invocation: &Invocation,
@@ -133,16 +128,10 @@ pub(super) fn open_machine(
     let config_root = &invocation.roots.config_root;
     let reader = ConfigReader::new(config_root);
     let writer = ConfigWriter::new(config_root, invocation.platform.as_ref());
+    let words = Words::new();
     match MachineConfig::open(&reader, &writer) {
-        Ok(machine) => {
-            let words = Words::new(Language::from_setting(
-                machine.document.appearance.language,
-                &invocation.locale_tags,
-            ));
-            Ok((machine, reader, writer, words))
-        }
+        Ok(machine) => Ok((machine, reader, writer, words)),
         Err(error) => {
-            let words = Words::new(Language::from_locale_tags(&invocation.locale_tags));
             print_error(&describe_config_error(&words, &error));
             Err(ExitCode::FAILURE)
         }
@@ -162,14 +151,10 @@ pub(super) fn error_chain(error: &dyn Error) -> String {
 }
 
 /// Reads the environment and runs a subcommand with it, or prints the
-/// refusal of an environment that places no root. The subcommand prints
-/// words, so the system's language is read for it.
+/// refusal of an environment that places no root.
 fn run_with_invocation(is_dev: bool, run: impl FnOnce(&Invocation) -> ExitCode) -> ExitCode {
     match Invocation::read(is_dev) {
-        Ok(mut invocation) => {
-            invocation.locale_tags = read_language_tags();
-            run(&invocation)
-        }
+        Ok(invocation) => run(&invocation),
         Err(refusal) => print_refusal(&refusal),
     }
 }
@@ -201,27 +186,6 @@ pub(super) fn print_lines(lines: &[String]) {
 /// Prints a line to the standard error. A closed output drops it.
 pub(super) fn print_error(line: &str) {
     let _ = writeln!(io::stderr().lock(), "{line}");
-}
-
-/// Returns the locale variables that are set, in the order that decides
-/// the language.
-fn read_locale_tags() -> Vec<String> {
-    ENV_LOCALE_VARIABLES
-        .iter()
-        .filter_map(|name| read_string(name))
-        .collect()
-}
-
-/// Returns the locale variables that are set, or the system's own locale
-/// when none is, as on Windows and macOS. `gluono_gui` reads it the same
-/// way. git's credential helper never reads the system's locale.
-fn read_language_tags() -> Vec<String> {
-    let tags = read_locale_tags();
-    if tags.is_empty() {
-        sys_locale::get_locale().into_iter().collect()
-    } else {
-        tags
-    }
 }
 
 /// Returns the values the platforms place the roots with.
@@ -297,7 +261,6 @@ pub fn read_window_invocation(is_dev: bool) -> Result<WindowInvocation, Refusal>
         platform_environment: read_platform_environment(),
         roots: invocation.roots,
         service_port: invocation.service_port,
-        locale_tags: invocation.locale_tags,
         dev_root: invocation.dev_root,
     })
 }
@@ -312,9 +275,6 @@ pub struct WindowInvocation {
     /// The service's port, 23246 under `--dev` or the port
     /// `GLUONO_DEV_SERVICE_PORT` names.
     pub service_port: u16,
-    /// The locale variables that are set, in the order that decides the
-    /// language.
-    pub locale_tags: Vec<String>,
     /// The `--dev` root, or `None` for an installed Gluono.
     pub dev_root: Option<PathBuf>,
 }
@@ -330,9 +290,6 @@ pub(super) struct Invocation {
     pub(super) service_port: u16,
     /// The file git reads as its global configuration under `--dev`.
     pub(super) git_global_config: Option<PathBuf>,
-    /// The locale variables that are set, in the order that decides the
-    /// language, or the system's locale for a subcommand that prints words.
-    pub(super) locale_tags: Vec<String>,
     /// The `--dev` root, or `None` for an installed Gluono.
     pub(super) dev_root: Option<PathBuf>,
     /// The files git considers for its global configuration, from the
@@ -347,7 +304,6 @@ impl Invocation {
     /// of `--dev`.
     fn read(is_dev: bool) -> Result<Self, Refusal> {
         let platform: Arc<dyn Platform> = platforms::current(read_platform_environment()).into();
-        let locale_tags = read_locale_tags();
         if is_dev {
             let dev_root = read_dev_root()?;
             Ok(Self {
@@ -357,7 +313,6 @@ impl Invocation {
                     .unwrap_or(SERVICE_DEV_PORT),
                 git_global_config: Some(dev_root.join(DEV_GIT_CONFIG_FILE_NAME)),
                 platform,
-                locale_tags,
                 dev_root: Some(dev_root),
                 git_global_files: Vec::new(),
                 site_addresses: read_dev_site_addresses(),
@@ -368,7 +323,6 @@ impl Invocation {
                 service_port: SERVICE_PORT,
                 git_global_config: None,
                 platform,
-                locale_tags,
                 dev_root: None,
                 git_global_files: read_git_global_files(),
                 site_addresses: None,
@@ -490,7 +444,7 @@ mod tests {
     use clap::CommandFactory;
 
     use super::*;
-    use crate::constants::{WORDS_CHINESE_CATALOG, WORDS_ENGLISH_CATALOG};
+    use crate::constants::WORDS_ENGLISH_CATALOG;
 
     /// Returns each subcommand of a command, at any depth, with its path.
     fn subcommands(command: &clap::Command, path: &str) -> Vec<(String, clap::Command)> {
@@ -582,9 +536,8 @@ mod tests {
     }
 
     #[test]
-    fn every_key_the_command_line_names_is_in_the_catalogs() {
+    fn the_catalog_holds_the_keys_the_command_line_names_and_no_other() {
         let english = keys_of(WORDS_ENGLISH_CATALOG);
-        let chinese = keys_of(WORDS_CHINESE_CATALOG);
         let groups: BTreeSet<String> = english
             .iter()
             .filter_map(|key| key.split_once('.').map(|(group, _)| group.to_owned()))
@@ -598,9 +551,26 @@ mod tests {
             named.extend(named_keys(&text, &groups));
         }
         assert!(named.len() > 100, "{}", named.len());
-        for key in named {
-            assert!(english.contains(&key), "{key} is not in en.json");
-            assert!(chinese.contains(&key), "{key} is not in zh-CN.json");
+        for key in &named {
+            assert!(english.contains(key), "{key} is not in en.json");
+        }
+        let codes: BTreeSet<String> = crate::errors::RefusalCode::ALL
+            .iter()
+            .map(|code| format!("code.{}", code.as_str()))
+            .collect();
+        for key in &english {
+            let base = key
+                .strip_suffix(crate::constants::WORDS_ONE_SUFFIX)
+                .or_else(|| key.strip_suffix("_missing"))
+                .or_else(|| key.strip_suffix("_failed"))
+                .unwrap_or(key);
+            assert!(
+                named.contains(key)
+                    || named.contains(base)
+                    || codes.contains(key)
+                    || codes.contains(base),
+                "{key} of en.json is named by no code"
+            );
         }
     }
 }

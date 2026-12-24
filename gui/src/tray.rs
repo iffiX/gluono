@@ -2,12 +2,12 @@
 //! shows the window. Quit ends the window program and leaves the service
 //! running.
 
-use gluono::words::Words;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Runtime};
 
 use crate::constants::{TRAY_ID, TRAY_OPEN_ID, TRAY_QUIT_ID, WINDOW_LABEL, WINDOW_TITLE};
+use crate::window_words::WindowWords;
 
 /// Shows the window and brings it to the front.
 pub fn show_window<R: Runtime>(app: &AppHandle<R>) {
@@ -24,18 +24,18 @@ pub fn show_window<R: Runtime>(app: &AppHandle<R>) {
 /// # Errors
 ///
 /// Returns the [`tauri::Error`] of a menu or an icon the system refuses.
-pub fn add_tray<R: Runtime>(app: &AppHandle<R>, words: &Words) -> tauri::Result<()> {
+pub fn add_tray<R: Runtime>(app: &AppHandle<R>, words: &WindowWords) -> tauri::Result<()> {
     let open = MenuItem::with_id(
         app,
         TRAY_OPEN_ID,
-        words.word("gui.tray_open", &[]),
+        words.word("tray.open", &[]),
         true,
         None::<&str>,
     )?;
     let quit = MenuItem::with_id(
         app,
         TRAY_QUIT_ID,
-        words.word("gui.tray_quit", &[]),
+        words.word("tray.quit", &[]),
         true,
         None::<&str>,
     )?;

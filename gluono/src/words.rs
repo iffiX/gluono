@@ -1,13 +1,12 @@
-//! The command line's words: the catalogs under `gluono/data/words/`, one
-//! flat JSON object per language, values whole sentences with `{name}`
-//! placeholders, and the text of a size.
+//! The command line's words: the English catalog `gluono/data/words/en.json`,
+//! one flat JSON object, values whole sentences with `{name}` placeholders,
+//! and the text of a size. The service's message in an LFS answer takes its
+//! words from it too.
 
 use std::collections::BTreeMap;
 
-use crate::config::LanguageSetting;
 use crate::constants::{
-    WORDS_CHINESE_CATALOG, WORDS_COUNT_PARAMETER, WORDS_ENGLISH_CATALOG, WORDS_ONE_SUFFIX,
-    WORDS_SIZE_UNITS,
+    WORDS_COUNT_PARAMETER, WORDS_ENGLISH_CATALOG, WORDS_ONE_SUFFIX, WORDS_SIZE_UNITS,
 };
 use crate::errors::Refusal;
 
@@ -45,73 +44,23 @@ fn parse_catalog(text: &str) -> BTreeMap<String, String> {
     serde_json::from_str(text).unwrap_or_default()
 }
 
-/// A language the command line speaks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Language {
-    /// English, `en`.
-    English,
-    /// Simplified Chinese, `zh-CN`.
-    Chinese,
-}
-
-impl Language {
-    /// Returns the language the person chose, or the system's when the
-    /// choice is the system's.
-    ///
-    /// # Arguments
-    ///
-    /// * `locale_tags` - The values of `LC_ALL`, `LC_MESSAGES` and `LANG`, in
-    ///   that order, the unset ones left out.
-    pub fn from_setting(setting: LanguageSetting, locale_tags: &[String]) -> Self {
-        match setting {
-            LanguageSetting::English => Self::English,
-            LanguageSetting::Chinese => Self::Chinese,
-            LanguageSetting::System => Self::from_locale_tags(locale_tags),
-        }
-    }
-
-    /// Returns the language of the first locale tag that is set: Chinese for
-    /// a `zh` tag, English for any other.
-    ///
-    /// # Arguments
-    ///
-    /// * `locale_tags` - The values of `LC_ALL`, `LC_MESSAGES` and `LANG`, in
-    ///   that order, the unset ones left out.
-    pub fn from_locale_tags(locale_tags: &[String]) -> Self {
-        match locale_tags.iter().find(|tag| !tag.is_empty()) {
-            Some(tag) if tag.starts_with("zh") => Self::Chinese,
-            _ => Self::English,
-        }
-    }
-
-    fn catalog(self) -> &'static str {
-        match self {
-            Self::English => WORDS_ENGLISH_CATALOG,
-            Self::Chinese => WORDS_CHINESE_CATALOG,
-        }
-    }
-}
-
-/// The words of one language, English behind them.
+/// The words of the command line.
 #[derive(Debug, Clone)]
 pub struct Words {
-    chosen: BTreeMap<String, String>,
-    english: BTreeMap<String, String>,
+    catalog: BTreeMap<String, String>,
 }
 
 impl Words {
-    /// Returns the words of a language.
-    pub fn new(language: Language) -> Self {
+    /// Returns the words of the English catalog.
+    pub fn new() -> Self {
         Self {
-            chosen: parse_catalog(language.catalog()),
-            english: parse_catalog(WORDS_ENGLISH_CATALOG),
+            catalog: parse_catalog(WORDS_ENGLISH_CATALOG),
         }
     }
 
     /// Returns the wording of a key with its placeholders filled. A key the
-    /// language lacks is worded in English, and a key neither has is
-    /// returned as it is. With a `count` of 1, the key's `_one` entry words
-    /// it where the language has one: English has two forms, Chinese one.
+    /// catalog lacks is returned as it is. With a `count` of 1, the key's
+    /// `_one` entry words it.
     ///
     /// # Arguments
     ///
@@ -121,14 +70,10 @@ impl Words {
             .iter()
             .any(|(name, value)| *name == WORDS_COUNT_PARAMETER && *value == "1");
         let one_key = format!("{key}{WORDS_ONE_SUFFIX}");
-        let mut text = [&self.chosen, &self.english]
-            .into_iter()
-            .find_map(|catalog| {
-                is_one
-                    .then(|| catalog.get(&one_key))
-                    .flatten()
-                    .or_else(|| catalog.get(key))
-            })
+        let mut text = is_one
+            .then(|| self.catalog.get(&one_key))
+            .flatten()
+            .or_else(|| self.catalog.get(key))
             .cloned()
             .unwrap_or_else(|| key.to_owned());
         for (name, value) in parameters {
@@ -145,6 +90,12 @@ impl Words {
             .map(|(name, value)| (*name, value.as_str()))
             .collect();
         self.word(&format!("code.{}", refusal.code().as_str()), &parameters)
+    }
+}
+
+impl Default for Words {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -208,45 +159,45 @@ mod tests {
     }
 
     #[test]
-    fn a_key_of_one_catalog_is_in_the_other() {
+    fn every_one_form_has_its_other_form() {
         let english = keys_of(WORDS_ENGLISH_CATALOG);
-        let chinese = keys_of(WORDS_CHINESE_CATALOG);
-        let ones: BTreeSet<String> = english
-            .iter()
-            .filter(|key| key.ends_with(WORDS_ONE_SUFFIX))
-            .cloned()
-            .collect();
-        for key in &ones {
+        for key in english.iter().filter(|key| key.ends_with(WORDS_ONE_SUFFIX)) {
             let base = key.trim_end_matches(WORDS_ONE_SUFFIX);
             assert!(english.contains(base), "{key} has no {base}");
         }
-        let english_forms: BTreeSet<String> = english.difference(&ones).cloned().collect();
-        assert_eq!(english_forms, chinese);
     }
 
     #[test]
-    fn a_count_of_one_takes_the_english_form_of_one() {
-        let english = Words::new(Language::English);
-        assert_eq!(english.word("lfs.files", &[("count", "1")]), "1 file");
-        assert_eq!(english.word("lfs.files", &[("count", "2")]), "2 files");
-        let chinese = Words::new(Language::Chinese);
-        assert_eq!(chinese.word("lfs.files", &[("count", "1")]), "1 个文件");
+    fn a_count_of_one_takes_the_form_of_one() {
+        let words = Words::new();
+        assert_eq!(words.word("lfs.files", &[("count", "1")]), "1 file");
+        assert_eq!(words.word("lfs.files", &[("count", "2")]), "2 files");
     }
 
     #[test]
-    fn every_refusal_code_has_an_entry_in_every_catalog() {
-        for catalog in [WORDS_ENGLISH_CATALOG, WORDS_CHINESE_CATALOG] {
-            let keys = keys_of(catalog);
-            for code in RefusalCode::ALL {
-                let key = format!("code.{}", code.as_str());
-                assert!(keys.contains(&key), "{key} missing");
-            }
+    fn every_value_is_english() {
+        let catalog: BTreeMap<String, String> =
+            serde_json::from_str(WORDS_ENGLISH_CATALOG).unwrap();
+        for (key, value) in catalog {
+            assert!(
+                value.chars().all(|c| c.is_ascii() || "·’“”".contains(c)),
+                "{key}: {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_refusal_code_has_an_entry_in_the_catalog() {
+        let keys = keys_of(WORDS_ENGLISH_CATALOG);
+        for code in RefusalCode::ALL {
+            let key = format!("code.{}", code.as_str());
+            assert!(keys.contains(&key), "{key} missing");
         }
     }
 
     #[test]
     fn a_refusal_is_worded_with_its_parameters() {
-        let words = Words::new(Language::English);
+        let words = Words::new();
         let text = words.refusal(&Refusal::config_file_newer(Path::new(
             "/scratch/config.json",
         )));
@@ -256,26 +207,7 @@ mod tests {
 
     #[test]
     fn a_missing_key_is_returned_as_it_is() {
-        let words = Words::new(Language::Chinese);
+        let words = Words::new();
         assert_eq!(words.word("no.such_key", &[]), "no.such_key");
-    }
-
-    #[test]
-    fn the_system_language_comes_from_the_first_locale_tag_set() {
-        let tags = |values: &[&str]| values.iter().map(|v| (*v).to_owned()).collect::<Vec<_>>();
-        assert_eq!(
-            Language::from_locale_tags(&tags(&["zh_CN.UTF-8"])),
-            Language::Chinese
-        );
-        assert_eq!(
-            Language::from_locale_tags(&tags(&["", "en_US.UTF-8", "zh_CN.UTF-8"])),
-            Language::English
-        );
-        assert_eq!(Language::from_locale_tags(&tags(&["C"])), Language::English);
-        assert_eq!(Language::from_locale_tags(&[]), Language::English);
-        assert_eq!(
-            Language::from_setting(LanguageSetting::Chinese, &tags(&["en_US.UTF-8"])),
-            Language::Chinese
-        );
     }
 }

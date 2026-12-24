@@ -85,15 +85,17 @@ gluono/                The crate `gluono`.
     errors.rs          Every error kind of the crate.
     words.rs           The catalog reader of the command line.
   data/                Embedded at compile time: services/ the unit
-                       templates, words/ the command line's catalogs.
+                       templates, words/ the command line's catalog.
   tests/               Tests that drive the library's public API or the
                        built program.
 gui/                   The crate `gluono_gui`: the window and the tray on
                        Tauri 2. src/ with main.rs, entry.rs the arguments,
                        window.rs, host_request.rs the page's requests,
                        service_events.rs the stream, service_start.rs,
-                       screen.rs, tray.rs, platforms/, constants.rs,
-                       errors.rs; data/ host.js and the screens' template;
+                       screen.rs, tray.rs, window_words.rs the tray's and
+                       the screens' words from the page's catalogs,
+                       platforms/, constants.rs, errors.rs; data/ host.js
+                       and the screens' template;
                        tests/ the window against a fake service.
 frontend/              The window's page: index.html, style.css, app.js,
                        bridge.js, locales/en.json and locales/zh-CN.json.

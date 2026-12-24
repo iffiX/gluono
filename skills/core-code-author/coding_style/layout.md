@@ -80,7 +80,7 @@ use crate::constants::SERVICE_PORT;
 ## Files embedded in the program
 
 The page under `frontend/`, the Worker's file under `worker/`, the unit
-templates under `gluono/data/services/` and the command line's catalogs
+templates under `gluono/data/services/` and the command line's catalog
 under `gluono/data/words/` are embedded with `include_str!` or
 `include_bytes!` from where they lie. No build step copies them, and no
 `data/gui/` exists. One file then has one place, and the page a developer

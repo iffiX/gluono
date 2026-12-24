@@ -103,7 +103,8 @@ one it saw refused.
 
 git-lfs prints a batch error's `message` as the service wrote it (E1). The
 message is the wording of a refusal code in the command line's catalog
-`gluono/data/words/`, in the configured language. A refusal of the storage
+`gluono/data/words/en.json`, in English whatever the window's language. A
+refusal of the storage
 behind the request is written to the log with its cause, and the message
 names the storage alone.
 

@@ -175,7 +175,7 @@ mod tests {
         let (log, mut lines) = ServiceLog::to_channel();
         let context = ServiceContext {
             port: 0,
-            config: ServiceConfigSource::new(&config_root, Vec::new()),
+            config: ServiceConfigSource::new(&config_root),
             log,
         };
         // Each pass reads the clock before the configuration, so the second

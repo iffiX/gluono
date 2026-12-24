@@ -7,11 +7,12 @@ use std::process::ExitCode;
 use gluono::cli::read_window_invocation;
 use gluono::config::{Appearance, ConfigReader, LanguageSetting, Theme};
 use gluono::constants::GLUONO_COMMAND;
-use gluono::words::{Language, Words};
+use gluono::words::Words;
 
 use crate::constants::WINDOW_DEV_ARGUMENT;
 use crate::errors::WindowStartError;
 use crate::window::{WindowOptions, run};
+use crate::window_words::WindowLanguage;
 
 /// Runs the window program with this process's arguments and environment.
 /// `--dev` runs it against the `--dev` root and its port.
@@ -23,10 +24,7 @@ pub fn entry() -> ExitCode {
         Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
         Err(error) => {
             let line = match &error {
-                WindowStartError::Refused(refusal) => {
-                    Words::new(Language::from_locale_tags(&system_locale_tags(&[])))
-                        .refusal(refusal)
-                }
+                WindowStartError::Refused(refusal) => Words::new().refusal(refusal),
                 _ => error.to_string(),
             };
             // A closed standard error leaves nothing to report to.
@@ -53,7 +51,6 @@ fn start(is_dev: bool) -> Result<i32, WindowStartError> {
             theme: Theme::System,
         },
     };
-    let locale_tags = system_locale_tags(&invocation.locale_tags);
     let program = std::env::current_exe()
         .map(|program| program.with_file_name(format!("{GLUONO_COMMAND}{EXE_SUFFIX}")))
         .unwrap_or_default();
@@ -63,17 +60,10 @@ fn start(is_dev: bool) -> Result<i32, WindowStartError> {
         program,
         platform_environment: invocation.platform_environment,
         dev_root: invocation.dev_root,
-        language: Language::from_setting(appearance.language, &locale_tags),
+        language: WindowLanguage::from_setting(
+            appearance.language,
+            sys_locale::get_locale().as_deref(),
+        ),
         theme: appearance.theme,
     })
-}
-
-/// Returns the locale variables that are set, or the system's own locale
-/// when none is, as on Windows and macOS.
-fn system_locale_tags(locale_tags: &[String]) -> Vec<String> {
-    if locale_tags.is_empty() {
-        sys_locale::get_locale().into_iter().collect()
-    } else {
-        locale_tags.to_vec()
-    }
 }

@@ -42,32 +42,33 @@ fn language_in_config(scratch: &Path) -> serde_json::Value {
 }
 
 #[test]
-fn set_language_asks_writes_and_speaks_the_new_language() {
+fn set_language_asks_and_writes_the_window_s_language() {
     let scratch = tempfile::tempdir().unwrap();
     let declined = settings(scratch.path(), &["set", "--language", "zh-CN"], "n\n");
     assert_eq!(declined.status.code(), Some(1), "{declined:?}");
     assert_eq!(
         stdout_of(&declined),
-        "Sets the language to 简体中文.\nChange these settings? [y/N] Nothing was changed.\n"
+        "Sets the language to Simplified Chinese.\nChange these settings? [y/N] Nothing was changed.\n"
     );
     assert_eq!(language_in_config(scratch.path()), "system");
     let accepted = settings(scratch.path(), &["set", "--language", "zh-CN"], "y\n");
     assert!(accepted.status.success(), "{accepted:?}");
     assert!(
-        stdout_of(&accepted).ends_with("[y/N] 语言：简体中文\n"),
+        stdout_of(&accepted).ends_with("[y/N] Language: Simplified Chinese\n"),
         "{accepted:?}"
     );
     assert_eq!(language_in_config(scratch.path()), "zh-CN");
     let shown = settings(scratch.path(), &["show"], "");
     assert!(
-        stdout_of(&shown).ends_with("\n语言：简体中文\n主题：跟随系统\n登录时启动：关\n"),
+        stdout_of(&shown)
+            .ends_with("\nLanguage: Simplified Chinese\nTheme: System\nStart at login: off\n"),
         "{shown:?}"
     );
     let back = settings(scratch.path(), &["set", "--language", "en", "--yes"], "");
     assert!(back.status.success(), "{back:?}");
     assert_eq!(
         stdout_of(&back),
-        "把语言设为“English”。\nLanguage: English\n"
+        "Sets the language to English.\nLanguage: English\n"
     );
 }
 

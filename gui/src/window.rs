@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use gluono::config::Theme;
 use gluono::platforms::PlatformEnvironment;
-use gluono::words::{Language, Words};
 use reqwest::Url;
 use serde_json::Value;
 use tauri::async_runtime::{self, JoinHandle};
@@ -36,6 +35,7 @@ use crate::screen::{Screen, ScreenRenderer};
 use crate::service_events::ServiceEvents;
 use crate::service_start::{ServiceReach, ServiceStarter};
 use crate::tray::{add_tray, show_window};
+use crate::window_words::{WindowLanguage, WindowWords};
 
 /// Runs the window program until Quit, and returns its exit code.
 ///
@@ -140,7 +140,7 @@ pub struct WindowOptions {
     /// The `--dev` root, or `None` for an installed Gluono.
     pub dev_root: Option<PathBuf>,
     /// The language of the tray and the screens.
-    pub language: Language,
+    pub language: WindowLanguage,
     /// The theme of the screens.
     pub theme: Theme,
 }
@@ -152,7 +152,7 @@ struct WindowState {
     client: Arc<ServiceClient>,
     starter: Arc<ServiceStarter>,
     screens: ScreenRenderer,
-    language: Language,
+    language: WindowLanguage,
     /// The last document of the stream, delivered again to a page that
     /// loads.
     latest_document: Mutex<Option<String>>,
@@ -226,7 +226,7 @@ fn setup(app: &AppHandle, state: &Arc<WindowState>) -> tauri::Result<()> {
             }
         })
         .build()?;
-    let words = Words::new(state.language);
+    let words = WindowWords::new(state.language);
     // tray-icon panics where Linux has no AppIndicator library. The window
     // then runs without a tray, and a second start shows it.
     let _ = catch_unwind(AssertUnwindSafe(|| add_tray(app, &words)));

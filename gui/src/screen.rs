@@ -4,9 +4,9 @@
 
 use gluono::config::Theme;
 use gluono::errors::Refusal;
-use gluono::words::{Language, Words};
 
 use crate::constants::{SCREEN_STYLE, SCREEN_TEMPLATE};
+use crate::window_words::{WindowLanguage, WindowWords};
 
 /// Returns a text with the characters HTML reserves escaped.
 fn html_text(text: &str) -> String {
@@ -28,7 +28,7 @@ pub enum Screen {
 /// The renderer of the window program's screens.
 #[derive(Debug, Clone)]
 pub struct ScreenRenderer {
-    language: Language,
+    language: WindowLanguage,
     theme: Theme,
     retry_url: String,
 }
@@ -39,7 +39,7 @@ impl ScreenRenderer {
     /// # Arguments
     ///
     /// * `retry_url` - The address the button navigates to.
-    pub fn new(language: Language, theme: Theme, retry_url: String) -> Self {
+    pub fn new(language: WindowLanguage, theme: Theme, retry_url: String) -> Self {
         Self {
             language,
             theme,
@@ -52,7 +52,7 @@ impl ScreenRenderer {
         let content = match screen {
             Screen::Waiting => String::new(),
             Screen::Unreachable => {
-                let words = Words::new(self.language);
+                let words = WindowWords::new(self.language);
                 format!(
                     "<div class=\"card\"><div class=\"feat\"><span class=\"dot bad\"></span>\
                      <div class=\"body\"><div class=\"title\">{}</div></div>\
@@ -60,13 +60,9 @@ impl ScreenRenderer {
                      <button type=\"submit\" class=\"bordered\">{}</button></form></div></div>",
                     html_text(&words.refusal(&Refusal::service_unreachable())),
                     html_text(&self.retry_url),
-                    html_text(&words.word("gui.retry", &[])),
+                    html_text(&words.word("button.retry", &[])),
                 )
             }
-        };
-        let language = match self.language {
-            Language::English => "en",
-            Language::Chinese => "zh-CN",
         };
         let theme = match self.theme {
             Theme::System => "system",
@@ -75,7 +71,7 @@ impl ScreenRenderer {
         };
         SCREEN_TEMPLATE
             .replace("{style}", SCREEN_STYLE)
-            .replace("{language}", language)
+            .replace("{language}", self.language.tag())
             .replace("{theme}", theme)
             .replace("{content}", &content)
     }
@@ -97,13 +93,13 @@ mod tests {
     #[test]
     fn the_unreachable_screen_has_one_line_and_one_button() {
         let renderer = ScreenRenderer::new(
-            Language::Chinese,
+            WindowLanguage::Chinese,
             Theme::Dark,
             "gluono://localhost/retry".to_owned(),
         );
         let html = renderer.render(Screen::Unreachable);
         assert!(html.contains("<html lang=\"zh-CN\" data-theme=\"dark\">"));
-        assert!(html.contains("<div class=\"title\">Gluono 的服务没有响应。</div>"));
+        assert!(html.contains("<div class=\"title\">连不上 Gluono 的服务</div>"));
         assert!(html.contains("action=\"gluono://localhost/retry\""));
         assert_eq!(html.matches("<button").count(), 1);
         assert!(html.contains(">重试</button>"));
@@ -114,7 +110,7 @@ mod tests {
     #[test]
     fn the_waiting_screen_is_the_background_alone() {
         let renderer = ScreenRenderer::new(
-            Language::English,
+            WindowLanguage::English,
             Theme::System,
             "http://gluono.localhost/retry".to_owned(),
         );

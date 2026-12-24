@@ -266,5 +266,8 @@
   "import.replaced": "Replaced",
   "import.skipped": "Skipped",
   "import.title": "Import",
-  "job.import": "Importing"
+  "job.import": "Importing",
+  "button.retry": "Try again",
+  "tray.open": "Open",
+  "tray.quit": "Quit"
 }

@@ -87,7 +87,7 @@ fn a_github_that_cannot_be_reached_exits_1() {
 }
 
 #[test]
-fn the_words_are_chinese_when_the_system_speaks_chinese() {
+fn the_words_are_english_when_the_system_speaks_chinese() {
     let scratch = tempfile::tempdir().unwrap();
     let fake = FakeGithub::start();
     let output = gluono_at(scratch.path(), fake.address())
@@ -99,7 +99,7 @@ fn the_words_are_chinese_when_the_system_speaks_chinese() {
     assert_eq!(
         stdout_of(&output),
         format!(
-            "这台机器：{}\nGitHub 上还没有 Gluono 的发布版本。\n",
+            "This machine: {}\nGitHub has no release of Gluono.\n",
             env!("CARGO_PKG_VERSION")
         )
     );

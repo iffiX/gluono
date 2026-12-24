@@ -68,9 +68,6 @@ pub struct ControlServerOptions {
     /// Whether the service runs under `--dev`, which registers no service
     /// with the service manager.
     pub is_dev: bool,
-    /// The locale variables that are set, in the order that decides the
-    /// system's language.
-    pub locale_tags: Vec<String>,
     /// How long a port another program holds is retried.
     pub bind_retry_window: Duration,
     /// How long running requests are let end after the stop.
@@ -153,7 +150,7 @@ impl ControlServer {
         let store = ControlStore::start(environment, log.clone()).await;
         let context = Arc::new(ServiceContext {
             port,
-            config: ServiceConfigSource::new(&options.config_root, options.locale_tags),
+            config: ServiceConfigSource::new(&options.config_root),
             log,
         });
         Ok(Self {

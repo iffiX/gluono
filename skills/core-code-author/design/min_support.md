@@ -40,7 +40,7 @@ a `Cargo.toml` names directly is a row of this table, with its job.
 | `tauri-plugin-single-instance`, in `gluono_gui` alone | One running copy of the window program per account. |
 | `tauri-plugin-dialog`, in `gluono_gui` alone | The system's folder dialog. |
 | `tauri-plugin-opener`, in `gluono_gui` alone | An address opened in the system's browser. |
-| `sys-locale`, in `gluono_gui` and `gluono` | The system's language for the window's words and the command line's, on systems with no `LANG`. `gluono` reads it only for a command that prints words, never for git's credential helper. |
+| `sys-locale`, in `gluono_gui` alone | The system's language for the window's words on systems with no `LANG`. The command line prints English and reads no locale. |
 | `age`, with its default features off and `armor` on | An export's passphrase encryption and its ASCII armor, in the age format the `age` program reads ([export.md](export.md)). |
 | `tempfile`, tests alone | Scratch directories. |
 

@@ -266,5 +266,8 @@
   "import.replaced": "已替换",
   "import.skipped": "已跳过",
   "import.title": "导入",
-  "job.import": "正在导入"
+  "job.import": "正在导入",
+  "button.retry": "重试",
+  "tray.open": "打开",
+  "tray.quit": "退出"
 }

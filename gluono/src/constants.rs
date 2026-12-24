@@ -368,11 +368,8 @@ pub const PLATFORM_LINUX_PROCESS_STATUS: &str = "/proc/self/status";
 
 // --- words ---
 
-/// The command line's English catalog.
+/// The command line's catalog, in English.
 pub const WORDS_ENGLISH_CATALOG: &str = include_str!("../data/words/en.json");
-
-/// The command line's Chinese catalog.
-pub const WORDS_CHINESE_CATALOG: &str = include_str!("../data/words/zh-CN.json");
 
 /// The units of a size the command line prints, each 1024 of the one
 /// before. The page's `size` in `frontend/app.js` writes the same.
@@ -431,9 +428,6 @@ pub const ENV_USERNAME: &str = "USERNAME";
 
 /// The account's domain on Windows, the computer's name for a local account.
 pub const ENV_USERDOMAIN: &str = "USERDOMAIN";
-
-/// The locale variables, in the order that decides the language.
-pub const ENV_LOCALE_VARIABLES: [&str; 3] = ["LC_ALL", "LC_MESSAGES", "LANG"];
 
 /// The file git reads as its global configuration in place of the person's.
 pub const ENV_GIT_CONFIG_GLOBAL: &str = "GIT_CONFIG_GLOBAL";

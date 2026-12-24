@@ -161,7 +161,7 @@ fn the_credential_helper_is_read_from_the_dev_git_configuration() {
 }
 
 #[test]
-fn the_language_of_the_configuration_is_used() {
+fn a_chinese_window_leaves_the_command_line_in_english() {
     let scratch = tempfile::tempdir().unwrap();
     let first = gluono(scratch.path())
         .args(["--dev", "settings", "show"])
@@ -174,12 +174,25 @@ fn the_language_of_the_configuration_is_used() {
         .replace("\"language\": \"system\"", "\"language\": \"zh-CN\"");
     fs::write(&config, text).unwrap();
     let output = gluono(scratch.path())
+        .env("LC_ALL", "zh_CN.UTF-8")
         .args(["--dev", "settings", "show"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let lines = stdout_lines(&output);
-    assert!(lines[2].starts_with("配置目录："), "{}", lines[2]);
+    assert!(
+        lines[2].starts_with("Configuration directory: "),
+        "{}",
+        lines[2]
+    );
+    assert_eq!(
+        lines[lines.len() - 3..],
+        [
+            "Language: Simplified Chinese",
+            "Theme: System",
+            "Start at login: off"
+        ]
+    );
 }
 
 #[test]

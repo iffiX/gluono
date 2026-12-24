@@ -1,5 +1,5 @@
 //! The configuration the service serves: each storage's backend, the
-//! machine key and the words of the configured language. It is read again
+//! machine key and the command line's words for git-lfs. It is read again
 //! when the modification time or the size of `config.json` or
 //! `secrets.json` changes, checked on every request.
 
@@ -11,15 +11,15 @@ use std::time::SystemTime;
 use tokio::sync::Mutex;
 
 use crate::backends::{Backend, open_backend};
-use crate::config::{ConfigReader, LanguageSetting, Secret};
+use crate::config::{ConfigReader, Secret};
 use crate::constants::{CONFIG_FILE_NAME, SECRETS_FILE_NAME};
 use crate::control::service_log::error_chain;
 use crate::errors::{Refusal, StorageRequestError};
-use crate::words::{Language, Words};
+use crate::words::Words;
 
 /// The configuration the service serves.
 pub(super) struct ServiceConfig {
-    /// The words of the configured language.
+    /// The words of a refusal git-lfs prints, in English.
     pub(super) words: Words,
     /// The machine key, or the log text of the files' failure to read.
     machine_key: Result<Secret, String>,
@@ -32,12 +32,7 @@ impl ServiceConfig {
     /// Reads the two files of a configuration root. A file that cannot be
     /// read, or an empty machine key, gives a configuration with no machine
     /// key and no storage.
-    ///
-    /// # Arguments
-    ///
-    /// * `locale_tags` - The locale variables the service started with, for
-    ///   the system's language.
-    fn read(reader: &ConfigReader, locale_tags: &[String]) -> Self {
+    fn read(reader: &ConfigReader) -> Self {
         let (document, secrets) = match (reader.read_document(), reader.read_secrets()) {
             (Ok(Some(document)), Ok(Some(secrets))) => (document, secrets),
             (document, secrets) => {
@@ -45,15 +40,11 @@ impl ServiceConfig {
                     (Err(error), _) | (_, Err(error)) => error_chain(&error),
                     _ => format!("{CONFIG_FILE_NAME} or {SECRETS_FILE_NAME} is missing"),
                 };
-                return Self::failed(LanguageSetting::System, locale_tags, failure);
+                return Self::failed(failure);
             }
         };
         if secrets.machine_key.expose().is_empty() {
-            return Self::failed(
-                document.appearance.language,
-                locale_tags,
-                format!("the machine key in {SECRETS_FILE_NAME} is empty"),
-            );
+            return Self::failed(format!("the machine key in {SECRETS_FILE_NAME} is empty"));
         }
         let storages = document
             .storages
@@ -69,19 +60,16 @@ impl ServiceConfig {
             })
             .collect();
         Self {
-            words: Words::new(Language::from_setting(
-                document.appearance.language,
-                locale_tags,
-            )),
+            words: Words::new(),
             machine_key: Ok(secrets.machine_key),
             storages,
         }
     }
 
     /// Returns a configuration whose files failed to read.
-    fn failed(language: LanguageSetting, locale_tags: &[String], failure: String) -> Self {
+    fn failed(failure: String) -> Self {
         Self {
-            words: Words::new(Language::from_setting(language, locale_tags)),
+            words: Words::new(),
             machine_key: Err(failure),
             storages: BTreeMap::new(),
         }
@@ -114,7 +102,6 @@ impl ServiceConfig {
 /// last with the times and sizes of its files.
 pub(super) struct ServiceConfigSource {
     reader: ConfigReader,
-    locale_tags: Arc<[String]>,
     config_file: PathBuf,
     secrets_file: PathBuf,
     current: Mutex<(Option<FileStamps>, Arc<ServiceConfig>)>,
@@ -123,20 +110,10 @@ pub(super) struct ServiceConfigSource {
 impl ServiceConfigSource {
     /// Returns the source of a configuration root. The first request reads
     /// the files.
-    ///
-    /// # Arguments
-    ///
-    /// * `locale_tags` - The locale variables the service started with, for
-    ///   the system's language.
-    pub(super) fn new(config_root: &Path, locale_tags: Vec<String>) -> Self {
-        let unread = ServiceConfig::failed(
-            LanguageSetting::System,
-            &locale_tags,
-            "the configuration is not read yet".to_owned(),
-        );
+    pub(super) fn new(config_root: &Path) -> Self {
+        let unread = ServiceConfig::failed("the configuration is not read yet".to_owned());
         Self {
             reader: ConfigReader::new(config_root),
-            locale_tags: locale_tags.into(),
             config_file: config_root.join(CONFIG_FILE_NAME),
             secrets_file: config_root.join(SECRETS_FILE_NAME),
             current: Mutex::new((None, Arc::new(unread))),
@@ -155,17 +132,9 @@ impl ServiceConfigSource {
             return Arc::clone(&current.1);
         }
         let reader = self.reader.clone();
-        let locale_tags = Arc::clone(&self.locale_tags);
-        let config =
-            tokio::task::spawn_blocking(move || ServiceConfig::read(&reader, &locale_tags))
-                .await
-                .unwrap_or_else(|error| {
-                    ServiceConfig::failed(
-                        LanguageSetting::System,
-                        &self.locale_tags,
-                        error.to_string(),
-                    )
-                });
+        let config = tokio::task::spawn_blocking(move || ServiceConfig::read(&reader))
+            .await
+            .unwrap_or_else(|error| ServiceConfig::failed(error.to_string()));
         *current = (Some(stamps), Arc::new(config));
         Arc::clone(&current.1)
     }

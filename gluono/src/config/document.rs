@@ -25,7 +25,7 @@ pub struct ConfigDocument {
     /// clone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clone_parent: Option<PathBuf>,
-    /// The window's language and theme, and the command line's language.
+    /// The window's language and theme.
     pub appearance: Appearance,
     /// Whether the service starts when the person logs in.
     pub is_start_at_login: bool,
@@ -149,7 +149,7 @@ pub struct Repository {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Appearance {
-    /// The language of the window and the command line.
+    /// The window's language.
     pub language: LanguageSetting,
     /// The window's theme.
     pub theme: Theme,
