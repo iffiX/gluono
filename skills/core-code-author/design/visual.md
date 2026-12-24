@@ -116,6 +116,7 @@ A palette is one block of tokens in `style.css`: `[data-theme="dark"]` and
 | `.card`, `.card_header`, `.title_sub` | a card, its bold title and the mono subject beside it |
 | `.feat`, `.dot`, `.body`, `.title`, `.badge`, `.note`, `.sub`, `.reason`, `.err`, `.row_actions` | a row ([window.md](window.md), "The row") |
 | `.reason.warn` | a reason line in amber: the identity line of **配置 LFS** |
+| `.block.push_only`, `button.switch.push` | the greyed **提交** block whose push switch alone can be pressed |
 | `.path_line`, `.path_head`, `.path_tail` | a path, an address or a pattern on one line, its last part whole ("Text that does not fit") |
 | `.name`, `.badges` | a row's name, cut with an ellipsis, and the badges beside it |
 | `.cut` | a box that cuts mono text with the page's own ellipsis |

@@ -171,7 +171,7 @@ the command line and the service alike.
 | A branch with an upstream is pushed as `git push --progress`, with the person's settings. It is due when HEAD holds a commit that the ref `%(push)` of `git for-each-ref` names lacks, or that ref names no commit. | iffi, 2026-12-24: "push看网络通不通有网就过". A clone of an empty repository has an upstream and no remote-tracking branch yet. |
 | A branch with no upstream is pushed as `git push --progress --set-upstream -- <remote> refs/heads/<branch>`. The remote is the first whose address names the repository on its site, as `git config` lists the remotes. With no such remote, the push is `git push --progress`. | The branch gets its upstream on the site, and a remote named another than `origin` counts. git's own words name a branch it cannot push. |
 | A detached HEAD is pushed as `git push --progress`. | git's words name what it cannot push. |
-| A run with nothing to commit and nothing to push changes nothing and says so. With commits to push, `gluono repo lfs set` asks and pushes, and `configure_lfs` pushes. | The person who reran after a failed push gets the push. |
+| A run with nothing to commit and nothing to push changes nothing and says so. With commits to push, `gluono repo lfs set` asks and pushes, and `configure_lfs` pushes. The window's **提交** takes that press when the document's `is_push_due` is true ([window.md](window.md), "Configure LFS"). | The person who reran after a failed push gets the push. |
 | A failed push returns git's output, and the commits stay. Gluono never pulls, merges, rebases or forces. A remote ahead of the branch is refused by git, and nothing is fetched. | What the site decides is git's to say, and the person's history is the person's. |
 
 ## What a failure leaves

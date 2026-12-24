@@ -272,7 +272,10 @@ writes the file of each pattern of another attributes file removed. **文件** l
 them, `.lfsconfig` first and the others in git's order of the attributes
 files. `.git/info/attributes` is written and committed by no commit. With
 nothing to write, the **提交** block stays in its place, greyed, and
-**提交** is disabled. The message starts as
+**提交** is disabled. When the repository's `is_push_due` is also true, the
+switch **提交后推送** alone can be pressed in the greyed block, and **提交**
+is enabled while the switch is on: the press makes no commit and pushes the
+branch. iffi, 2026-12-24: "可以，让提交按钮可以按". The message starts as
 `LFS: track <patterns> in <storage>`, or `LFS: untrack <patterns>` when
 patterns only go.
 
