@@ -391,3 +391,21 @@ textarea.armor { box-sizing: border-box; width: 100%; padding: 9px 12px; resize:
                  font-family: var(--font-mono); font-size: 11px; line-height: 1.5;
                  white-space: pre-wrap; word-break: break-all;
                  overflow-x: hidden; overflow-y: auto; }
+/* The files of a dialog's list: each a row with its caret, pressed to open
+   and close it, and under an open one a line per version in mono. */
+.version_list { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+button.version_file { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto;
+                      gap: 0 8px; align-items: baseline; width: 100%; padding: 3px 0;
+                      border: none; border-radius: 0; background: none;
+                      color: var(--color-text); font: inherit; text-align: left;
+                      white-space: normal; }
+button.version_file::before { content: "▸"; color: var(--color-text-muted); }
+button.version_file[aria-expanded="true"]::before { content: "▾"; }
+.version_file > .muted { white-space: nowrap; }
+.block_title.one_line { min-width: 0; overflow: hidden; white-space: nowrap;
+                        text-overflow: ellipsis; }
+.version_file .num, .version_lines .num { font-family: var(--font-mono); text-align: right;
+                                          white-space: nowrap; }
+.version_lines { display: grid; grid-template-columns: auto minmax(0, auto) 1fr;
+                 gap: 2px 12px; padding: 0 0 6px 20px; color: var(--color-text-muted);
+                 font-family: var(--font-mono); font-size: 12px; }

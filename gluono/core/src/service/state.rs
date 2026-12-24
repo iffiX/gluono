@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
@@ -15,6 +16,7 @@ use crate::config::{
 };
 use crate::constants::{GLUONO_VERSION, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME};
 use crate::errors::Refusal;
+use crate::lfs::LfsVersionList;
 use crate::lfs::{LfsPatternMatch, LfsPrefixFigures, LfsState, LfsSuggestion, TrackedPattern};
 use crate::service::state_model::{
     ControlModel, HelperOwner, JobKind, RepositoryModel, SignInModel, StorageModel, repository_key,
@@ -235,35 +237,7 @@ fn compose_storage(storage: &Storage, held: Option<&StorageModel>) -> ControlSto
         clean: held
             .and_then(|held| held.clean.as_ref())
             .map(|clean| ControlClean {
-                repositories: clean
-                    .plan
-                    .repositories()
-                    .iter()
-                    .map(|repository| {
-                        let mut files: BTreeMap<String, ControlCleanFile> = BTreeMap::new();
-                        for object in repository.objects() {
-                            let path = object
-                                .paths
-                                .first()
-                                .cloned()
-                                .unwrap_or_else(|| object.oid.as_str().to_owned());
-                            let file = files.entry(path.clone()).or_insert(ControlCleanFile {
-                                path,
-                                count: 0,
-                                size: 0,
-                            });
-                            file.count += 1;
-                            file.size += object.size;
-                        }
-                        let mut files: Vec<ControlCleanFile> = files.into_values().collect();
-                        files.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
-                        ControlCleanRepository {
-                            prefix: repository.prefix().as_str().to_owned(),
-                            size: repository.bytes(),
-                            files,
-                        }
-                    })
-                    .collect(),
+                repositories: compose_list(&clean.list),
                 refused: clean
                     .refused
                     .iter()
@@ -272,14 +246,56 @@ fn compose_storage(storage: &Storage, held: Option<&StorageModel>) -> ControlSto
                         failure: ControlFailure::of(refusal),
                     })
                     .collect(),
-                size: clean.plan.bytes(),
-                objects: clean.plan.object_count(),
+                size: clean.list.bytes(),
+                objects: clean.list.object_count(),
+                next_move_at: clean.plan.next_move_at().map(unix_seconds),
             }),
         job: held.and_then(|held| held.job).map(ControlJob::of),
         failure: held
             .and_then(|held| held.failure.as_ref())
             .map(ControlFailure::of),
     }
+}
+
+/// Returns the repositories of a dialog's list.
+fn compose_list(list: &LfsVersionList) -> Vec<ControlListedRepository> {
+    list.repositories
+        .iter()
+        .map(|repository| ControlListedRepository {
+            prefix: repository.prefix.as_str().to_owned(),
+            size: repository.bytes,
+            objects: repository.objects,
+            files: repository.files.as_ref().map(|files| {
+                files
+                    .iter()
+                    .map(|file| ControlListedFile {
+                        path: file.path.clone(),
+                        count: file.versions.len(),
+                        size: file.bytes,
+                        versions: file
+                            .versions
+                            .iter()
+                            .map(|version| ControlListedVersion {
+                                commit: version.commit.as_ref().map(|commit| commit.commit.clone()),
+                                committed_at: version
+                                    .commit
+                                    .as_ref()
+                                    .map(|commit| commit.committed_at),
+                                size: version.size,
+                            })
+                            .collect(),
+                    })
+                    .collect()
+            }),
+        })
+        .collect()
+}
+
+/// Returns the seconds since the Unix epoch of a moment, 0 before it.
+fn unix_seconds(moment: SystemTime) -> u64 {
+    moment
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 /// Returns the sign-in in progress, or the one that failed.
@@ -497,34 +513,53 @@ pub struct ControlStorage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ControlClean {
     /// Each repository with objects to move, in prefix order.
-    pub repositories: Vec<ControlCleanRepository>,
+    pub repositories: Vec<ControlListedRepository>,
     /// Each repository left out, with why.
     pub refused: Vec<ControlCleanRefusal>,
     /// The bytes the clean frees.
     pub size: u64,
     /// The number of objects the clean moves.
     pub objects: usize,
+    /// The moment the first obsolete object kept only by its 7 days can
+    /// move, or `None` when none waits.
+    pub next_move_at: Option<u64>,
 }
 
-/// A repository's part of a planned clean.
+/// A repository of a planned clean.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ControlCleanRepository {
+pub struct ControlListedRepository {
     /// The prefix, as `<account>/<repository>`.
     pub prefix: String,
-    /// The bytes the repository's objects free.
+    /// The bytes of its objects.
     pub size: u64,
-    /// Each file with obsolete versions, largest first.
-    pub files: Vec<ControlCleanFile>,
+    /// The number of its objects.
+    pub objects: usize,
+    /// Each file, largest first, or `None` without a local folder here.
+    pub files: Option<Vec<ControlListedFile>>,
 }
 
-/// A file's obsolete versions in a planned clean.
+/// A file of a repository of a list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ControlCleanFile {
+pub struct ControlListedFile {
     /// The file's path from the top folder.
     pub path: String,
-    /// The number of its versions the clean moves.
-    pub count: u64,
+    /// The number of its versions.
+    pub count: usize,
     /// Their bytes.
+    pub size: u64,
+    /// Each version, newest commit first.
+    pub versions: Vec<ControlListedVersion>,
+}
+
+/// A version of a file of a list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlListedVersion {
+    /// The id of the commit `gluono repo lfs versions` names it by, or
+    /// `None` for no known commit.
+    pub commit: Option<String>,
+    /// That commit's time, or `None`.
+    pub committed_at: Option<u64>,
+    /// The version's bytes.
     pub size: u64,
 }
 

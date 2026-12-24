@@ -420,6 +420,9 @@ pub const WORDS_ONE_SUFFIX: &str = "_one";
 /// The characters of a commit's id the command line prints.
 pub const WORDS_COMMIT_ID_LENGTH: usize = 10;
 
+/// What the command line prints in place of a fact it does not know.
+pub const WORDS_UNKNOWN: &str = "-";
+
 // --- development ---
 
 /// The root a checkout runs against under `--dev`, at the top of the
@@ -622,6 +625,10 @@ pub const SYSTEM_GIT_FETCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 /// How long a walk of a repository's history runs before it is stopped.
 pub const SYSTEM_GIT_HISTORY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// The option of `git log` that writes a commit's time in the local time
+/// zone, as the page writes a moment.
+pub const SYSTEM_GIT_LOCAL_TIME_FORMAT: &str = "--date=format-local:%Y-%m-%d %H:%M";
 
 /// The program that runs a package manager with administrator rights on
 /// Linux.

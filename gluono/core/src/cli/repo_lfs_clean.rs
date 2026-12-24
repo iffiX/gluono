@@ -1,8 +1,8 @@
 //! `gluono repo lfs clean`: fetches every remote of the local clone, prints
-//! by file what a clean moves to the trash, and moves it after a `[y/N]`
-//! question. Another local folder of the same prefix joins the plan.
+//! by file and by version what a clean moves to the trash, and moves it
+//! after a `[y/N]` question. Another local folder of the same prefix joins
+//! the plan.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::SystemTime;
@@ -16,12 +16,14 @@ use crate::cli::repo_lfs::{
 };
 use crate::cli::storage::{block_on, describe_request_error};
 use crate::config::{MachineConfig, Storage};
+use crate::constants::{WORDS_COMMIT_ID_LENGTH, WORDS_UNKNOWN};
 use crate::errors::UsageReadError;
 use crate::lfs::{
-    LfsCleanupPlan, LfsObjectMove, LfsTrash, local_clones_of, plan_storage_clean, read_clean_usages,
+    LfsObjectMove, LfsTrash, LfsVersionList, list_clean, local_clones_of, plan_storage_clean,
+    read_clean_usages,
 };
 use crate::system::GitOperator;
-use crate::words::{Words, size_text};
+use crate::words::{Words, size_text, utc_moment_text};
 
 /// Plans the clean of the clone's repository, asks, then moves.
 pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsCleanArguments) -> ExitCode {
@@ -123,10 +125,18 @@ pub(super) fn clean_storage(
         }
     };
     if plan.is_empty() {
-        print_lines(&[words.word("clean.nothing", &[("name", &storage.name)])]);
+        let line = match plan.next_move_at() {
+            Some(moment) => words.word(
+                "clean.too_recent",
+                &[("name", &storage.name), ("time", &utc_moment_text(moment))],
+            ),
+            None => words.word("clean.nothing", &[("name", &storage.name)]),
+        };
+        print_lines(&[line]);
         return failed;
     }
-    print_lines(&describe_plan(words, &plan));
+    let list = list_clean(git, clones, &plan);
+    print_lines(&describe_list(words, &list, "clean.repository"));
     if is_dry_run {
         print_lines(&[words.word("clean.dry_run", &[])]);
         return failed;
@@ -184,47 +194,67 @@ pub(super) fn clean_storage(
     if is_failed { ExitCode::FAILURE } else { failed }
 }
 
-/// Describes a plan: each repository, each file with its versions and
-/// bytes, largest first, then the total.
-fn describe_plan(words: &Words, plan: &LfsCleanupPlan) -> Vec<String> {
+/// Describes the list of a clean: each repository, each file with its
+/// versions' count and bytes, largest first, each version under it newest
+/// commit first, then the total.
+///
+/// # Arguments
+///
+/// * `repository_key` - The words of a repository's line.
+pub(super) fn describe_list(
+    words: &Words,
+    list: &LfsVersionList,
+    repository_key: &str,
+) -> Vec<String> {
     let mut lines = Vec::new();
-    for cleanup in plan.repositories() {
+    for repository in &list.repositories {
         lines.push(words.word(
-            "clean.repository",
+            repository_key,
             &[
-                ("prefix", cleanup.prefix().as_str()),
-                ("count", &cleanup.objects().len().to_string()),
-                ("size", &size_text(cleanup.bytes())),
+                ("prefix", repository.prefix.as_str()),
+                ("count", &repository.objects.to_string()),
+                ("size", &size_text(repository.bytes)),
             ],
         ));
-        let mut files: BTreeMap<&str, (usize, u64)> = BTreeMap::new();
-        for object in cleanup.objects() {
-            let path = object
-                .paths
-                .first()
-                .map_or(object.oid.as_str(), String::as_str);
-            let file = files.entry(path).or_default();
-            file.0 += 1;
-            file.1 += object.size;
-        }
-        let mut files: Vec<(&str, (usize, u64))> = files.into_iter().collect();
-        files.sort_by(|a, b| b.1.1.cmp(&a.1.1).then_with(|| a.0.cmp(b.0)));
-        for (path, (count, bytes)) in files {
+        for file in repository.files.iter().flatten() {
             lines.push(words.word(
                 "clean.file",
                 &[
-                    ("path", path),
-                    ("count", &count.to_string()),
-                    ("size", &size_text(bytes)),
+                    ("path", &file.path),
+                    ("count", &file.versions.len().to_string()),
+                    ("size", &size_text(file.bytes)),
                 ],
             ));
+            for version in &file.versions {
+                let (commit, time) =
+                    version
+                        .commit
+                        .as_ref()
+                        .map_or((WORDS_UNKNOWN, WORDS_UNKNOWN), |commit| {
+                            (
+                                commit
+                                    .commit
+                                    .get(..WORDS_COMMIT_ID_LENGTH)
+                                    .unwrap_or(&commit.commit),
+                                commit.time.as_str(),
+                            )
+                        });
+                lines.push(words.word(
+                    "clean.version",
+                    &[
+                        ("commit", commit),
+                        ("time", time),
+                        ("size", &size_text(version.size)),
+                    ],
+                ));
+            }
         }
     }
     lines.push(words.word(
         "clean.total",
         &[
-            ("count", &plan.object_count().to_string()),
-            ("size", &size_text(plan.bytes())),
+            ("count", &list.object_count().to_string()),
+            ("size", &size_text(list.bytes())),
         ],
     ));
     lines

@@ -1612,6 +1612,10 @@ async fn a_repository_is_cloned_configured_and_its_storage_cleaned() {
         .wait_for(|document| storage(document, "lab-nas")["clean"].is_object())
         .await;
     assert_eq!(storage(&planned, "lab-nas")["clean"]["objects"], 0);
+    assert_eq!(
+        storage(&planned, "lab-nas")["clean"]["repositories"],
+        json!([])
+    );
     let answer = service
         .ask_ok("clean_storage", json!({ "storage": "lab-nas" }))
         .await;

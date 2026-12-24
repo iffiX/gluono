@@ -16,7 +16,7 @@ mod taskkill;
 mod tasklist;
 
 pub use git::{GitConfigEntry, GitIdentity, GitIndexEntry, GitOperator, GitRemote, GitUpstream};
-pub use git::{GitListedObject, GitObjectHeader};
+pub use git::{GitListedObject, GitObjectHeader, GitPathCommit};
 pub use git_lfs::GitLfsOperator;
 pub use icacls::restrict_to_account;
 pub use kill::KillOperator;

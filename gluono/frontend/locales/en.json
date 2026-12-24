@@ -49,7 +49,7 @@
   "button.test_and_add": "Test and add",
   "clean.note": "Objects of tags and branch tips are not in it. The trash deletes them after 30 days.",
   "clean.title": "Clean obsolete objects",
-  "clean.too_recent": "Obsolete objects were stored less than 7 days ago",
+  "clean.too_recent": "Obsolete objects were stored less than 7 days ago. The first can move on {date}.",
   "clean.total": "Total",
   "code.action_invalid": "The service refused the parameters of {action}",
   "code.action_unknown": "The service has no action {action}",
@@ -271,5 +271,6 @@
   "job.import": "Importing",
   "button.retry": "Try again",
   "tray.open": "Open",
-  "tray.quit": "Quit"
+  "tray.quit": "Quit",
+  "clean.none": "No obsolete object can move to the trash"
 }

@@ -23,8 +23,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use fakes::{
-    E8_IN_USE, FAKE_ACCOUNT, LfsScratch, build_e8, build_two_files, git, gluono, local_command,
-    write_signed_in,
+    E8_IN_USE, FAKE_ACCOUNT, LFS_YOUNG, LfsScratch, build_e8, build_two_files, git, gluono,
+    local_command, write_signed_in,
 };
 
 /// The identity of the scratch global file.
@@ -1489,6 +1489,44 @@ fn a_dry_run_prints_the_plan_by_file_and_moves_nothing() {
     ] {
         assert!(stdout.contains(line), "{line} in {stdout}");
     }
+    let lines: Vec<&str> = stdout.lines().collect();
+    let model = lines
+        .iter()
+        .position(|line| *line == "  model.bin: 1 version, 12 B")
+        .unwrap();
+    let version = lines[model + 1];
+    let commit = &history.commits["C1"][..10];
+    assert!(
+        version.starts_with(&format!("    {commit}  ")) && version.ends_with("  12 B"),
+        "{version}"
+    );
+    let time = version.trim_start().split("  ").nth(1).unwrap();
+    assert_eq!(time.len(), 16, "{version}");
+    assert_eq!(&time[4..5], "-", "{version}");
+    assert_eq!(scratch.listing(), before);
+}
+
+#[test]
+fn a_plan_of_young_objects_alone_names_the_moment_the_first_can_move() {
+    let Some(mut scratch) = LfsScratch::with_storage() else {
+        return;
+    };
+    let tide = build_two_files(&mut scratch, "acme/tide");
+    scratch.store("acme/tide", "W1", LFS_YOUNG);
+    let before = scratch.listing();
+    let output = scratch.gluono(&tide, &["repo", "lfs", "clean", "--yes"], "");
+    assert!(output.status.success(), "{output:?}");
+    let stdout = stdout_of(&output);
+    let line = stdout
+        .lines()
+        .find(|line| line.starts_with("Nothing to clean in lab-nas yet: "))
+        .unwrap_or_else(|| panic!("{stdout}"));
+    assert!(
+        line.contains(
+            "every obsolete object was stored less than 7 days ago. The first can move at 20"
+        ) && line.ends_with(" UTC."),
+        "{line}"
+    );
     assert_eq!(scratch.listing(), before);
 }
 

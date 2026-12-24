@@ -37,7 +37,8 @@ nothing to show is `null`.
 | `suggestions[]` | `pattern`, `count`, `size`: the extensions of files over 10 MB no tracked pattern matches ([configure.md](configure.md), "The suggestion") |
 | `storages[]` | `name`, `kind` (`s3`, `directory`), `provider` (an S3 provider's key), `state` (`ok`, `unreachable`, or `null` before the first check), `address`, `size`, `objects`, `trash`, `obsolete`, `public_url`, `prefixes[]`, `clean`, `job`, `failure` |
 | `storages[].prefixes[]` | `prefix`, `size`, `objects`, `trash`, `in_use`, `obsolete`, `files[]` (`path`, `pattern`, `in_use`, `obsolete_count`, `obsolete`), as [cleaning.md](cleaning.md), "The figures", gives them |
-| `storages[].clean` | the plan of a clean, until it moves or the storage is listed again: `repositories[]` (`prefix`, `size`, `files[]` of `path`, `count`, `size`), `refused[]` (`prefix`, `failure`), `size`, `objects` |
+| `storages[].clean` | the plan of a clean, until it moves or the storage is listed again: `repositories[]` (`prefix`, `size`, `objects`, `files[]` of `path`, `count`, `size`, `versions[]`), `refused[]` (`prefix`, `failure`), `size`, `objects`, `next_move_at` (the moment the first obsolete object kept only by its 7 days can move, or `null`) |
+| `versions[]` | a file's versions, newest commit first, as [cleaning.md](cleaning.md), "The commands", gives them: `commit` (the commit's id, or `null`), `committed_at`, `size` |
 | `sign_in` | the sign-in in progress or its end: `kind`, `label`, `host`, `user_code`, `address`, `is_running`, `failure` |
 
 | Rule | Reason |

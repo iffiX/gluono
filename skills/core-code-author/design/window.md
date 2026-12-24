@@ -182,7 +182,7 @@ row.
 | Title | the name, and its kind as a badge |
 | State line | **已连接** or **无法连接**, the size, **过时** and its size, **回收站** and its size, parted by ` · ` |
 | Mono line | the address |
-| Reason lines | **公开下载 · `{count}` 个仓库** while any repository downloads publicly from it; **`{names}` 正在使用** while a repository with a local folder uses it |
+| Reason lines | **公开下载 · `{count}` 个仓库** while any repository downloads publicly from it; **`{names}` 正在使用** while a repository with a local folder uses it; **没有过时对象** while **清理** is disabled |
 
 | Button | Look | Disabled while |
 | --- | --- | --- |
@@ -307,14 +307,30 @@ are **取消** and **测试并添加**.
 
 ### Clean
 
-**清理过时对象**, over the storage's name, lists what moves to the trash: one
-block per repository holding obsolete objects, titled `{account}/{name}`,
-each file with its obsolete versions' count and size. **合计** and the total
-follow, then the line **标签和分支最新提交用到的对象不在其中。30 天后从回收站删除。**
-Its buttons are **取消** and **移入回收站**, which is red. When nothing
-can move, as when every obsolete object was stored less than 7 days ago,
-the line **过时对象存入未满 7 天** stands where the list would be, and
-**移入回收站** is disabled.
+**清理过时对象**, over the storage's name, lists what moves to the trash:
+one block per repository holding obsolete objects, titled
+`{account}/{name}` on one line and cut at the end. Each file is a row: its
+path on one line as a `.path_line`, `×N` for its versions that move, and
+their size at the right. A row opens and closes on a press, and
+the caret at its left shows which. Every row is closed when the dialog
+opens, and a keyboard reaches and presses a row as any button. An open
+file shows one line per version that moves, newest commit first: the short
+id of the commit `gluono repo lfs versions` names it by, that commit's time
+in the form of **上次检查**, and the version's size, all three in mono.
+**合计** and the total follow, then the line
+**标签和分支最新提交用到的对象不在其中。30 天后从回收站删除。** Its buttons
+are **取消** and **移入回收站**, which is red.
+
+When nothing can move, the dialog shows one line in place of the list,
+and **移入回收站** is disabled. While every obsolete object waits for its 7
+days, the line is **过时对象存入都未满 7 天，最早 `{date}` 可以移入回收站**,
+with the moment the first can move. Otherwise it is
+**没有能移入回收站的过时对象**.
+
+| Rule | Reason |
+| --- | --- |
+| The list holds what this press moves. A version that waits for its 7 days is in no list, and no line names it beside those that move. | iffi, 2026-12-24, after a dialog that showed a total of 0 and no reason. The person reads what the press does. |
+| A file names its versions by commit and time, and draws no chart. | The commit is what the person knows a version by, and `gluono repo lfs versions` names it the same way. |
 
 ### Export
 

@@ -155,10 +155,22 @@ for the service and for the command line alike:
 
 ## The commands
 
+The clean dialog and the commands below show one list, built by
+`version_list.rs`: by repository, by file, by version. A version is named by the commit `gluono repo lfs versions` gives
+it, the oldest commit of every ref's history whose file at the path holds
+its pointer (`file_versions.rs`). A commit's time is in the local time zone,
+`2026-12-23 14:05`.
+
+| Rule | Reason |
+| --- | --- |
+| Files go largest first, then by path, and each file's versions newest commit first. A version of no known commit goes last. | The window and the command line show one plan in one order. |
+| An object goes under the first path in byte order its clone's history lists it at, or under its oid when the history has none. | The figures count it there ("The figures"). |
+| A plan that moves nothing gives the moment the first obsolete object kept only by its 7 days can move, or none. The command line prints it in UTC. | The person learns when a clean can act. A terminal has the time zone of no page. |
+
 | Command | Does |
 | --- | --- |
-| `gluono repo lfs clean [<account>/<name>]` | In a local clone, or in the local folder recorded for the repository named: fetches, prints the plan by file with sizes and the total, asks `[y/N]`, moves. `--yes` moves without asking, `--dry-run` moves nothing. |
-| `gluono repo lfs versions <path>` | In a local clone: each version of a file with its commit, date and size. Each is in use, obsolete, in the trash or not in the storage. |
+| `gluono repo lfs clean [<account>/<name>]` | In a local clone, or in the local folder recorded for the repository named: fetches, prints the plan by file and by version with sizes and the total, asks `[y/N]`, moves. `--yes` moves without asking, `--dry-run` moves nothing. |
+| `gluono repo lfs versions <path>` | In a local clone: each version of a file with its commit, the commit's time and size. Each is in use, obsolete, in the trash or not in the storage. |
 | `gluono repo lfs restore <oid>` | In a local clone: asks `[y/N]`, then moves an object out of the trash. A path and a commit in place of the oid name the version of that file in that commit. `--yes` moves without asking. |
 | `gluono storage clean <name>` | Plans every repository of the storage with a local folder here, asks once, moves. It takes `--yes` and `--dry-run` too. |
 | `gluono storage show <name>` | The window's storage details: the kind, the address, the state and the objects, then per repository in use, obsolete and trash, or the total and the trash without a local folder here. The files follow, by pattern or with `--by file` by file, largest first. |

@@ -1,7 +1,7 @@
 //! `gluono repo lfs versions`: each version of a file in every ref's history,
 //! after the versions its commit descends from, with the commit that brought
-//! it, its size, and whether it is in use, obsolete, in the trash or not in
-//! the storage.
+//! it and that commit's time, its size, and whether it is in use, obsolete,
+//! in the trash or not in the storage.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -16,7 +16,7 @@ use crate::cli::repo_lfs::{
 use crate::cli::storage::{block_on, describe_request_error};
 use crate::constants::WORDS_COMMIT_ID_LENGTH;
 use crate::errors::StorageRequestError;
-use crate::lfs::{LfsPointer, LfsUsage};
+use crate::lfs::{LfsUsage, read_file_versions};
 use crate::system::GitOperator;
 use crate::words::size_text;
 
@@ -42,31 +42,17 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsVersionsArguments)
             return ExitCode::FAILURE;
         }
     };
-    let read = git.path_commits(&clone.folder, &path).and_then(|commits| {
-        let names: Vec<String> = commits
-            .iter()
-            .map(|(commit, _)| format!("{commit}:{path}"))
-            .collect();
-        let contents = git.blob_contents(&clone.folder, &names)?;
+    let read = read_file_versions(&git, &clone.folder, &path).and_then(|versions| {
         let usage = LfsUsage::read(&git, &clone.folder)?;
-        Ok((commits, contents, usage))
+        Ok((versions, usage))
     });
-    let (commits, contents, usage) = match read {
+    let (versions, usage) = match read {
         Ok(read) => read,
         Err(error) => {
             print_error(&describe_program_error(&words, &error));
             return ExitCode::FAILURE;
         }
     };
-    let mut versions: Vec<(String, String, LfsPointer)> = Vec::new();
-    for ((commit, date), bytes) in commits.into_iter().zip(contents).rev() {
-        let Some(pointer) = bytes.as_deref().and_then(LfsPointer::parse) else {
-            continue;
-        };
-        if !versions.iter().any(|(_, _, seen)| seen.oid == pointer.oid) {
-            versions.push((commit, date, pointer));
-        }
-    }
     if versions.is_empty() {
         print_lines(&[words.word("versions.none", &[("path", &path)])]);
         return ExitCode::FAILURE;
@@ -83,7 +69,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsVersionsArguments)
     };
     let oids: Vec<Oid> = versions
         .iter()
-        .map(|(_, _, pointer)| pointer.oid.clone())
+        .map(|version| version.pointer.oid.clone())
         .collect();
     let places = block_on(async {
         let mut places = Vec::new();
@@ -108,7 +94,9 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsVersionsArguments)
     let lines: Vec<String> = versions
         .iter()
         .zip(places)
-        .map(|((commit, date, pointer), (is_stored, is_trashed))| {
+        .map(|(version, (is_stored, is_trashed))| {
+            let pointer = &version.pointer;
+            let commit = &version.commit.commit;
             let state = match (is_stored, is_trashed) {
                 (true, _) if usage.in_use.contains_key(&pointer.oid) => "versions.in_use",
                 (true, _) => "versions.obsolete",
@@ -122,7 +110,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsVersionsArguments)
                         "commit",
                         commit.get(..WORDS_COMMIT_ID_LENGTH).unwrap_or(commit),
                     ),
-                    ("date", date),
+                    ("time", &version.commit.time),
                     ("size", &size_text(pointer.size)),
                     ("state", &words.word(state, &[])),
                     ("oid", pointer.oid.as_str()),

@@ -4,7 +4,9 @@
 //! words from it too.
 
 use std::collections::BTreeMap;
+use std::time::SystemTime;
 
+use crate::backends::amz_stamps;
 use crate::constants::{
     WORDS_COUNT_PARAMETER, WORDS_ENGLISH_CATALOG, WORDS_ONE_SUFFIX, WORDS_SIZE_UNITS,
 };
@@ -37,6 +39,21 @@ pub fn size_text(bytes: u64) -> String {
         0 => format!("{} {unit}", tenths / 10),
         tenth => format!("{}.{tenth} {unit}", tenths / 10),
     }
+}
+
+/// Returns a moment as the command line writes it, in UTC:
+/// `2026-12-28 06:05 UTC`.
+pub fn utc_moment_text(moment: SystemTime) -> String {
+    let (_, stamp) = amz_stamps(moment);
+    let part = |range: std::ops::Range<usize>| stamp.get(range).unwrap_or_default();
+    format!(
+        "{}-{}-{} {}:{} UTC",
+        part(0..4),
+        part(4..6),
+        part(6..8),
+        part(9..11),
+        part(11..13)
+    )
 }
 
 /// Returns a catalog's entries, or none when it does not parse.
@@ -150,6 +167,12 @@ mod tests {
         (1125899906842624, "1024 TB"),
         (4503599627370496, "4096 TB"),
     ];
+
+    #[test]
+    fn a_moment_is_written_in_utc_to_the_minute() {
+        let moment = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_798_351_559);
+        assert_eq!(utc_moment_text(moment), "2026-12-27 06:05 UTC");
+    }
 
     #[test]
     fn a_size_is_written_as_the_page_writes_it() {

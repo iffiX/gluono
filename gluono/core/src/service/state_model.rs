@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::config::SiteKind;
 use crate::errors::Refusal;
+use crate::lfs::LfsVersionList;
 use crate::lfs::{LfsCleanupPlan, LfsPatternMatch, LfsStorageFigures, LfsSuggestion};
 use crate::sites::CachedRepository;
 
@@ -131,6 +132,8 @@ pub(super) struct StorageModel {
 pub(super) struct CleanModel {
     /// What the clean moves.
     pub(super) plan: LfsCleanupPlan,
+    /// What the clean moves, by repository, by file and by version.
+    pub(super) list: LfsVersionList,
     /// Each prefix left out, with its refusal.
     pub(super) refused: Vec<(String, Refusal)>,
 }

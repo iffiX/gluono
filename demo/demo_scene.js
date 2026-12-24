@@ -1,18 +1,24 @@
 // A scene from the address: ?page=storages opens a page, and &press=详情
 // presses the first button with that word, so a screenshot shows a dialog.
 // ?signed_out adds a site whose sign-in expired. ?no_identity gives every
-// repository with a local folder a git with no identity. A press looks in the top
-// dialog first, and a switch is pressed by its name. &fill=1:text types into
-// the top dialog's first field, counted from 1. The scene waits for the
-// page's first document.
+// repository with a local folder a git with no identity. A press looks in
+// the top dialog first, a switch is pressed by its name, and a file of a
+// dialog's list by its path. &fill=1:text types into the top dialog's first
+// field, counted from 1. The scene waits for the page's first document, and
+// each press and fill waits for the answers before it.
 function when_drawn(then) {
   if (state) then();
   else setTimeout(() => when_drawn(then), 20);
 }
 
+// Resolves once the answers the page asked for are drawn.
+function answered() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 window.addEventListener("load", () => {
   const query = new URLSearchParams(location.search);
-  when_drawn(() => {
+  when_drawn(async () => {
     if (query.has("signed_out")) {
       DEMO_STATE.sites.push(DEMO_SIGNED_OUT_SITE);
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
@@ -49,13 +55,15 @@ window.addEventListener("load", () => {
     }
     // The parameters press and fill act in their order in the address.
     for (const [name, value] of query) {
+      if (name === "press" || name === "fill") await answered();
       const layers = document.querySelectorAll(".overlay");
       const top = layers.length ? layers[layers.length - 1] : document;
       if (name === "press") {
         const target = [...top.querySelectorAll("button"), ...document.querySelectorAll("button")]
           .find((node) => node.textContent.trim() === value
             || (node.classList.contains("switch")
-              && node.firstChild.firstChild.textContent === value));
+              && node.firstChild.firstChild.textContent === value)
+            || (node.classList.contains("version_file") && node.firstChild.title === value));
         if (target) target.click();
       }
       if (name === "fill") {

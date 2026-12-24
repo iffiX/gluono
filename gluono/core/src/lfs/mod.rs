@@ -9,6 +9,7 @@ mod batch;
 mod cleanup_plan;
 mod configure_applier;
 mod configure_plan;
+mod file_versions;
 mod git_attributes;
 mod lfs_config;
 mod lfs_state;
@@ -20,6 +21,7 @@ mod storage_clean;
 mod storage_figures;
 mod trash;
 mod usage;
+mod version_list;
 
 pub use attribute_files::{LfsAttributeFiles, TrackedPattern, is_attributes_path};
 pub use batch::{
@@ -34,6 +36,7 @@ pub use configure_plan::{
     LfsAttributesBytes, LfsCommittedFiles, LfsConfigureChoice, LfsConfigurePlan, LfsPlannedFile,
     LfsStorageChoice,
 };
+pub use file_versions::{LfsFileVersion, read_file_versions};
 pub use git_attributes::parse_tracked_patterns;
 pub use git_attributes::{
     is_trackable_pattern, line_pattern, rewrite_tracked_patterns, tracking_line,
@@ -52,3 +55,6 @@ pub use storage_figures::{
 };
 pub use trash::{LfsObjectMove, LfsPurgeReport, LfsTrash, LfsTrashEntry};
 pub use usage::{LfsCleanFacts, LfsObjectUse, LfsRemoteFacts, LfsUsage, clean_refusal};
+pub use version_list::{
+    LfsListedFile, LfsListedRepository, LfsListedVersion, LfsVersionList, list_clean,
+};

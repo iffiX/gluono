@@ -53,7 +53,7 @@ document.getElementById("words").textContent = JSON.stringify({
   "button.test_and_add": "Test and add",
   "clean.note": "Objects of tags and branch tips are not in it. The trash deletes them after 30 days.",
   "clean.title": "Clean obsolete objects",
-  "clean.too_recent": "Obsolete objects were stored less than 7 days ago",
+  "clean.too_recent": "Obsolete objects were stored less than 7 days ago. The first can move on {date}.",
   "clean.total": "Total",
   "code.action_invalid": "The service refused the parameters of {action}",
   "code.action_unknown": "The service has no action {action}",
@@ -275,7 +275,8 @@ document.getElementById("words").textContent = JSON.stringify({
   "job.import": "Importing",
   "button.retry": "Try again",
   "tray.open": "Open",
-  "tray.quit": "Quit"
+  "tray.quit": "Quit",
+  "clean.none": "No obsolete object can move to the trash"
  },
  "zh-CN": {
   "add_site.kind": "类型",
@@ -328,7 +329,7 @@ document.getElementById("words").textContent = JSON.stringify({
   "button.test_and_add": "测试并添加",
   "clean.note": "标签和分支最新提交用到的对象不在其中。30 天后从回收站删除。",
   "clean.title": "清理过时对象",
-  "clean.too_recent": "过时对象存入未满 7 天",
+  "clean.too_recent": "过时对象存入都未满 7 天，最早 {date} 可以移入回收站",
   "clean.total": "合计",
   "code.action_invalid": "服务不接受 {action} 的参数",
   "code.action_unknown": "服务没有 {action} 这个动作",
@@ -550,6 +551,7 @@ document.getElementById("words").textContent = JSON.stringify({
   "job.import": "正在导入",
   "button.retry": "重试",
   "tray.open": "打开",
-  "tray.quit": "退出"
+  "tray.quit": "退出",
+  "clean.none": "没有能移入回收站的过时对象"
  }
 });

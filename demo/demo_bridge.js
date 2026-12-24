@@ -47,7 +47,7 @@ const DEMO_STATE = {
             { pattern: "*.npz", files: 36, size: 0.8 * GB },
             { pattern: "*.ckpt", files: 1, size: 1.3 * GB },
           ],
-          usage: { in_use: 2.1 * GB, obsolete: 0, trash: 0 } },
+          usage: { in_use: 2.1 * GB, obsolete: 0.4 * GB, trash: 0 } },
         { name: "press-kit", full_name: "acme/press-kit", is_public: true, lfs: "site",
           folder: "~/Projects/press-kit",
           patterns: ["*.png", "*.webp"],
@@ -109,15 +109,15 @@ const DEMO_STATE = {
       ] },
     { name: "lab-nas", kind: "directory", provider: null, state: "ok",
       address: "/mnt/nas/gluono",
-      size: 2.1 * GB, objects: 37, trash: 0, obsolete: 0, public_url: null,
+      size: 2.5 * GB, objects: 39, trash: 0, obsolete: 0.4 * GB, public_url: null,
       prefixes: [
-        { prefix: "acme/tide-data", size: 2.1 * GB, objects: 37,
-          in_use: 2.1 * GB, obsolete: 0, trash: 0,
+        { prefix: "acme/tide-data", size: 2.5 * GB, objects: 39,
+          in_use: 2.1 * GB, obsolete: 0.4 * GB, trash: 0,
           files: [
             { path: "ckpt/vae64.ckpt", pattern: "*.ckpt", in_use: 1.3 * GB,
               obsolete_count: 0, obsolete: 0 },
             { path: "data/train.npz", pattern: "*.npz", in_use: 0.8 * GB,
-              obsolete_count: 0, obsolete: 0 },
+              obsolete_count: 2, obsolete: 0.4 * GB },
           ] },
       ] },
     { name: "b2-archive", kind: "s3", provider: "b2", state: "ok",
@@ -156,16 +156,58 @@ const DEMO_SIGNED_OUT_SITE = {
   ],
 };
 
-// The clean a storage's sample prefixes plan: every obsolete version.
+const DAY = 86400;
+// The time of the newest sample commit a clean moves.
+const DEMO_NEWEST_COMMIT = new Date(2026, 11, 12, 18, 40).getTime() / 1000;
+// The storages whose obsolete objects were all stored less than 7 days ago,
+// each with the moment the first can move.
+const DEMO_YOUNG = { "lab-nas": new Date(2026, 11, 28, 14, 5).getTime() / 1000 };
+
+// The sample versions of a file, newest commit first: a commit id made up
+// from the path, its time, and sizes that add up to the file's total.
+function demo_versions(path, count, total, newest) {
+  let seed = 7;
+  for (const character of path) seed = (Math.imul(seed, 31) + character.charCodeAt(0)) >>> 0;
+  const versions = [];
+  let left = total;
+  for (let n = 0; n < count; n += 1) {
+    let commit = "";
+    let value = (seed + n * 40503) >>> 0;
+    while (commit.length < 40) {
+      value = (Math.imul(value, 1103515245) + 12345) >>> 0;
+      commit += (value >>> 8).toString(16).padStart(6, "0");
+    }
+    const share = n === count - 1 ? left : Math.round(total / count * (n % 2 ? 1.1 : 0.9));
+    left -= share;
+    versions.push({ commit: commit.slice(0, 40), size: share,
+      committed_at: newest - n * 3 * DAY - (n % 4) * 5400 });
+  }
+  return versions;
+}
+
+// A repository of a sample clean: its files with their versions,
+// largest first, its objects and its bytes.
+function demo_repository(prefix, files, newest) {
+  const listed = files.map(([path, count, total]) =>
+    ({ path, count, size: total, versions: demo_versions(path, count, total, newest) }))
+    .sort((a, b) => b.size - a.size || (a.path < b.path ? -1 : 1));
+  return { prefix, files: listed,
+    objects: listed.reduce((sum, file) => sum + file.count, 0),
+    size: listed.reduce((sum, file) => sum + file.size, 0) };
+}
+
+// The clean a storage's sample prefixes plan: every obsolete version, or
+// none and the moment the first can move.
 function demo_clean(storage) {
-  const repositories = storage.prefixes.filter((prefix) => prefix.obsolete > 0)
-    .map((prefix) => ({ prefix: prefix.prefix, size: prefix.obsolete,
-      files: prefix.files.filter((file) => file.obsolete > 0).map((file) =>
-        ({ path: file.path, count: file.obsolete_count, size: file.obsolete })) }));
-  const size = repositories.reduce((total, repository) => total + repository.size, 0);
-  const objects = repositories.reduce((total, repository) =>
-    total + repository.files.reduce((sum, file) => sum + file.count, 0), 0);
-  return { repositories, refused: [], size, objects };
+  const is_young = storage.name in DEMO_YOUNG;
+  const repositories = is_young ? [] : storage.prefixes.filter((prefix) => prefix.obsolete > 0)
+    .map((prefix) => demo_repository(prefix.prefix, prefix.files
+      .filter((file) => file.obsolete > 0)
+      .map((file) => [file.path, file.obsolete_count, file.obsolete]), DEMO_NEWEST_COMMIT));
+  return { repositories, refused: [],
+    size: repositories.reduce((total, repository) => total + repository.size, 0),
+    objects: repositories.reduce((total, repository) => total + repository.objects, 0),
+    next_move_at: is_young ? DEMO_YOUNG[storage.name] : null };
 }
 
 // The actions the sample data follows. Any other answers the same document.

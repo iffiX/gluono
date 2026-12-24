@@ -22,6 +22,7 @@ use crate::errors::{
     LfsConfigureError, Refusal, RepositoryLfsError, SiteRequestError, SiteTokenError,
 };
 use crate::git_setup::{GitConfigApplier, credential_helpers_for};
+use crate::lfs::list_clean;
 use crate::lfs::{
     LfsAttributeFiles, LfsConfigureApplier, LfsConfigurePlan, LfsObjectMove, LfsTrash,
     count_pattern_matches, is_gluono_identity, local_clones_of, plan_storage_clean,
@@ -739,10 +740,11 @@ async fn plan_clean(
     let reading = Arc::clone(store);
     let document = machine.document.clone();
     let storage_name = name.to_owned();
-    let read = tokio::task::spawn_blocking(move || {
+    let (clones, read) = tokio::task::spawn_blocking(move || {
         let environment = &reading.environment;
         let clones = local_clones_of(&document, environment.named_port, &storage_name);
-        read_clean_usages(&environment.git, &clones, &mut |_| {})
+        let read = read_clean_usages(&environment.git, &clones, &mut |_| {});
+        (clones, read)
     })
     .await
     .map_err(|_| Refusal::storage_unreachable(name))?;
@@ -751,8 +753,16 @@ async fn plan_clean(
     let plan = plan_storage_clean(backend.as_ref(), &read.usages, SystemTime::now())
         .await
         .map_err(|error| storage_refusal(name, error))?;
+    let listing = Arc::clone(store);
+    let (plan, list) = tokio::task::spawn_blocking(move || {
+        let list = list_clean(&listing.environment.git, &clones, &plan);
+        (plan, list)
+    })
+    .await
+    .map_err(|_| Refusal::storage_unreachable(name))?;
     Ok(CleanModel {
         plan,
+        list,
         refused: read
             .refused
             .iter()

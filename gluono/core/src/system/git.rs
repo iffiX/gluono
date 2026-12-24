@@ -21,7 +21,7 @@ use crate::constants::{
 };
 use crate::constants::{
     LFS_ATTRIBUTES_PATHSPEC, LFS_POINTER_SIZE_MAX, SYSTEM_GIT_FETCH_TIMEOUT,
-    SYSTEM_GIT_HISTORY_TIMEOUT,
+    SYSTEM_GIT_HISTORY_TIMEOUT, SYSTEM_GIT_LOCAL_TIME_FORMAT,
 };
 use crate::errors::{GitCommandError, ProgramRunError};
 use crate::system::program::{ProgramBytesOutput, run_program_streamed, run_program_with_input};
@@ -155,6 +155,17 @@ fn parse_batch_contents(stdout: &[u8], count: usize) -> Option<Vec<Option<Vec<u8
         }
     }
     (contents.len() == count).then_some(contents)
+}
+
+/// Returns a commit of `git log --format=%H %ct %cd`'s output.
+fn parse_path_commit(line: &str) -> Option<GitPathCommit> {
+    let (commit, rest) = line.split_once(' ')?;
+    let (seconds, time) = rest.split_once(' ')?;
+    Some(GitPathCommit {
+        commit: commit.to_owned(),
+        committed_at: seconds.parse().ok()?,
+        time: time.to_owned(),
+    })
 }
 
 /// Returns the fields of an output whose fields each end with a NUL.
@@ -753,8 +764,8 @@ impl GitOperator {
     }
 
     /// Returns the commits of every ref's history that change a path, each
-    /// before its parents, with its commit date as `2026-12-23`. A merge that
-    /// keeps another side's version counts too.
+    /// before its parents, with its commit time. A merge that keeps another
+    /// side's version counts too.
     ///
     /// # Arguments
     ///
@@ -768,7 +779,7 @@ impl GitOperator {
         &self,
         folder: &Path,
         path: &str,
-    ) -> Result<Vec<(String, String)>, ProgramRunError> {
+    ) -> Result<Vec<GitPathCommit>, ProgramRunError> {
         let output = self
             .run_long_in(
                 folder,
@@ -778,7 +789,8 @@ impl GitOperator {
                     "--all",
                     "--full-history",
                     "--topo-order",
-                    "--format=%H %cs",
+                    SYSTEM_GIT_LOCAL_TIME_FORMAT,
+                    "--format=%H %ct %cd",
                     "--",
                     path,
                 ],
@@ -788,10 +800,7 @@ impl GitOperator {
         Ok(output
             .stdout
             .lines()
-            .filter_map(|line| {
-                let (commit, date) = line.split_once(' ')?;
-                Some((commit.to_owned(), date.to_owned()))
-            })
+            .filter_map(parse_path_commit)
             .collect())
     }
 
@@ -1664,6 +1673,17 @@ pub struct GitListedObject {
     pub path: Option<String>,
 }
 
+/// A commit that changes a path, as `git log` lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitPathCommit {
+    /// The commit's id.
+    pub commit: String,
+    /// The commit's time, in seconds since the Unix epoch.
+    pub committed_at: u64,
+    /// The commit's time in the local time zone, as `2026-12-23 14:05`.
+    pub time: String,
+}
+
 /// An object's type and size, as `git cat-file --batch-check` prints them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitObjectHeader {
@@ -1882,7 +1902,12 @@ mod tests {
         assert_eq!(contents[3], None);
         let commits = git.path_commits(&folder, "sub/a.bin").unwrap();
         assert_eq!(commits.len(), 2);
-        assert_eq!(commits[0].1.len(), 10, "{commits:?}");
+        assert_eq!(commits[0].time.len(), 16, "{commits:?}");
+        assert!(commits[0].committed_at > 1_700_000_000, "{commits:?}");
+        assert!(
+            commits[0].committed_at >= commits[1].committed_at,
+            "{commits:?}"
+        );
         assert!(git.path_commits(&folder, "sub/*.bin").unwrap().is_empty());
         assert_eq!(git.worktree_heads(&folder).unwrap().len(), 1);
         assert_eq!(git.folder_prefix(&folder.join("sub")).unwrap(), "sub/");

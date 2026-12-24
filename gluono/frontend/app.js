@@ -33,6 +33,9 @@ const ICONS = {
 const PICKER_GAP_PX = 4;
 const PICKER_EDGE_PX = 12;
 const ARM_MS = 5000;
+// The characters of a commit's id a list of versions shows, as the command
+// line prints it.
+const COMMIT_ID_LENGTH = 10;
 // The rule of an export's passphrase and its estimate, as
 // gluono/core/src/config/export_passphrase.rs judges it: the fewest characters,
 // each class's pool, and the bits from which a passphrase is fair, good and
@@ -834,11 +837,54 @@ async function start_clean(storage) {
   if (!answer) clean_dialog(storage.name);
 }
 
+// A repository's block of a dialog's list: its name on one line, cut at the
+// end, then its contents.
+function repository_block(prefix, ...children) {
+  return h(".block", null, h(".block_title.one_line", { title: prefix }, prefix), ...children);
+}
+
+// The files of a repository a dialog lists, each a row pressed to open and
+// close it: its path on one line, how many of its versions and their size.
+// An open file shows one line per version, newest commit first: the
+// commit's short id, its time and the version's size.
+function version_files(files, draft, prefix, redraw) {
+  return h(".version_list", null, files.map((file) => {
+    const key = prefix + "\n" + file.path;
+    const is_open = draft.open.has(key);
+    const toggle_file = () => {
+      if (is_open) draft.open.delete(key);
+      else draft.open.add(key);
+      redraw();
+      const again = [...document.querySelectorAll("button.version_file")]
+        .find((node) => node.dataset.key === key);
+      if (again) again.focus();
+    };
+    return [
+      h("button.version_file", { type: "button", "aria-expanded": String(is_open),
+        "data-key": key, onclick: toggle_file },
+      path_line("span.version_path", file.path), h("span.muted", null, "×" + file.count),
+      h("span.num", null, size(file.size))),
+      is_open ? h(".version_lines", null, file.versions.map((version) => [
+        h("span", null, version.commit ? version.commit.slice(0, COMMIT_ID_LENGTH) : "—"),
+        h("span", null, version.committed_at != null ? moment(version.committed_at) : "—"),
+        h("span.num", null, size(version.size))])) : null,
+    ];
+  }));
+}
+
+// The total of a dialog's list, the names muted at the left and the size in
+// mono at the right.
+function list_total(bytes) {
+  return h(".figures", null, h("span.muted", null, word("clean.total")),
+    h("span.num", null, size(bytes)));
+}
+
 // The clean of one storage: the fetch and the plan while they run, then
-// what moves to the trash, by repository and by file, and the total.
+// what moves to the trash, by repository, by file and by version, and the
+// total. With nothing to move, the moment the first obsolete object can.
 function clean_dialog(name) {
-  const draft = { answer: null };
-  dialog(word("clean.title"), name, (close) => {
+  const draft = { answer: null, open: new Set() };
+  dialog(word("clean.title"), name, (close, redraw) => {
     const storage = state.storages.find((item) => item.name === name);
     if (!storage) return null;
     const clean = storage.clean;
@@ -847,20 +893,19 @@ function clean_dialog(name) {
       draft.answer = await ask("clean_storage", { storage: name });
       if (!draft.answer) close();
     }
+    const nothing = clean && !clean.repositories.length && !clean.refused.length
+      ? h(".reason", null, clean.next_move_at != null
+        ? word("clean.too_recent", { date: moment(clean.next_move_at) }) : word("clean.none"))
+      : null;
     const body = is_planning
       ? [h(".row", null, h("span.spin"), h("span.muted", null, word("job.plan_clean")))]
       : clean ? [
-        clean.repositories.length || clean.refused.length ? null
-          : h(".reason", null, word("clean.too_recent")),
-        ...clean.repositories.map((repository) =>
-          block(repository.prefix, h(".figures", null,
-            ...repository.files.flatMap((file) => [
-              h("span", null, file.path, h("span.muted", null, "  ×" + file.count)),
-              h("span.num", null, size(file.size))])))),
+        nothing,
+        ...clean.repositories.map((repository) => repository_block(repository.prefix,
+          version_files(repository.files, draft, repository.prefix, redraw))),
         ...clean.refused.map((refused) =>
-          block(refused.prefix, h(".err", null, failure_word(refused.failure)))),
-        h(".figures", null, h("span.muted", null, word("clean.total")),
-          h("span.num", null, size(clean.size))),
+          repository_block(refused.prefix, h(".err", null, failure_word(refused.failure)))),
+        list_total(clean.size),
         h(".reason", null, word("clean.note")),
       ] : [];
     return { body: [...body,

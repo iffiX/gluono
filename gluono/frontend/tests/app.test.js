@@ -374,3 +374,79 @@ test("every field of the page is drawn with no letter changed as it is typed", (
   assert.deepStrictEqual(field.attributes, { autocapitalize: "off", autocorrect: "off",
     spellcheck: "false", value: "lab-nas", type: "password" });
 });
+
+// A document with one storage, its fields as the service writes them.
+function storage_document(storage) {
+  return { revision: 1, machine: { language: "en", theme: "dark" }, sites: [],
+    storages: [Object.assign({ name: "lab-nas", kind: "directory", provider: null, state: "ok",
+      address: "/mnt/nas", size: 300, objects: 3, trash: 0, obsolete: 0, public_url: null,
+      prefixes: [], clean: null, purge: null, job: null, failure: null }, storage)],
+    sign_in: null };
+}
+
+// A file of a list with two versions, the newer first.
+const LISTED_FILE = { path: "data/model.bin", count: 2, size: 300, versions: [
+  { commit: "0123456789abcdef0123456789abcdef01234567", committed_at: 1798351559, size: 200 },
+  { commit: null, committed_at: null, size: 100 }] };
+
+test("a file of a list opens to its versions and closes on a second press", () => {
+  const page = load_page();
+  const draft = { open: new Set() };
+  let drawn = page.version_files([LISTED_FILE], draft, "acme/atlas", () => {
+    drawn = page.version_files([LISTED_FILE], draft, "acme/atlas", () => {});
+  });
+  let row = drawn.children[0];
+  assert.strictEqual(row.tagName, "BUTTON");
+  assert.strictEqual(row.attributes["aria-expanded"], "false");
+  assert.strictEqual(text_of(row), "data/model.bin×2300 B");
+  assert.strictEqual(row.children[0].attributes.title, "data/model.bin");
+  assert.ok(row.children[0].classList.contains("path_line"));
+  assert.strictEqual(drawn.children.length, 1);
+  row.onclick();
+  row = drawn.children[0];
+  assert.strictEqual(row.attributes["aria-expanded"], "true");
+  const lines = drawn.children[1];
+  assert.ok(lines.classList.contains("version_lines"));
+  const cells = lines.children.map(text_of);
+  assert.strictEqual(cells.length, 6);
+  assert.strictEqual(cells[0], "0123456789");
+  assert.match(cells[1], /^2026-12-2[67] \d\d:\d\d$/);
+  assert.deepStrictEqual(cells.slice(2), ["200 B", "—", "—", "100 B"]);
+  assert.ok(draft.open.has("acme/atlas\ndata/model.bin"));
+});
+
+test("the page cuts a commit's id where the command line does", () => {
+  const constants = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "constants.rs"), "utf8");
+  const [, length] = constants.match(/pub const WORDS_COMMIT_ID_LENGTH: usize = (\d+);/);
+  assert.ok(APP.includes("const COMMIT_ID_LENGTH = " + length + ";"));
+});
+
+// Opens a dialog of a storage over the fake document, and returns its
+// frame's body and its buttons.
+function open_storage_dialog(storage, open) {
+  const page = load_page();
+  const wrap = new FakeNode("div");
+  page.document.querySelector = (selector) => (selector === ".wrap" ? wrap : null);
+  page.window.gluono_state(storage_document(storage));
+  page[open]("lab-nas");
+  const frame = wrap.children[0].children[0];
+  const body = frame.children[1];
+  const buttons = frame.children[2].children;
+  return { body, buttons, text: text_of(body) };
+}
+
+test("a clean with nothing to move names the moment the first object can", () => {
+  const waiting = open_storage_dialog({ obsolete: 10, clean: { repositories: [], refused: [],
+    size: 0, objects: 0, next_move_at: 1798351559 } }, "clean_dialog");
+  assert.ok(waiting.text.startsWith("clean.too_recent"), waiting.text);
+  assert.ok(waiting.buttons[1].hasAttribute("disabled"));
+  const none = open_storage_dialog({ obsolete: 10, clean: { repositories: [], refused: [],
+    size: 0, objects: 0, next_move_at: null } }, "clean_dialog");
+  assert.ok(none.text.startsWith("clean.none"), none.text);
+  const moving = open_storage_dialog({ obsolete: 10, clean: { repositories: [
+    { prefix: "acme/atlas", size: 300, objects: 2, files: [LISTED_FILE] }], refused: [],
+  size: 300, objects: 2, next_move_at: 1798351559 } }, "clean_dialog");
+  assert.ok(!moving.text.includes("clean.too_recent"), moving.text);
+  assert.ok(moving.text.includes("data/model.bin"), moving.text);
+  assert.ok(!moving.buttons[1].hasAttribute("disabled"));
+});
