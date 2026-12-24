@@ -396,8 +396,13 @@ function default_message(draft, before) {
 }
 
 // The commit a dialog makes. With nothing to commit the block stays in its
-// place, greyed, and nothing in it can be pressed.
-function commit_block(draft, redraw, files, message, is_disabled, identity) {
+// place, greyed, and nothing in it can be pressed. With a push due, its push
+// switch alone can be pressed.
+function commit_block(draft, redraw, files, message, is_disabled, identity, is_push_due) {
+  const is_push_open = is_disabled && is_push_due;
+  const push = toggle(word("configure.push"), draft.is_push, null,
+    () => { draft.is_push = !draft.is_push; redraw(); }, is_disabled && !is_push_open);
+  push.classList.add("push");
   const node = block(word("configure.commit"),
     field("configure.files", h(".sub", null, files.join("  "))),
     field("configure.message", text_input({ disabled: Boolean(is_disabled),
@@ -406,10 +411,9 @@ function commit_block(draft, redraw, files, message, is_disabled, identity) {
     draft.is_convert != null ? toggle(word("configure.convert"), draft.is_convert,
       word("configure.convert_note"),
       () => { draft.is_convert = !draft.is_convert; redraw(); }, is_disabled) : null,
-    toggle(word("configure.push"), draft.is_push, null,
-      () => { draft.is_push = !draft.is_push; redraw(); }, is_disabled),
+    push,
     identity);
-  if (is_disabled) node.classList.add("greyed");
+  if (is_disabled) node.classList.add(is_push_open ? "push_only" : "greyed");
   return node;
 }
 
@@ -594,6 +598,7 @@ function configure_dialog(site, repository) {
       draft.is_public_download !== Boolean(repository.is_public_download);
     const files = configure_files(is_new, draft, repository, is_public_changed);
     const is_changed = is_new ? draft.patterns.length > 0 : files.length > 0;
+    const is_ready = is_changed || (draft.is_push && Boolean(repository.is_push_due));
     const message = draft.message != null ? draft.message : default_message(draft, before);
     async function commit() {
       draft.is_sending = true;
@@ -629,16 +634,16 @@ function configure_dialog(site, repository) {
             () => { draft.is_public_download = !draft.is_public_download; redraw(); },
             Boolean(reason))),
         commit_block(draft, redraw, files.length ? files : [".gitattributes"], message,
-          !is_changed, identity_line(repository)),
+          !is_changed, identity_line(repository), Boolean(repository.is_push_due)),
         answer_line(draft.answer),
       ],
       actions: [
         button("ghost", "button.cancel", close),
         draft.is_sending
           ? job_button("commit", "button.commit", { kind: "configure" })
-          : button("commit", "button.commit", commit, { disabled: !is_changed }),
+          : button("commit", "button.commit", commit, { disabled: !is_ready }),
       ],
-      is_dirty: is_changed,
+      is_dirty: is_ready,
     };
   });
 }

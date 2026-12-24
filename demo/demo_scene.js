@@ -1,7 +1,8 @@
 // A scene from the address: ?page=storages opens a page, and &press=详情
 // presses the first button with that word, so a screenshot shows a dialog.
 // ?signed_out adds a site whose sign-in expired. ?no_identity gives every
-// repository with a local folder a git with no identity. A press looks in
+// repository with a local folder a git with no identity, and ?push_due a
+// branch with commits to push. A press looks in
 // the top dialog first, a switch is pressed by its name, and a file of a
 // dialog's list by its path. &fill=1:text types into the top dialog's first
 // field, counted from 1. The scene waits for the page's first document, and
@@ -27,6 +28,14 @@ window.addEventListener("load", () => {
       for (const site of DEMO_STATE.sites) {
         for (const repository of site.repositories) {
           repository.is_gluono_identity = Boolean(repository.folder);
+        }
+      }
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("push_due")) {
+      for (const site of DEMO_STATE.sites) {
+        for (const repository of site.repositories) {
+          repository.is_push_due = Boolean(repository.folder);
         }
       }
       present(JSON.parse(JSON.stringify(DEMO_STATE)));

@@ -103,6 +103,8 @@ pub(super) struct RepositoryModel {
     pub(super) suggestions: Vec<LfsSuggestion>,
     /// Whether a configure's commits in the clone carry Gluono's identity.
     pub(super) is_gluono_identity: bool,
+    /// Whether a push of the clone's branch has commits to send.
+    pub(super) is_push_due: bool,
     /// The job running on the repository, with its percentage.
     pub(super) job: Option<(JobKind, Option<u8>)>,
     /// The failure of the last action on the repository.

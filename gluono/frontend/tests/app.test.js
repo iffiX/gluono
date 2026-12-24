@@ -367,6 +367,42 @@ test("the commit block names Gluono's identity in amber when git has none", () =
   }
 });
 
+test("the commit button takes a press with a change, or with the push on and a push due", () => {
+  // The dialog's commit button and push switch, as drawn now.
+  const parts = (overlay) => {
+    const nodes = overlay.descendants();
+    return {
+      commit: nodes.find((node) => node.tagName === "BUTTON" && node.classList.contains("commit")),
+      push: nodes.find((node) => node.classList.contains("push")),
+      block: nodes.find((node) => node.classList.contains("greyed")
+        || node.classList.contains("push_only")),
+    };
+  };
+  for (const is_changed of [true, false]) {
+    for (const is_push_due of [true, false]) {
+      for (const is_push of [true, false]) {
+        const overlay = open_configure({ patterns: ["*.png"], pattern_files: {},
+          suggestions: is_changed ? [{ pattern: "*.mp4", count: 1, size: 1 }] : [],
+          is_push_due });
+        if (is_push) parts(overlay).push.onclick();
+        const { commit, push, block } = parts(overlay);
+        const where = JSON.stringify({ is_changed, is_push_due, is_push });
+        assert.strictEqual(push.classList.contains("on"), is_push, where);
+        const is_ready = is_changed || (is_push && is_push_due);
+        assert.strictEqual(commit.hasAttribute("disabled"), !is_ready, where);
+        assert.strictEqual(overlay.children[0].classList.contains("dirty"), is_ready, where);
+        if (is_changed) {
+          assert.strictEqual(block, undefined, where);
+        } else {
+          assert.strictEqual(block.className, is_push_due ? "block push_only" : "block greyed",
+            where);
+          assert.strictEqual(push.hasAttribute("disabled"), !is_push_due, where);
+        }
+      }
+    }
+  }
+});
+
 test("every field of the page is drawn with no letter changed as it is typed", () => {
   assert.strictEqual(matches(APP, /(h\("input")/g).length, 1, "a field drawn without text_input");
   const field = load_page().text_input({ value: "lab-nas", type: "password" });

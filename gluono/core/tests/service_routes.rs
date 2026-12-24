@@ -1814,6 +1814,7 @@ async fn a_clone_of_an_empty_repository_with_no_identity_is_configured_as_gluono
 
     let atlas = configure_atlas_and_push(&service, &["*.bin"]).await;
     assert_eq!(atlas["failure"], Value::Null);
+    assert_eq!(atlas["is_push_due"], false);
     assert_eq!(
         git_stdout(&service, &folder, &["log", "--format=%an <%ae>|%cn <%ce>"]),
         "Gluono <gluono@noreply.invalid>|Gluono <gluono@noreply.invalid>\n"
@@ -1825,6 +1826,7 @@ async fn a_clone_of_an_empty_repository_with_no_identity_is_configured_as_gluono
     let atlas = configure_atlas_and_push(&service, &["*.bin", "*.psd"]).await;
     assert_eq!(atlas["failure"]["code"], "git_failed");
     assert_eq!(atlas["failure"]["parameters"]["command"], "push");
+    assert_eq!(atlas["is_push_due"], true);
     assert_eq!(
         git_stdout(&service, &folder, &["log", "-1", "--format=%s"]),
         "LFS: track *.psd in lab-nas\n"
@@ -1832,6 +1834,7 @@ async fn a_clone_of_an_empty_repository_with_no_identity_is_configured_as_gluono
     fs::rename(&away, &remote).unwrap();
     let atlas = configure_atlas_and_push(&service, &["*.bin", "*.psd"]).await;
     assert_eq!(atlas["failure"], Value::Null);
+    assert_eq!(atlas["is_push_due"], false);
     assert_eq!(main(&service), head(&service));
 
     run_git(&root, &folder, &["config", "user.name", "Lab"]);

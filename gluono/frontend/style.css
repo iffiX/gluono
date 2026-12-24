@@ -245,6 +245,9 @@ button.switch.on .switch_thumb { background: var(--color-accent);
 .block.greyed { opacity: .4; }
 .block.greyed input:disabled { opacity: 1; }
 .block.greyed button.switch { cursor: not-allowed; }
+.block.push_only > :not(.push) { opacity: .4; }
+.block.push_only input:disabled { opacity: 1; }
+.block.push_only button.switch:disabled { cursor: not-allowed; }
 /* The rows of a site whose sign-in expired: one block with nothing to act
    on, drawn as a disabled control is. */
 .rows.greyed { opacity: .4; }

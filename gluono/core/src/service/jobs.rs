@@ -262,8 +262,9 @@ pub(super) async fn read_local_clones(store: &Arc<ControlStore>, document: &Conf
     }
 }
 
-/// Reads again what each tracked pattern of a local clone matches, and its
-/// suggestion.
+/// Reads again what each tracked pattern of a local clone matches, its
+/// suggestion, whose identity a configure's commits carry and whether a push
+/// is due.
 pub(super) async fn read_local_clone(
     store: &Arc<ControlStore>,
     host: &str,
@@ -272,6 +273,7 @@ pub(super) async fn read_local_clone(
 ) {
     let reading = Arc::clone(store);
     let folder = folder.to_path_buf();
+    let repository = (host.to_owned(), full_name.to_owned());
     let read = tokio::task::spawn_blocking(move || {
         let environment = &reading.environment;
         if !folder.is_dir() {
@@ -282,10 +284,13 @@ pub(super) async fn read_local_clone(
         let matches = count_pattern_matches(git, &folder, &files).unwrap_or_default();
         let suggestions = scan_suggestions(git, &folder).unwrap_or_default();
         let is_gluono = is_gluono_identity(git, &folder).unwrap_or(false);
-        Some((matches, suggestions, is_gluono))
+        let is_push_due = LfsConfigureApplier::new(git, &folder)
+            .and_then(|applier| applier.is_push_due(Some((&repository.0, &repository.1))))
+            .unwrap_or(false);
+        Some((matches, suggestions, is_gluono, is_push_due))
     })
     .await;
-    if let Ok(Some((matches, suggestions, is_gluono))) = read {
+    if let Ok(Some((matches, suggestions, is_gluono, is_push_due))) = read {
         store.change(|model| {
             let held = model
                 .repositories
@@ -294,6 +299,7 @@ pub(super) async fn read_local_clone(
             held.matches = matches;
             held.suggestions = suggestions;
             held.is_gluono_identity = is_gluono;
+            held.is_push_due = is_push_due;
         });
     }
 }

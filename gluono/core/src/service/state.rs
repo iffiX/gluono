@@ -176,6 +176,7 @@ fn compose_repository(
             .map(|held| held.suggestions.clone())
             .unwrap_or_default(),
         is_gluono_identity: local.is_some_and(|held| held.is_gluono_identity),
+        is_push_due: local.is_some_and(|held| held.is_push_due),
         is_public_download: false,
         job: held
             .and_then(|held: &RepositoryModel| held.job)
@@ -464,6 +465,9 @@ pub struct ControlRepository {
     /// Whether a configure's commits in the local clone carry Gluono's
     /// identity, `false` with no local clone.
     pub is_gluono_identity: bool,
+    /// Whether a push of the local clone's branch has commits to send,
+    /// `false` with no local clone.
+    pub is_push_due: bool,
     /// Whether anyone with git-lfs downloads the repository's objects.
     pub is_public_download: bool,
     /// The job running on the repository.
