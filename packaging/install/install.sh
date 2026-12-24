@@ -18,7 +18,8 @@
 #
 # The deb, the rpm and macOS ask for the sudo password once, before anything
 # is downloaded. An install over an older one upgrades it and restarts a
-# running service.
+# running service, or stops a `gluono serve` that runs with no service
+# manager, which gluono install then starts again.
 #
 # GLUONO_VERSION names a release, such as 0.1.0; the latest when unset.
 # GLUONO_ASSET_DIR names a directory that holds SHA256SUMS and the packages;
@@ -37,6 +38,8 @@ LINUX_PROGRAM=/usr/bin/gluono
 # The service's registration on each system, as gluono install writes it.
 LINUX_SERVICE=gluono.service
 MACOS_SERVICE=com.gluono.service
+# How long a stopped `gluono serve` has to end, in seconds.
+SERVICE_STOP_WAIT_S=10
 # How long apt-get waits for another program to release its lock, in seconds.
 APT_LOCK_WAIT_S=300
 # What apt prints in C when its package lists name no version of a
@@ -200,6 +203,23 @@ service_is_running() {
         *) command -v systemctl >/dev/null 2>&1 \
             && systemctl --user is-active --quiet "$LINUX_SERVICE" 2>/dev/null ;;
     esac
+}
+
+# Stops this account's `gluono serve` that runs from a program, on Linux,
+# with no service manager to restart it. gluono install starts the new one.
+stop_service_process() {
+    [ "$system" = Linux ] && [ -d /proc/self ] || return 0
+    for proc in /proc/[0-9]*; do
+        [ -O "$proc" ] && [ "$(readlink "$proc/exe" 2>/dev/null)" = "$1" ] || continue
+        tr '\000' ' ' < "$proc/cmdline" 2>/dev/null | grep -q ' serve' || continue
+        pid=${proc#/proc/}
+        kill "$pid" 2>/dev/null || continue
+        waited=0
+        while [ -d "$proc" ] && [ "$waited" -lt "$SERVICE_STOP_WAIT_S" ]; do
+            sleep 1
+            waited=$((waited + 1))
+        done
+    done
 }
 
 restart_service() {
@@ -370,6 +390,8 @@ main() {
     was_running=""
     if service_is_running; then
         was_running=1
+    else
+        stop_service_process "$(program_of "$kind")"
     fi
     echo "Installing $name"
     case "$kind" in
