@@ -20,6 +20,13 @@
 #                 `repo lfs set --push` with the suggestion, then the usage
 #                 `storage show` and `repo lfs show` print; on m2, `repo clone`
 #                 and the sha256 of every large file, timed
+#   no identity   on m1 with no user.name and no user.email: a new empty
+#                 repository cloned and configured with --push; a repository
+#                 with history from m2 configured with --push and cloned on m2
+#                 with the same sha256; a refusing pre-commit hook that leaves
+#                 the clone as before, then another pattern; a push to an
+#                 unreachable remote, then a run with nothing to commit that
+#                 pushes
 #
 # The lab is taken down when the suite ends, whether it passed or not.
 set -euo pipefail
@@ -171,3 +178,135 @@ step "service logs: batch requests"
 for machine in "$m1" "$m2"; do
     echo "$machine: $(on "$machine" <<<"grep -c batch /home/user/.local/state/gluono/service.log || true")"
 done
+
+step "no identity: m1 has no user.name and no user.email"
+on "$m1" <<'SCRIPT'
+git config --global --unset user.name
+git config --global --unset user.email
+if git -c user.useConfigOnly=true var GIT_AUTHOR_IDENT >/dev/null 2>&1; then
+    echo "FAIL m1 still has an identity"
+    exit 1
+fi
+echo "PASS m1 has no identity"
+SCRIPT
+
+step "no identity: a new empty repository, repo clone and repo lfs set --push on m1"
+on "$m1" <<'SCRIPT'
+set -euo pipefail
+git init -q --bare /srv/git/empty-flow.git
+cd ~/work
+gluono repo clone lab/empty-flow --into ~/work --yes
+cd empty-flow
+gluono repo lfs set --storage lab-nas --track '*.data' --push --yes
+failed=0
+check() {
+    if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: expected [$3], got [$2]"; failed=1; fi
+}
+gluono_identity="Gluono <gluono@noreply.invalid>|Gluono <gluono@noreply.invalid>"
+check "commit's identity" "$(git log -1 --format='%an <%ae>|%cn <%ce>')" "$gluono_identity"
+check "commit's files" "$(git show --name-only --format= HEAD | sort | tr '\n' ' ')" ".gitattributes .lfsconfig "
+check "pushed" "$(git --git-dir=/srv/git/empty-flow.git rev-parse main)" "$(git rev-parse HEAD)"
+check "upstream" "$(git rev-parse --abbrev-ref 'main@{upstream}')" "origin/main"
+check "no identity written" "$(git config --get-regexp '^user\.' || true)" ""
+exit "$failed"
+SCRIPT
+
+step "no identity: a repository with history from m2, configured with --push on m1"
+on "$m2" <<'SCRIPT'
+set -euo pipefail
+seed="$(mktemp -d)"
+git init -q --bare /srv/git/history-flow.git
+cd "$seed"
+git init -q
+head -c 12582912 /dev/urandom > scan.data
+head -c 3145728 /dev/urandom > notes.data
+echo readme > README.txt
+sha256sum scan.data notes.data > SHA256SUMS
+git add -A
+git commit -q -m "Add data files before LFS."
+git push -q https://github.com/lab/history-flow.git main
+rm -rf "$seed"
+SCRIPT
+on "$m1" <<'SCRIPT'
+set -euo pipefail
+started="$(date +%s)"
+gluono repo clone lab/history-flow --into ~/work --yes
+cd ~/work/history-flow
+gluono repo lfs set --storage lab-nas --track '*.data' --push --yes
+echo "m1 took $(( $(date +%s) - started )) s"
+failed=0
+check() {
+    if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: expected [$3], got [$2]"; failed=1; fi
+}
+gluono_identity="Gluono <gluono@noreply.invalid>|Gluono <gluono@noreply.invalid>"
+check "both commits' identity" "$(git log -2 --format='%an <%ae>|%cn <%ce>' | sort -u)" "$gluono_identity"
+check "second commit" "$(git show --name-only --format= HEAD | sort | tr '\n' ' ')" "notes.data scan.data "
+check "pushed" "$(git --git-dir=/srv/git/history-flow.git rev-parse main)" "$(git rev-parse HEAD)"
+check "objects in the storage" "$(find /srv/git/nas/lab/history-flow -type f | wc -l)" "2"
+exit "$failed"
+SCRIPT
+on "$m2" <<'SCRIPT'
+set -euo pipefail
+gluono repo clone lab/history-flow --into ~/work --yes
+cd ~/work/history-flow
+sha256sum -c SHA256SUMS
+if head -c 23 scan.data | grep -q 'version https://git-lfs'; then
+    echo "FAIL a pointer was left in the working tree"
+    exit 1
+fi
+echo "PASS clone on m2"
+SCRIPT
+
+step "no identity: a refusing hook, then another pattern, on m1"
+on "$m1" <<'SCRIPT'
+set -euo pipefail
+cd ~/work/empty-flow
+echo staged > staged.txt
+git add staged.txt
+echo untracked > draft.txt
+printf '#!/bin/sh\necho "hook: no" >&2\nexit 1\n' > .git/hooks/pre-commit
+chmod +x .git/hooks/pre-commit
+snapshot() {
+    git rev-parse HEAD
+    git ls-files --stage
+    git status --porcelain=v1
+    find . -path ./.git -prune -o -type f -print | sort | xargs sha256sum
+    sha256sum .git/info/attributes 2>/dev/null || echo "no info/attributes"
+}
+before="$(snapshot)"
+if gluono repo lfs set --track '*.bin' --push --yes > /tmp/hook.txt 2>&1; then
+    echo "FAIL the run passed the hook"
+    exit 1
+fi
+grep -q 'hook: no' /tmp/hook.txt && echo "PASS the hook's words" || { echo "FAIL the hook's words"; cat /tmp/hook.txt; exit 1; }
+if [ "$(snapshot)" = "$before" ]; then echo "PASS the clone is as before"; else
+    echo "FAIL the clone changed"; diff <(echo "$before") <(snapshot); exit 1; fi
+rm .git/hooks/pre-commit
+gluono repo lfs set --track '*.psd' --push --yes > /dev/null
+test "$(git show HEAD:.gitattributes | tr '\n' ' ')" = "*.data filter=lfs diff=lfs merge=lfs -text *.psd filter=lfs diff=lfs merge=lfs -text " \
+    && echo "PASS another pattern commits" || { echo "FAIL the second run"; exit 1; }
+test "$(git --git-dir=/srv/git/empty-flow.git rev-parse main)" = "$(git rev-parse HEAD)" \
+    && echo "PASS pushed" || { echo "FAIL not pushed"; exit 1; }
+test "$(git status --porcelain=v1 | tr '\n' ' ')" = "A  staged.txt ?? draft.txt " \
+    && echo "PASS the person's changes stay" || { echo "FAIL the person's changes"; exit 1; }
+SCRIPT
+
+step "no identity: a push to an unreachable remote, then a run that pushes it, on m1"
+on "$m1" <<'SCRIPT'
+set -euo pipefail
+cd ~/work/empty-flow
+mv /srv/git/empty-flow.git /srv/git/empty-flow.off
+if gluono repo lfs set --track '*.zip' --push --yes > /tmp/push.txt 2>&1; then
+    echo "FAIL the push passed"
+    exit 1
+fi
+grep -q 'git push failed' /tmp/push.txt && echo "PASS git's push failure" || { cat /tmp/push.txt; exit 1; }
+test "$(git log -1 --format=%s)" = "LFS: track *.zip in lab-nas" && echo "PASS the commit stays" || exit 1
+mv /srv/git/empty-flow.off /srv/git/empty-flow.git
+gluono repo lfs set --track '*.zip' --push --yes | grep -q 'Pushed the current branch.' \
+    && echo "PASS the second run pushes" || { echo "FAIL the second run"; exit 1; }
+test "$(git --git-dir=/srv/git/empty-flow.git rev-parse main)" = "$(git rev-parse HEAD)" \
+    && echo "PASS pushed" || { echo "FAIL not pushed"; exit 1; }
+gluono repo lfs set --track '*.zip' --push --yes | grep -q 'Nothing to change.' \
+    && echo "PASS a third run changes nothing" || { echo "FAIL the third run"; exit 1; }
+SCRIPT
