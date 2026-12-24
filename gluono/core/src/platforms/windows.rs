@@ -17,7 +17,7 @@ use crate::constants::{
     PLATFORM_STATE_DIR_NAME, PLATFORM_TITLE_DIR_NAME, SERVICE_TASK_FILE_NAME,
     SERVICE_TASK_NAME_PREFIX, SERVICE_WINDOWLESS_PROGRAM_NAME, SYSTEM_NETSTAT_PROGRAM,
     SYSTEM_SCHTASKS_PROGRAM, SYSTEM_TASKKILL_PROGRAM, SYSTEM_TASKLIST_PROGRAM,
-    SYSTEM_WINDOWS_DETACHED_FLAGS,
+    SYSTEM_WINDOWS_DETACHED_FLAGS, SYSTEM_WINDOWS_NO_WINDOW_FLAG,
 };
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::git_setup::replace_file;
@@ -53,6 +53,13 @@ fn utf16_bytes(text: &str) -> Vec<u8> {
 /// own.
 fn detach(command: &mut Command) {
     command.creation_flags(SYSTEM_WINDOWS_DETACHED_FLAGS);
+}
+
+/// Starts a console program with no console window. A program started by
+/// `gluonow.exe`, which has no console, would otherwise open a window of
+/// its own.
+pub(crate) fn hide_console_window(command: &mut Command) {
+    command.creation_flags(SYSTEM_WINDOWS_NO_WINDOW_FLAG);
 }
 
 /// Windows.

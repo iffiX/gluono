@@ -18,6 +18,7 @@ mod windows;
 
 #[cfg(test)]
 use std::path::Path;
+use std::process::Command;
 
 pub use environment::PlatformEnvironment;
 #[cfg(target_os = "linux")]
@@ -54,6 +55,18 @@ pub fn current(environment: PlatformEnvironment) -> Box<dyn Platform> {
 pub fn current(environment: PlatformEnvironment) -> Box<dyn Platform> {
     Box::new(WindowsPlatform::new(environment))
 }
+
+/// Starts a console program with no console window on Windows, and leaves
+/// the command as it is on the other systems.
+#[cfg(target_os = "windows")]
+pub(crate) fn hide_console_window(command: &mut Command) {
+    windows::hide_console_window(command);
+}
+
+/// Starts a console program with no console window on Windows, and leaves
+/// the command as it is on the other systems.
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn hide_console_window(_command: &mut Command) {}
 
 /// Returns whether only the file's owner reads and writes it.
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

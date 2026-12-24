@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::constants::{ENV_GIT_LOCAL_VARIABLES, SYSTEM_WAIT_STEP_MAX};
 use crate::errors::ProgramRunError;
+use crate::platforms::hide_console_window;
 
 /// Runs a program to its exit, and stops it when it runs past its timeout.
 /// Its standard input is empty and its standard error is discarded.
@@ -37,6 +38,7 @@ pub(crate) fn run_program(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    hide_console_window(&mut command);
     let mut child = command.spawn().map_err(|source| match source.kind() {
         io::ErrorKind::NotFound => ProgramRunError::NotInstalled {
             program: program.to_owned(),
@@ -312,6 +314,7 @@ fn spawn_piped(
         .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    hide_console_window(&mut command);
     command.spawn().map_err(|source| match source.kind() {
         io::ErrorKind::NotFound => ProgramRunError::NotInstalled {
             program: program.to_owned(),

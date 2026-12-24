@@ -574,9 +574,13 @@ pub const SYSTEM_SYSTEMD_RUNNING_STATES: [&str; 6] = [
     "stopping",
 ];
 
+/// The process creation flag of a console program run without a console
+/// window on Windows: `CREATE_NO_WINDOW`.
+pub const SYSTEM_WINDOWS_NO_WINDOW_FLAG: u32 = 0x0800_0000;
+
 /// The process creation flags of a detached service on Windows:
 /// `CREATE_NO_WINDOW` and `CREATE_NEW_PROCESS_GROUP`.
-pub const SYSTEM_WINDOWS_DETACHED_FLAGS: u32 = 0x0800_0000 | 0x0000_0200;
+pub const SYSTEM_WINDOWS_DETACHED_FLAGS: u32 = SYSTEM_WINDOWS_NO_WINDOW_FLAG | 0x0000_0200;
 
 /// The accounts whose explicit entries icacls removes from an owner-only
 /// file, as icacls names a SID: SYSTEM and the Administrators group.
