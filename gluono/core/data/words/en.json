@@ -217,7 +217,6 @@
   "failure.service_stop": "The service's registration is removed. The service could not be stopped: {error}",
   "failure.service_process_stop": "The service could not be stopped: {error}",
   "code.service_manager_missing": "This account has no {manager} session.",
-  "code.account_unknown": "{variable} is not set. Set it to this account's name.",
   "code.service_unreachable": "Gluono's service does not answer.",
   "code.window_program_missing": "The window program is not at {path}. Install Gluono again.",
   "code.git_failed": "git {command} failed: {detail}",

@@ -189,9 +189,6 @@ refusal_codes! {
     /// This account has no session of the system's service manager, and the
     /// service is not registered. Parameter `manager`.
     ServiceManagerMissing => "service_manager_missing",
-    /// The environment variable that names the account is not set. Parameter
-    /// `variable`.
-    AccountUnknown => "account_unknown",
     /// Gluono's service does not answer on its port.
     ServiceUnreachable => "service_unreachable",
     /// The window program is not beside `gluono`. Parameter `path`.
@@ -768,11 +765,6 @@ impl Refusal {
     /// * `manager` - The service manager: `systemd` or `launchd`.
     pub fn service_manager_missing(manager: &str) -> Self {
         Self::with_parameters(RefusalCode::ServiceManagerMissing, &[("manager", manager)])
-    }
-
-    /// Refuses a registration of the service without the account's name.
-    pub fn account_unknown(variable: &str) -> Self {
-        Self::with_parameters(RefusalCode::AccountUnknown, &[("variable", variable)])
     }
 
     /// Refuses a request to Gluono's service while it does not answer.
