@@ -21,15 +21,17 @@
 # machine_systemd.Dockerfile over it for the systemd system), built when
 # missing; the container glu<NNN>-package-<system> runs as `user`, and is
 # removed when the check ends. Only ubuntu2204-systemd has a service
-# manager. $GLUONO_LAB_CPUSET,
-# when set, is the CPUs the image's build and the container run on.
+# manager. On the others `gluono install` starts the service as a process of
+# its own: the check waits for it after each install, and finds no
+# `gluono serve` of `user` after the uninstall. $GLUONO_LAB_CPUSET, when
+# set, is the CPUs the image's build and the container run on.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECKOUT="$(cd "$HERE/../.." && pwd)"
 
 usage() {
-    sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
