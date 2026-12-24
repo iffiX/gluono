@@ -1,31 +1,34 @@
 //! The actions of the page, one per button. Each takes its parameters as a
 //! JSON object and calls the library. An action that runs longer than a
 //! request starts a job and returns at once. A refused action returns its
-//! refusal, and one on a row records it on the row as well.
+//! refusal, and one on a row records it on the row as well. Export and
+//! import answer with their own result in place of the document.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::json;
+use tokio::task::JoinSet;
 
 use crate::backends::{
     RepositoryPrefix, S3Fields, S3Provider, check_backend, directory_address, open_backend,
     s3_address,
 };
 use crate::config::{
-    ConfigReader, ConfigWriter, LanguageSetting, MachineConfig, Secret, Storage, StorageAddress,
-    StorageKey, Theme,
+    ConfigExport, ConfigImport, ConfigReader, ConfigWriter, ExportPassphrase, LanguageSetting,
+    MachineConfig, Secret, Storage, StorageAddress, StorageKey, Theme,
 };
 use crate::control::failure_codes::{
     config_refusal, lfs_refusal, local_folder_refusal, storage_refusal,
 };
 use crate::control::jobs::{
-    cancel_sign_in, read_local_clone, read_machine, refresh_storage_of_folder, start_clean,
-    start_clone, start_configure, start_plan_clean, start_refresh_repositories,
+    cancel_sign_in, read_local_clone, read_machine, refresh_storage_of_folder, rewrite_git_setup,
+    start_clean, start_clone, start_configure, start_plan_clean, start_refresh_repositories,
     start_refresh_storage, start_refresh_storages, start_sign_in, start_update_check,
 };
+use crate::control::service_log::error_chain;
 use crate::control::start_at_login::apply_start_at_login;
 use crate::control::state_model::repository_key;
 use crate::control::state_store::ControlStore;
@@ -33,7 +36,17 @@ use crate::errors::Refusal;
 use crate::lfs::{LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice};
 use crate::sites::{check_signed_in, choose_local_folder, local_folder_of, site_kind_of};
 
-/// Runs an action of the page with its parameters.
+/// What an action answers.
+pub(super) enum ActionAnswer {
+    /// The new state document.
+    Document,
+    /// The action's own answer, as JSON text, which only the page reads.
+    Own(String),
+}
+
+/// Runs an action of the page with the body of its request, a JSON object
+/// of its parameters. The parameters are read from the body into their
+/// types once, so a passphrase is a [`Secret`] from the first.
 ///
 /// # Errors
 ///
@@ -43,7 +56,26 @@ use crate::sites::{check_signed_in, choose_local_folder, local_folder_of, site_k
 pub(super) async fn run_action(
     store: &Arc<ControlStore>,
     action: &str,
-    parameters: Value,
+    body: &[u8],
+) -> Result<ActionAnswer, Refusal> {
+    match action {
+        "export" => export(store, parse(action, body)?)
+            .await
+            .map(ActionAnswer::Own),
+        "import" => import(store, parse(action, body)?)
+            .await
+            .map(ActionAnswer::Own),
+        _ => run_document_action(store, action, body)
+            .await
+            .map(|()| ActionAnswer::Document),
+    }
+}
+
+/// Runs an action whose answer is the new state document.
+async fn run_document_action(
+    store: &Arc<ControlStore>,
+    action: &str,
+    body: &[u8],
 ) -> Result<(), Refusal> {
     match action {
         "refresh_repositories" => {
@@ -56,11 +88,11 @@ pub(super) async fn run_action(
             start_refresh_storages(store, &machine).await;
             Ok(())
         }
-        "choose_local_folder" => choose_folder(store, parse(action, parameters)?).await,
-        "clone_repository" => clone(store, parse(action, parameters)?).await,
-        "configure_lfs" => configure(store, parse(action, parameters)?).await,
+        "choose_local_folder" => choose_folder(store, parse(action, body)?).await,
+        "clone_repository" => clone(store, parse(action, body)?).await,
+        "configure_lfs" => configure(store, parse(action, body)?).await,
         "sign_in" => {
-            let SignInParameters { kind } = parse(action, parameters)?;
+            let SignInParameters { kind } = parse(action, body)?;
             let kind = site_kind_of(&kind).ok_or_else(|| Refusal::site_kind_unknown(&kind))?;
             start_sign_in(store, kind).await;
             Ok(())
@@ -70,29 +102,29 @@ pub(super) async fn run_action(
             Ok(())
         }
         "plan_clean" => {
-            let StorageParameters { storage } = parse(action, parameters)?;
+            let StorageParameters { storage } = parse(action, body)?;
             let (machine, storage) = storage_of(store, &storage).await?;
             start_plan_clean(store, machine, storage).await;
             Ok(())
         }
         "clean_storage" => {
-            let StorageParameters { storage } = parse(action, parameters)?;
+            let StorageParameters { storage } = parse(action, body)?;
             let (machine, storage) = storage_of(store, &storage).await?;
             start_clean(store, machine, storage).await;
             Ok(())
         }
-        "forget_storage" => forget(store, parse(action, parameters)?).await,
-        "add_storage" => add(store, parse(action, parameters)?).await,
+        "forget_storage" => forget(store, parse(action, body)?).await,
+        "add_storage" => add(store, parse(action, body)?).await,
         "set_language" => {
-            let LanguageParameters { language } = parse(action, parameters)?;
+            let LanguageParameters { language } = parse(action, body)?;
             change_appearance(store, move |appearance| appearance.language = language).await
         }
         "set_theme" => {
-            let ThemeParameters { theme } = parse(action, parameters)?;
+            let ThemeParameters { theme } = parse(action, body)?;
             change_appearance(store, move |appearance| appearance.theme = theme).await
         }
         "set_start_at_login" => {
-            let StartAtLoginParameters { is_on } = parse(action, parameters)?;
+            let StartAtLoginParameters { is_on } = parse(action, body)?;
             set_start_at_login(store, is_on).await
         }
         "check_update" => {
@@ -103,9 +135,15 @@ pub(super) async fn run_action(
     }
 }
 
-/// Returns an action's parameters of their type.
-fn parse<T: DeserializeOwned>(action: &str, parameters: Value) -> Result<T, Refusal> {
-    serde_json::from_value(parameters).map_err(|_| Refusal::action_invalid(action))
+/// Returns an action's parameters of their type, read from the request's
+/// body. An empty body is `{}`.
+fn parse<T: DeserializeOwned>(action: &str, body: &[u8]) -> Result<T, Refusal> {
+    let body = if body.iter().all(u8::is_ascii_whitespace) {
+        b"{}".as_slice()
+    } else {
+        body
+    };
+    serde_json::from_slice(body).map_err(|_| Refusal::action_invalid(action))
 }
 
 /// Returns this machine's configuration and one of its storages.
@@ -393,6 +431,131 @@ async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Res
     Ok(())
 }
 
+/// Encrypts this machine's sites and storages, with their tokens and keys,
+/// with the passphrase, and answers `{"text", "sites", "storages"}`: the
+/// armored text and the two counts.
+async fn export(
+    store: &Arc<ControlStore>,
+    parameters: ExportParameters,
+) -> Result<String, Refusal> {
+    let machine = read_machine(store).await?;
+    let export = ConfigExport::of_machine(&machine);
+    if export.is_empty() {
+        return Err(Refusal::export_empty());
+    }
+    let passphrase = ExportPassphrase::new(parameters.passphrase)?;
+    let (sites, storages) = (export.sites.len(), export.storages.len());
+    let sealed = tokio::task::spawn_blocking(move || export.seal(&passphrase, None))
+        .await
+        .map_err(|_| Refusal::service_config_unreadable())?;
+    let text = sealed.map_err(|error| {
+        store
+            .log
+            .write(&format!("failure export {}", error_chain(&error)));
+        Refusal::service_config_unreadable()
+    })?;
+    Ok(json!({ "text": text, "sites": sites, "storages": storages }).to_string())
+}
+
+/// Opens an export with its passphrase and imports it as `gluono import`
+/// does: inside the configuration lock, then Gluono's git configuration
+/// file again, then a check of each storage it wrote, all at once. It
+/// answers what it added, replaced and skipped, and the names of the
+/// storages that failed their check, which stay imported.
+async fn import(
+    store: &Arc<ControlStore>,
+    parameters: ImportParameters,
+) -> Result<String, Refusal> {
+    let ImportParameters {
+        text,
+        passphrase,
+        is_replace,
+    } = parameters;
+    let export = tokio::task::spawn_blocking(move || ConfigExport::open(&text, &passphrase))
+        .await
+        .map_err(|_| Refusal::export_damaged())??;
+    let importing = Arc::clone(store);
+    let (machine, import) = tokio::task::spawn_blocking(move || {
+        let environment = &importing.environment;
+        let reader = ConfigReader::new(&environment.config_root);
+        let writer = ConfigWriter::new(&environment.config_root, environment.platform.as_ref());
+        let mut machine =
+            MachineConfig::open(&reader, &writer).map_err(|error| config_refusal(&error))?;
+        let import = machine
+            .import(&export, is_replace, &reader, &writer)
+            .map_err(|error| config_refusal(&error))?;
+        if !(import.added_sites.is_empty() && import.replaced_sites.is_empty()) {
+            rewrite_git_setup(&importing);
+        }
+        Ok::<_, Refusal>((machine, import))
+    })
+    .await
+    .map_err(|_| Refusal::service_config_unreadable())??;
+    let unreachable = check_imported_storages(store, &machine, &import).await;
+    if !(import.added_sites.is_empty() && import.replaced_sites.is_empty()) {
+        start_refresh_repositories(store, &machine).await;
+    }
+    for storage in import.written_storages() {
+        start_refresh_storage(store, &storage.name).await;
+    }
+    let names = |storages: &[Storage]| {
+        storages
+            .iter()
+            .map(|storage| json!({ "name": storage.name }))
+            .collect::<Vec<_>>()
+    };
+    Ok(json!({
+        "added_sites": import.added_sites,
+        "replaced_sites": import.replaced_sites,
+        "skipped_sites": import.skipped_sites,
+        "added_storages": names(&import.added_storages),
+        "replaced_storages": names(&import.replaced_storages),
+        "skipped_storages": names(&import.skipped_storages),
+        "unreachable": unreachable,
+    })
+    .to_string())
+}
+
+/// Checks each storage an import wrote, all at once, as `add_storage`
+/// checks one, records whether each answers, and returns the names of the
+/// ones that failed.
+async fn check_imported_storages(
+    store: &Arc<ControlStore>,
+    machine: &MachineConfig,
+    import: &ConfigImport,
+) -> Vec<String> {
+    let mut checks = JoinSet::new();
+    for storage in import.written_storages() {
+        let backend = open_backend(storage, machine.secrets.storage_key(&storage.name));
+        let name = storage.name.clone();
+        checks.spawn(async move {
+            let is_reachable = match backend {
+                Ok(backend) => check_backend(backend.as_ref()).await.is_ok(),
+                Err(_) => false,
+            };
+            (name, is_reachable)
+        });
+    }
+    let mut unreachable = Vec::new();
+    while let Some(checked) = checks.join_next().await {
+        let Ok((name, is_reachable)) = checked else {
+            continue;
+        };
+        store.change(|model| {
+            model.storages.entry(name.clone()).or_default().is_reachable = Some(is_reachable);
+        });
+        if !is_reachable {
+            unreachable.push(name);
+        }
+    }
+    let order: Vec<&str> = import
+        .written_storages()
+        .map(|storage| storage.name.as_str())
+        .collect();
+    unreachable.sort_by_key(|name| order.iter().position(|known| known == name));
+    unreachable
+}
+
 /// Turns the service's start at login on or off: `config.json` first, then
 /// the service manager. A manager that refuses puts the setting back. The
 /// machine's `is_start_at_login` is what the registration reads back after.
@@ -540,6 +703,28 @@ struct AddStorageParameters {
     /// The storage's name, or empty for the default.
     #[serde(default)]
     name: Option<String>,
+}
+
+/// The parameters of an export. The passphrase is a [`Secret`], which
+/// prints a mask.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExportParameters {
+    /// The passphrase the text is encrypted with.
+    passphrase: Secret,
+}
+
+/// The parameters of an import, as the dialog's fields hold them. The
+/// passphrase is a [`Secret`], which prints a mask.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportParameters {
+    /// The export's armored text.
+    text: String,
+    /// The passphrase that opens it.
+    passphrase: Secret,
+    /// Whether a site or a storage this machine has already is replaced.
+    is_replace: bool,
 }
 
 /// The parameters of a change of the language.

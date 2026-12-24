@@ -16,7 +16,8 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures_core::Stream;
-use serde_json::{Value, json};
+use serde::de::IgnoredAny;
+use serde_json::json;
 use tokio::sync::watch;
 use tokio::time::{Instant, Sleep};
 
@@ -24,7 +25,7 @@ use crate::constants::{
     CONTROL_ACTION_BODY_MAX, CONTROL_ACTION_ROUTE, CONTROL_EVENTS_KEEP_ALIVE, CONTROL_EVENTS_PATH,
     CONTROL_STATE_PATH,
 };
-use crate::control::actions::run_action;
+use crate::control::actions::{ActionAnswer, run_action};
 use crate::control::jobs::start_first_refresh;
 use crate::control::server::ServiceContext;
 use crate::control::state::ControlFailure;
@@ -122,24 +123,25 @@ async fn events(Extension(store): Extension<Arc<ControlStore>>) -> Response {
         .into_response()
 }
 
-/// Runs an action and returns the new document, or the action's refusal.
+/// Runs an action and returns the new document or the action's own answer,
+/// or the action's refusal. A body that is no JSON is refused before the
+/// action runs, and no value of it is kept.
 async fn action(
     Extension(store): Extension<Arc<ControlStore>>,
     Path(action): Path<String>,
     body: Bytes,
 ) -> Response {
-    let parameters = if body.iter().all(u8::is_ascii_whitespace) {
-        Ok(Value::Object(serde_json::Map::new()))
+    let is_json = body.iter().all(u8::is_ascii_whitespace)
+        || serde_json::from_slice::<IgnoredAny>(&body).is_ok();
+    let ran = if is_json {
+        run_action(&store, &action, &body).await
     } else {
-        serde_json::from_slice::<Value>(&body).map_err(|_| Refusal::action_invalid(&action))
-    };
-    let ran = match parameters {
-        Ok(parameters) => run_action(&store, &action, parameters).await,
-        Err(refusal) => Err(refusal),
+        Err(Refusal::action_invalid(&action))
     };
     store.publish().await;
     match ran {
-        Ok(()) => document_response(&store),
+        Ok(ActionAnswer::Document) => document_response(&store),
+        Ok(ActionAnswer::Own(text)) => ([(CONTENT_TYPE, "application/json")], text).into_response(),
         Err(refusal) => refusal_response(&refusal),
     }
 }

@@ -42,6 +42,7 @@ const MACHINE_KEY: &str = "6c8f1d2e4b7a90c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f
 const S3_KEY_ID: &str = "planted-key-id-31c7";
 const S3_SECRET: &str = "planted-secret-58e2";
 const ADDED_SECRET: &str = "planted-added-secret-90d4";
+const EXPORT_PASSPHRASE: &str = "Sample-Pass-2026";
 const WAIT: Duration = Duration::from_secs(30);
 
 /// What a machine of a test holds before its service starts.
@@ -1064,6 +1065,177 @@ async fn the_document_the_stream_and_the_log_hold_no_key_and_no_token() {
     ] {
         for value in planted {
             assert!(!text.contains(value), "{name} holds {value}");
+        }
+    }
+}
+
+/// Returns each storage of a document as its name and address.
+fn storage_addresses(document: &Value) -> Vec<(Value, Value)> {
+    document["storages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|storage| (storage["name"].clone(), storage["address"].clone()))
+        .collect()
+}
+
+/// The fake S3 holds no object it is sent, so its storage fails the check
+/// of an import and stays imported.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_export_of_one_service_is_imported_by_another_and_reaches_no_log() {
+    let fake = FakeGithub::start();
+    let s3 = FakeS3::start(&[], false);
+    let nas = tempfile::tempdir().unwrap();
+    let (token, refresh) = fake.state().grant();
+    let machine = Machine {
+        token: Some((token.clone(), refresh)),
+        storages: vec![
+            directory_storage("lab-nas", nas.path()),
+            json!({
+                "name": "lab-minio",
+                "address": {
+                    "kind": "s3", "provider": "minio", "endpoint": s3.address(),
+                    "bucket": "gluono", "region": "us-east-1", "is_path_style": true,
+                },
+            }),
+        ],
+        keys: vec![json!({
+            "name": "lab-minio",
+            "access_key_id": S3_KEY_ID,
+            "secret_access_key": S3_SECRET,
+        })],
+        is_installed: false,
+    };
+    let first = Service::start(&fake, machine).await;
+    let mut events = first.events().await;
+    events.next(Instant::now() + WAIT).await;
+    let refused = first
+        .ask_refused(
+            "export",
+            json!({ "passphrase": "Abc12" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    assert_eq!(refused, "passphrase_too_short");
+    let exported = first
+        .ask_ok("export", json!({ "passphrase": EXPORT_PASSPHRASE }))
+        .await;
+    let text = exported["text"].as_str().unwrap().to_owned();
+    assert!(
+        text.starts_with("-----BEGIN AGE ENCRYPTED FILE-----"),
+        "{text}"
+    );
+    assert_eq!(
+        (exported["sites"].clone(), exported["storages"].clone()),
+        (json!(1), json!(2))
+    );
+    let armor_line = text.lines().nth(1).unwrap().to_owned();
+    first.ask_ok("set_theme", json!({ "theme": "dark" })).await;
+    let mut streamed = Vec::new();
+    loop {
+        let document = events.next(Instant::now() + WAIT).await;
+        streamed.push(document.to_string());
+        if document["machine"]["theme"] == "dark" {
+            break;
+        }
+    }
+    let first_state = first
+        .wait_for(|document| !storage(document, "lab-minio")["state"].is_null())
+        .await;
+    let first_log = first.stop().await;
+
+    let second = Service::start(&fake, Machine::default()).await;
+    let config_root = second.path().join("config");
+    let before = (
+        fs::read(config_root.join("config.json")).unwrap(),
+        fs::read(config_root.join("secrets.json")).unwrap(),
+    );
+    let import = |passphrase: &str, is_replace: bool| json!({ "text": text, "passphrase": passphrase, "is_replace": is_replace });
+    let unprocessable = StatusCode::UNPROCESSABLE_ENTITY;
+    for (parameters, code) in [
+        (import("Sample-Pass-2025", false), "export_passphrase_wrong"),
+        (
+            json!({ "text": "hello", "passphrase": EXPORT_PASSPHRASE, "is_replace": false }),
+            "export_invalid",
+        ),
+    ] {
+        assert_eq!(
+            second
+                .ask_refused("import", parameters, unprocessable)
+                .await,
+            code
+        );
+    }
+    let after = (
+        fs::read(config_root.join("config.json")).unwrap(),
+        fs::read(config_root.join("secrets.json")).unwrap(),
+    );
+    assert_eq!(after, before);
+    let imported = second
+        .ask_ok("import", import(EXPORT_PASSPHRASE, false))
+        .await;
+    assert_eq!(
+        imported,
+        json!({
+            "added_sites": [{ "kind": "github", "host": "github.com", "account": FAKE_ACCOUNT }],
+            "replaced_sites": [],
+            "skipped_sites": [],
+            "added_storages": [{ "name": "lab-nas" }, { "name": "lab-minio" }],
+            "replaced_storages": [],
+            "skipped_storages": [],
+            "unreachable": ["lab-minio"],
+        })
+    );
+    let second_state = second
+        .wait_for(|document| {
+            document["sites"][0]["state"] == "ok"
+                && !storage(document, "lab-minio")["state"].is_null()
+                && storage(document, "lab-nas")["state"] == "ok"
+        })
+        .await;
+    assert_eq!(
+        (
+            second_state["sites"][0]["host"].clone(),
+            second_state["sites"][0]["account"].clone()
+        ),
+        (
+            first_state["sites"][0]["host"].clone(),
+            first_state["sites"][0]["account"].clone()
+        )
+    );
+    assert_eq!(
+        storage_addresses(&second_state),
+        storage_addresses(&first_state)
+    );
+    let secrets = fs::read_to_string(config_root.join("secrets.json")).unwrap();
+    assert!(
+        secrets.contains(&token) && secrets.contains(S3_SECRET),
+        "{secrets}"
+    );
+    let again = second
+        .ask_ok("import", import(EXPORT_PASSPHRASE, false))
+        .await;
+    assert_eq!(again["added_sites"], json!([]));
+    assert_eq!(again["skipped_sites"].as_array().unwrap().len(), 1);
+    assert_eq!(again["skipped_storages"].as_array().unwrap().len(), 2);
+    let second_log = second.stop().await;
+
+    let mut texts = vec![
+        ("the first service's log", first_log),
+        ("the second service's log", second_log),
+        ("the first state", first_state.to_string()),
+        ("the second state", second_state.to_string()),
+    ];
+    texts.extend(streamed.into_iter().map(|text| ("an event", text)));
+    for (name, held) in texts {
+        for value in [
+            EXPORT_PASSPHRASE,
+            &armor_line,
+            &token,
+            S3_SECRET,
+            "BEGIN AGE",
+        ] {
+            assert!(!held.contains(value), "{name} holds {value}");
         }
     }
 }
