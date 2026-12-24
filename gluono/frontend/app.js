@@ -241,9 +241,18 @@ function card(title, sub, ...children) {
 function card_with_action(title, sub, action, ...children) {
   return h(".card", null,
     h(".card_header", null,
-      h("h2", null, title, sub ? h("span.title_sub", null, sub) : null),
+      h("h2", null, title, sub ? h("span.title_sub", { title: sub }, sub) : null),
       action),
     ...children);
+}
+
+// A path, an address or a pattern on one line. Its last part stays whole,
+// and what is before it is cut with an ellipsis when the line is too narrow.
+function path_line(spec, text) {
+  const cut = text.lastIndexOf("/", text.length - 2);
+  return h(spec + ".path_line", { title: text },
+    cut > 0 ? h("span.path_head", null, text.slice(0, cut)) : null,
+    h("span.path_tail", null, cut > 0 ? text.slice(cut) : text));
 }
 
 function row({ dot, title, badges, note, sub, reason, error, actions }) {
@@ -254,8 +263,8 @@ function row({ dot, title, badges, note, sub, reason, error, actions }) {
       h(".title", null, h("span.name", { title }, title),
         badges && badges.length ? h("span.badges", null, badges.map((b) =>
           h("span.badge" + (b.warn ? ".warn" : ""), null, b.text))) : null),
-      note ? h(".note", null, note) : null,
-      sub ? h(".sub", null, sub) : null,
+      note ? h(".note", { title: note }, note) : null,
+      sub ? path_line(".sub", sub) : null,
       reasons.map((line) => h(".reason", null, line)),
       error ? h(".err", null, error) : null),
     actions && actions.length ? h(".row_actions", null, actions) : null);
@@ -287,7 +296,7 @@ function dialog(title, subject, render, is_live) {
   const actions = h(".form_actions");
   const frame = h(".card.modal", null,
     h(".card_head", null, h("span.panel_title", null, title),
-      h("span.sub", null, subject)),
+      subject ? path_line("span.sub", subject) : h("span.sub")),
     body, actions);
   const overlay = h(".overlay", null, frame);
   const entry = { is_live: Boolean(is_live), redraw: null };
@@ -353,7 +362,7 @@ function patterns_editor(draft, redraw) {
         h("button.chip.on", { type: "button", onclick: () => {
           draft.patterns = draft.patterns.filter((other) => other !== item);
           redraw();
-        } }, item.pattern,
+        } }, path_line("span", item.pattern),
         item.count ? h("span.count", null, item.count + " · " + size(item.size)) : null,
         h("span.count", null, "×"))))
       : h(".reason", null, word("configure.patterns_none")),
@@ -769,7 +778,7 @@ function usage_bars(items) {
     const total = item.in_use + item.obsolete;
     return h(".bar_row", null,
       h(".bar_head", null,
-        h("span.bar_label", { title: item.label }, item.label),
+        path_line("span.bar_label", item.label),
         h("span.bar_value", null, item.files
           ? word("bar.files", { count: item.files, size: size(total) }) : size(total))),
       h(".bar_track", { style: "width:" + (100 * total / largest) + "%" },

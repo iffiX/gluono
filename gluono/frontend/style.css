@@ -180,7 +180,13 @@ button:disabled { opacity: .4; cursor: not-allowed; }
                      text-overflow: ellipsis; }
 .feat .title .badges { flex: none; white-space: nowrap; }
 .feat .title .badge { margin-left: 6px; font-weight: 400; vertical-align: middle; }
-.feat .note { color: var(--color-text-muted); font-size: 12px; }
+.feat .note { color: var(--color-text-muted); font-size: 12px; overflow: hidden;
+              white-space: nowrap; text-overflow: ellipsis; }
+/* A path, an address or a pattern on one line: its last part stays whole,
+   and what is before it is cut with an ellipsis. */
+.path_line { display: flex; min-width: 0; white-space: nowrap; }
+.path_head { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.path_tail { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .reason { color: var(--color-text-faint); font-size: 12px; }
 .reason.warn { color: var(--color-warn); }
 .err { color: var(--color-error); font-size: 12px; }
@@ -193,9 +199,9 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .badge.warn { border-color: var(--color-warn); color: var(--color-warn); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { display: inline-flex; gap: 8px; align-items: center; max-width: 100%;
-        border: 1px solid var(--color-border); border-radius: 16px;
+        border: 1px solid var(--color-border); border-radius: 999px;
         padding: 5px 12px; background: none; color: var(--color-text);
-        font-size: 13px; text-align: left; white-space: normal; cursor: pointer; }
+        font-size: 13px; cursor: pointer; }
 .chip.on { border-color: var(--color-accent);
            background: color-mix(in srgb, var(--color-accent) 10%, transparent);
            color: var(--color-accent); }
@@ -335,7 +341,8 @@ button.picker_row:hover, button.picker_row.on { background: var(--color-elevated
 .card_header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
                justify-content: space-between; margin-bottom: 8px; }
 .card_header h2 { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
-.title_sub { min-width: 0; overflow-wrap: anywhere; color: var(--color-text-muted);
+.title_sub { min-width: 0; overflow: hidden; white-space: nowrap;
+             text-overflow: ellipsis; color: var(--color-text-muted);
              font-family: var(--font-mono); font-size: 12px; font-weight: 400; }
 /* Read-only facts, as the client's About: one row per fact, the label at the
    left and the value in mono at the right. */

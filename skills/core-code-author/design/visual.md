@@ -72,8 +72,10 @@ site, and have any length.
 | Rule | Reason |
 | --- | --- |
 | No box scrolls sideways. The page, a dialog's body and the picker's list scroll down alone. | A window 440 pixels wide is read from top to bottom. iffi's word on 2026-12-24, after a repository's long name put a sideways bar under the page. |
-| Text wraps inside its box, and a word with no space breaks at any character: `overflow-wrap: anywhere` on `body`. | A name is shown whole on as many lines as it needs, and no box grows wider than its row. |
-| A control of one line cuts its text with an ellipsis: the head's title, an entry of the bar, a chart's label, the picker's field and its rows. The picker's field and rows carry the whole name as their tooltip. | A second line would move what is under the control. |
+| A path, an address and a pattern are one line, `.path_line`: the last part, from its last `/`, stays whole, and what is before it is cut with an ellipsis. The whole text is the line's tooltip. A row's mono line, a dialog's subject, a tracked pattern and a chart's label are such lines. | The last part names the folder, the bucket or the file. iffi's word on 2026-12-24: a long path and a long storage name are cut, never wrapped. |
+| A row's state line and a card's account name are one line, cut at the end with an ellipsis, with the whole text as the tooltip. | The same word of iffi's. |
+| Any other text wraps inside its box, and a word with no space breaks at any character: `overflow-wrap: anywhere` on `body`. A reason, an error and a value of the details pages are such text. | A reason and an error are read whole, the details are where a value is read whole, and no box grows wider than its row. |
+| A control of one line cuts its text with an ellipsis: the head's title, an entry of the bar, the picker's field and its rows. The picker's field and rows carry the whole name as their tooltip. | A second line would move what is under the control. |
 | A row's title is one line. Its name is cut with an ellipsis and carries the whole name as its tooltip, and its badges stay beside it. | A name on two lines puts its badge on a line of its own. iffi's word on 2026-12-24. |
 | The bar's entries share its width equally. | An entry as wide as its name moves the two beside it when the language changes. |
 | An export's armored text wraps in its box. | Its lines are 64 characters and wider than the box, and a copy takes the text with its own line ends. |
@@ -112,6 +114,8 @@ A palette is one block of tokens in `style.css`: `[data-theme="dark"]` and
 | `.card`, `.card_header`, `.title_sub` | a card, its bold title and the mono subject beside it |
 | `.feat`, `.dot`, `.body`, `.title`, `.badge`, `.note`, `.sub`, `.reason`, `.err`, `.row_actions` | a row ([window.md](window.md), "The row") |
 | `.reason.warn` | a reason line in amber: the identity line of **配置 LFS** |
+| `.path_line`, `.path_head`, `.path_tail` | a path, an address or a pattern on one line, its last part whole ("Text that does not fit") |
+| `.name`, `.badges` | a row's name, cut with an ellipsis, and the badges beside it |
 | `.rows`, `.rows.greyed` | a site card's rows, and the greyed block of a site whose sign-in expired |
 | `.ok`, `.wait`, `.bad`, `.off` | a dot: green, amber, red, grey |
 | `.about`, `.about_row`, `.about_key`, `.about_value`, `.section_label` | the fact rows and a group's small label |
