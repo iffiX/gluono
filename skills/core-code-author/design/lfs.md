@@ -84,17 +84,17 @@ one it saw refused.
 
 | Check | Refusal |
 | --- | --- |
-| The storage's name is a storage name ([storage.md](storage.md), "Adding and forgetting"). | `storage_name_invalid`, 422 |
+| The storage's name is a storage name ([storage.md](storage.md), "Adding and forgetting"). | `storage_name_invalid`, 422 or 400 |
 | The storage is configured on this machine. | `storage_unknown`, 404 |
-| The prefix's account and repository are plain names, and the account is no `_trash`. | `prefix_invalid`, 422 |
-| An oid is 64 lowercase hex digits. | `oid_invalid`, 422 |
-| A relayed upload's body is the size its address names, and a `Content-Length` equals it. | `upload_length_mismatch`, 422 |
-| A relayed upload's SHA-256 is its oid. | `upload_hash_mismatch`, 422 |
-| A verified object has the size of the request. | `object_size_mismatch`, 422 |
+| The prefix's account and repository are plain names, and the account is no `_trash`. | `prefix_invalid`, 422 or 400 |
+| An oid is 64 lowercase hex digits. | `oid_invalid`, 422 or 400 |
+| A relayed upload's body is the size its address names, and a `Content-Length` equals it. | `upload_length_mismatch`, 400 |
+| A relayed upload's SHA-256 is its oid. | `upload_hash_mismatch`, 400 |
+| A verified object has the size of the request. | `object_size_mismatch`, 400 |
 
 | Rule | Reason |
 | --- | --- |
-| A relayed upload streams to the storage. Its length and its SHA-256 are checked chunk by chunk, and a failed check fails the stream before its last bytes reach the storage. The PUT then returns the refusal with 422. | The directory kind then removes its temporary file, and the S3 kind sends an incomplete body the storage drops. The storage keeps nothing of a failed upload. |
+| A relayed upload streams to the storage. Its length and its SHA-256 are checked chunk by chunk, and a failed check fails the stream before its last bytes reach the storage. The PUT then returns the refusal with 400. | The directory kind then removes its temporary file, and the S3 kind sends an incomplete body the storage drops. The storage keeps nothing of a failed upload. |
 | Before a refusal is returned, the rest of a body no route read is read and dropped. The bounds are 64 MiB and 10 s. A longer or slower body is cut with its connection after the refusal. When the request has the header `Expect: 100-continue` and no route started to read its body, nothing of the body is read. `control/server.rs` does it for every route. | A connection closed with bytes unread ends in a reset, and a client still sending can lose the refusal. The client reqwest lost 99 to 100 of 100 refusals of 3 MB uploads, and 10% of 50 KB ones on a loaded machine. The server sends `100 Continue` at the first read of a body. Reading and dropping 64 MiB took 50 ms on loopback, as long as an accepted upload of that size. The 10 s let a client send 64 MiB at 6.4 MiB/s. |
 | The SHA-256 is updated on the request's task, one chunk at a time. | A chunk is at most a few hundred KiB. The SHA-256 of 256 KiB took 0.13 ms on the development machine. |
 | An upload of size 0 needs the oid of no bytes. | A body of no bytes reaches no check of the stream. |
@@ -112,7 +112,8 @@ names the storage alone.
 | Refusal | Status |
 | --- | --- |
 | `storage_unknown`, and `object_missing` of a relayed GET or a verify | 404 |
-| `storage_name_invalid`, `prefix_invalid`, `oid_invalid`, `batch_invalid`, `transfer_unsupported`, `hash_algo_unsupported`, `upload_length_mismatch`, `upload_hash_mismatch`, `object_size_mismatch` | 422 |
+| `storage_name_invalid`, `prefix_invalid`, `oid_invalid`, `batch_invalid`, `transfer_unsupported`, `hash_algo_unsupported` of a batch or a relayed GET | 422 |
+| `storage_name_invalid`, `prefix_invalid`, `oid_invalid`, `batch_invalid`, `upload_length_mismatch`, `upload_hash_mismatch`, `object_size_mismatch` of a relayed PUT or a verify | 400 |
 | `storage_unreachable`, `storage_refused`, `storage_answer_invalid` | 502 |
 | `storage_key_missing`, `service_config_unreadable` | 500 |
 | `machine_key_missing` | 401 |
@@ -121,6 +122,9 @@ names the storage alone.
 | Rule | Reason |
 | --- | --- |
 | A message contains no key, no signed address and no path of this machine. | git-lfs prints it in a terminal, and a person pastes it into an issue. |
+| A refusal of a relayed PUT or a verify is 400 where a batch's is 422. `status_of` in `control/lfs_routes.rs` decides every status. | git-lfs 3.0.2 and 3.8.1 count an upload or a verify refused with 422 as done (`tq/transfer_queue.go`, `handleTransferResult`). They print a hint about Content-Type headers, and `git push` exits 0 with no object stored. With 400 the push fails, and git-lfs prints the message. |
+| An upload refused with 400 is sent 9 times in all. An object of 1 GiB refused for its SHA-256 is then read 9 times. | git-lfs retries a refused upload eight times, over 36 s in the lab, for every status but 422 and a 3xx. The statuses 400, 403, 404, 409, 410, 413, 500, 501 and 507 measured the same on both versions. A 3xx is sent once, and git-lfs prints `Invalid status for PUT` in place of the message. |
+| A batch and a relayed GET keep 422. | A batch refused with 422 fails the push and prints the message on both versions. A relayed GET refused with 422 fails the clone's checkout and prints the message, as with 400. |
 | A storage that cannot be reached or that refuses returns 502. | git-lfs reads a 5xx answer as fatal and ends the whole transfer (`lfshttp/errors.go`). A second object of the batch fails the same way. |
 
 A push to a repository whose `.lfsconfig` names a storage this machine lacks

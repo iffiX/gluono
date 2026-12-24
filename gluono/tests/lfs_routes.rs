@@ -452,7 +452,7 @@ async fn an_object_goes_up_and_down_through_the_service() {
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
     let (_, again) = service.batch("lab-nas", "upload", &[(&oid, size)]).await;
     assert_eq!(again["objects"][0], json!({ "oid": oid, "size": size }));
@@ -560,7 +560,7 @@ async fn an_upload_of_a_wrong_hash_or_length_leaves_nothing() {
         ),
     ] {
         let response = put(query, body).send().await.unwrap();
-        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(response.json_value().await["message"], message);
         assert_eq!(files_under(&service.nas()), Vec::<PathBuf>::new());
     }
@@ -586,7 +586,7 @@ async fn a_refused_upload_still_being_sent_gets_its_whole_answer() {
             format!("{prefix}/objects/{oid}?size={}", length + 1),
             Some(MACHINE_KEY),
             None,
-            StatusCode::UNPROCESSABLE_ENTITY,
+            StatusCode::BAD_REQUEST,
             format!(
                 "The upload of {oid} is not {} bytes long. Nothing was stored.",
                 length + 1
@@ -620,7 +620,7 @@ async fn a_refused_upload_still_being_sent_gets_its_whole_answer() {
             format!("{prefix}/objects/{upper}?size={length}"),
             Some(MACHINE_KEY),
             None,
-            StatusCode::UNPROCESSABLE_ENTITY,
+            StatusCode::BAD_REQUEST,
             format!("{upper} is no LFS object id. An id is 64 lowercase hex digits."),
         ),
         (
@@ -635,7 +635,7 @@ async fn a_refused_upload_still_being_sent_gets_its_whole_answer() {
             format!("{base}/Lab_Nas/sample-account/atlas-assets/objects/{oid}?size={length}"),
             Some(MACHINE_KEY),
             None,
-            StatusCode::UNPROCESSABLE_ENTITY,
+            StatusCode::BAD_REQUEST,
             "Lab_Nas is no storage name. Use lowercase letters, digits and hyphens, at most 63."
                 .to_owned(),
         ),
@@ -643,7 +643,7 @@ async fn a_refused_upload_still_being_sent_gets_its_whole_answer() {
             format!("{base}/lab-nas/_trash/atlas-assets/objects/{oid}?size={length}"),
             Some(MACHINE_KEY),
             None,
-            StatusCode::UNPROCESSABLE_ENTITY,
+            StatusCode::BAD_REQUEST,
             "_trash/atlas-assets is no prefix. An account and a repository use ASCII letters, \
              digits, -, _ and . alone."
                 .to_owned(),
@@ -694,7 +694,7 @@ async fn an_upload_refused_after_part_of_its_body_gets_its_whole_answer() {
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
         response.json_value().await["message"],
         format!("The upload of {oid} is not 1000 bytes long. Nothing was stored.")
@@ -702,7 +702,7 @@ async fn an_upload_refused_after_part_of_its_body_gets_its_whole_answer() {
     assert!(files_under(&service.nas()).is_empty());
     let log = service.stop().await;
     assert!(
-        log.contains(&format!(" 422 in {UNREAD_BODY_LENGTH} out ")),
+        log.contains(&format!(" 400 in {UNREAD_BODY_LENGTH} out ")),
         "{log}"
     );
 }
@@ -768,7 +768,7 @@ async fn a_refused_upload_over_the_bound_is_answered_and_cut() {
     assert!(sending.await.unwrap().is_err());
     let log = service.stop().await;
     let line = log.lines().find(|line| line.contains(" PUT ")).unwrap();
-    assert!(line.contains(" 422 in "), "{line}");
+    assert!(line.contains(" 400 in "), "{line}");
     let received = bytes_in(line);
     assert!(
         received >= bound && received < bound + 1024 * 1024,
@@ -793,7 +793,7 @@ async fn a_refused_upload_that_awaits_100_continue_is_answered_with_no_body_read
     reader.read_to_end(&mut answer).await.unwrap();
     let answer = String::from_utf8(answer).unwrap();
     assert!(
-        answer.starts_with("HTTP/1.1 422 Unprocessable Entity\r\n"),
+        answer.starts_with("HTTP/1.1 400 Bad Request\r\n"),
         "{answer}"
     );
     assert!(
@@ -806,6 +806,52 @@ async fn a_refused_upload_that_awaits_100_continue_is_answered_with_no_body_read
     let log = service.stop().await;
     let line = log.lines().find(|line| line.contains(" PUT ")).unwrap();
     assert_eq!(bytes_in(line), 0, "{line}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_content_is_422_on_a_batch_and_a_download_and_400_on_an_upload_and_a_verify() {
+    let service = nas_service().await;
+    let (_, oid) = object_of(5, 15);
+    let upper = oid.to_uppercase();
+    let prefix = service.prefix_url("lab-nas");
+    let oid_message = format!("{upper} is no LFS object id. An id is 64 lowercase hex digits.");
+    let batch_message = "The request is no request of the Git LFS Batch API.";
+    for (request, status, message) in [
+        (
+            service
+                .client
+                .post(format!("{prefix}/objects/batch"))
+                .body("{\"objects\": 1}"),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            batch_message,
+        ),
+        (
+            service.client.get(format!("{prefix}/objects/{upper}")),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            oid_message.as_str(),
+        ),
+        (
+            service
+                .client
+                .put(format!("{prefix}/objects/{upper}?size=5"))
+                .body("abcde"),
+            StatusCode::BAD_REQUEST,
+            oid_message.as_str(),
+        ),
+        (
+            service
+                .client
+                .post(format!("{prefix}/verify"))
+                .body("{\"oid\": 1}"),
+            StatusCode::BAD_REQUEST,
+            batch_message,
+        ),
+    ] {
+        let response = service.with_key(request).send().await.unwrap();
+        assert_eq!(response.status(), status);
+        assert_eq!(response.json_value().await["message"], message);
+    }
+    service.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -860,7 +906,7 @@ async fn names_oids_and_prefixes_are_checked() {
     .send()
     .await
     .unwrap();
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
         response.json_value().await["message"],
         format!("{upper} is no LFS object id. An id is 64 lowercase hex digits.")

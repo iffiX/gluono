@@ -75,7 +75,7 @@ async fn batch(
     };
     match answered.await {
         Ok(answer) => batch_response(&answer),
-        Err(error) => failure_response(&context, &config, &error),
+        Err(error) => failure_response(&context, &config, &error, LfsRoute::Batch),
     }
 }
 
@@ -108,7 +108,7 @@ async fn upload(
     };
     match uploaded.await {
         Ok(()) => StatusCode::OK.into_response(),
-        Err(error) => failure_response(&context, &config, &error),
+        Err(error) => failure_response(&context, &config, &error, LfsRoute::Upload),
     }
 }
 
@@ -147,7 +147,7 @@ async fn download(
             0,
             Some(format!("bytes */{size}")),
         ),
-        Err(error) => return failure_response(&context, &config, &error),
+        Err(error) => return failure_response(&context, &config, &error, LfsRoute::Download),
     };
     let mut response = match body {
         Some(body) => Response::new(Body::from_stream(body)),
@@ -182,7 +182,7 @@ async fn verify(
     };
     match verified.await {
         Ok(()) => (StatusCode::OK, [(CONTENT_TYPE, LFS_MEDIA_TYPE)], "{}").into_response(),
-        Err(error) => failure_response(&context, &config, &error),
+        Err(error) => failure_response(&context, &config, &error, LfsRoute::Verify),
     }
 }
 
@@ -219,12 +219,13 @@ fn batch_response(answer: &LfsBatchResponse) -> Response {
     }
 }
 
-/// Returns the answer of a failed request, and logs the storage's failure
-/// behind it.
+/// Returns the answer of a failed request on a route, and logs the
+/// storage's failure behind it.
 fn failure_response(
     context: &ServiceContext,
     config: &ServiceConfig,
     error: &GitLfsRequestError,
+    route: LfsRoute,
 ) -> Response {
     if let Some(cause) = &error.cause {
         context.log.write(&format!(
@@ -234,13 +235,24 @@ fn failure_response(
         ));
     }
     message_response(
-        status_of(error.refusal.code()),
+        status_of(error.refusal.code(), route),
         &config.words.refusal(&error.refusal),
     )
 }
 
-/// Returns the HTTP status of a refusal of the LFS routes.
-fn status_of(code: RefusalCode) -> StatusCode {
+/// The LFS route a refusal is returned on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LfsRoute {
+    Batch,
+    Upload,
+    Download,
+    Verify,
+}
+
+/// Returns the HTTP status of a refusal of an LFS route. A refusal of a
+/// request's content is 422 on a batch and a download, and 400 on an
+/// upload and a verify.
+fn status_of(code: RefusalCode, route: LfsRoute) -> StatusCode {
     match code {
         RefusalCode::StorageUnknown | RefusalCode::ObjectMissing => StatusCode::NOT_FOUND,
         RefusalCode::StorageUnreachable
@@ -249,6 +261,7 @@ fn status_of(code: RefusalCode) -> StatusCode {
         RefusalCode::StorageKeyMissing | RefusalCode::StorageFieldInvalid => {
             StatusCode::INTERNAL_SERVER_ERROR
         }
+        _ if matches!(route, LfsRoute::Upload | LfsRoute::Verify) => StatusCode::BAD_REQUEST,
         _ => StatusCode::UNPROCESSABLE_ENTITY,
     }
 }
@@ -330,18 +343,51 @@ mod tests {
     }
 
     #[test]
-    fn a_storage_failure_is_a_bad_gateway_and_a_bad_request_unprocessable() {
-        assert_eq!(
-            status_of(RefusalCode::StorageUnreachable),
-            StatusCode::BAD_GATEWAY
-        );
-        assert_eq!(
-            status_of(RefusalCode::StorageUnknown),
-            StatusCode::NOT_FOUND
-        );
-        assert_eq!(
-            status_of(RefusalCode::OidInvalid),
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
+    fn a_storage_failure_is_a_bad_gateway_on_every_route() {
+        for route in [
+            LfsRoute::Batch,
+            LfsRoute::Upload,
+            LfsRoute::Download,
+            LfsRoute::Verify,
+        ] {
+            assert_eq!(
+                status_of(RefusalCode::StorageUnreachable, route),
+                StatusCode::BAD_GATEWAY
+            );
+            assert_eq!(
+                status_of(RefusalCode::StorageUnknown, route),
+                StatusCode::NOT_FOUND
+            );
+            assert_eq!(
+                status_of(RefusalCode::ObjectMissing, route),
+                StatusCode::NOT_FOUND
+            );
+            assert_eq!(
+                status_of(RefusalCode::StorageKeyMissing, route),
+                StatusCode::INTERNAL_SERVER_ERROR
+            );
+        }
+    }
+
+    #[test]
+    fn a_refused_content_is_422_on_a_batch_and_a_download_and_400_on_an_upload_and_a_verify() {
+        for code in [
+            RefusalCode::OidInvalid,
+            RefusalCode::StorageNameInvalid,
+            RefusalCode::PrefixInvalid,
+            RefusalCode::BatchInvalid,
+            RefusalCode::UploadLengthMismatch,
+            RefusalCode::UploadHashMismatch,
+            RefusalCode::ObjectSizeMismatch,
+        ] {
+            for (route, status) in [
+                (LfsRoute::Batch, StatusCode::UNPROCESSABLE_ENTITY),
+                (LfsRoute::Download, StatusCode::UNPROCESSABLE_ENTITY),
+                (LfsRoute::Upload, StatusCode::BAD_REQUEST),
+                (LfsRoute::Verify, StatusCode::BAD_REQUEST),
+            ] {
+                assert_eq!(status_of(code, route), status, "{code:?} {route:?}");
+            }
+        }
     }
 }
