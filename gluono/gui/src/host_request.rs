@@ -202,7 +202,7 @@ impl ServiceClient {
 )]
 mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
     use std::sync::mpsc;
     use std::thread;
 
@@ -400,10 +400,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_dead_service_answers_service_unreachable() {
-        let port = {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            listener.local_addr().unwrap().port()
-        };
+        // The connection's own port has no listener. The system gives it to
+        // no other socket while the connection is open.
+        let holder = TcpListener::bind("127.0.0.1:0").unwrap();
+        let connection = TcpStream::connect(holder.local_addr().unwrap()).unwrap();
+        let port = connection.local_addr().unwrap().port();
         let (_scratch, client) = client_with_key(port);
         let request = HostRequest::check(&client.origin(), "GET", "/api/state", None).unwrap();
         let answer = client.send(&request).await;
@@ -414,6 +415,7 @@ mod tests {
                 "body": { "code": "service_unreachable", "parameters": {} },
             })
         );
+        drop(connection);
     }
 
     /// Decodes standard base64.
