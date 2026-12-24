@@ -16,19 +16,18 @@ use crate::constants::{
     ENV_USERNAME, ENV_USERPROFILE, GLUONO_COMMAND, PLATFORM_CACHE_DIR_NAME,
     PLATFORM_STATE_DIR_NAME, PLATFORM_TITLE_DIR_NAME, SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME,
     SERVICE_STARTUP_APPROVED_KEY, SERVICE_STARTUP_DISABLED_DATA, SERVICE_STARTUP_ENABLED_DATA,
-    SERVICE_SUBCOMMAND, SERVICE_WINDOWLESS_PROGRAM_NAME, SYSTEM_NETSTAT_PROGRAM,
-    SYSTEM_REG_PROGRAM, SYSTEM_TASKKILL_PROGRAM, SYSTEM_TASKLIST_PROGRAM,
-    SYSTEM_WINDOWS_DETACHED_FLAGS, SYSTEM_WINDOWS_NO_WINDOW_FLAG,
+    SERVICE_SUBCOMMAND, SERVICE_WINDOWLESS_PROGRAM_NAME, SYSTEM_LAUNCHER_TIMEOUT,
+    SYSTEM_NETSTAT_PROGRAM, SYSTEM_POWERSHELL_PROGRAM, SYSTEM_REG_PROGRAM, SYSTEM_TASKKILL_PROGRAM,
+    SYSTEM_TASKLIST_PROGRAM, SYSTEM_WINDOWS_DETACHED_FLAGS, SYSTEM_WINDOWS_NO_WINDOW_FLAG,
 };
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::platforms::{
     Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
     ServiceUnitRenderer,
 };
-use crate::system::program::spawn_detached;
 use crate::system::{
     NetstatOperator, PackageManagerKind, RegOperator, TaskkillOperator, TasklistOperator,
-    restrict_to_account,
+    restrict_to_account, run_launcher,
 };
 
 /// Returns a path's text with forward slashes and without the `\\?\` prefix,
@@ -52,6 +51,58 @@ fn is_startup_enabled(data: &str) -> bool {
 fn run_value_program(data: &str) -> Option<&str> {
     let (program, _) = data.strip_prefix('"')?.split_once('"')?;
     Some(program)
+}
+
+/// Returns a text in PowerShell's single quotes, each quote doubled.
+fn powershell_text(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
+/// Returns an argument as a Windows command line holds it: as it is, or in
+/// double quotes when it is empty or holds a space, a tab or a double quote,
+/// with each double quote and the backslashes before it escaped.
+fn command_line_argument(argument: &str) -> String {
+    if !argument.is_empty() && !argument.contains([' ', '\t', '"']) {
+        return argument.to_owned();
+    }
+    let mut quoted = String::from("\"");
+    let mut backslashes = 0;
+    for character in argument.chars() {
+        match character {
+            '\\' => backslashes += 1,
+            '"' => {
+                quoted.push_str(&"\\".repeat(backslashes * 2 + 1));
+                quoted.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                quoted.push_str(&"\\".repeat(backslashes));
+                quoted.push(character);
+                backslashes = 0;
+            }
+        }
+    }
+    quoted.push_str(&"\\".repeat(backslashes * 2));
+    quoted.push('"');
+    quoted
+}
+
+/// Returns the PowerShell command that starts a program detached through
+/// `Start-Process`, which fails on a program that cannot be started.
+fn start_process_command(program: &str, arguments: &[&str]) -> String {
+    let mut command = format!(
+        "$ErrorActionPreference = 'Stop'; Start-Process -FilePath {}",
+        powershell_text(program)
+    );
+    if !arguments.is_empty() {
+        let line: Vec<String> = arguments
+            .iter()
+            .map(|argument| command_line_argument(argument))
+            .collect();
+        command.push_str(" -ArgumentList ");
+        command.push_str(&powershell_text(&line.join(" ")));
+    }
+    command
 }
 
 /// Starts a program with no console window and in a process group of its
@@ -280,7 +331,40 @@ impl Platform for WindowsPlatform {
         arguments: &[&OsStr],
         environment: &[(&str, &OsStr)],
     ) -> Result<Child, ProgramRunError> {
-        spawn_detached(program, arguments, environment, detach)
+        let name = program.display().to_string();
+        if !program.is_file() {
+            return Err(ProgramRunError::NotInstalled { program: name });
+        }
+        let not_unicode = || ProgramRunError::Start {
+            program: name.clone(),
+            source: io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the program's path or an argument is no Unicode text",
+            ),
+        };
+        let path = program.to_str().ok_or_else(not_unicode)?;
+        let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+        let arguments = arguments
+            .iter()
+            .map(|argument| argument.to_str().ok_or_else(not_unicode))
+            .collect::<Result<Vec<_>, _>>()?;
+        // A program this process starts holds a copy of each of its
+        // inheritable handles, its standard output among them, and a reader
+        // of that output would wait for the program's end. The shell's start
+        // hands it none.
+        let command = start_process_command(path, &arguments);
+        run_launcher(
+            SYSTEM_POWERSHELL_PROGRAM,
+            &[
+                OsStr::new("-NoProfile"),
+                OsStr::new("-NonInteractive"),
+                OsStr::new("-Command"),
+                OsStr::new(&command),
+            ],
+            environment,
+            detach,
+            SYSTEM_LAUNCHER_TIMEOUT,
+        )
     }
 }
 
@@ -592,6 +676,24 @@ exit /b 0\r
         assert!(!calls.iter().any(|call| call.contains("4343")), "{calls:?}");
         assert!(calls.contains(&format!("delete {run_key} /v Gluono /f")));
         assert!(calls.contains(&format!("delete {approved_key} /v Gluono /f")));
+    }
+
+    #[test]
+    fn a_detached_start_is_a_start_process_of_the_program_and_its_arguments() {
+        assert_eq!(
+            start_process_command(r"C:\Program Files\Gluono\gluonow.exe", &["serve"]),
+            r"$ErrorActionPreference = 'Stop'; Start-Process -FilePath 'C:\Program Files\Gluono\gluonow.exe' -ArgumentList 'serve'"
+        );
+        assert_eq!(
+            start_process_command(r"C:\O'Brien\gluono_gui.exe", &[]),
+            r"$ErrorActionPreference = 'Stop'; Start-Process -FilePath 'C:\O''Brien\gluono_gui.exe'"
+        );
+        assert_eq!(
+            start_process_command(r"C:\g.exe", &["--dev", "a b", r#"say "hi""#, r"end\"]),
+            r#"$ErrorActionPreference = 'Stop'; Start-Process -FilePath 'C:\g.exe' -ArgumentList '--dev "a b" "say \"hi\"" end\'"#
+        );
+        assert_eq!(command_line_argument(""), r#""""#);
+        assert_eq!(command_line_argument(r"C:\a b\"), r#""C:\a b\\""#);
     }
 
     #[test]

@@ -362,6 +362,55 @@ pub(crate) fn spawn_detached(
     })
 }
 
+/// Runs a launcher, a program that starts another one and exits, with no
+/// standard input or output, to its exit, and stops it when it runs past
+/// its timeout. Returns the ended launcher.
+///
+/// # Arguments
+///
+/// * `program` - The launcher's name, looked up on the `PATH`.
+/// * `environment` - Variables set for the launcher on top of this
+///   process's.
+/// * `detach` - Sets the system's own options that part the launcher from
+///   this process.
+///
+/// # Errors
+///
+/// * The errors of [`spawn_detached`].
+/// * [`ProgramRunError::Wait`] when its exit could not be read.
+/// * [`ProgramRunError::TimedOut`] when it ran past `timeout`.
+/// * [`ProgramRunError::Failed`] when it exited with a failure status.
+pub fn run_launcher(
+    program: &str,
+    arguments: &[&OsStr],
+    environment: &[(&str, &OsStr)],
+    detach: fn(&mut Command),
+    timeout: Duration,
+) -> Result<Child, ProgramRunError> {
+    let mut child = spawn_detached(Path::new(program), arguments, environment, detach)?;
+    let waited = wait_with_timeout(&mut child, timeout);
+    if !matches!(waited, Ok(Some(_))) {
+        // The timeout's error is the one returned.
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let status = waited
+        .map_err(|source| ProgramRunError::Wait {
+            program: program.to_owned(),
+            source,
+        })?
+        .ok_or_else(|| ProgramRunError::TimedOut {
+            program: program.to_owned(),
+        })?;
+    if !status.success() {
+        return Err(ProgramRunError::Failed {
+            program: program.to_owned(),
+            code: status.code(),
+        });
+    }
+    Ok(child)
+}
+
 /// Writes bytes into a pipe and closes it.
 fn write_pipe(pipe: Option<ChildStdin>, input: &[u8]) -> io::Result<()> {
     if let Some(mut pipe) = pipe {
@@ -569,6 +618,41 @@ mod tests {
         .unwrap();
         assert!(output.status.success());
         assert!(output.stdout.contains("1 passed"), "{}", output.stdout);
+    }
+
+    fn attached(_command: &mut Command) {}
+
+    #[test]
+    fn a_launcher_runs_to_its_exit_and_its_failure_or_timeout_is_returned() {
+        let program = this_test_binary();
+        let sleeper = [
+            OsStr::new("--exact"),
+            OsStr::new("system::program::tests::sleeper"),
+        ];
+        let mut ended =
+            run_launcher(&program, &sleeper, &[], attached, Duration::from_secs(60)).unwrap();
+        assert!(ended.try_wait().unwrap().is_some());
+        let error = run_launcher(
+            &program,
+            &sleeper,
+            &[(SLEEP_VARIABLE, OsStr::new("60"))],
+            attached,
+            Duration::from_millis(300),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(error, ProgramRunError::TimedOut { .. }),
+            "{error:?}"
+        );
+        let error = run_launcher(
+            &program,
+            &[OsStr::new("--no-such-option")],
+            &[],
+            attached,
+            Duration::from_secs(60),
+        )
+        .unwrap_err();
+        assert!(matches!(error, ProgramRunError::Failed { .. }), "{error:?}");
     }
 
     const ECHO_VARIABLE: &str = "GLUONO_TEST_ECHO";

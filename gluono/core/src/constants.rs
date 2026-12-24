@@ -582,6 +582,10 @@ pub const SYSTEM_ID_PROGRAM: &str = "id";
 /// The registry's control program on Windows.
 pub const SYSTEM_REG_PROGRAM: &str = "reg";
 
+/// Windows PowerShell, whose `Start-Process` starts a program detached on
+/// Windows, through the shell, which hands it no handle of this process.
+pub const SYSTEM_POWERSHELL_PROGRAM: &str = "powershell";
+
 /// The program that lists the TCP connections and listeners on Windows.
 pub const SYSTEM_NETSTAT_PROGRAM: &str = "netstat";
 
@@ -623,6 +627,10 @@ pub const SYSTEM_ICACLS_REMOVED_SIDS: [&str; 2] = ["*S-1-5-18", "*S-1-5-32-544"]
 /// How long a short program runs before it is stopped: a version query, a
 /// setting's query, an access list's change.
 pub const SYSTEM_PROGRAM_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a launcher that starts a detached program runs before it is
+/// stopped. Windows PowerShell's first start after a log on takes seconds.
+pub const SYSTEM_LAUNCHER_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The longest pause between two checks of a running program.
 pub const SYSTEM_WAIT_STEP_MAX: Duration = Duration::from_millis(20);
