@@ -1,7 +1,6 @@
 //! The object layout of a storage: the key of a repository's object, of its
-//! place in the trash and of the check object. The public download Worker
-//! reads the same layout, so a change here breaks every published
-//! repository.
+//! place in the trash and of the check object. Every stored object lies at a
+//! key of this layout, and a change here loses it.
 
 use crate::backends::{ObjectKey, is_portable_name};
 use crate::constants::{STORAGE_CHECK_DIR_NAME, STORAGE_OWN_DIR_NAME, STORAGE_TRASH_DIR_NAME};
