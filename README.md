@@ -59,12 +59,13 @@ What each system gets:
 | macOS | `Gluono.app` in `/Applications`, and `gluono` in `/usr/local/bin` | the window, the tray, the service at login | once |
 | Windows | Gluono for your account, in the Start menu | the window, the tray, the service at login | none |
 
-On a Linux system without systemd, such as Alpine or a container, run
-`gluono serve` to start the service after each restart. With systemd, the
-service runs while your account has a session, an SSH login or a tmux left
-behind it. A job that starts with no session of yours, such as a cron job,
-finds no service unless you run `loginctl enable-linger` once. The window needs
-WebKitGTK 4.1, which older desktops and the RHEL family lack.
+On a Linux system without systemd, such as Alpine or a container,
+`gluono install` starts the service once. After each restart, run
+`gluono serve`. With systemd, the service runs while your account has a
+session, an SSH login or a tmux left behind it. A job that starts with no
+session of yours, such as a cron job, finds no service unless you run
+`loginctl enable-linger` once. The window needs WebKitGTK 4.1, which older
+desktops and the RHEL family lack.
 
 The script counts a Linux machine as one with a desktop when a graphical
 session runs or one can start. To install `gluono` alone on such a machine,
@@ -87,6 +88,10 @@ when it is opened:
   **Allow Anyway**. Open Gluono again, and press **Open Anyway**.
 - Windows, when the setup program starts: SmartScreen shows **Windows
   protected your PC**. Press **More info**, then **Run anyway**.
+
+A package opened by hand puts the programs on the machine, and sets up
+neither git nor the start at login. The install command above, run
+afterwards, does both.
 
 ## The first five minutes
 
@@ -145,6 +150,9 @@ curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh |
 ```powershell
 & ([scriptblock]::Create((irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1))) --uninstall
 ```
+
+Before you remove a package by hand, with `apt-get remove`, `dnf remove`
+or the Windows list of programs, run this command or `gluono uninstall`.
 
 The uninstall keeps `config.json` and `secrets.json`, git and git-lfs. An
 install later finds the same sites and storages. To remove the tokens and
