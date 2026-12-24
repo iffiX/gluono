@@ -49,6 +49,7 @@
     inset 0 1px 0 color-mix(in srgb, white 70%, transparent);
 }
 :root {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, "Cascadia Mono", Consolas,
     "DejaVu Sans Mono", "Courier New", "PingFang SC", "Microsoft YaHei",
     "Noto Sans CJK SC", monospace;
@@ -56,7 +57,7 @@
 html { color-scheme: var(--color-scheme); }
 body { margin: 0; padding: 0; background: var(--color-bg);
        color: var(--color-text);
-       font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
+       font: 14px/1.5 var(--font-sans);
        overflow-wrap: anywhere; }
 /* A scroll bar: a thin grey line, and a lighter grey line of the same width
    that slides on it, in the accent under the pointer. No arrows. */
@@ -182,6 +183,12 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .feat .title .badge { margin-left: 6px; font-weight: 400; vertical-align: middle; }
 .feat .note { color: var(--color-text-muted); font-size: 12px; overflow: hidden;
               white-space: nowrap; text-overflow: ellipsis; }
+/* Mono text that an ellipsis cuts: its box is in the page's font, so the
+   ellipsis is the one every other cut line has, and the text inside is mono. */
+.sub, .bar_label, .title_sub, button.picker_field, button.picker_row {
+  --cut-font: var(--font-sans); --cut-text-font: var(--font-mono); }
+.cut { font-family: var(--cut-font, inherit); }
+.cut > span { font-family: var(--cut-text-font, inherit); }
 /* A path, an address or a pattern on one line: its last part stays whole,
    and what is before it is cut with an ellipsis. */
 .path_line { display: flex; min-width: 0; white-space: nowrap; }

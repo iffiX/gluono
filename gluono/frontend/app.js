@@ -244,7 +244,7 @@ function card(title, sub, ...children) {
 function card_with_action(title, sub, action, ...children) {
   return h(".card", null,
     h(".card_header", null,
-      h("h2", null, title, sub ? h("span.title_sub", { title: sub }, sub) : null),
+      h("h2", null, title, sub ? h("span.title_sub.cut", { title: sub }, h("span", null, sub)) : null),
       action),
     ...children);
 }
@@ -254,8 +254,14 @@ function card_with_action(title, sub, action, ...children) {
 function path_line(spec, text) {
   const cut = text.lastIndexOf("/", text.length - 2);
   return h(spec + ".path_line", { title: text },
-    cut > 0 ? h("span.path_head", null, text.slice(0, cut)) : null,
-    h("span.path_tail", null, cut > 0 ? text.slice(cut) : text));
+    cut > 0 ? cut_text("span.path_head", text.slice(0, cut)) : null,
+    cut_text("span.path_tail", cut > 0 ? text.slice(cut) : text));
+}
+
+// Text that an ellipsis cuts, inside a box of its own: the box draws the
+// ellipsis in the page's font whatever font the text has.
+function cut_text(spec, text) {
+  return h(spec + ".cut", null, h("span", null, text));
 }
 
 function row({ dot, title, badges, note, sub, reason, error, actions }) {
@@ -1040,7 +1046,7 @@ function picker(rows, chosen, on_pick, is_disabled) {
   const current = rows.find((item) => item.key === chosen) || rows[0];
   const control = h("button.picker_field", { type: "button", disabled: Boolean(is_disabled),
     title: current ? current.name : null },
-    h("span", null, current ? current.name : ""), h("span.picker_caret", null, "▾"));
+    cut_text("span", current ? current.name : ""), h("span.picker_caret", null, "▾"));
   control.onclick = () => {
     const was_open = document.querySelector(".picker_panel");
     close_pickers();
@@ -1054,7 +1060,7 @@ function picker(rows, chosen, on_pick, is_disabled) {
       item.is_apart ? h(".picker_rule") : null,
       h("button.picker_row" + (item.key === chosen ? ".on" : ""), { type: "button",
         title: item.name, onclick: () => { finish(); on_pick(item.key); } },
-      h("span", null, item.name), h("span.detail", null, item.detail || "")),
+      cut_text("span", item.name), h("span.detail", null, item.detail || "")),
     ]));
     panel.owner = control;
     function finish() {
