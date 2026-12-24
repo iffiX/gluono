@@ -146,7 +146,10 @@ async fn write_entries(
             size += line.len() as u64;
         }
         if size >= SERVICE_LOG_SIZE_MAX {
-            drop(file.take());
+            // A file dropped with a write in flight ends it after the drop.
+            if let Some(mut full) = file.take() {
+                let _ = full.flush().await;
+            }
             let _ = fs::rename(&path, &old_path).await;
             file = open_log(&path).await;
             size = 0;
