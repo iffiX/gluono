@@ -82,6 +82,7 @@ pub fn run(options: WindowOptions) -> Result<i32, WindowStartError> {
         latest_document: Mutex::new(None),
         tasks: Mutex::new(Vec::new()),
         has_tray: AtomicBool::new(false),
+        is_following: AtomicBool::new(false),
     });
     let mut context = tauri::generate_context!();
     if options.dev_root.is_some() {
@@ -186,6 +187,8 @@ struct WindowState {
     /// Whether the tray is up. Without it, closing the window ends the
     /// program.
     has_tray: AtomicBool,
+    /// Whether the stream of state documents is followed.
+    is_following: AtomicBool,
 }
 
 impl WindowState {
@@ -283,6 +286,17 @@ fn setup(app: &AppHandle, state: &Arc<WindowState>) -> tauri::Result<()> {
     state
         .has_tray
         .store(matches!(tray, Ok(Ok(()))), Ordering::SeqCst);
+    reach_service(app, state);
+    Ok(())
+}
+
+/// Follows the service's stream of state documents, once. It starts after
+/// the first reach of this account's service, so the machine key goes to
+/// no other program on a port the window read before.
+fn follow_events(app: &AppHandle, state: &Arc<WindowState>) {
+    if state.is_following.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let events = ServiceEvents::new(
         Arc::clone(&state.client),
         HOST_EVENTS_SILENCE_MAX,
@@ -310,8 +324,6 @@ fn setup(app: &AppHandle, state: &Arc<WindowState>) -> tauri::Result<()> {
             })
             .await;
     }));
-    reach_service(app, state);
-    Ok(())
 }
 
 /// Reaches the service, then shows its page, or the unreachable screen.
@@ -327,6 +339,7 @@ fn reach_service(app: &AppHandle, state: &Arc<WindowState>) {
             ServiceReach::Reached(port) => match service_origin(port) {
                 Ok(origin) => {
                     task_state.set_origin(origin.clone());
+                    follow_events(&app, &task_state);
                     Some(origin)
                 }
                 Err(_) => Url::parse(&screen_address(SCREEN_UNREACHABLE_PATH)).ok(),

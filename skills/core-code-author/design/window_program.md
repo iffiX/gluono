@@ -90,6 +90,7 @@ comment at least every 15 s.
 
 | Rule | Reason |
 | --- | --- |
+| The stream is followed from the first reach of this account's service on. | The port the window reads before the reach can be another account's, and the stream sends the machine key. |
 | A document is checked as JSON and handed to `gluono_state` whole, in the order it arrived. | The page draws from one whole document ([window.md](window.md), "One state, pushed"). |
 | A stream that ends, fails or stays silent for 45 s is opened again after 2 s, for as long as the program runs. | A service restarted by its manager is followed with no action of the person's. |
 | A stream that cannot be opened turns the service's page into the unreachable screen. A stream that opens again turns that screen back into the page. | A page drawn from a stopped service shows a state nobody holds, and **Try again** is the one action that helps. |
