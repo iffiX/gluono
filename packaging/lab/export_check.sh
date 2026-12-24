@@ -60,17 +60,16 @@ on() {
     docker exec -i "$@" "$machine" bash -s
 }
 
-# Starts the service on a machine and waits up to 30 seconds for its start
-# line.
-start_service() {
-    docker exec -d "$1" sh -c 'exec gluono serve >> /tmp/serve.out 2>&1'
+# Waits up to 30 seconds for the start line of the service the install
+# started on a machine, in its log.
+wait_for_service() {
     on "$1" <<'SCRIPT'
 for _ in $(seq 1 60); do
-    grep -q ' start 127.0.0.1:' /tmp/serve.out 2>/dev/null && exit 0
+    grep -q ' start 127.0.0.1:' /home/user/.local/state/gluono/service.log 2>/dev/null && exit 0
     sleep 0.5
 done
 echo "the service did not start" >&2
-cat /tmp/serve.out >&2
+cat /home/user/.local/state/gluono/service.log >&2
 exit 1
 SCRIPT
 }
@@ -117,7 +116,7 @@ sed -i 's/"sites": \[\]/"sites": [{ "host": "github.com", "account": "lab", "tok
 printf '12345678\n' | gluono storage add --yes --kind s3 --provider minio \
     --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name lab-minio
 SCRIPT
-start_service "$m1"
+wait_for_service "$m1"
 on "$m1" <<SCRIPT
 set -euo pipefail
 sh /lab/configure_push.sh run lab-minio $REPO 1 5 2>&1 | grep -v '^To \|^ \* \|^branch\|Uploading\|^$'
@@ -162,7 +161,7 @@ started="\$(date +%s%N)"
 printf '%s\n' "$PASSPHRASE" | gluono settings import /srv/git/m1.age --yes
 echo "import took \$(( (\$(date +%s%N) - started) / 1000000 )) ms"
 SCRIPT
-start_service "$m2"
+wait_for_service "$m2"
 on "$m2" <<SCRIPT
 set -euo pipefail
 mkdir -p ~/work
@@ -220,6 +219,6 @@ SCRIPT
 
 step "service logs: batch requests, and no token or key"
 for machine in "$m1" "$m2"; do
-    echo "$machine: $(on "$machine" <<<"grep -c batch /tmp/serve.out || true") batch lines," \
-        "$(on "$machine" <<<"grep -c -e $TOKEN -e 12345678 -e $PASSPHRASE /tmp/serve.out || true") secret lines"
+    echo "$machine: $(on "$machine" <<<"grep -c batch /home/user/.local/state/gluono/service.log || true") batch lines," \
+        "$(on "$machine" <<<"grep -c -e $TOKEN -e 12345678 -e $PASSPHRASE /home/user/.local/state/gluono/service.log || true") secret lines"
 done

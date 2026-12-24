@@ -9,8 +9,8 @@
 # It builds the release program on this machine, starts the lab of round NNN
 # and variant, copies the program into m1 and m2, and on each runs
 # `gluono install --yes`, `gluono storage add` (MinIO as lab-minio, the
-# directory /srv/git/nas as lab-nas and again as lab-nas-down) and
-# `gluono serve`. Given a directory of a release's files, it builds nothing:
+# directory /srv/git/nas as lab-nas and again as lab-nas-down), and waits
+# for the service the install started. Given a directory of a release's files, it builds nothing:
 # m1 and m2 install Gluono from that directory with its install.sh, --yes and
 # the options given, on a machine with a desktop. The cases, each printed
 # under its own heading:
@@ -85,15 +85,24 @@ start_service() {
     local machine="$1"
     shift
     docker exec -d -e "PATH=$MACHINE_PATH" "$@" "$machine" sh -c 'echo $$ > /tmp/serve.pid; exec gluono serve >> /tmp/serve.out 2>&1'
-    on "$machine" <<'SCRIPT'
+    wait_for_service "$machine"
+}
+
+# Waits up to 30 seconds for the service on a machine to log more starts
+# than stops, and keeps the process id of the service an install started.
+wait_for_service() {
+    on "$1" <<'SCRIPT'
 for _ in $(seq 1 60); do
-    starts=$(grep -c ' start 127.0.0.1:23245' /tmp/serve.out 2>/dev/null || true)
-    stops=$(grep -c ' stop$' /tmp/serve.out 2>/dev/null || true)
-    [ "$starts" -gt "$stops" ] && exit 0
+    starts=$(grep -c ' start 127.0.0.1:23245' /home/user/.local/state/gluono/service.log 2>/dev/null || true)
+    stops=$(grep -c ' stop$' /home/user/.local/state/gluono/service.log 2>/dev/null || true)
+    if [ "$starts" -gt "$stops" ]; then
+        [ -s /tmp/serve.pid ] || pgrep -u "$(id -u)" -x gluono > /tmp/serve.pid
+        exit 0
+    fi
     sleep 0.5
 done
 echo "the service did not start" >&2
-cat /tmp/serve.out >&2
+cat /home/user/.local/state/gluono/service.log >&2
 exit 1
 SCRIPT
 }
@@ -103,6 +112,7 @@ SCRIPT
 stop_service() {
     on "$1" <<'SCRIPT'
 pid=$(cat /tmp/serve.pid)
+rm -f /tmp/serve.pid
 kill -TERM "$pid"
 for _ in $(seq 1 80); do
     kill -0 "$pid" 2>/dev/null || break
@@ -112,7 +122,7 @@ if kill -0 "$pid" 2>/dev/null; then
     echo "the service did not stop" >&2
     exit 1
 fi
-echo "service stopped: last log line: $(tail -n 1 /tmp/serve.out | cut -d' ' -f2-)"
+echo "service stopped: last log line: $(tail -n 1 /home/user/.local/state/gluono/service.log | cut -d' ' -f2-)"
 SCRIPT
 }
 
@@ -164,7 +174,7 @@ gluono storage add --yes --kind directory --path $NAS --name lab-nas
 gluono storage add --yes --kind directory --path $NAS --name lab-nas-down
 gluono storage list
 SCRIPT
-    start_service "$machine"
+    wait_for_service "$machine"
 done
 on "$m1" <<'SCRIPT'
 gluono settings show | sed -n '1,2p;7,8p'
@@ -174,10 +184,10 @@ step "purge: the trash after the services start"
 for machine in "$m1" "$m2"; do
     on "$machine" <<'SCRIPT'
 for _ in $(seq 1 50); do
-    [ "$(grep -c ' purge lab-nas' /tmp/serve.out)" -ge 2 ] && break
+    [ "$(grep -c ' purge lab-nas' /home/user/.local/state/gluono/service.log)" -ge 2 ] && break
     sleep 0.2
 done
-grep ' purge ' /tmp/serve.out | cut -d' ' -f2- | sed "s/^/$(hostname): /"
+grep ' purge ' /home/user/.local/state/gluono/service.log | cut -d' ' -f2- | sed "s/^/$(hostname): /"
 SCRIPT
 done
 on "$m1" <<SCRIPT
@@ -273,12 +283,12 @@ git add .
 git commit -q -m "Add a file."
 git remote add origin file:///srv/git/r-two.git
 git push -q -u origin main 2>&1 | grep -v '^branch' || true
-echo "m1 service: \$(grep -o 'POST /s/[^ ]*/r-two/objects/batch [0-9]*' /tmp/serve.out | sort | uniq -c | tr -s ' ')"
+echo "m1 service: \$(grep -o 'POST /s/[^ ]*/r-two/objects/batch [0-9]*' /home/user/.local/state/gluono/service.log | sort | uniq -c | tr -s ' ')"
 SCRIPT
 on "$m2" <<'SCRIPT'
 set -euo pipefail
 /lab/clone_check.sh r-two
-echo "m2 service: $(grep -o 'POST /s/[^ ]*/r-two/objects/batch [0-9]*' /tmp/serve.out | sort | uniq -c | tr -s ' ')"
+echo "m2 service: $(grep -o 'POST /s/[^ ]*/r-two/objects/batch [0-9]*' /home/user/.local/state/gluono/service.log | sort | uniq -c | tr -s ' ')"
 SCRIPT
 
 step "sub-folder: the only tracked pattern is in assets/.gitattributes"
@@ -349,11 +359,11 @@ step "300 objects: a push of 300 objects of 1 MB to MinIO"
 on "$m1" <<SCRIPT
 set -euo pipefail
 sizes=\$(for _ in \$(seq 1 300); do printf '1 '; done)
-before=\$(grep -c 'objects/batch' /tmp/serve.out)
+before=\$(grep -c 'objects/batch' /home/user/.local/state/gluono/service.log)
 start=\$(date +%s%N)
 GIT_TRACE=1 /lab/push_repo.sh $SERVICE lab-minio r-300 \$sizes > /tmp/trace300.log 2>&1
 echo "push of 300 objects: \$(( (\$(date +%s%N) - start) / 1000000 )) ms"
-echo "batch requests: \$(( \$(grep -c 'objects/batch' /tmp/serve.out) - before ))"
+echo "batch requests: \$(( \$(grep -c 'objects/batch' /home/user/.local/state/gluono/service.log) - before ))"
 echo "git-lfs concurrenttransfers: \$(git -C "\$HOME/work/r-300" config lfs.concurrenttransfers || echo 'unset, default 8')"
 awk '
     function seconds(clock,    part) {

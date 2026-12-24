@@ -10,7 +10,7 @@
 # site github.com of account lab, runs `gluono install --yes`, stores the
 # site's token lab-token in secrets.json, runs
 # `gluono storage add --yes` (the directory /srv/git/nas as lab-nas), and
-# starts `gluono serve`. git reaches https://github.com/lab/<repo>.git at
+# waits for the service the install started. git reaches https://github.com/lab/<repo>.git at
 # file:///srv/git/<repo>.git through an `insteadOf` of the person's own. The
 # cases, each printed under its own heading:
 #
@@ -53,17 +53,16 @@ on() {
     docker exec -i "$@" "$machine" bash -s
 }
 
-# Starts the service on a machine and waits up to 30 seconds for its start
-# line.
-start_service() {
-    docker exec -d "$1" sh -c 'exec gluono serve >> /tmp/serve.out 2>&1'
+# Waits up to 30 seconds for the start line of the service the install
+# started on a machine, in its log.
+wait_for_service() {
     on "$1" <<'SCRIPT'
 for _ in $(seq 1 60); do
-    grep -q ' start 127.0.0.1:23245' /tmp/serve.out 2>/dev/null && exit 0
+    grep -q ' start 127.0.0.1:23245' /home/user/.local/state/gluono/service.log 2>/dev/null && exit 0
     sleep 0.5
 done
 echo "the service did not start" >&2
-cat /tmp/serve.out >&2
+cat /home/user/.local/state/gluono/service.log >&2
 exit 1
 SCRIPT
 }
@@ -96,7 +95,7 @@ sed -i 's/"sites": \[\]/"sites": [{ "host": "github.com", "account": "lab", "tok
 mkdir -p $NAS
 gluono storage add --yes --kind directory --path $NAS --name lab-nas
 SCRIPT
-    start_service "$machine"
+    wait_for_service "$machine"
 done
 on "$m1" <<<"git --version; git lfs version; gluono --version"
 
@@ -170,5 +169,5 @@ SCRIPT
 
 step "service logs: batch requests"
 for machine in "$m1" "$m2"; do
-    echo "$machine: $(on "$machine" <<<"grep -c batch /tmp/serve.out || true")"
+    echo "$machine: $(on "$machine" <<<"grep -c batch /home/user/.local/state/gluono/service.log || true")"
 done
