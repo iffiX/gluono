@@ -331,3 +331,18 @@ test("every tracked pattern is a chip with × and its removal puts its file in t
   assert.strictEqual(parts.files, ".gitattributes  design/.gitattributes  .git/info/attributes");
   assert.strictEqual(parts.chips.length, 0);
 });
+
+test("a configured repository's dialog adds the suggestion as a new repository's does", () => {
+  const overlay = open_configure({ patterns: ["*.png"], pattern_files: {},
+    suggestions: [{ pattern: "*.mp4", count: 2, size: 31457280 }] });
+  let parts = configure_parts(overlay);
+  assert.deepStrictEqual(parts.chips.map((chip) => chip.textContent),
+    ["*.png×", "*.mp42 · 30 MB×"]);
+  assert.ok(parts.reasons.includes("configure.patterns_found"), parts.reasons.join(" "));
+  assert.strictEqual(parts.files, ".gitattributes");
+  assert.ok(overlay.children[0].classList.contains("dirty"));
+  parts.chips[1].onclick();
+  parts = configure_parts(overlay);
+  assert.ok(!overlay.children[0].classList.contains("dirty"));
+  assert.ok(parts.reasons.includes("configure.patterns_found"), parts.reasons.join(" "));
+});

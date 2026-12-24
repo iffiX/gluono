@@ -1144,6 +1144,73 @@ async fn a_configure_removes_a_pattern_of_a_sub_folder_s_file_in_its_commit() {
     service.stop().await;
 }
 
+/// Returns the patterns `gluono --dev lfs set --dry-run` suggests in a
+/// folder, from the table under its title.
+fn suggested_by_the_command_line(folder: &Path) -> Vec<String> {
+    let scratch = tempfile::tempdir().unwrap();
+    let output = fakes::gluono(scratch.path())
+        .current_dir(folder)
+        .args(["--dev", "lfs", "set", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    stdout
+        .lines()
+        .skip_while(|line| !line.starts_with("Files over 10 MB"))
+        .skip(1)
+        .take_while(|line| line.starts_with("  "))
+        .map(|line| line.split_whitespace().next().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_configured_clone_is_suggested_what_the_command_line_suggests_and_a_dismissal_writes_nothing()
+ {
+    if !fakes::has_git() {
+        return;
+    }
+    let fake = FakeGithub::start();
+    let mega = 1024 * 1024;
+    let large = [("film.mp4", 11 * mega), ("raw/scan.tif", 12 * mega)];
+    let (service, folder) = start_with_press_kit(&fake, &large).await;
+    let read = service
+        .wait_for(|document| {
+            let press_kit = row(document, "fake-account/press-kit");
+            press_kit["lfs"] == "storage" && press_kit["suggestions"].as_array().unwrap().len() == 2
+        })
+        .await;
+    let suggestions = &row(&read, "fake-account/press-kit")["suggestions"];
+    assert_eq!(
+        suggestions[0],
+        json!({ "pattern": "*.tif", "count": 1, "size": 12 * mega })
+    );
+    let suggested: Vec<String> = suggestions
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["pattern"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(suggested, ["*.tif", "*.mp4"]);
+    assert_eq!(suggested_by_the_command_line(&folder), suggested);
+
+    let head = git_stdout(&service, &folder, &["rev-parse", "HEAD"]);
+    configure_press_kit(&service, &["*.png", "*.psd (design/)"]).await;
+    service
+        .wait_for(|document| row(document, "fake-account/press-kit")["job"].is_null())
+        .await;
+    assert_eq!(git_stdout(&service, &folder, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        fs::read_to_string(folder.join(".gitattributes")).unwrap(),
+        PRESS_KIT_TOP
+    );
+    assert_eq!(
+        git_stdout(&service, &folder, &["status", "--porcelain=v1"]),
+        "?? film.mp4\n?? raw/\n"
+    );
+    service.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_document_the_stream_and_the_log_hold_no_key_and_no_token() {
     let fake = FakeGithub::start();

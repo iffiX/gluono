@@ -543,10 +543,11 @@ function configure_dialog(site, repository) {
   const is_new = repository.lfs === "none";
   const chosen = repository.lfs === "storage" ? repository.storage
     : repository.lfs === "site" || !state.storages.length ? SITE_LFS : state.storages[0].name;
-  const found = is_new ? repository.suggestions || [] : [];
   const before = repository.patterns || [];
+  const found = (repository.suggestions || [])
+    .filter((item) => !before.includes(item.pattern));
   const draft = { storage: chosen,
-    patterns: is_new ? [...found] : before.map((pattern) => ({ pattern })),
+    patterns: [...before.map((pattern) => ({ pattern })), ...found],
     is_public_download: Boolean(repository.is_public_download),
     pattern_input: "", message: null, is_convert: true, is_push: false,
     is_sending: false, answer: null };

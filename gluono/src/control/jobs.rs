@@ -256,7 +256,7 @@ pub(super) async fn read_local_clones(store: &Arc<ControlStore>, document: &Conf
 }
 
 /// Reads again what each tracked pattern of a local clone matches, and its
-/// suggestion when it has no LFS.
+/// suggestion.
 pub(super) async fn read_local_clone(
     store: &Arc<ControlStore>,
     host: &str,
@@ -273,13 +273,7 @@ pub(super) async fn read_local_clone(
         let git = &environment.git;
         let files = LfsAttributeFiles::read(git, &folder).ok()?;
         let matches = count_pattern_matches(git, &folder, &files).unwrap_or_default();
-        let is_no_lfs = files.tracked_patterns().is_empty()
-            && matches!(read_folder_storage(&folder, environment.port), Ok(None));
-        let suggestions = if is_no_lfs {
-            scan_suggestions(git, &folder).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        let suggestions = scan_suggestions(git, &folder).unwrap_or_default();
         Some((matches, suggestions))
     })
     .await;

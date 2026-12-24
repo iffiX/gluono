@@ -17,6 +17,8 @@ builds on are in [sites.md](sites.md).
 
 The suggestion lists the files over 10 MB that no tracked pattern matches
 yet, grouped into patterns, as the window's **跟踪规则** block shows them.
+`scan_suggestions` decides it, and the service and `gluono lfs set` both
+call it on the folder, configured or not.
 
 | Rule | Reason |
 | --- | --- |
@@ -25,6 +27,7 @@ yet, grouped into patterns, as the window's **跟踪规则** block shows them.
 | Files group by extension into `*.<extension>`. A file with no extension is suggested by its path. | One pattern covers every later file of the kind, and a lone file has no kind. |
 | A `*`, `?`, `[` or `\` in a name is escaped with `\`, and a path starting with `#` or `!` gets a `\` first. | The pattern then matches the file's name, and git reads no comment or negation. |
 | The largest total comes first. | The person reads the patterns that move the most bytes first. |
+| A repository with LFS gets the suggestion as one with none does. The dialog adds each suggested pattern as a chip, and `gluono lfs set` without `--track` and `--untrack` adds each to the plan. A suggestion left out writes nothing. | A large file no pattern covers is the same fault in either repository, and the window and the command line do the same things ([product.md](product.md)). |
 
 ## The plan
 
