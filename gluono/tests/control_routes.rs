@@ -981,7 +981,7 @@ async fn a_recorded_folder_gone_from_disk_shows_the_site_s_state_and_refuses_a_c
         json!({ "host": "github.com", "repository": "fake-account/press-kit", "folder": folder });
     let answer = service.ask_ok("choose_local_folder", chosen).await;
     assert_eq!(row(&answer, "fake-account/press-kit")["lfs"], "none");
-    fs::remove_dir_all(&folder).unwrap();
+    remove_folder_when_free(&folder).await;
     service.ask_ok("refresh_repositories", json!({})).await;
     let missing = service
         .wait_for(|document| {
@@ -1012,6 +1012,23 @@ async fn a_recorded_folder_gone_from_disk_shows_the_site_s_state_and_refuses_a_c
     assert_eq!(code, "folder_missing");
     assert!(!folder.exists());
     service.stop().await;
+}
+
+/// Removes a folder, and tries again while Windows refuses it with error 32
+/// because another process uses it. The service's watch of `config.json`
+/// reads a recorded folder's state with git, whose working folder it is,
+/// after the action that recorded it answered.
+async fn remove_folder_when_free(folder: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match fs::remove_dir_all(folder) {
+            Ok(()) => return,
+            Err(error) if error.raw_os_error() == Some(32) && Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Err(error) => panic!("cannot remove {}: {error}", folder.display()),
+        }
+    }
 }
 
 /// The top folder's `.gitattributes` of the sample clone.
