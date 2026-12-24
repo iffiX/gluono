@@ -926,7 +926,8 @@ function close_pickers() {
 // and the arrows, Tab and Enter move through it.
 function picker(rows, chosen, on_pick, is_disabled) {
   const current = rows.find((item) => item.key === chosen) || rows[0];
-  const control = h("button.picker_field", { type: "button", disabled: Boolean(is_disabled) },
+  const control = h("button.picker_field", { type: "button", disabled: Boolean(is_disabled),
+    title: current ? current.name : null },
     h("span", null, current ? current.name : ""), h("span.picker_caret", null, "▾"));
   control.onclick = () => {
     const was_open = document.querySelector(".picker_panel");
@@ -940,7 +941,7 @@ function picker(rows, chosen, on_pick, is_disabled) {
     rows.map((item) => [
       item.is_apart ? h(".picker_rule") : null,
       h("button.picker_row" + (item.key === chosen ? ".on" : ""), { type: "button",
-        onclick: () => { finish(); on_pick(item.key); } },
+        title: item.name, onclick: () => { finish(); on_pick(item.key); } },
       h("span", null, item.name), h("span.detail", null, item.detail || "")),
     ]));
     panel.owner = control;
@@ -1379,7 +1380,7 @@ function draw() {
     tab.innerHTML = '<svg class="icon" width="20" height="20" viewBox="0 0 24 24" '
       + 'fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" '
       + 'stroke-linejoin="round"><path d="' + ICONS[page] + '"/></svg>';
-    tab.append(word("page." + page));
+    tab.append(h("span", null, word("page." + page)));
     return tab;
   }));
 }

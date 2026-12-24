@@ -68,6 +68,11 @@ Remove each of these the moment you see it.
   "Sentence shapes" in [coding_style/comment.md](coding_style/comment.md).
 - **A comment, hint or error message that narrates reasoning** instead of
   stating the fact. See [coding_style/comment.md](coding_style/comment.md).
+- **Text that does not fit its box.** A box of the page that scrolls
+  sideways, a name that sticks out of its row or is cut with no ellipsis,
+  or entries of the bar of unequal width, with a name of 60 characters and
+  no space in the field. See "Text that does not fit" in
+  [design/visual.md](design/visual.md).
 - **An `#[allow]` without its fact, or a gate not run.** `cargo fmt`,
   `clippy`, `cargo test`, `node --test` and `gitleaks` pass on every change.
   See [agent_work_rule/commit.md](agent_work_rule/commit.md).
