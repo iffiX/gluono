@@ -4,17 +4,17 @@ The repository tree is the arrangement of Gluono's top-level directories and
 of the modules inside the crate `gluono`. This page gives the reason each is
 the kind of thing it is. What goes inside a file is the rest of this standard.
 
-## Two crates, one page, one Worker
+## Two crates and one page
 
 The repository is one Cargo workspace of two crates. `gluono` is a library
 and the program `gluono`: the service, the command line, and git's
 credential helper. `gluono_gui` is the program `gluono_gui`: the window and
 the tray on Tauri 2, which `gluono gui` starts. The window's page is plain
-HTML, CSS and JavaScript with no toolchain, and the public download is one
-Cloudflare Worker in plain JavaScript.
+HTML, CSS and JavaScript with no toolchain. The public download, planned for
+0.2.0, is one Cloudflare Worker in plain JavaScript.
 
 The page reaches the service over the local HTTP API. The Worker and the
-service agree on the object layout of a storage, which is data. Neither
+service share the object layout of a storage, which is data. Neither
 shares code with the crates.
 
 ```text

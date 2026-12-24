@@ -95,9 +95,10 @@ since a musl C compiler is part of that container.
 
 ## The object layout
 
-`object_layout.rs` builds every key of the layout. The public download
-Worker reads the same keys, so the layout is the only contract between the
-two. A change to it breaks every published repository.
+`object_layout.rs` builds every key of the layout. The public download's
+Worker, planned for 0.2.0, reads objects by the same keys. The layout is
+the only contract between the two, and a change to it breaks every
+repository published through the Worker.
 
 ```text
 <account>/<repository>/<oid 1-2>/<oid 3-4>/<oid>    an object
