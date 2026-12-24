@@ -67,7 +67,20 @@ settings are `packaging/build/tauri_bundle.json`, merged over
 | The macOS programs and `Gluono.app` are signed ad hoc (`signingIdentity` `-`), with no certificate. | Apple silicon refuses to start native code with no signature at all. |
 | The deb and the rpm depend on `git`, `git-lfs`, the web view and the AppIndicator library. | The package manager installs them in the same transaction as Gluono, under the one `sudo`. |
 | The Windows installer runs for the account alone (`installMode` `currentUser`), with no administrator rights. Its hooks, `windows_hooks.nsh`, stop the `gluono.exe` that runs from the install folder before they replace or delete it. They find it through `Win32_Process`. | The service holds `gluono.exe` open, and Windows refuses to replace a running program's file. The installer is a 32-bit process, and `Get-Process` in it returns no path for a 64-bit process. |
+| The packages take the icon from `images/icons/` and from nowhere else, by the rule of its [README](../../../images/icons/README.md). `icons.sh` scales the sizes from 32 px up out of `gluono_1024.png` into `gui/icons/`, gitignored, with `cargo tauri icon` of the pinned `tauri-cli`. | One tool on the three build machines, and one file to replace. |
 | The licence is `license` of `[workspace.package]`, MIT, and the bundler writes it into the rpm's field. `LICENSE` goes to `/usr/share/doc/gluono/copyright` in the deb, `/usr/share/licenses/gluono/LICENSE` in the rpm, `Gluono.app/Contents/Resources/LICENSE` on macOS, and the install folder on Windows. | One field names the licence, and each format's own place holds its text. Tauri's `licenseFile` adds a page to agree to in the Windows installer and an agreement to the disk image, which stops `hdiutil attach` in a script. |
+
+The icon sizes of each package, named in `icon` of `tauri_bundle.json`
+and of `tauri_bundle_macos.json`:
+
+| Package | Sizes | From |
+| --- | --- | --- |
+| deb, rpm | 16, 32, 48, 64, 128, 256 and 512 px in the hicolor folders | `gluono_16.png`, `gui/icons/`, and `gluono.png` for 512 |
+| dmg | the icns entries 16, 32, 128, 256 and 512, and 32, 128, 256 and 512 at twice the size | `gluono_16.png`, `gui/icons/`, `gluono.png` for 512, and `gluono_1024.png` unchanged for 512 at twice the size |
+| setup.exe | the program, the installer and the uninstaller | `gluono.ico` |
+
+The first PNG of each list is `gluono.png`: Tauri embeds the first PNG
+as the window's and the tray's icon on Linux and macOS.
 
 ## The install scripts
 
@@ -121,7 +134,7 @@ An install runs in this order:
 
 | System | Package | Writes | Administrator |
 | --- | --- | --- | --- |
-| Debian, Ubuntu | deb, through `apt-get install` | `/usr/bin/gluono`, `/usr/bin/gluono_gui`, `/usr/share/applications/Gluono.desktop`, `/usr/share/icons/hicolor/512x512/apps/gluono_gui.png`, `/usr/lib/Gluono/`, and the dependencies | `sudo`, once |
+| Debian, Ubuntu | deb, through `apt-get install` | `/usr/bin/gluono`, `/usr/bin/gluono_gui`, `/usr/share/applications/Gluono.desktop`, `/usr/share/icons/hicolor/<size>/apps/gluono_gui.png` for each size of the icon table, `/usr/lib/Gluono/`, and the dependencies | `sudo`, once |
 | Fedora | rpm, through `dnf install` | the same | `sudo`, once |
 | any Linux | tar | `~/.local/bin/gluono` | none |
 | macOS | dmg | `/Applications/Gluono.app`, and the link `/usr/local/bin/gluono` to `Gluono.app/Contents/MacOS/gluono` | `sudo`, once |

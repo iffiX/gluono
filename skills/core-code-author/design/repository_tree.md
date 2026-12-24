@@ -103,7 +103,8 @@ gui/                   The crate `gluono_gui`: the window and the tray on
                        and the screens' template;
                        tests/ the window against a fake service;
                        binaries/ the gluono a package build places beside
-                       it, gitignored.
+                       it, and icons/ the icon sizes it scales, both
+                       gitignored.
 frontend/              The window's page: index.html, style.css, app.js,
                        bridge.js, locales/en.json and locales/zh-CN.json.
 demo/                  The page over sample data, opened in a browser:
@@ -112,7 +113,8 @@ demo/                  The page over sample data, opened in a browser:
 tests/                 frontend/: the JavaScript tests, run with
                        `node --test`.
 packaging/             build/ one script per release target, the Linux
-                       build machine and the bundler's settings; install/
+                       build machine, the icon sizes and the bundler's
+                       settings; install/
                        install.sh and install.ps1, the one-command install
                        scripts; ci/ the post-install checks; lab/ the
                        containers and the MinIO the experiments and the
