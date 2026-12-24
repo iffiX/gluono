@@ -31,7 +31,10 @@ for triple in "${TRIPLES[@]}"; do
     cp "$target/$triple/release/gluono" "gui/binaries/gluono-$triple"
 done
 lipo -create -output gui/binaries/gluono-universal-apple-darwin "${programs[@]}"
+"$HERE/icons.sh"
+# The bundler packs these into the icns: a file named @2x is twice its size.
 cargo tauri build --ci --target universal-apple-darwin --bundles app,dmg \
-    --config packaging/build/tauri_bundle.json -- --locked
+    --config packaging/build/tauri_bundle.json \
+    --config packaging/build/tauri_bundle_macos.json -- --locked
 cp "$target/universal-apple-darwin/release/bundle/dmg/Gluono_${version}_universal.dmg" \
     "$output/gluono_${version}_macos_universal.dmg"

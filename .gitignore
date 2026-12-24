@@ -20,3 +20,6 @@ gui/permissions/
 
 # The gluono program a package build places beside the window program.
 gui/binaries/
+
+# The icon sizes a package build scales from images/icons/.
+gui/icons/

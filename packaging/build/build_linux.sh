@@ -33,6 +33,7 @@ build_inside() {
     cargo build --release --locked -p gluono --target "$TRIPLE"
     mkdir -p gui/binaries
     cp "$CARGO_TARGET_DIR/$TRIPLE/release/gluono" "gui/binaries/gluono-$TRIPLE"
+    "$HERE/icons.sh"
     cargo tauri build --ci --target "$TRIPLE" --bundles deb,rpm \
         --config packaging/build/tauri_bundle.json -- --locked
     local bundle="$CARGO_TARGET_DIR/$TRIPLE/release/bundle"

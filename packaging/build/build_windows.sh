@@ -24,6 +24,7 @@ cd "$CHECKOUT"
 cargo build --release --locked -p gluono --target "$TRIPLE"
 mkdir -p gui/binaries
 cp "$target/$TRIPLE/release/gluono.exe" "gui/binaries/gluono-$TRIPLE.exe"
+"$HERE/icons.sh"
 # LICENSE lies beside the programs in the install folder.
 cargo tauri build --ci --target "$TRIPLE" --bundles nsis \
     --config packaging/build/tauri_bundle.json \
