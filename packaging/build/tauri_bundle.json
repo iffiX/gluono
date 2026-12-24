@@ -20,12 +20,16 @@
       "deb": {
         "depends": ["git", "git-lfs", "libayatana-appindicator3-1", "ca-certificates"],
         "section": "vcs",
+        "preInstallScript": "../../packaging/build/linux_package_stop.sh",
+        "preRemoveScript": "../../packaging/build/linux_package_stop.sh",
         "files": {
           "/usr/share/doc/gluono/copyright": "../../LICENSE"
         }
       },
       "rpm": {
         "depends": ["git", "git-lfs", "libayatana-appindicator-gtk3", "ca-certificates"],
+        "preInstallScript": "../../packaging/build/linux_package_stop.sh",
+        "preRemoveScript": "../../packaging/build/linux_package_stop.sh",
         "files": {
           "/usr/share/licenses/gluono/LICENSE": "../../LICENSE"
         }

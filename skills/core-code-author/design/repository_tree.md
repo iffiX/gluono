@@ -118,7 +118,9 @@ demo/                  The page over sample data, opened in a browser:
 packaging/             build/ one script per release target, the
                        windowless link of the Windows program, the Linux
                        build machine, the icon sizes, the bundler's
-                       settings and the MSI's WiX source; install/
+                       settings, the MSI's WiX source and the deb's and
+                       the rpm's script that ends the running programs;
+                       install/
                        install.sh and install.ps1, the one-command install
                        scripts; ci/ the post-install checks; lab/ the
                        containers and the MinIO the experiments and the

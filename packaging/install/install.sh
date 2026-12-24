@@ -18,9 +18,11 @@
 #
 # The deb, the rpm and macOS ask for the sudo password once, before anything
 # is downloaded. An install over an older one upgrades it, and an install
-# over another build of the same version replaces its files. Then it
-# restarts a running service, or stops a `gluono serve` that runs with no
-# service manager, which gluono install then starts again.
+# over another build of the same version replaces its files. Before the
+# files change, every account's window and service of the installed Gluono
+# are ended: by the deb's and the rpm's own scripts, and by this script for
+# the disk image and for this account. gluono install then starts this
+# account's service again, and no window is opened.
 #
 # GLUONO_VERSION names a release, such as 0.1.0; the latest when unset.
 # GLUONO_ASSET_DIR names a directory that holds SHA256SUMS and the packages;
@@ -237,15 +239,48 @@ account_pids() {
     fi
 }
 
-# Stops the processes account_pids finds, and waits for each to end.
+# Ends the processes account_pids finds with SIGKILL, as the MSI ends them on
+# Windows, and waits for each to leave.
 stop_processes() {
     for pid in $(account_pids "$@"); do
-        kill "$pid" 2>/dev/null || continue
+        kill -KILL "$pid" 2>/dev/null || continue
         waited=0
         while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt "$PROCESS_STOP_WAIT_S" ]; do
             sleep 1
             waited=$((waited + 1))
         done
+    done
+}
+
+# The ids and accounts of every account's processes that run a program on
+# macOS, one "<pid> <uid>" per line.
+macos_pids() {
+    ps -axo pid=,uid=,comm= | while read -r pid uid command; do
+        if [ "$command" = "$1" ]; then echo "$pid $uid"; fi
+    done
+}
+
+# Ends every account's gluono_gui, then gluono, of Gluono.app with SIGKILL,
+# and boots each of those accounts' service out of launchd, which would
+# otherwise start the old program again. On Linux the deb's and the rpm's
+# own scripts do the same.
+stop_macos_programs() {
+    accounts=$(id -u)
+    for program in "$MACOS_WINDOW" "$MACOS_APP/Contents/MacOS/gluono" "$MACOS_LINK"; do
+        found=$(macos_pids "$program")
+        [ -n "$found" ] || continue
+        for pid in $(echo "$found" | cut -d ' ' -f 1); do
+            $as_root kill -KILL "$pid" 2>/dev/null || continue
+            waited=0
+            while $as_root kill -0 "$pid" 2>/dev/null && [ "$waited" -lt "$PROCESS_STOP_WAIT_S" ]; do
+                sleep 1
+                waited=$((waited + 1))
+            done
+        done
+        accounts="$accounts $(echo "$found" | cut -d ' ' -f 2 | tr '\n' ' ')"
+    done
+    for account in $(echo "$accounts" | tr ' ' '\n' | sort -u); do
+        $as_root launchctl bootout "gui/$account/$MACOS_SERVICE" 2>/dev/null || true
     done
 }
 
@@ -324,6 +359,7 @@ uninstall() {
         [ -z "$window" ] || stop_processes "$window"
         case "$kind" in
             macos)
+                stop_macos_programs
                 $as_root rm -rf "$MACOS_APP"
                 if [ -L "$MACOS_LINK" ]; then
                     $as_root rm -f "$MACOS_LINK"
@@ -430,6 +466,9 @@ main() {
         # With no service manager to restart it; gluono install starts the new one.
         stop_processes "$(program_of "$kind")" serve
     fi
+    window=$(window_of "$kind")
+    [ -z "$window" ] || stop_processes "$window"
+    [ "$kind" != macos ] || stop_macos_programs
     echo "Installing $name"
     case "$kind" in
         deb)
