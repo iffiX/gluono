@@ -138,7 +138,7 @@ An install runs in this order:
 | Fedora | rpm, through `dnf install` | the same | `sudo`, once |
 | any Linux | tar | `~/.local/bin/gluono` | none |
 | macOS | dmg | `/Applications/Gluono.app`, and the link `/usr/local/bin/gluono` to `Gluono.app/Contents/MacOS/gluono` | `sudo`, once |
-| Windows | setup.exe `/S` | `%LOCALAPPDATA%\Gluono\gluono_gui.exe`, `gluono.exe`, `uninstall.exe`, the Start menu entry `Gluono`, the key `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Gluono`, the folder in the account's `Path` | none |
+| Windows | setup.exe `/S` | `%LOCALAPPDATA%\Gluono\gluono_gui.exe`, `gluono.exe`, `uninstall.exe`, the Start menu entry and the desktop shortcut `Gluono`, the key `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Gluono`, the folder in the account's `Path` | none |
 
 `gluono install` then writes what [files.md](files.md),
 [git_setup.md](git_setup.md) and [window_program.md](window_program.md)
