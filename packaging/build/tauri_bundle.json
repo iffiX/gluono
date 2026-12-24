@@ -3,14 +3,14 @@
     "active": true,
     "externalBin": ["binaries/gluono"],
     "icon": [
-      "../images/icons/gluono.png",
-      "../images/icons/gluono_16.png",
+      "../../images/icons/gluono.png",
+      "../../images/icons/gluono_16.png",
       "icons/32x32.png",
       "icons/48x48.png",
       "icons/64x64.png",
       "icons/128x128.png",
       "icons/256x256.png",
-      "../images/icons/gluono.ico"
+      "../../images/icons/gluono.ico"
     ],
     "category": "DeveloperTool",
     "shortDescription": "Large files of git repositories in a storage of your choice",
@@ -21,28 +21,28 @@
         "depends": ["git", "git-lfs", "libayatana-appindicator3-1"],
         "section": "vcs",
         "files": {
-          "/usr/share/doc/gluono/copyright": "../LICENSE"
+          "/usr/share/doc/gluono/copyright": "../../LICENSE"
         }
       },
       "rpm": {
         "depends": ["git", "git-lfs", "libayatana-appindicator-gtk3"],
         "files": {
-          "/usr/share/licenses/gluono/LICENSE": "../LICENSE"
+          "/usr/share/licenses/gluono/LICENSE": "../../LICENSE"
         }
       }
     },
     "macOS": {
       "signingIdentity": "-",
       "files": {
-        "Resources/LICENSE": "../LICENSE"
+        "Resources/LICENSE": "../../LICENSE"
       }
     },
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "installerIcon": "../images/icons/gluono.ico",
-        "uninstallerIcon": "../images/icons/gluono.ico",
-        "installerHooks": "../packaging/build/windows_hooks.nsh",
+        "installerIcon": "../../images/icons/gluono.ico",
+        "uninstallerIcon": "../../images/icons/gluono.ico",
+        "installerHooks": "../../packaging/build/windows_hooks.nsh",
         "languages": ["English", "SimpChinese"],
         "displayLanguageSelector": false
       }

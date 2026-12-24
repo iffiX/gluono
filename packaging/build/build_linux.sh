@@ -31,8 +31,8 @@ build_inside() {
     export RUSTFLAGS="--remap-path-prefix=$CHECKOUT=gluono --remap-path-prefix=$CARGO_HOME=cargo"
     cd "$CHECKOUT"
     cargo build --release --locked -p gluono --target "$TRIPLE"
-    mkdir -p gui/binaries
-    cp "$CARGO_TARGET_DIR/$TRIPLE/release/gluono" "gui/binaries/gluono-$TRIPLE"
+    mkdir -p gluono/gui/binaries
+    cp "$CARGO_TARGET_DIR/$TRIPLE/release/gluono" "gluono/gui/binaries/gluono-$TRIPLE"
     "$HERE/icons.sh"
     cargo tauri build --ci --target "$TRIPLE" --bundles deb,rpm \
         --config packaging/build/tauri_bundle.json -- --locked

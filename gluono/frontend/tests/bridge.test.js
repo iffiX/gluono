@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const BRIDGE = fs.readFileSync(path.join(__dirname, "..", "..", "frontend", "bridge.js"), "utf8");
+const BRIDGE = fs.readFileSync(path.join(__dirname, "..", "bridge.js"), "utf8");
 
 // Returns a value of the bridge's context as a plain value of this one.
 function plain(value) {

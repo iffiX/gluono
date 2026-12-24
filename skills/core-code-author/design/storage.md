@@ -1,6 +1,6 @@
 # Storage
 
-A storage is one configured place for LFS objects, and `gluono/src/backends/`
+A storage is one configured place for LFS objects, and `gluono/core/src/backends/`
 is the code that reads and writes it. Each storage kind implements the trait
 `Backend` of `backends/backend.rs`, and the service, the trash and the
 command line call that trait without knowing the kind. The kinds of 0.1.0
@@ -58,7 +58,7 @@ its kind. It matches on the address's `kind` and returns a
 ## The providers
 
 `s3_provider.rs` composes an S3 address from the fields a person types, as the
-page's `PROVIDERS` table in `frontend/app.js` shows them. The configuration
+page's `PROVIDERS` table in `gluono/frontend/app.js` shows them. The configuration
 keeps the composed `endpoint`, `region` and `is_path_style` with the
 `provider`.
 

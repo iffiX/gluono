@@ -25,32 +25,33 @@ Cargo.toml             The workspace: the two crates, the shared lints, the
 .github/workflows/     ci.yml the gates on every push, release.yml the
                        packages of a release (packaging.md).
 rust-toolchain.toml    The pinned Rust version.
-gluono/                The crate `gluono`.
-  src/
-    main.rs            Calls cli::entry and nothing else.
-    lib.rs             Declares the modules.
-    cli/               entry.rs, and one file per subcommand.
-    config/            The configuration document and the secrets file:
+gluono/                The program's parts, side by side.
+  core/                The crate `gluono`.
+    src/
+      main.rs          Calls cli::entry and nothing else.
+      lib.rs           Declares the modules.
+      cli/             entry.rs, and one file per subcommand.
+      config/          The configuration document and the secrets file:
                        document.rs and secrets.rs their types, reader.rs,
                        writer.rs, machine_config.rs the two read together,
                        config_lock.rs the lock between processes;
                        config_export.rs an export of the sites and
                        storages, config_import.rs its import,
                        export_passphrase.rs the passphrase's rule.
-    sites/             The site kinds behind the trait of site.rs, github.rs
+      sites/           The site kinds behind the trait of site.rs, github.rs
                        the one kind; site_registry.rs the sites of this
                        machine, site_token.rs a token kept usable,
                        site_cache.rs what each site returned,
                        repository_listing.rs a site's repositories,
                        repository_clone.rs a clone, local_folder.rs a
                        repository's local folder.
-    backends/          One module per storage kind (s3.rs, directory.rs)
+      backends/        One module per storage kind (s3.rs, directory.rs)
                        behind the trait of backend.rs; object_body.rs an
                        object's stream, object_layout.rs the keys;
                        s3_signature.rs the SigV4 signer, s3_provider.rs the
                        providers, s3_xml.rs and s3_date.rs what S3 writes
                        and reads.
-    lfs/               The LFS side: batch.rs the Batch API, pointer.rs the
+      lfs/             The LFS side: batch.rs the Batch API, pointer.rs the
                        pointer file, relay.rs the transfers that pass
                        through the service; lfs_config.rs `.lfsconfig`,
                        git_attributes.rs the LFS lines of `.gitattributes`,
@@ -65,20 +66,20 @@ gluono/                The crate `gluono`.
                        figures of a storage; configure_plan.rs what
                        configuring writes and commits, configure_applier.rs
                        the commits.
-    git_setup/         What Gluono writes into the person's git: renderer.rs
+      git_setup/       What Gluono writes into the person's git: renderer.rs
                        the lines of the global configuration, applier.rs,
                        and credential_helper.rs, git's credential protocol.
-    system/            Wrappers around the programs Gluono starts:
+      system/          Wrappers around the programs Gluono starts:
                        program.rs a run with a timeout, git.rs, git_lfs.rs,
                        package_manager.rs, systemctl.rs, launchctl.rs,
                        lsof.rs, kill.rs, schtasks.rs, netstat.rs,
                        tasklist.rs, taskkill.rs, icacls.rs.
-    platforms/         What differs between Linux, macOS and Windows:
+      platforms/       What differs between Linux, macOS and Windows:
                        platform.rs the interface, linux.rs, macos.rs,
                        windows.rs, unix.rs what Linux and macOS share;
                        roots.rs and environment.rs the roots,
                        service_unit.rs the rendered unit of each system.
-    control/           The local HTTP server: server.rs, routes.rs the
+      control/         The local HTTP server: server.rs, routes.rs the
                        page's API, lfs_routes.rs, basic_auth.rs, page.rs,
                        state.rs the state document, state_model.rs,
                        state_store.rs, jobs.rs, actions.rs, failure_codes.rs,
@@ -87,14 +88,14 @@ gluono/                The crate `gluono`.
                        service_log.rs, service_probe.rs what listens on the
                        port, trash_purge.rs, start_at_login.rs,
                        update_check.rs.
-    constants.rs       Every constant of the crate.
-    errors.rs          Every error kind of the crate.
-    words.rs           The catalog reader of the command line.
-  data/                Embedded at compile time: services/ the unit
+      constants.rs     Every constant of the crate.
+      errors.rs        Every error kind of the crate.
+      words.rs         The catalog reader of the command line.
+    data/              Embedded at compile time: services/ the unit
                        templates, words/ the command line's catalog.
-  tests/               Tests that drive the library's public API or the
+    tests/             Tests that drive the library's public API or the
                        built program.
-gui/                   The crate `gluono_gui`: the window and the tray on
+  gui/                 The crate `gluono_gui`: the window and the tray on
                        Tauri 2. src/ with main.rs, entry.rs the arguments,
                        window.rs, host_request.rs the page's requests,
                        service_events.rs the stream, service_start.rs,
@@ -106,13 +107,12 @@ gui/                   The crate `gluono_gui`: the window and the tray on
                        binaries/ the gluono a package build places beside
                        it, and icons/ the icon sizes it scales, both
                        gitignored.
-frontend/              The window's page: index.html, style.css, app.js,
-                       bridge.js, locales/en.json and locales/zh-CN.json.
+  frontend/            The window's page: index.html, style.css, app.js,
+                       bridge.js, locales/en.json and locales/zh-CN.json;
+                       tests/ the JavaScript tests, run with `node --test`.
 demo/                  The page over sample data, opened in a browser:
                        index.html, demo_bridge.js, demo_scene.js,
                        demo_words.js.
-tests/                 frontend/: the JavaScript tests, run with
-                       `node --test`.
 packaging/             build/ one script per release target, the Linux
                        build machine, the icon sizes and the bundler's
                        settings; install/
@@ -124,7 +124,7 @@ packaging/             build/ one script per release target, the Linux
                        builds and checks the window.
 skills/                core-code-author/ this standard, doc-author/ how
                        every .md is written.
-images/                icons/ the program's icons, which gui/ reads at
+images/                icons/ the program's icons, which gluono/gui/ reads at
                        build time.
 tmp-docs/              The work file of the version in flight, and notes
                        about this machine. Gitignored.
@@ -132,10 +132,10 @@ tmp-docs/              The work file of the version in flight, and notes
 
 Planned for 0.2.0, and absent from the tree:
 
-- `gluono/src/public/`, the public download: deploying the Worker and keeping
-  its list of public prefixes.
+- `gluono/core/src/public/`, the public download: deploying the Worker and
+  keeping its list of public prefixes.
 - `worker/`, the public download Worker: one JavaScript file and its
-  `wrangler.toml`, with its tests in `tests/worker/`.
+  `wrangler.toml`, with its tests in `worker/tests/`.
 - The site kinds `sites/gitlab.rs`, `gitea.rs` and `cnb.rs`, and the storage
   kind `backends/sftp.rs`.
 
@@ -151,9 +151,10 @@ Planned for 0.2.0, and absent from the tree:
 | `lfs/cleanup_plan.rs` is pure: the objects in a storage and the objects each ref uses in, the objects to move out. `trash.rs` is the only code that moves or deletes an object. | The decision to delete data is the part tested hardest, and a pure function is tested without a storage. |
 | `system/` is the only module that starts another program. | One place holds every command line Gluono builds, its timeout and its environment. |
 | `platforms/` is the only module that asks which operating system this is. | A check of the platform spread through the crate is a branch nobody tests. |
-| `frontend/`, `worker/`, `gluono/data/services/`, `gluono/data/words/` and `gui/data/` are embedded into the program at compile time from where they lie. Nothing copies them, and no `data/gui/` exists. | One file has one place. The page a developer edits is the page the service serves, and an installed Gluono deploys the Worker with no checkout. |
-| `frontend/` is outside the crates. | The page is edited and opened without building anything. |
-| `demo/` reads `frontend/` in place and adds the files that answer the page's API from sample data. | The demo shows the real page. A copy of the page drifts. |
-| A unit test is in the `tests` module at the foot of the file it tests. `gluono/tests/` holds the tests that drive the public API or the built program. | A reader finds a module's tests from its path ([tests.md](tests.md)). |
-| The JavaScript tests are in `tests/frontend/` and `tests/worker/`. | The page and the Worker have no toolchain, and `node` alone runs their tests. |
+| The crate `gluono` in `gluono/core/`, the crate `gluono_gui` in `gluono/gui/` and the page in `gluono/frontend/` sit side by side under `gluono/`, and the page is outside both crates. | Grouped, a part added later has a place, and the parts are not spread over the top of the repository. The page is edited and opened without building anything. |
+| `gluono/frontend/`, `gluono/core/data/services/`, `gluono/core/data/words/` and `gluono/gui/data/` are embedded into the program at compile time from where they lie. Nothing copies them, and no `data/gui/` exists. | One file has one place. The page a developer edits is the page the service serves. |
+| `demo/` reads `gluono/frontend/` in place and adds the files that answer the page's API from sample data. | The demo shows the real page. A copy of the page drifts. |
+| The tests of a part are in that part: `gluono/core/tests/`, `gluono/gui/tests/` and `gluono/frontend/tests/`. The repository has no top-level `tests/`. | Cargo finds a crate's tests in the crate's `tests/` alone. Outside it, each test file needs a line in the manifest, and a file without its line is neither run nor reported. |
+| A unit test is in the `tests` module at the foot of the file it tests. `gluono/core/tests/` holds the tests that drive the public API or the built program. | A reader finds a module's tests from its path ([tests.md](tests.md)). |
+| The JavaScript tests are in `gluono/frontend/tests/`. | The page has no toolchain, and `node` alone runs its tests. |
 | `tmp-docs/` is gitignored. | It holds the work file of the version in flight and notes about one machine. A design that is settled moves into `skills/core-code-author/design/`. |

@@ -22,12 +22,12 @@ target="${CARGO_TARGET_DIR:-$CHECKOUT/target}"
 export RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$CHECKOUT")=gluono --remap-path-prefix=$(cygpath -w "${CARGO_HOME:-$HOME/.cargo}")=cargo"
 cd "$CHECKOUT"
 cargo build --release --locked -p gluono --target "$TRIPLE"
-mkdir -p gui/binaries
-cp "$target/$TRIPLE/release/gluono.exe" "gui/binaries/gluono-$TRIPLE.exe"
+mkdir -p gluono/gui/binaries
+cp "$target/$TRIPLE/release/gluono.exe" "gluono/gui/binaries/gluono-$TRIPLE.exe"
 "$HERE/icons.sh"
 # LICENSE lies beside the programs in the install folder.
 cargo tauri build --ci --target "$TRIPLE" --bundles nsis \
     --config packaging/build/tauri_bundle.json \
-    --config '{"bundle": {"resources": {"../LICENSE": "LICENSE"}}}' -- --locked
+    --config '{"bundle": {"resources": {"../../LICENSE": "LICENSE"}}}' -- --locked
 cp "$target/$TRIPLE/release/bundle/nsis/Gluono_${version}_x64-setup.exe" \
     "$output/gluono_${version}_windows_x86_64_setup.exe"

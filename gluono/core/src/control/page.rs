@@ -1,4 +1,4 @@
-//! The window's page: `frontend/` embedded in the program, served at `/`
+//! The window's page: `gluono/frontend/` embedded in the program, served at `/`
 //! with the files it loads beside it. The frame carries both catalogs. These
 //! routes hold no fact of the machine and take no machine key.
 

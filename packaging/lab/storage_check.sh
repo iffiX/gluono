@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The storage suite: the S3 kind's tests of gluono/tests/backends_s3.rs, a
+# The storage suite: the S3 kind's tests of gluono/core/tests/backends_s3.rs, a
 # signed GET and PUT used by curl, and `gluono storage add`, `list` and
 # `forget` as a built program.
 #
@@ -33,7 +33,7 @@ step() {
     echo "== $*" >&2
 }
 
-# Prints the path of the built test program of gluono/tests/backends_s3.rs.
+# Prints the path of the built test program of gluono/core/tests/backends_s3.rs.
 build() {
     (cd "$CHECKOUT" && cargo build -q -p gluono)
     (cd "$CHECKOUT" && cargo test -q -p gluono --test backends_s3 --no-run --message-format=json) |

@@ -2,7 +2,7 @@
 
 Cleaning is moving the obsolete LFS objects of a repository from its storage
 into the storage's trash. The trash deletes each one for good 30 days after it
-entered. `gluono/src/lfs/usage.rs` computes which objects are in use and which
+entered. `gluono/core/src/lfs/usage.rs` computes which objects are in use and which
 are obsolete. `cleanup_plan.rs` decides what a clean moves, and `trash.rs` is
 the only code that moves or deletes a stored object. The words in use,
 obsolete, clean and trash are those of [product.md](product.md). The object

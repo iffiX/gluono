@@ -8,7 +8,7 @@ plain `git add`, `git commit` and `git push` keep working.
 It is written in Rust, as one Cargo workspace of two crates. `gluono` is the
 program `gluono`: the service on `127.0.0.1:23245`, the command line, and
 git's credential helper. `gluono_gui` is the window and the tray on Tauri 2.
-The window's page is plain HTML, CSS and JavaScript under `frontend/`, and
+The window's page is plain HTML, CSS and JavaScript under `gluono/frontend/`, and
 the public download is one Cloudflare Worker under `worker/`.
 
 Every agent working here follows the standard in
@@ -52,11 +52,11 @@ change it in `skills/` and leave this file pointing at it.**
 | [design/lfs.md](skills/core-code-author/design/lfs.md) | Touching `lfs/batch.rs`, `lfs/relay.rs`, `control/` or `gluono serve`: the routes, who can call, what a batch returns for each kind, the checks, the errors git-lfs prints, an action's lifetime, starting and stopping, the log. |
 | [design/configure.md](skills/core-code-author/design/configure.md) | Touching configuring a repository's LFS, `gluono repo lfs`, or cloning: the suggestion, the plan, the two commits, the push, what a failure leaves. |
 | [design/export.md](skills/core-code-author/design/export.md) | Touching `config/config_export.rs`, `config_import.rs`, `export_passphrase.rs`, `gluono settings export` or `gluono settings import`: what an export holds, its format, the passphrase's rule, what an import does, the two commands. |
-| [coding_style/javascript.md](skills/core-code-author/coding_style/javascript.md) | Touching `frontend/`, `demo/` or `worker/`: the page's code and its tests. |
+| [coding_style/javascript.md](skills/core-code-author/coding_style/javascript.md) | Touching `gluono/frontend/`, `demo/` or `worker/`: the page's code and its tests. |
 | [design/state_document.md](skills/core-code-author/design/state_document.md) | Touching `control/` beside `lfs_routes.rs`, or what the page reads or asks: the document's fields, the jobs, the actions with their parameters and codes, the routes, the stream. |
 | [design/window.md](skills/core-code-author/design/window.md) | Touching the window or the page: the one state document, the frame, the row, the buttons, the dialogs, each page as approved. |
-| [design/window_program.md](skills/core-code-author/design/window_program.md) | Touching `gui/`, `gluono gui` or the service's registration: the host object, the stream, the tray, start at login on each system, what install and uninstall do to the service. |
-| [design/visual.md](skills/core-code-author/design/visual.md) | Touching `frontend/style.css`: the accent, the button tiers, frames, the colour variables. |
+| [design/window_program.md](skills/core-code-author/design/window_program.md) | Touching `gluono/gui/`, `gluono gui` or the service's registration: the host object, the stream, the tray, start at login on each system, what install and uninstall do to the service. |
+| [design/visual.md](skills/core-code-author/design/visual.md) | Touching `gluono/frontend/style.css`: the accent, the button tiers, frames, the colour variables. |
 | [design/ui_text.md](skills/core-code-author/design/ui_text.md) | Writing any word the window or the command line shows. |
 | [design/ui_behavior.md](skills/core-code-author/design/ui_behavior.md) | Adding an interaction: the idiom a screen reuses, effect timing, the two-press confirmation. |
 | [doc-author/](skills/doc-author/SKILL.md) | Writing any `.md`: the gate before drafting, the kind of page, the rules and budgets, each language's register, the checklist after. |
@@ -69,7 +69,7 @@ cargo run -p gluono -- --dev settings show   # a checkout, against gluono_dev_ro
 cargo fmt --all -- --check                          # REQUIRED before every commit
 cargo clippy -p gluono --all-targets -- -D warnings # REQUIRED before every commit
 cargo test -p gluono                                # REQUIRED before every commit
-node --test 'tests/**/*.test.js'                    # REQUIRED before every commit
+node --test 'gluono/frontend/tests/**/*.test.js'    # REQUIRED before every commit
 gitleaks dir .                                      # REQUIRED before every commit
 ```
 
@@ -85,21 +85,22 @@ silence it.
 
 ```text
 Cargo.toml  rust-toolchain.toml
-gluono/        The crate `gluono`: src/ with main.rs, lib.rs, cli/,
+gluono/        The program's parts.
+  core/        The crate `gluono`: src/ with main.rs, lib.rs, cli/,
                config/, sites/, backends/, lfs/, git_setup/, system/,
                platforms/, control/, constants.rs, errors.rs, words.rs;
                data/ the embedded unit templates and catalogs; tests/ the
                tests of the public API and the built program.
-gui/           The crate `gluono_gui`: the window and the tray on Tauri 2.
-frontend/      The window's page: index.html, style.css, app.js, bridge.js.
+  gui/         The crate `gluono_gui`: the window and the tray on Tauri 2.
+  frontend/    The window's page: index.html, style.css, app.js, bridge.js;
+               tests/ the JavaScript tests.
 demo/          The page over sample data: open demo/index.html.
-tests/         frontend/, the JavaScript tests.
 packaging/     build/, install/, ci/, lab/.
 skills/        This standard, and doc-author/.
 tmp-docs/      The work file. Gitignored.
 ```
 
-The public download, `worker/` and `gluono/src/public/`, is planned for
+The public download, `worker/` and `gluono/core/src/public/`, is planned for
 0.2.0 and does not exist yet. The interface design was approved by iffi on
 2026-12-23: `demo/index.html` is the reference, and a change to it is asked
 first. Full tree:
@@ -137,7 +138,7 @@ page named beside it.
   `JoinHandle`. A git process from async code is `tokio::process`, hashing
   runs in `spawn_blocking`.
   ([coding_style/rust.md](skills/core-code-author/coding_style/rust.md))
-- **`gluono` links no web view.** Window and tray code is in `gui/`, and
+- **`gluono` links no web view.** Window and tray code is in `gluono/gui/`, and
   `gluono` never depends on `gluono_gui`.
   ([coding_style/layout.md](skills/core-code-author/coding_style/layout.md))
 - **A new crate is a decision.** It is a row of the dependency table with its
@@ -150,7 +151,7 @@ page named beside it.
   checkout.** Development runs with `--dev` against `gluono_dev_root/`, and
   git reads the rendered lines through `GIT_CONFIG_GLOBAL`.
   ([design/development.md](skills/core-code-author/design/development.md))
-- **Nothing deletes a stored object but `gluono/src/lfs/trash.rs`.** What a
+- **Nothing deletes a stored object but `gluono/core/src/lfs/trash.rs`.** What a
   clean moves is decided by the pure `cleanup_plan.rs`, and a tag's objects
   are never in it.
   ([design/architecture.md](skills/core-code-author/design/architecture.md))

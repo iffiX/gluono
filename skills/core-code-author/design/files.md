@@ -131,5 +131,5 @@ of what `--dev` changes is in [development.md](development.md).
 | Rule | Reason |
 | --- | --- |
 | The `--dev` root is `GLUONO_DEV_ROOT` when it is set. | A test of the built program then runs it against a scratch directory. |
-| Without it, the `--dev` root is `gluono_dev_root/` at the top of the checkout. `cargo run` sets `CARGO_MANIFEST_DIR` to `gluono/` of the checkout, and the checkout is its parent. A test of the built program removes that variable. | A path compiled into the program puts the build machine's folders into every released program. |
+| Without it, the `--dev` root is `gluono_dev_root/` at the top of the checkout. `cargo run` sets `CARGO_MANIFEST_DIR` to `gluono/core/` of the checkout, and the checkout is two levels above it. A test of the built program removes that variable. | A path compiled into the program puts the build machine's folders into every released program. |
 | With neither, `--dev` is refused with the code `dev_root_unknown`. | A `--dev` root guessed from the current directory scatters `gluono_dev_root/` over the working copy. |

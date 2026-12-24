@@ -4,7 +4,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const LOCALES = path.join(__dirname, "..", "..", "frontend", "locales");
+const LOCALES = path.join(__dirname, "..", "locales");
 
 function catalog(name) {
   return JSON.parse(fs.readFileSync(path.join(LOCALES, name + ".json"), "utf8"));

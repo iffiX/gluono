@@ -1,7 +1,7 @@
 # Visual style
 
 Gluono's page is dense and mostly monochrome, in a dark palette or a light
-one, so that the few coloured things mean something. `frontend/style.css`
+one, so that the few coloured things mean something. `gluono/frontend/style.css`
 draws it in the tokens of "Tokens", one block per palette.
 
 ## One meaning per colour

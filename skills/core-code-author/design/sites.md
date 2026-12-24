@@ -9,7 +9,7 @@ a site and its token are in [files.md](files.md).
 
 ## The interface
 
-A site kind is one file of `gluono/src/sites/` that implements the trait
+A site kind is one file of `gluono/core/src/sites/` that implements the trait
 `Site` of `site.rs`. 0.1.0 has the kind `github`, in `github.rs`.
 
 | Method | Returns |
@@ -29,7 +29,7 @@ A site kind is one file of `gluono/src/sites/` that implements the trait
 | `site.rs` holds the one table from a kind's name to its host and its implementation. No other file names a kind. | A kind is added by adding a file ([repository_tree.md](repository_tree.md)). |
 | A machine has one site per host. A second sign-in on a host replaces the first. | git's credential protocol names a host, and Gluono returns one token for it. |
 | Signing out is `gluono repo site remove`. It drops the site and its token on this machine, then prints the site's page that revokes Gluono's access. | Revoking an OAuth app's grant needs its client secret, and Gluono has none. |
-| A kind's API and web addresses are constants of `constants.rs`. Under `--dev`, `GLUONO_DEV_GITHUB_API_ADDRESS` and `GLUONO_DEV_GITHUB_WEB_ADDRESS` replace them. | A test of the built program runs against the fake GitHub of `gluono/tests/fakes/`, and an installed Gluono reads neither variable. |
+| A kind's API and web addresses are constants of `constants.rs`. Under `--dev`, `GLUONO_DEV_GITHUB_API_ADDRESS` and `GLUONO_DEV_GITHUB_WEB_ADDRESS` replace them. | A test of the built program runs against the fake GitHub of `gluono/core/tests/fakes/`, and an installed Gluono reads neither variable. |
 
 ## Signing in
 
@@ -118,7 +118,7 @@ keeps its token and stays `ok`, and its failure is `site_unreachable`.
 
 A repository's LFS state follows from its `.lfsconfig` and the tracked
 patterns of its attributes files, as [product.md](product.md) settles. The
-parsers are in `gluono/src/lfs/`. `lfs_config.rs` reads git's configuration
+parsers are in `gluono/core/src/lfs/`. `lfs_config.rs` reads git's configuration
 format and `git_attributes.rs` the lines of one attributes file.
 `attribute_files.rs` joins the tracked patterns of every file.
 

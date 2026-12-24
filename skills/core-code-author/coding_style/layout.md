@@ -8,7 +8,7 @@ holds. The tree itself, and why each directory is its kind, is
 
 ```text
 # BAD: a hyphen in the name, a grab-bag module, argument parsing in a library
-gluono/src/git-setup/helpers.rs
+gluono/core/src/git-setup/helpers.rs
     pub fn run() {
         let args: Vec<String> = std::env::args().collect();   // execution in a library
         let home = std::env::var("HOME").unwrap_or_default();  // environment in a library
@@ -17,13 +17,13 @@ gluono/src/git-setup/helpers.rs
     }
 
 # GOOD: the library takes explicit values, cli/ reads and exits
-gluono/src/git_setup/renderer.rs
+gluono/core/src/git_setup/renderer.rs
     pub struct GitConfigRenderer { ... }
     impl GitConfigRenderer {
         pub fn new(sites: &[Site], helper_path: &Path, service_port: u16) -> Self { ... }
         pub fn render(&self) -> String { ... }
     }
-gluono/src/cli/install.rs
+gluono/core/src/cli/install.rs
     pub fn run(arguments: &InstallArguments, environment: &Environment) -> ExitCode { ... }
 ```
 
@@ -56,7 +56,7 @@ The principle behind the split is in
 
 | Rule | Reason |
 | --- | --- |
-| The window, the tray and every web view call are in the crate `gluono_gui` under `gui/`. The crate `gluono` depends on no window or web view crate. | `gluono` is git's credential helper and starts on every git operation, on machines with no display and no web view library. |
+| The window, the tray and every web view call are in the crate `gluono_gui` under `gluono/gui/`. The crate `gluono` depends on no window or web view crate. | `gluono` is git's credential helper and starts on every git operation, on machines with no display and no web view library. |
 | The crate `gluono` never depends on `gluono_gui`. | The dependency on a web view would then reach `gluono` through it. |
 | Each crate keeps its own `constants.rs` and its own `errors.rs` at the top of its `src/`. | A reader of either crate looks in one place for its constants and its error kinds. |
 
@@ -79,9 +79,9 @@ use crate::constants::SERVICE_PORT;
 
 ## Files embedded in the program
 
-The page under `frontend/`, the Worker's file under `worker/`, the unit
-templates under `gluono/data/services/` and the command line's catalog
-under `gluono/data/words/` are embedded with `include_str!` or
+The page under `gluono/frontend/`, the unit templates under
+`gluono/core/data/services/` and the command line's catalog under
+`gluono/core/data/words/` are embedded with `include_str!` or
 `include_bytes!` from where they lie. No build step copies them, and no
 `data/gui/` exists. One file then has one place, and the page a developer
 edits is the page the program serves.

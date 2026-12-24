@@ -23,14 +23,14 @@ cd "$CHECKOUT"
 rustup target add "${TRIPLES[@]}"
 # tauri-build checks each architecture's gluono, and the bundler takes the
 # universal one.
-mkdir -p gui/binaries
+mkdir -p gluono/gui/binaries
 programs=()
 for triple in "${TRIPLES[@]}"; do
     cargo build --release --locked -p gluono --target "$triple"
     programs+=("$target/$triple/release/gluono")
-    cp "$target/$triple/release/gluono" "gui/binaries/gluono-$triple"
+    cp "$target/$triple/release/gluono" "gluono/gui/binaries/gluono-$triple"
 done
-lipo -create -output gui/binaries/gluono-universal-apple-darwin "${programs[@]}"
+lipo -create -output gluono/gui/binaries/gluono-universal-apple-darwin "${programs[@]}"
 "$HERE/icons.sh"
 # The bundler packs these into the icns: a file named @2x is twice its size.
 cargo tauri build --ci --target universal-apple-darwin --bundles app,dmg \

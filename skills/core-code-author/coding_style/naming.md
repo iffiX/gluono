@@ -33,5 +33,5 @@ struct Repository { is_public: bool }
 ## Files and directories
 
 Files and directories are `under_score`, and a file names the one concept it
-holds ([layout.md](layout.md)). The page's files under `frontend/` follow
+holds ([layout.md](layout.md)). The page's files under `gluono/frontend/` follow
 [javascript.md](javascript.md).

@@ -1,7 +1,7 @@
 # JavaScript style
 
-Gluono's page code is `frontend/app.js`: plain JavaScript that
-`frontend/index.html` loads in the window and `demo/index.html` loads over
+Gluono's page code is `gluono/frontend/app.js`: plain JavaScript that
+`gluono/frontend/index.html` loads in the window and `demo/index.html` loads over
 sample data, with nothing built between the file and the web view. What the
 page draws is [window.md](../design/window.md); the names follow
 [naming.md](naming.md).
@@ -17,16 +17,16 @@ page draws is [window.md](../design/window.md); the names follow
 
 | File | Holds |
 | --- | --- |
-| `frontend/index.html` | the frame: the head with `#back`, `#page_title` and `#refresh`, then `#content` and `#tabs`, and the `#words` slot the service fills with both catalogs; it loads `style.css`, `bridge.js` and `app.js` |
-| `frontend/bridge.js` | `window.gluono_bridge` over the window program's `window.gluono_host`: `state()`, `ask(action, parameters)`, `pick_folder(start)`, `open_url(url)` |
-| `frontend/style.css` | the two palettes and every rule ([visual.md](../design/visual.md)) |
-| `frontend/app.js` | the page's code |
-| `frontend/locales/en.json`, `frontend/locales/zh-CN.json` | the two catalogs, one per language, under the keys `app.js` uses; the service writes both into the frame's `#words` slot, and `demo/demo_words.js` does in the demo |
-| `demo/index.html` | the same frame at the window's opening size, with the `#words` slot; it loads `demo_words.js`, `demo_bridge.js`, then `../frontend/app.js`, then `demo_scene.js` |
-| `demo/demo_words.js` | both catalogs written into the demo's `#words` slot, so the demo opens from disk; a test keeps it equal to `frontend/locales/` |
+| `gluono/frontend/index.html` | the frame: the head with `#back`, `#page_title` and `#refresh`, then `#content` and `#tabs`, and the `#words` slot the service fills with both catalogs; it loads `style.css`, `bridge.js` and `app.js` |
+| `gluono/frontend/bridge.js` | `window.gluono_bridge` over the window program's `window.gluono_host`: `state()`, `ask(action, parameters)`, `pick_folder(start)`, `open_url(url)` |
+| `gluono/frontend/style.css` | the two palettes and every rule ([visual.md](../design/visual.md)) |
+| `gluono/frontend/app.js` | the page's code |
+| `gluono/frontend/locales/en.json`, `gluono/frontend/locales/zh-CN.json` | the two catalogs, one per language, under the keys `app.js` uses; the service writes both into the frame's `#words` slot, and `demo/demo_words.js` does in the demo |
+| `demo/index.html` | the same frame at the window's opening size, with the `#words` slot; it loads `demo_words.js`, `demo_bridge.js`, then `../gluono/frontend/app.js`, then `demo_scene.js` |
+| `demo/demo_words.js` | both catalogs written into the demo's `#words` slot, so the demo opens from disk; a test keeps it equal to `gluono/frontend/locales/` |
 | `demo/demo_bridge.js` | `window.gluono_bridge` answered from `DEMO_STATE`, the document's shape, with the four methods of `bridge.js` |
 | `demo/demo_scene.js` | the URL parameters that open one page or one dialog for a screenshot |
-| `tests/frontend/` | the page's tests, and `fetch_host.js`, a `window.gluono_host` over `fetch` for a browser test against `gluono --dev serve`, which never ships |
+| `gluono/frontend/tests/` | the page's tests, and `fetch_host.js`, a `window.gluono_host` over `fetch` for a browser test against `gluono --dev serve`, which never ships |
 
 ## The order of `app.js`
 
@@ -94,8 +94,8 @@ How a string is worded is [ui_text.md](../design/ui_text.md).
 
 ## Tests
 
-The page's tests are in `tests/frontend/`, in files that end in `.test.js`,
-and run with `node --test 'tests/**/*.test.js'`, following
+The page's tests are in `gluono/frontend/tests/`, in files that end in `.test.js`,
+and run with `node --test 'gluono/frontend/tests/**/*.test.js'`, following
 [tests.md](../design/tests.md). They fail when:
 
 - the two catalogs differ in their keys;

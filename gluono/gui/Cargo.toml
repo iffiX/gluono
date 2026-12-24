@@ -13,7 +13,7 @@ workspace = true
 tauri-build.workspace = true
 
 [dependencies]
-gluono = { path = "../gluono" }
+gluono = { path = "../core" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

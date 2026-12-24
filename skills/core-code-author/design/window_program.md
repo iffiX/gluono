@@ -1,6 +1,6 @@
 # The window program
 
-The window program is `gluono_gui`, the crate in `gui/` on Tauri 2. It shows
+The window program is `gluono_gui`, the crate in `gluono/gui/` on Tauri 2. It shows
 the service's page in a window, gives that page one host object, and puts
 Gluono in the tray. The service it shows is the program `gluono serve`, which
 the system's service manager starts at login. The page itself is
@@ -42,7 +42,7 @@ shows `http://127.0.0.1:<port>/`, with the port `config.json` records as
    shows the unreachable screen.
 
 The unreachable screen is one line, `service_unreachable` in the window's
-language, and one button, **Try again**, drawn with `frontend/style.css`.
+language, and one button, **Try again**, drawn with `gluono/frontend/style.css`.
 The button reaches the service again.
 
 | Rule | Reason |
@@ -115,7 +115,7 @@ start at login is that manager's on and off.
 | macOS | launchd, domain `gui/<uid>` | `~/Library/LaunchAgents/com.gluono.service.plist` | `launchctl enable` and `disable` | `bootstrap`, or `kickstart` when loaded | `bootout`, delete |
 | Windows | Task Scheduler | the task `Gluono_<account>`, at the account's log on | `schtasks /Change /ENABLE` and `/DISABLE` | `schtasks /Run` | `/End`, `taskkill` of the `gluono` that listens on the port, `/Delete` |
 
-The unit files are templates in `gluono/data/services/`. The pure
+The unit files are templates in `gluono/core/data/services/`. The pure
 `platforms::ServiceUnitRenderer` fills in the program's path, and the account
 on Windows. `Platform::register_service` and the functions beside it apply
 the result, and every manager runs through `system/`.
@@ -166,5 +166,5 @@ missing service manager when the account has none.
 | The registration on each system | Unit tests in `platforms/` against a fake `systemctl`, `launchctl` and `schtasks`: registered, on, off, read back, removed, removed twice, no session. The stop of a service with none against a fake process directory, `lsof` and shell. |
 | A real install and uninstall | `packaging/lab/install_check.sh`, in a container with systemd and in one without. `packaging/ci/service_check.sh` on each CI runner. |
 | The host and the stream, with no web view | Unit tests of `host_request.rs` and `service_events.rs` against a local server. |
-| The window in WebKitGTK | `gui/tests/window.rs` against a fake service, under a virtual display in the container of `packaging/lab/gui_check.sh`. |
+| The window in WebKitGTK | `gluono/gui/tests/window.rs` against a fake service, under a virtual display in the container of `packaging/lab/gui_check.sh`. |
 | The real page in the window | The step `page` of `packaging/lab/gui_check.sh`: `gluono_gui` against `gluono --dev serve`, its storage row, `set_theme` from the page, and a pushed document (`packaging/lab/gui/page_session.sh`). |

@@ -1,6 +1,6 @@
-// Both catalogs of frontend/locales/, written into the page's #words slot as
+// Both catalogs of gluono/frontend/locales/, written into the page's #words slot as
 // the service writes them, so the demo opens from disk. A test keeps them
-// equal to frontend/locales/en.json and zh-CN.json.
+// equal to gluono/frontend/locales/en.json and zh-CN.json.
 document.getElementById("words").textContent = JSON.stringify({
  "en": {
   "add_site.kind": "Kind",

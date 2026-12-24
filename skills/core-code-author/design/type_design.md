@@ -72,6 +72,6 @@ from `backends/backend.rs`. Each module keeps to one family:
 | `control/` | `ControlServer`, `ControlState` |
 
 A concept that already has a name in its family keeps it, and no parallel
-name is introduced. A new family, such as the window's types in `gui/`, is
+name is introduced. A new family, such as the window's types in `gluono/gui/`, is
 proposed to iffi with its names before the code is written. Consistent
 names are worth more than short ones.

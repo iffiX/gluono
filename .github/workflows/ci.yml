@@ -79,10 +79,10 @@ jobs:
           node-version: 22
       - name: Run the page tests
         run: |
-          if find tests -name '*.test.js' -print -quit 2>/dev/null | grep -q .; then
-            node --test 'tests/**/*.test.js'
+          if find gluono/frontend/tests -name '*.test.js' -print -quit 2>/dev/null | grep -q .; then
+            node --test 'gluono/frontend/tests/**/*.test.js'
           else
-            echo "No file matches tests/**/*.test.js."
+            echo "No file matches gluono/frontend/tests/**/*.test.js."
           fi
       - name: Scan for secrets
         env:

@@ -1,4 +1,4 @@
-// The keys frontend/app.js words: each is in en.json, the families it
+// The keys gluono/frontend/app.js words: each is in en.json, the families it
 // builds from the document among them, and every code the service returns.
 // Then a site card's rows, drawn over a fake document, and the page's fields.
 const test = require("node:test");
@@ -7,13 +7,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const ROOT = path.join(__dirname, "..", "..");
-const APP = fs.readFileSync(path.join(ROOT, "frontend", "app.js"), "utf8");
-const ENGLISH = JSON.parse(fs.readFileSync(path.join(ROOT, "frontend", "locales", "en.json"), "utf8"));
-const ERRORS = fs.readFileSync(path.join(ROOT, "gluono", "src", "errors.rs"), "utf8");
-const HOST_ERRORS = fs.readFileSync(path.join(ROOT, "gui", "src", "errors.rs"), "utf8");
-const STATE_MODEL = fs.readFileSync(path.join(ROOT, "gluono", "src", "control", "state_model.rs"), "utf8");
-const WORDS = fs.readFileSync(path.join(ROOT, "gluono", "src", "words.rs"), "utf8");
+const ROOT = path.join(__dirname, "..", "..", "..");
+const APP = fs.readFileSync(path.join(ROOT, "gluono", "frontend", "app.js"), "utf8");
+const ENGLISH = JSON.parse(fs.readFileSync(path.join(ROOT, "gluono", "frontend", "locales", "en.json"), "utf8"));
+const ERRORS = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "errors.rs"), "utf8");
+const HOST_ERRORS = fs.readFileSync(path.join(ROOT, "gluono", "gui", "src", "errors.rs"), "utf8");
+const STATE_MODEL = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "control", "state_model.rs"), "utf8");
+const WORDS = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "words.rs"), "utf8");
 
 // Every match of a pattern's first group in a text.
 function matches(text, pattern) {
@@ -137,7 +137,7 @@ class FakeNode {
   }
 }
 
-// Loads frontend/app.js over the fake document and a bridge with no
+// Loads gluono/frontend/app.js over the fake document and a bridge with no
 // document, and returns the page's functions.
 function load_page() {
   const elements = {};
@@ -226,7 +226,7 @@ test("the filter narrows the greyed rows of a site whose sign-in expired", () =>
 });
 
 test("a passphrase's strength is the one gluono judges by", () => {
-  const rule = fs.readFileSync(path.join(ROOT, "gluono", "src", "config", "export_passphrase.rs"),
+  const rule = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "config", "export_passphrase.rs"),
     "utf8");
   const constants = APP.slice(APP.indexOf("const PASSPHRASE_LENGTH_MIN"),
     APP.indexOf("const PASSPHRASE_METERS"));

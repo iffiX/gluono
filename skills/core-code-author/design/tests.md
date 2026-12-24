@@ -8,9 +8,9 @@ exists for are what the other blocks fake.
 
 | Block | Lives in | Runs | Touches |
 | --- | --- | --- | --- |
-| unit | the `tests` module at the foot of each file of `gluono/src/` | `cargo test -p gluono`, every commit | scratch directories from `tempfile`, and sockets on loopback |
-| program | `gluono/tests/` | `cargo test -p gluono`, every commit | the same, the built program `gluono` run with `--dev` against a scratch root, and the system's `git` and `git-lfs` with `GIT_CONFIG_GLOBAL` set to a file in the scratch directory |
-| page | `tests/frontend/` and `tests/worker/` | `node --test 'tests/**/*.test.js'`, every commit | Node alone: no browser and no network |
+| unit | the `tests` module at the foot of each file of `gluono/core/src/` | `cargo test -p gluono`, every commit | scratch directories from `tempfile`, and sockets on loopback |
+| program | `gluono/core/tests/` | `cargo test -p gluono`, every commit | the same, the built program `gluono` run with `--dev` against a scratch root, and the system's `git` and `git-lfs` with `GIT_CONFIG_GLOBAL` set to a file in the scratch directory |
+| page | `gluono/frontend/tests/` | `node --test 'gluono/frontend/tests/**/*.test.js'`, every commit | Node alone: no browser and no network |
 | lab | `packaging/lab/` | in containers: two machines and a MinIO | the containers, networks and volumes it creates |
 
 No test of the first three blocks writes outside its scratch directory,
@@ -40,18 +40,18 @@ A reader finds a module's tests from its path.
   file it tests, and only there. Rust's own form keeps a module and its
   tests at one path and reaches the module's private items with no `#[path]`
   attribute.
-- A file under `gluono/tests/` drives one surface, and its name is that
+- A file under `gluono/core/tests/` drives one surface, and its name is that
   surface: `cli_install.rs` drives `gluono install` through the built
   program, `lfs_routes.rs` drives `control/lfs_routes.rs` over HTTP.
 - A scenario that crosses modules belongs to the surface the person
   touches. `gluono settings show` against a live service is a case of
   `cli_settings_show.rs`, because the thing under test is what the person
   typed.
-- The fakes shared by `gluono/tests/` are in `gluono/tests/fakes/mod.rs`,
-  never copied into files.
-- `tests/frontend/` mirrors `frontend/`, and `tests/worker/` mirrors
-  `worker/`. A test file is named after the file it tests and ends in
-  `.test.js`: `tests/frontend/app.test.js` tests `frontend/app.js`.
+- The fakes shared by `gluono/core/tests/` are in
+  `gluono/core/tests/fakes/mod.rs`, never copied into files.
+- `gluono/frontend/tests/` mirrors `gluono/frontend/`. A test file is named
+  after the file it tests and ends in `.test.js`:
+  `gluono/frontend/tests/app.test.js` tests `gluono/frontend/app.js`.
 
 ## Cleaning is tested hardest
 

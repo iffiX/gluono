@@ -34,7 +34,7 @@ const PICKER_GAP_PX = 4;
 const PICKER_EDGE_PX = 12;
 const ARM_MS = 5000;
 // The rule of an export's passphrase and its estimate, as
-// gluono/src/config/export_passphrase.rs judges it: the fewest characters,
+// gluono/core/src/config/export_passphrase.rs judges it: the fewest characters,
 // each class's pool, and the bits from which a passphrase is fair, good and
 // strong.
 const PASSPHRASE_LENGTH_MIN = 8;

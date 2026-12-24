@@ -7,6 +7,6 @@
   },
   "bundle": {
     "active": false,
-    "icon": ["../images/icons/gluono.png", "../images/icons/gluono.ico"]
+    "icon": ["../../images/icons/gluono.png", "../../images/icons/gluono.ico"]
   }
 }

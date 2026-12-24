@@ -1,6 +1,6 @@
 //! The service's registration with the system's service manager: a systemd
 //! user unit, a LaunchAgent or a scheduled task, rendered from the templates
-//! under `gluono/data/services/`. Rendering is pure, and each system's
+//! under `gluono/core/data/services/`. Rendering is pure, and each system's
 //! platform applies the text.
 
 use std::path::PathBuf;

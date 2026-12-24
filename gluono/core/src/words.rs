@@ -1,4 +1,4 @@
-//! The command line's words: the English catalog `gluono/data/words/en.json`,
+//! The command line's words: the English catalog `gluono/core/data/words/en.json`,
 //! one flat JSON object, values whole sentences with `{name}` placeholders,
 //! and the text of a size. The service's message in an LFS answer takes its
 //! words from it too.
@@ -121,8 +121,8 @@ mod tests {
         catalog.into_keys().collect()
     }
 
-    // Each size, and its text as the page's `size` in frontend/app.js
-    // writes it. tests/frontend/app.test.js checks the page against this
+    // Each size, and its text as the page's `size` in gluono/frontend/app.js
+    // writes it. gluono/frontend/tests/app.test.js checks the page against this
     // table.
     const SIZE_TEXTS: [(u64, &str); 24] = [
         (0, "0"),

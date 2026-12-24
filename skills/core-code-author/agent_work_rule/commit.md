@@ -97,11 +97,11 @@ Every command must pass on everything the commit will contain:
 cargo fmt --all -- --check
 cargo clippy -p gluono --all-targets -- -D warnings
 cargo test -p gluono
-node --test 'tests/**/*.test.js'
+node --test 'gluono/frontend/tests/**/*.test.js'
 gitleaks dir .
 ```
 
-A change to `gui/` also passes `clippy` and the build of `gluono_gui` in a
+A change to `gluono/gui/` also passes `clippy` and the build of `gluono_gui` in a
 container and in CI. The web view's development files are absent from the
 development machine. A change of `.md` files alone
 runs `gitleaks` and the checklist of

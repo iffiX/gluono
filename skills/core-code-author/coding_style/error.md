@@ -58,9 +58,9 @@ does not have is one, and so are a folder that is no clone of the repository and
 named parameters. It never holds a sentence.
 
 The page and the command line each word a refusal from their own catalog.
-The page's are `frontend/locales/`, one per language, and the window's
+The page's are `gluono/frontend/locales/`, one per language, and the window's
 tray and screens take theirs from them too. The command line's is
-`gluono/data/words/en.json`, in English alone. A sentence built in Rust
+`gluono/core/data/words/en.json`, in English alone. A sentence built in Rust
 cannot be reworded without a release. Every code has an entry in every
 catalog, and a test checks it
 ([../design/tests.md](../design/tests.md), "What a change owes").
@@ -71,7 +71,7 @@ In `gluono`, these places turn an error into the words a person reads:
 | Rule | Reason |
 | --- | --- |
 | `cli/` turns an error into the line the command line prints and into an exit code. | `cli/` is the one module that exits ([rust.md](rust.md), "Where each effect happens"). |
-| The service words a refusal for the `message` of an LFS answer from the command line's catalog `gluono/data/words/en.json`, in English whatever the window's language. | git-lfs prints that message in the person's terminal as it is, and a terminal shows the command line's words ([../design/lfs.md](../design/lfs.md), "The errors a person reads"). |
+| The service words a refusal for the `message` of an LFS answer from the command line's catalog `gluono/core/data/words/en.json`, in English whatever the window's language. | git-lfs prints that message in the person's terminal as it is, and a terminal shows the command line's words ([../design/lfs.md](../design/lfs.md), "The errors a person reads"). |
 
 ## Choosing the kind
 

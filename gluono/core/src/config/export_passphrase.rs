@@ -1,6 +1,6 @@
 //! The passphrase of an export: the rule it meets and the estimate of its
 //! strength. The command line and the service judge by this file, and the
-//! page's estimate in `frontend/app.js` is pinned to it by a table of cases.
+//! page's estimate in `gluono/frontend/app.js` is pinned to it by a table of cases.
 
 use crate::config::Secret;
 use crate::constants::{
@@ -154,8 +154,8 @@ mod tests {
     use crate::errors::RefusalCode;
 
     // Each passphrase, its estimated bits, its grade and the first part of
-    // the rule it misses. tests/frontend/app.test.js checks the page's
-    // estimate in frontend/app.js against this table.
+    // the rule it misses. gluono/frontend/tests/app.test.js checks the page's
+    // estimate in gluono/frontend/app.js against this table.
     const PASSPHRASE_CASES: [(&str, u32, PassphraseGrade, Option<PassphraseShortfall>); 22] = [
         (
             "",

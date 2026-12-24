@@ -19,7 +19,7 @@ Run the greps from the repository root with the page path as `$P`.
 | No `here` or `这里` as link text. `[grep]` | `grep -nE '\[(here|this page|这里|此处|点击这里)\]' $P` |
 | Every code block has a language tag; none shows a `$` prompt. `[grep]` | `grep -nE '^```$|^\$ ' $P` |
 | Placeholders appear only inside backticks. `[grep]` | `grep -nE '<[a-z]+(-[a-z]+)+>' $P` and check each hit is in code |
-| Every refusal code on the page is in inline code and appears in the product. | list the codes, grep `gluono/src/errors.rs` for each |
+| Every refusal code on the page is in inline code and appears in the product. | list the codes, grep `gluono/core/src/errors.rs` for each |
 | UI labels are bold and match the interface. | compare against the screen |
 | No security reassurance. `[grep]` | `grep -nEi 'never (leaves|sends|stores)|不会(离开|上传|发送)' $P` |
 | No picture holds a real key, token, password or passphrase. | open each picture the page shows and read every field in it |

@@ -8,7 +8,7 @@ fn main() {
         "host_open_url",
     ]);
     let windows =
-        tauri_build::WindowsAttributes::new().window_icon_path("../images/icons/gluono.ico");
+        tauri_build::WindowsAttributes::new().window_icon_path("../../images/icons/gluono.ico");
     let attributes = tauri_build::Attributes::new()
         .app_manifest(manifest)
         .windows_attributes(windows);

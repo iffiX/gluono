@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The trash suite: a clean of E8's history, a restore and the purge of
-# gluono/tests/lfs_trash.rs against the lab's MinIO, from inside m1, with
+# gluono/core/tests/lfs_trash.rs against the lab's MinIO, from inside m1, with
 # both addressing styles.
 #
 #   trash_check.sh lab <NNN>   against the MinIO of `lab.sh up <NNN> new`
@@ -22,7 +22,7 @@ step() {
     echo "== $*" >&2
 }
 
-# Prints the path of the built test program of gluono/tests/lfs_trash.rs.
+# Prints the path of the built test program of gluono/core/tests/lfs_trash.rs.
 build() {
     (cd "$CHECKOUT" && cargo test -q -p gluono --test lfs_trash --no-run --message-format=json) |
         python3 -I -c 'import json,sys

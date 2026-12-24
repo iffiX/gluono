@@ -15,11 +15,11 @@ target/
 .claude/
 
 # What tauri-build writes into the window program's crate at each build.
-gui/gen/
-gui/permissions/
+gluono/gui/gen/
+gluono/gui/permissions/
 
 # The gluono program a package build places beside the window program.
-gui/binaries/
+gluono/gui/binaries/
 
 # The icon sizes a package build scales from images/icons/.
-gui/icons/
+gluono/gui/icons/

@@ -1,5 +1,5 @@
 //! The words of the tray and the window program's screens: the page's
-//! catalogs under `frontend/locales/`, in the window's language, English
+//! catalogs under `gluono/frontend/locales/`, in the window's language, English
 //! behind them.
 
 use std::collections::BTreeMap;

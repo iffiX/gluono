@@ -1,7 +1,7 @@
 # The state document
 
 The state document is the one JSON object the window's page draws from,
-`ControlState` of `gluono/src/control/state.rs`. The service composes it,
+`ControlState` of `gluono/core/src/control/state.rs`. The service composes it,
 sends it whole on every change, and takes the page's actions on the routes
 of this page. What the page draws from each field is in
 [window.md](window.md), and the page's code is in

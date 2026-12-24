@@ -32,7 +32,7 @@ named, how a file is laid out.
 | [coding_style/rust.md](coding_style/rust.md) | The toolchain, `rustfmt` and `clippy`, no panics, no `unsafe` in `gluono`, async and blocking work, where each effect happens, secrets, the order of a file, visibility, doc comments. |
 | [coding_style/error.md](coding_style/error.md) | Existing error types first, the crate's own kinds in its one `errors.rs`, a refusal as a code and its parameters, `# Errors` on every public function that returns `Result`. |
 | [coding_style/comment.md](coding_style/comment.md) | A comment names the thing and stops. The sentence shapes, no narrated reasoning, UI copy, the smallest change. |
-| [coding_style/javascript.md](coding_style/javascript.md) | The page's code under `frontend/`: no toolchain, the order of a file, how state reaches the page, how a string reaches the screen, its tests. |
+| [coding_style/javascript.md](coding_style/javascript.md) | The page's code under `gluono/frontend/`: no toolchain, the order of a file, how state reaches the page, how a string reaches the screen, its tests. |
 
 **`design/`**, the judgment: how the program is cut and why.
 

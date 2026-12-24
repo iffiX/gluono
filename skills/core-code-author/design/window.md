@@ -1,7 +1,7 @@
 # The window
 
 The window is Gluono's one screen: a page of plain HTML, CSS and JavaScript
-under `frontend/`, shown by the program `gluono_gui` on Tauri 2. The program
+under `gluono/frontend/`, shown by the program `gluono_gui` on Tauri 2. The program
 `gluono` serves the page and its API on `127.0.0.1`, at the account's port
 ([lfs.md](lfs.md), "Starting and stopping"). `demo/index.html`
 opens the same page over sample data, and it is the approved reference: a
@@ -36,7 +36,7 @@ through nothing else. The page needs of it:
   gives the last clone's parent folder, **选择本地仓库** gives none;
 - `open_url(url)`, which opens an address in the person's browser.
 
-`frontend/bridge.js` builds the bridge over `window.gluono_host`, which the
+`gluono/frontend/bridge.js` builds the bridge over `window.gluono_host`, which the
 window program gives, and the page names no transport.
 `demo/demo_bridge.js` answers the same methods from sample data, and its
 `DEMO_STATE` has the document's shape. The fields, the jobs, the actions and

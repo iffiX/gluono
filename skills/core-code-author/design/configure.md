@@ -8,10 +8,10 @@ commits those files alone. A second commit then converts the files already
 committed, and a push follows when the person asks. This page also covers
 cloning, the second way a repository gets its local folder.
 
-The code is in `gluono/src/lfs/`: `lfs_suggestion.rs` the suggestion,
+The code is in `gluono/core/src/lfs/`: `lfs_suggestion.rs` the suggestion,
 `configure_plan.rs` the plan, `configure_applier.rs` the commits and the
 push, and `pattern_matches.rs` what `gluono repo lfs show` counts. Cloning
-is `gluono/src/sites/repository_clone.rs`. The LFS state and the parsers it
+is `gluono/core/src/sites/repository_clone.rs`. The LFS state and the parsers it
 builds on are in [sites.md](sites.md).
 
 ## The suggestion

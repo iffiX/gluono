@@ -29,7 +29,7 @@ belongs in the design pages.
 
 ## Example: the shortest sentence that names the mechanism
 
-Both comments sit above `CLEAN_MIN_AGE_DAYS` in `gluono/src/constants.rs`,
+Both comments sit above `CLEAN_MIN_AGE_DAYS` in `gluono/core/src/constants.rs`,
 the age under which a clean leaves an object alone.
 
 ```rust
@@ -48,7 +48,7 @@ A short comment still names the thing. A comment kept short by hiding its
 subject is worse than a long one. `the other side` is a riddle for
 `another machine`.
 
-Second pair, above `SERVICE_DEV_PORT` in `gluono/src/constants.rs`:
+Second pair, above `SERVICE_DEV_PORT` in `gluono/core/src/constants.rs`:
 
 ```rust
 // BAD

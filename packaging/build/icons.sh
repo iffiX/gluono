@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Scales the icon sizes a package needs from images/icons/gluono_1024.png
-# into gui/icons/, with Tauri's `cargo tauri icon`.
+# into gluono/gui/icons/, with Tauri's `cargo tauri icon`.
 #
 #   icons.sh
 #
@@ -12,7 +12,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 source=images/icons
-out=gui/icons
+out=gluono/gui/icons
 
 rm -rf "$out"
 mkdir -p "$out"

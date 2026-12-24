@@ -55,7 +55,7 @@ impl StorageTable {
 panic (`v[i]`, `&s[a..b]`) appear in tests alone. `[workspace.lints]` denies
 `clippy::unwrap_used`, `clippy::expect_used`, `clippy::panic`,
 `clippy::todo`, `clippy::unimplemented` and `clippy::indexing_slicing`. A
-test module and a file under `gluono/tests/` open with one `#![allow]` or
+test module and a file under `gluono/core/tests/` open with one `#![allow]` or
 `#[allow]` that lists these six, under the comment
 `// A test fails by panicking.`, and no other code allows them.
 
@@ -139,7 +139,7 @@ declared in that test module. A closure used as a named helper (`let tag = |n|
 ## Visibility
 
 An item is private unless another module uses it. `pub` marks what `cli/`,
-another module or a test under `gluono/tests/` calls. A reader then knows
+another module or a test under `gluono/core/tests/` calls. A reader then knows
 from the declaration how far a change to the item reaches.
 
 ## Doc comments

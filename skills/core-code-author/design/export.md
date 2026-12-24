@@ -61,7 +61,7 @@ reads it, and the lab checks it against the `age` program
 The person types the passphrase at each export, twice, and Gluono keeps it
 nowhere and generates none. `passphrase_strength` in
 `config/export_passphrase.rs` is the rule's one home, and every refusal of
-a passphrase comes from it. The page's estimate in `frontend/app.js` is
+a passphrase comes from it. The page's estimate in `gluono/frontend/app.js` is
 pinned to it by the table of cases in that file's tests.
 
 | Part | Rule |

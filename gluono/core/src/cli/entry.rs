@@ -210,11 +210,19 @@ fn read_dev_root() -> Result<PathBuf, Refusal> {
         Some(root) => root,
         None => read_path(ENV_CARGO_MANIFEST_DIR)
             .as_deref()
-            .and_then(Path::parent)
-            .map(|checkout| checkout.join(DEV_ROOT_DIR_NAME))
+            .and_then(checkout_dev_root)
             .ok_or_else(Refusal::dev_root_unknown)?,
     };
     Ok(std::path::absolute(&root).unwrap_or(root))
+}
+
+/// Returns `gluono_dev_root/` at the top of the checkout whose crate
+/// `gluono` is in `manifest_dir`, `gluono/core/` of the checkout.
+fn checkout_dev_root(manifest_dir: &Path) -> Option<PathBuf> {
+    manifest_dir
+        .parent()
+        .and_then(Path::parent)
+        .map(|checkout| checkout.join(DEV_ROOT_DIR_NAME))
 }
 
 /// Returns the spare ports under `--dev`: the ports
@@ -493,6 +501,16 @@ mod tests {
             found.push((name, subcommand.clone()));
         }
         found
+    }
+
+    #[test]
+    fn the_dev_root_is_at_the_top_of_the_checkout() {
+        let root = checkout_dev_root(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert_eq!(root.file_name().unwrap(), DEV_ROOT_DIR_NAME);
+        let checkout = root.parent().unwrap();
+        for file in ["Cargo.lock", "rust-toolchain.toml"] {
+            assert!(checkout.join(file).is_file(), "{}", checkout.display());
+        }
     }
 
     #[test]

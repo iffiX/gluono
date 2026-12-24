@@ -64,11 +64,11 @@ sentence stays only when it names a consequence the person decides on.
 
 ## Catalogs
 
-Every word the page shows comes from a catalog, `frontend/locales/en.json`
-or `frontend/locales/zh-CN.json`, one flat JSON object per language. The
+Every word the page shows comes from a catalog, `gluono/frontend/locales/en.json`
+or `gluono/frontend/locales/zh-CN.json`, one flat JSON object per language. The
 tray and the window program's own screens take their words from the same
 catalogs. Every word a terminal shows is English, from the command line's
-one catalog `gluono/data/words/en.json`: the command line's output, and the
+one catalog `gluono/core/data/words/en.json`: the command line's output, and the
 service's message in an LFS answer, which git-lfs prints. A key
 names its place, as the page's words already do: `page.storages`,
 `button.forget_armed`, `configure.storage_hint`, and `code.<code>` for a

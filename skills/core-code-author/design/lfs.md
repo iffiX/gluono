@@ -3,8 +3,8 @@
 The LFS service is the part of `gluono serve` that git-lfs sends its
 requests to. It serves git-lfs's Batch API for every storage of the machine.
 It relays the transfers of a storage that signs no address, and checks an
-object after its upload. `gluono/src/lfs/batch.rs` builds a batch's answer,
-`lfs/relay.rs` relays a transfer, and `gluono/src/control/` holds the server,
+object after its upload. `gluono/core/src/lfs/batch.rs` builds a batch's answer,
+`lfs/relay.rs` relays a transfer, and `gluono/core/src/control/` holds the server,
 its routes, its configuration and its log.
 
 The protocol is the one git-lfs's documents at the tag `v3.8.1` define. The
@@ -111,7 +111,7 @@ one it saw refused.
 
 git-lfs prints a batch error's `message` as the service wrote it (E1). The
 message is the wording of a refusal code in the command line's catalog
-`gluono/data/words/en.json`, in English whatever the window's language. A
+`gluono/core/data/words/en.json`, in English whatever the window's language. A
 refusal of the storage
 behind the request is written to the log with its cause, and the message
 names the storage alone.
