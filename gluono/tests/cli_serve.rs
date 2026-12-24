@@ -238,6 +238,8 @@ fn has_git_lfs() -> bool {
 #[test]
 fn a_push_through_a_moved_service_sends_the_holder_of_the_named_port_nothing() {
     if !has_git_lfs() {
+        // Each runner of CI has git-lfs, and the case runs on each system.
+        assert!(std::env::var_os("CI").is_none(), "git-lfs is missing");
         return;
     }
     let scratch = tempfile::tempdir().unwrap();
