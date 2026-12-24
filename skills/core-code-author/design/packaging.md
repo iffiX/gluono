@@ -30,7 +30,7 @@ window needs and by the service manager.
 
 Every name holds the version of `[workspace.package]` in the workspace's
 `Cargo.toml`, the one place it is written. `packaging/build/release_version.sh`
-prints it, and `gluono version` reads the same field at compile time.
+prints it, and `gluono --version` reads the same field at compile time.
 
 | File | Holds | For |
 | --- | --- | --- |
