@@ -97,11 +97,29 @@ unknown parameter is refused.
 | `set_theme` | `theme` | writes the theme into `config.json` | none |
 | `set_start_at_login` | `is_on` | writes `is_start_at_login` into `config.json`, then turns the registered service's start at login on or off ([window_program.md](window_program.md), "The service's registration"); a manager that fails puts `config.json` back | `service_not_registered` under `--dev` or with no registration, `service_manager_missing`, `program_unavailable`, on `machine.failure` as well |
 | `check_update` | none | starts the check of the latest release | its job ends in `site_unreachable` |
+| `export` | `passphrase` | encrypts this machine's sites and storages with their tokens and keys ([export.md](export.md)), and answers the text | `export_empty`, `passphrase_too_short`, `passphrase_lowercase_missing`, `passphrase_uppercase_missing`, `passphrase_digit_missing`, and `service_config_unreadable` when the encryption fails |
+| `import` | `text`, `passphrase`, `is_replace` | imports the export as `gluono import` does with no question, checks each storage it wrote, then starts the refresh of the sites and of those storages | `export_passphrase_wrong`, `export_damaged`, `export_invalid`, `export_newer` |
 
 Every action also returns `action_unknown` for a name of no action and
 `action_invalid` for parameters of another shape. It returns the
 configuration's codes when `config.json` or `secrets.json` cannot be read or
 written.
+
+### An action's own answer
+
+`export` and `import` answer with an object of their own in place of the
+document, and the document reaches the page on the stream. Each runs inside
+its request and is no job: the dialog's button shows the wait.
+
+| Action | Answer |
+| --- | --- |
+| `export` | `text`, the armored text; `sites` and `storages`, how many it holds |
+| `import` | `added_sites[]`, `replaced_sites[]`, `skipped_sites[]`, each `kind`, `host`, `account`; `added_storages[]`, `replaced_storages[]`, `skipped_storages[]`, each `name`; `unreachable[]`, the names of the storages that failed their check |
+
+| Rule | Reason |
+| --- | --- |
+| An export's text is in its answer alone: never in the document, the stream, a job, a refusal or the log. | The text with its passphrase opens every token and key of the machine. |
+| An action's parameters are read from the request's body into their types once, and a passphrase or a secret key is a `Secret` from that read. | No copy of a secret is kept in a value that prints it. |
 
 ## Routes
 
@@ -111,7 +129,7 @@ written.
 | `GET /app.js`, `/bridge.js`, `/style.css` | the page's files, compiled into the program |
 | `GET /api/state` | the document |
 | `GET /api/events` | the stream of documents |
-| `POST /api/actions/<action>` | 200 and the new document, or a refusal |
+| `POST /api/actions/<action>` | 200 and the new document or the action's own answer, or a refusal |
 
 | Rule | Reason |
 | --- | --- |
@@ -119,7 +137,7 @@ written.
 | A page's file is sent with `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and the policy `PAGE_CONTENT_SECURITY_POLICY` of `constants.rs`. | A page from an older program is never drawn over a newer service, and the page loads no script from elsewhere. |
 | A refusal returns `{"code": ..., "parameters": {...}}`. Its status is 404 for a thing that does not exist, 502 for a failed storage or site, 500 for a failed file or program, else 422. | The page words the code, and the status tells a test the kind of fault. |
 | An action's body is at most 64 KiB, and an empty body is `{}`. | Every action's parameters are a few short fields. |
-| The log line of an action names its method and path, and the code a job ends in. Its body is never written. | `add_storage` holds a secret key. |
+| The log line of an action names its method and path, and the code a job ends in. Its body is never written. | `add_storage` holds a secret key, and `export` and `import` a passphrase. |
 
 ## The stream
 

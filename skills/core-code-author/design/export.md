@@ -4,8 +4,8 @@ An export is one text that moves a machine's sites and storages, with
 their tokens and keys, to another machine. A passphrase the person types
 encrypts it in age's format, and an import on the other machine adds what
 that machine lacks. This page gives what an export holds, its format, the
-passphrase's rule, what an import does and the two commands. The files an
-export is read from are in [files.md](files.md).
+passphrase's rule, what an import does, the two commands and the two
+dialogs. The files an export is read from are in [files.md](files.md).
 
 ## What an export holds
 
@@ -111,3 +111,17 @@ is its plan.
 | The passphrase is read from standard input when standard input is no terminal: for `export` always, for `import` when the text is in a file. It is never an argument and never in the environment. | A test and a script drive both commands, and an argument shows in the process list. |
 | A passphrase read from standard input is read once. | The second prompt catches a typing error the person cannot see. |
 | An export of a machine with no site and no storage is refused with `export_empty`. | Such a text holds nothing to import. |
+
+## In the window
+
+**导出** and **导入** on **设置** ([window.md](window.md), "Export" and
+"Import") ask the service's actions `export` and `import`
+([state_document.md](state_document.md), "An action's own answer"). The
+service does what the two commands do, with the press of the dialog's
+button in place of the question.
+
+| Rule | Reason |
+| --- | --- |
+| `export` refuses a passphrase by the same rule as the command, and the dialog enables its button only once the rule passes. | The service is the rule's one judge, and the dialog's estimate only shows it early. |
+| `export` answers the text to the page and to nothing else. The page shows it for **复制**, and the service keeps it nowhere. | Whoever holds the text and its passphrase holds every token and key. |
+| `import` writes, rewrites Gluono's git configuration file and checks each storage as the command does, then starts the refresh of the sites and of the storages it wrote. | The rows show the imported sites and storages in the frame of the press. |
