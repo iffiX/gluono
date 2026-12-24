@@ -59,6 +59,16 @@ function Get-KeptFiles {
         ForEach-Object { "$($_.Hash) $(Split-Path -Leaf $_.Path)" }
 }
 
+# The account's Path, as stored.
+function Get-UserPath {
+    return [Environment]::GetEnvironmentVariable('Path', 'User')
+}
+
+# The account's Path holds one folder for the check: a Path of one folder is
+# the case where PowerShell returns a string and not an array.
+$PathBefore = 'C:\gluono-check-path'
+[Environment]::SetEnvironmentVariable('Path', $PathBefore, 'User')
+
 $marker = Get-Date
 
 Write-Step 'refused: the installer with its last byte changed'
@@ -79,7 +89,8 @@ Write-Step 'install'
 $code = Invoke-Script $Release @('--yes')
 if ($code -ne 0) { throw "install.ps1 exited with $code" }
 & $Program --version
-Write-Output "Path of the account: $([Environment]::GetEnvironmentVariable('Path', 'User'))"
+Write-Output "Path of the account: $(Get-UserPath)"
+if ((Get-UserPath) -ne "$PathBefore;$Folder") { throw "the account's Path is '$(Get-UserPath)', not '$PathBefore;$Folder'" }
 Get-ChildItem -LiteralPath $Folder | ForEach-Object { $_.Name }
 Get-ChildItem -LiteralPath ([Environment]::GetFolderPath('Programs')) -Filter 'Gluono*' | ForEach-Object { "Start menu: $($_.Name)" }
 Write-Took
@@ -127,6 +138,7 @@ $listening = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $port -Stat
 if ($listening) { throw "something still listens on $address" }
 & schtasks.exe /Query /TN $Task 2>$null | Out-Null
 if ($LASTEXITCODE -eq 0) { throw "the task $Task is still there" }
+if ((Get-UserPath) -ne $PathBefore) { throw "the account's Path is '$(Get-UserPath)' after the uninstall, not '$PathBefore'" }
 Write-Took
 
 Write-Step 'left behind'
@@ -139,7 +151,7 @@ foreach ($root in @($ConfigRoot, $Folder)) {
     }
 }
 Write-Output "uninstall key: $(Test-Path -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Gluono')"
-Write-Output "Path of the account: $([Environment]::GetEnvironmentVariable('Path', 'User'))"
+Write-Output "Path of the account: $(Get-UserPath)"
 $include = & git config --global --get-all include.path
 if ($LASTEXITCODE -ne 0) { $include = 'none' }
 Write-Output "include.path: $include"
