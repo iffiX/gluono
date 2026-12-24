@@ -930,8 +930,16 @@ impl ServeProcess {
     /// Starts the service in the scratch environment and waits for its
     /// start line.
     pub fn start(scratch: &Path) -> Self {
+        Self::start_on(scratch, 0, &[])
+    }
+
+    /// Starts the service in the scratch environment with the port
+    /// repositories name and the spare ports, and waits for its start line.
+    pub fn start_on(scratch: &Path, named_port: u16, spare_ports: &[u16]) -> Self {
+        let spare_ports: Vec<String> = spare_ports.iter().map(u16::to_string).collect();
         let mut child = gluono(scratch)
-            .env("GLUONO_DEV_SERVICE_PORT", "0")
+            .env("GLUONO_DEV_SERVICE_PORT", named_port.to_string())
+            .env("GLUONO_DEV_SERVICE_SPARE_PORTS", spare_ports.join(","))
             .args(["--dev", "serve"])
             .stdout(Stdio::null())
             .stderr(Stdio::piped())

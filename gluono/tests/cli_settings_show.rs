@@ -379,6 +379,38 @@ fn status_names_gluono_s_service_and_its_version() {
 }
 
 #[test]
+fn status_names_the_recorded_port_and_another_account_s_service_as_another_program() {
+    let other_account = tempfile::tempdir().unwrap();
+    let service = ServeProcess::start(other_account.path());
+    let scratch = tempfile::tempdir().unwrap();
+    let shown = gluono(scratch.path())
+        .env("GLUONO_DEV_SERVICE_PORT", service.port().to_string())
+        .args(["--dev", "settings", "show"])
+        .output()
+        .unwrap();
+    assert!(shown.status.success(), "{shown:?}");
+    assert_eq!(
+        stdout_lines(&shown)[1],
+        format!("Service: 127.0.0.1:{} · another program", service.port())
+    );
+    let config = scratch.path().join("dev").join("config.json");
+    let mut document: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+    document["service_port"] = service.port().into();
+    std::fs::write(&config, document.to_string()).unwrap();
+    let output = gluono(scratch.path())
+        .env("GLUONO_DEV_SERVICE_PORT", "1")
+        .args(["--dev", "settings", "show"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        stdout_lines(&output)[1],
+        format!("Service: 127.0.0.1:{} · another program", service.port())
+    );
+    service.stop();
+}
+
+#[test]
 fn status_names_another_program_on_the_port() {
     let scratch = tempfile::tempdir().unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

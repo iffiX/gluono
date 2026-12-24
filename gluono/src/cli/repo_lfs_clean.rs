@@ -44,7 +44,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsCleanArguments) ->
     clones.extend(
         local_clones_of(
             &machine.document,
-            invocation.service_port,
+            invocation.named_port,
             &clone.storage.name,
         )
         .into_iter()

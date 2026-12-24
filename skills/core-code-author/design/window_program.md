@@ -11,7 +11,7 @@ the system's service manager starts at login. The page itself is
 | Rule | Reason |
 | --- | --- |
 | `gluono_gui` depends on the library `gluono`. `gluono` never depends on `gluono_gui` and links no web view. | git starts `gluono` on every credential request, on machines with no display ([repository_tree.md](repository_tree.md)). |
-| `gluono gui` starts `gluono_gui` from the directory of its own program, as a process that outlives it. A missing program is refused with `window_program_missing`. Under `--dev` it passes `--dev`, `GLUONO_DEV_ROOT` and `GLUONO_DEV_SERVICE_PORT`. | The two programs are installed side by side, and a checkout's window shows the checkout's service. |
+| `gluono gui` starts `gluono_gui` from the directory of its own program, as a process that outlives it. A missing program is refused with `window_program_missing`. Under `--dev` it passes `--dev`, `GLUONO_DEV_ROOT`, `GLUONO_DEV_SERVICE_PORT` and `GLUONO_DEV_SERVICE_SPARE_PORTS`. | The two programs are installed side by side, and a checkout's window shows the checkout's service. |
 | `gluono_gui` starts `gluono` from its own directory too, and reads the configuration through the library, with the roots of `cli::read_window_invocation`. | One set of roots and one port for both programs. |
 | One copy runs per account: a second start shows the first copy's window and exits (`tauri-plugin-single-instance`). Under `--dev` the program's identifier ends in `.dev`. | A checkout's window and an installed one then run side by side. |
 | Closing the window hides it while the tray is up, and ends the window program without a tray. The tray's **Quit** ends the window program, and the service keeps running. | git needs the service whether a window is open or not. |
@@ -20,20 +20,26 @@ the system's service manager starts at login. The page itself is
 ## The window
 
 The window opens at 440 by 760 pixels on the waiting screen, an empty page in
-the page's background. The program then reaches the service and shows
-`http://127.0.0.1:<port>/`.
+the page's background. The program then reaches this account's service and
+shows `http://127.0.0.1:<port>/`, with the port `config.json` records as
+`service_port`, else 23245.
 
-1. It probes the port (`control::probe_service`).
-1. When Gluono's service listens on the port, the window shows its page.
-1. When another program listens there, the window shows the unreachable screen.
-1. When nothing listens, it starts the service through the service manager
+1. It checks the service's lock `service.lock` of the state root
+   ([files.md](files.md)).
+1. When the lock is free, it starts the service through the service manager
    when the service is registered, else as the detached process `gluono
    serve`, which outlives the window program and has no manager to restart
    it. On macOS and Windows a registration with start at login off counts
    as none here: launchd loads no disabled service, and the Task Scheduler
    runs no disabled task. Under `--dev` the start is always the detached
-   process `gluono --dev serve`. The program probes every 250 ms for 20 s,
-   then shows the page or the unreachable screen.
+   process `gluono --dev serve`.
+1. Once the lock is held at two checks in a row, 250 ms apart, it reads the
+   port from `config.json` and probes it (`control::probe_service`).
+1. When Gluono's service listens on the port, the window shows its page.
+1. When another program listens there, the window shows the unreachable
+   screen.
+1. While nothing listens, it checks and probes every 250 ms for 20 s, then
+   shows the unreachable screen.
 
 The unreachable screen is one line, `service_unreachable` in the window's
 language, and one button, **Try again**, drawn with `frontend/style.css`.
@@ -43,6 +49,8 @@ The button reaches the service again.
 | --- | --- |
 | The screens are served by the program on its own scheme: `gluono://localhost/` on Linux and macOS, `http://gluono.localhost/` on Windows, where WebView2 serves a custom scheme. | A screen needs no service, and a file on disk is a file a person can change. |
 | The window navigates to the service's origin and to the screens alone. Every other navigation and every new window is refused. | The host object is given to one origin, and a page that moves elsewhere leaves it. |
+| The service's origin is read again at each reach of the service. The host object and Tauri's capability `service_page` list every origin the service can have: its port when the window opened, 23245 and each spare port. | A service the window starts moves when its port is held, and its origin is then known only after its start. A program on another account's port is no origin the window navigates to. |
+| The window takes the port from the lock and `config.json`, and never from the answer of a probe alone. | Another account's service answers `/api/version` as Gluono too, on the port of an account whose service is stopped. A check of the lock tells this account's service from it, and sends nothing. |
 | The window's language and theme are read from `config.json` before the first screen, and fall back to the system's. | The screens appear before the service is reached. |
 
 ## The host
@@ -115,7 +123,7 @@ the result, and every manager runs through `system/`.
 | --- | --- |
 | The manager restarts the service after a crash and after nothing else: `Restart=on-abnormal`, and `KeepAlive` with `Crashed`. | A service that exits because another copy holds the port is not started again in a loop. |
 | On Windows the task runs `conhost.exe --headless "<gluono.exe>" serve`, with the account's interactive token and no time limit. | `gluono.exe` is a console program, and the service shows no console window. |
-| On Windows the removal stops the `gluono` process that listens on `127.0.0.1:23245`, after `/End`. `netstat -ano` names the listener's process, `tasklist` its program, and `taskkill` ends it. | `/End` ends `conhost.exe`, and the service it started keeps running. |
+| On Windows the removal stops the `gluono` process of this account that listens on `127.0.0.1` at the account's port, after `/End`. `netstat -ano` names the listener's process, `tasklist` with the filter `USERNAME eq <domain>\<name>` its program, and `taskkill` ends it. | `/End` ends `conhost.exe`, and the service it started keeps running. Another account's service can listen on the port of an account whose service is stopped. |
 | An account with no session of its service manager, systemd's user manager or launchd's GUI domain, gets no registration. The install starts the service once, a start at login set on is refused with `service_manager_missing`, and after a restart nothing starts the service until the person runs `gluono serve`. | A container, a system without systemd, an account entered by `su` or ssh alone has no such session, and git setup works with the service started by hand. |
 | `--dev` registers nothing. | A checkout changes nothing outside `gluono_dev_root/` ([development.md](development.md)). |
 
@@ -126,8 +134,8 @@ the result, and every manager runs through `system/`.
 1. It prints the registration's place and the rendered unit, and whether
    start at login is turned on, from `is_start_at_login` of `config.json`.
 1. It writes the registration and turns start at login on or off.
-1. When nothing listens on the port, it starts the service as the window
-   program does.
+1. When this account's service does not hold its lock, it starts the
+   service as the window program does.
 
 A `service_manager_missing` refusal in the second step writes no
 registration. The install starts the service as in the third step, prints
@@ -140,9 +148,11 @@ reach for `service_manager_missing` stays: the uninstall removes git setup,
 prints the refusal and exits 1. A service that cannot be stopped keeps
 running, and its registration is removed all the same: the uninstall prints
 `failure.service_stop` and exits 1. With no registration, the uninstall
-stops the `gluono` that listens on `127.0.0.1` at the service's port: on
-Linux the one whose socket `/proc/net/tcp` names, on macOS the one `lsof`
-names, each ended by the shell's `kill`. A service it cannot stop prints
+stops the service when this account's service holds its lock
+([files.md](files.md)). It ends the `gluono` of this account that listens
+on `127.0.0.1` at the account's port: on Linux the one whose socket
+`/proc/net/tcp` names and whose `status` has this account's user id, on
+macOS the one `lsof -u <uid>` names, each ended by the shell's `kill`. A service it cannot stop prints
 `failure.service_process_stop` and exits 1. `gluono settings show` prints the
 registration's place and whether it starts at login, or `none`, with the
 missing service manager when the account has none.

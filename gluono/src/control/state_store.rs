@@ -45,8 +45,10 @@ pub(super) struct ControlEnvironment {
     pub(super) config_root: PathBuf,
     /// The cache root.
     pub(super) cache_root: PathBuf,
-    /// The service's port.
+    /// The port the service listens on.
     pub(super) port: u16,
+    /// The port repositories name. A repository's address is Gluono's by it.
+    pub(super) named_port: u16,
     /// The platform, which creates the secrets file owner-only.
     pub(super) platform: Arc<dyn Platform>,
     /// The git Gluono runs.
@@ -145,7 +147,8 @@ impl ControlStore {
             .filter(|record| record.folder.is_dir())
             .map(|record| {
                 let state =
-                    LfsState::read_folder(&environment.git, &record.folder, environment.port).ok();
+                    LfsState::read_folder(&environment.git, &record.folder, environment.named_port)
+                        .ok();
                 (record.folder.clone(), state)
             })
             .collect();

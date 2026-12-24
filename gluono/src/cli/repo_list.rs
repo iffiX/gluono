@@ -62,7 +62,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
                 site,
                 implementation,
                 &local_repositories,
-                invocation.service_port,
+                invocation.named_port,
             )),
             Err(error) => Err(SiteTokenError::from(SiteRequestError::from(error))),
         };
@@ -72,7 +72,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
             site,
             fetched,
             &document.repositories,
-            invocation.service_port,
+            invocation.named_port,
         );
         is_failed |= listing.failure.is_some();
         print_listing(words, &listing);

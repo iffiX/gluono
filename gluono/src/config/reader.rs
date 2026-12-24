@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 
-use crate::config::{ConfigDocument, SecretsDocument};
+use crate::config::{ConfigDocument, SecretsDocument, ServicePorts};
 use crate::constants::{CONFIG_FILE_NAME, CONFIG_FORMAT_VERSION, SECRETS_FILE_NAME};
 use crate::errors::{ConfigFileError, Refusal};
 
@@ -77,6 +77,25 @@ impl ConfigReader {
     /// * [`ConfigFileError::Read`] when the file cannot be read.
     pub fn read_secrets(&self) -> Result<Option<SecretsDocument>, ConfigFileError> {
         read_file(&self.config_root.join(SECRETS_FILE_NAME))
+    }
+
+    /// Returns the port repositories name and the port this account's
+    /// service listens on, as [`ConfigDocument::service_ports`]. A missing
+    /// `config.json` gives the named port.
+    ///
+    /// # Arguments
+    ///
+    /// * `named_port` - The port repositories name, 23246 under `--dev`.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`ConfigReader::read_document`].
+    pub fn read_service_ports(&self, named_port: u16) -> Result<ServicePorts, ConfigFileError> {
+        Ok(self
+            .read_document()?
+            .map_or(ServicePorts::unmoved(named_port), |document| {
+                document.service_ports(named_port)
+            }))
     }
 }
 

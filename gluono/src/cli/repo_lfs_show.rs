@@ -44,7 +44,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsShowArguments) -> 
         Ok(repository) => repository,
         Err(code) => return code,
     };
-    let shown = LfsState::read_folder(&git, &top, invocation.service_port).and_then(|state| {
+    let shown = LfsState::read_folder(&git, &top, invocation.named_port).and_then(|state| {
         let files = LfsAttributeFiles::read(&git, &top)?;
         let matches = count_pattern_matches(&git, &top, &files)?;
         Ok((state, matches))
@@ -134,7 +134,7 @@ fn describe_storage_usage(
     let figures = read_storage_figures(
         git,
         &machine.document,
-        invocation.service_port,
+        invocation.named_port,
         storage,
         &listing,
     );

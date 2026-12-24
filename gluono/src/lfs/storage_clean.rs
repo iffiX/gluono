@@ -25,11 +25,11 @@ use crate::system::GitOperator;
 ///
 /// # Arguments
 ///
-/// * `service_port` - The service's port, 23246 under `--dev`.
+/// * `named_port` - The port repositories name, 23246 under `--dev`.
 /// * `storage` - The storage's name.
 pub fn local_clones_of(
     document: &ConfigDocument,
-    service_port: u16,
+    named_port: u16,
     storage: &str,
 ) -> Vec<(PathBuf, RepositoryPrefix)> {
     document
@@ -37,7 +37,7 @@ pub fn local_clones_of(
         .iter()
         .filter(|record| record.folder.is_dir())
         .filter_map(|record| {
-            let address = read_folder_storage(&record.folder, service_port).ok()??;
+            let address = read_folder_storage(&record.folder, named_port).ok()??;
             (address.storage == storage)
                 .then(|| RepositoryPrefix::parse(&address.prefix))
                 .flatten()
@@ -51,18 +51,18 @@ pub fn local_clones_of(
 ///
 /// # Arguments
 ///
-/// * `service_port` - The service's port, 23246 under `--dev`.
+/// * `named_port` - The port repositories name, 23246 under `--dev`.
 /// * `storage` - The storage's name.
 /// * `listing` - The objects of the storage, or of the prefixes asked for.
 pub fn read_storage_figures(
     git: &GitOperator,
     document: &ConfigDocument,
-    service_port: u16,
+    named_port: u16,
     storage: &str,
     listing: &[ObjectInfo],
 ) -> LfsStorageFigures {
     let read: Vec<(RepositoryPrefix, LfsUsage, BTreeMap<String, String>)> =
-        local_clones_of(document, service_port, storage)
+        local_clones_of(document, named_port, storage)
             .into_iter()
             .filter(|(_, prefix)| {
                 let objects = objects_list_prefix(prefix);

@@ -2,7 +2,8 @@
 
 The window is Gluono's one screen: a page of plain HTML, CSS and JavaScript
 under `frontend/`, shown by the program `gluono_gui` on Tauri 2. The program
-`gluono` serves the page and its API on `127.0.0.1:23245`. `demo/index.html`
+`gluono` serves the page and its API on `127.0.0.1`, at the account's port
+([lfs.md](lfs.md), "Starting and stopping"). `demo/index.html`
 opens the same page over sample data, and it is the approved reference: a
 change to how the window looks is asked of iffi first. The window opens at
 440 by 760 pixels, one column taller than it is wide.

@@ -322,7 +322,7 @@ fn plan_configure(
         choice,
         RepositoryPrefix::parse(repository).as_ref(),
         &storages,
-        environment.port,
+        environment.named_port,
     )
 }
 
@@ -338,7 +338,7 @@ async fn forget(store: &Arc<ControlStore>, parameters: StorageParameters) -> Res
         let mut machine =
             MachineConfig::open(&reader, &writer).map_err(|error| config_refusal(&error))?;
         machine
-            .forget_storage(&forgotten_name, environment.port, &reader, &writer)
+            .forget_storage(&forgotten_name, environment.named_port, &reader, &writer)
             .map_err(|error| config_refusal(&error))
     })
     .await

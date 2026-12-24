@@ -1,7 +1,8 @@
-//! Reaching the service when the window opens: a probe, and when no
-//! program listens on the port, a start of the service and a wait for its
-//! answer. A registered service is started through the system's service
-//! manager, any other as a process that outlives the window.
+//! Reaching the service when the window opens: when this account's service
+//! holds no lock, a start of the service, then a wait for its answer on the
+//! port `config.json` names. A registered service is started through the
+//! system's service manager, any other as a process that outlives the
+//! window.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -9,27 +10,33 @@ use std::process::Child;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gluono::constants::{ENV_DEV_ROOT, ENV_DEV_SERVICE_PORT, SERVICE_SUBCOMMAND};
-use gluono::control::{ServiceProbe, probe_service};
+use gluono::cli::spare_ports_text;
+use gluono::config::{ConfigReader, ServicePorts};
+use gluono::constants::{
+    ENV_DEV_ROOT, ENV_DEV_SERVICE_PORT, ENV_DEV_SERVICE_SPARE_PORTS, SERVICE_SUBCOMMAND,
+};
+use gluono::control::{ServiceProbe, is_service_running, probe_service};
 use gluono::errors::ProgramRunError;
-use gluono::platforms::{self, PlatformEnvironment};
+use gluono::platforms::{self, PlatformEnvironment, Roots};
 use tokio::time::Instant;
 
 use crate::constants::{SERVICE_PROBE_STEP, SERVICE_PROBE_TIMEOUT, WINDOW_DEV_ARGUMENT};
 
-/// Whether the window program reached Gluono's service.
+/// Whether the window program reached this account's service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceReach {
-    /// Gluono's service answers on the port.
-    Reached,
-    /// Nothing that answers as Gluono's service is on the port.
+    /// This account's service answers on the port.
+    Reached(u16),
+    /// This account's service does not answer.
     Unreachable,
 }
 
 /// The starter of the service the window program needs.
 #[derive(Debug)]
 pub struct ServiceStarter {
-    port: u16,
+    named_port: u16,
+    spare_ports: Vec<u16>,
+    roots: Roots,
     program: PathBuf,
     platform_environment: PlatformEnvironment,
     dev_root: Option<PathBuf>,
@@ -38,24 +45,35 @@ pub struct ServiceStarter {
 }
 
 impl ServiceStarter {
-    /// Returns the starter of the service on a port.
+    /// Returns the starter of this account's service.
     ///
     /// # Arguments
     ///
+    /// * `named_port` - The port repositories name. The service listens on
+    ///   it unless `config.json` records another.
+    /// * `spare_ports` - The ports a service started under `--dev` takes
+    ///   when its own port is held.
+    /// * `roots` - The roots: `config.json` of the configuration root
+    ///   records the service's port, and the running service holds its lock
+    ///   in the state root.
     /// * `program` - The program `gluono` the service runs.
     /// * `dev_root` - The `--dev` root, or `None` for an installed Gluono.
     ///   Under `--dev` the service is never started through the service
     ///   manager.
     /// * `start_wait` - How long a started service has to answer.
     pub fn new(
-        port: u16,
+        named_port: u16,
+        spare_ports: Vec<u16>,
+        roots: Roots,
         program: PathBuf,
         platform_environment: PlatformEnvironment,
         dev_root: Option<PathBuf>,
         start_wait: Duration,
     ) -> Self {
         Self {
-            port,
+            named_port,
+            spare_ports,
+            roots,
             program,
             platform_environment,
             dev_root,
@@ -64,31 +82,60 @@ impl ServiceStarter {
         }
     }
 
-    /// Probes the port, starts the service when no program listens there,
-    /// and waits for its answer. The start runs off the async threads.
+    /// Returns the port this account's service listens on, as `config.json`
+    /// records it, else the port repositories name.
+    pub fn service_port(&self) -> u16 {
+        ConfigReader::new(&self.roots.config_root)
+            .read_service_ports(self.named_port)
+            .unwrap_or(ServicePorts::unmoved(self.named_port))
+            .own
+    }
+
+    /// Starts the service when this account's service holds no lock, and
+    /// waits for its answer on the port `config.json` names. The port is
+    /// read once the lock was held at two checks in a row, after a service
+    /// that moved recorded its port. Another program on the port is
+    /// unreachable at once. The start and each read of the files run off
+    /// the async threads.
     pub async fn reach(self: Arc<Self>) -> ServiceReach {
-        match probe_service(self.port, SERVICE_PROBE_TIMEOUT).await {
-            ServiceProbe::Gluono { .. } => return ServiceReach::Reached,
-            ServiceProbe::Other => return ServiceReach::Unreachable,
-            ServiceProbe::Nothing => {}
-        }
-        let starter = Arc::clone(&self);
-        if !matches!(
-            tokio::task::spawn_blocking(move || starter.start()).await,
-            Ok(Ok(()))
-        ) {
-            return ServiceReach::Unreachable;
-        }
-        let deadline = Instant::now() + self.start_wait;
-        while Instant::now() < deadline {
-            tokio::time::sleep(SERVICE_PROBE_STEP).await;
-            if let ServiceProbe::Gluono { .. } =
-                probe_service(self.port, SERVICE_PROBE_TIMEOUT).await
-            {
-                return ServiceReach::Reached;
+        let mut was_running = self.check_running().await;
+        if !was_running {
+            let starter = Arc::clone(&self);
+            if !matches!(
+                tokio::task::spawn_blocking(move || starter.start()).await,
+                Ok(Ok(()))
+            ) {
+                return ServiceReach::Unreachable;
             }
         }
-        ServiceReach::Unreachable
+        let deadline = Instant::now() + self.start_wait;
+        loop {
+            let is_running = self.check_running().await;
+            if is_running && was_running {
+                let starter = Arc::clone(&self);
+                let port = tokio::task::spawn_blocking(move || starter.service_port())
+                    .await
+                    .unwrap_or(self.named_port);
+                match probe_service(port, SERVICE_PROBE_TIMEOUT).await {
+                    ServiceProbe::Gluono { .. } => return ServiceReach::Reached(port),
+                    ServiceProbe::Other => return ServiceReach::Unreachable,
+                    ServiceProbe::Nothing => {}
+                }
+            }
+            was_running = is_running;
+            if Instant::now() >= deadline {
+                return ServiceReach::Unreachable;
+            }
+            tokio::time::sleep(SERVICE_PROBE_STEP).await;
+        }
+    }
+
+    /// Returns whether this account's service holds its lock.
+    async fn check_running(self: &Arc<Self>) -> bool {
+        let starter = Arc::clone(self);
+        tokio::task::spawn_blocking(move || is_service_running(&starter.roots.state_root))
+            .await
+            .unwrap_or(false)
     }
 
     /// Starts the service: through the service manager where it is
@@ -98,7 +145,8 @@ impl ServiceStarter {
         if self.dev_root.is_none() && matches!(platform.start_service(), Ok(true)) {
             return Ok(());
         }
-        let port = self.port.to_string();
+        let port = self.named_port.to_string();
+        let spare_ports = spare_ports_text(&self.spare_ports);
         let (arguments, environment): (Vec<&OsStr>, Vec<(&str, &OsStr)>) = match &self.dev_root {
             Some(dev_root) => (
                 vec![
@@ -108,6 +156,7 @@ impl ServiceStarter {
                 vec![
                     (ENV_DEV_ROOT, dev_root.as_os_str()),
                     (ENV_DEV_SERVICE_PORT, OsStr::new(&port)),
+                    (ENV_DEV_SERVICE_SPARE_PORTS, OsStr::new(&spare_ports)),
                 ],
             ),
             None => (vec![OsStr::new(SERVICE_SUBCOMMAND)], Vec::new()),

@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use crate::cli::entry::{Invocation, open_machine, print_error};
 use crate::cli::install::git_config_rewriter;
-use crate::constants::{SERVICE_BIND_RETRY_WINDOW, SERVICE_PURGE_INTERVAL, SERVICE_STOP_GRACE};
+use crate::cli::settings::describe_config_error;
+use crate::constants::{SERVICE_PURGE_INTERVAL, SERVICE_STOP_GRACE};
 use crate::control::{ControlServer, ControlServerOptions};
 use crate::errors::ServiceStartError;
 use crate::platforms::StopSignal;
@@ -31,7 +32,8 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
         }
     };
     let options = ControlServerOptions {
-        port: invocation.service_port,
+        named_port: invocation.named_port,
+        spare_ports: invocation.spare_ports.clone(),
         config_root: invocation.roots.config_root.clone(),
         state_root: invocation.roots.state_root.clone(),
         cache_root: invocation.roots.cache_root.clone(),
@@ -39,7 +41,6 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
         git_global_config: invocation.git_global_config.clone(),
         site_addresses: invocation.site_addresses.clone(),
         is_dev: invocation.dev_root.is_some(),
-        bind_retry_window: SERVICE_BIND_RETRY_WINDOW,
         stop_grace: SERVICE_STOP_GRACE,
         purge_interval: SERVICE_PURGE_INTERVAL,
         is_log_on_stderr: true,
@@ -71,9 +72,10 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
 fn fail(words: &Words, error: &ServiceStartError) -> ExitCode {
     let line = match error {
         ServiceStartError::Refused(refusal) => words.refusal(refusal),
-        ServiceStartError::Bind { source, .. } | ServiceStartError::Signal(source) => {
-            format!("{error}: {source}")
-        }
+        ServiceStartError::Bind { source, .. }
+        | ServiceStartError::Lock { source, .. }
+        | ServiceStartError::Signal(source) => format!("{error}: {source}"),
+        ServiceStartError::Record(source) => describe_config_error(words, source),
     };
     print_error(&line);
     ExitCode::FAILURE

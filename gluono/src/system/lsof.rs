@@ -27,17 +27,24 @@ impl LsofOperator {
         }
     }
 
-    /// Returns each process that listens on a port of `127.0.0.1`, with its
-    /// command's name.
+    /// Returns each process of a user that listens on a port of
+    /// `127.0.0.1`, with its command's name.
+    ///
+    /// # Arguments
+    ///
+    /// * `user` - The user id whose processes are listed.
     ///
     /// # Errors
     ///
     /// Returns the [`ProgramRunError`] of an lsof that failed.
-    pub fn listeners(&self, port: u16) -> Result<Vec<(u32, String)>, ProgramRunError> {
+    pub fn listeners(&self, port: u16, user: u32) -> Result<Vec<(u32, String)>, ProgramRunError> {
         let address = format!("-iTCP@127.0.0.1:{port}");
+        let user = user.to_string();
         let arguments = [
             OsStr::new("-nP"),
             OsStr::new("-a"),
+            OsStr::new("-u"),
+            OsStr::new(&user),
             OsStr::new(&address),
             OsStr::new("-sTCP:LISTEN"),
             OsStr::new("-Fpc"),

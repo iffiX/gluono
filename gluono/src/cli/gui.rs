@@ -1,14 +1,15 @@
 //! `gluono gui`: starts the window program `gluono_gui` beside this program
-//! and exits. Under `--dev` it passes the `--dev` root and the service's
-//! port on.
+//! and exits. Under `--dev` it passes the `--dev` root, the port
+//! repositories name and the spare ports on.
 
 use std::env::consts::EXE_SUFFIX;
 use std::ffi::OsStr;
 use std::process::ExitCode;
 
-use crate::cli::entry::{Invocation, print_error, print_refusal};
+use crate::cli::entry::{Invocation, print_error, print_refusal, spare_ports_text};
 use crate::constants::{
-    ENV_DEV_ROOT, ENV_DEV_SERVICE_PORT, WINDOW_DEV_ARGUMENT, WINDOW_PROGRAM_NAME,
+    ENV_DEV_ROOT, ENV_DEV_SERVICE_PORT, ENV_DEV_SERVICE_SPARE_PORTS, WINDOW_DEV_ARGUMENT,
+    WINDOW_PROGRAM_NAME,
 };
 use crate::errors::Refusal;
 use crate::words::Words;
@@ -26,13 +27,15 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
     if !program.is_file() {
         return print_refusal(&Refusal::window_program_missing(&program));
     }
-    let port = invocation.service_port.to_string();
+    let port = invocation.named_port.to_string();
+    let spare_ports = spare_ports_text(&invocation.spare_ports);
     let (arguments, environment): (Vec<&OsStr>, Vec<(&str, &OsStr)>) = match &invocation.dev_root {
         Some(dev_root) => (
             vec![OsStr::new(WINDOW_DEV_ARGUMENT)],
             vec![
                 (ENV_DEV_ROOT, dev_root.as_os_str()),
                 (ENV_DEV_SERVICE_PORT, OsStr::new(&port)),
+                (ENV_DEV_SERVICE_SPARE_PORTS, OsStr::new(&spare_ports)),
             ],
         ),
         None => (Vec::new(), Vec::new()),

@@ -1,9 +1,9 @@
 // The host of the service's page: `window.gluono_host`, and the delivery of
 // each state document to `window.gluono_state`. The window program runs it
-// before the page's own scripts, on the service's origin alone.
+// before the page's own scripts, on the origins the service can have alone.
 (function () {
   "use strict";
-  if (window.location.origin !== "{origin}") {
+  if (!{origins}.includes(window.location.origin)) {
     return;
   }
   const invoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args);

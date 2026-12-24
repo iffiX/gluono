@@ -25,16 +25,27 @@ impl TasklistOperator {
     }
 
     /// Returns the file name of a process's program, as `gluono.exe`, or
-    /// `None` when no process has that id.
+    /// `None` when no process of the account has that id.
+    ///
+    /// # Arguments
+    ///
+    /// * `account` - The account whose process it is, as `DOMAIN\name`.
     ///
     /// # Errors
     ///
     /// Returns the [`ProgramRunError`] of a tasklist that failed.
-    pub fn image_name(&self, process: u32) -> Result<Option<String>, ProgramRunError> {
+    pub fn image_name(
+        &self,
+        process: u32,
+        account: &str,
+    ) -> Result<Option<String>, ProgramRunError> {
         let filter = format!("PID eq {process}");
+        let user_filter = format!("USERNAME eq {account}");
         let arguments = [
             OsStr::new("/FI"),
             OsStr::new(&filter),
+            OsStr::new("/FI"),
+            OsStr::new(&user_filter),
             OsStr::new("/FO"),
             OsStr::new("CSV"),
             OsStr::new("/NH"),

@@ -126,7 +126,7 @@ format and `git_attributes.rs` the lines of one attributes file.
 | --- | --- |
 | no LFS | No tracked pattern, and no `.lfsconfig` address of Gluono's service on `127.0.0.1`. An address of any other LFS server counts as none. |
 | site LFS | Tracked patterns, and no `.lfsconfig` address of Gluono's service. |
-| a storage | `lfs.pushurl`, else `lfs.url`, is `http://127.0.0.1:<port>/s/<storage>/<prefix>`. The storage's name and the prefix come from it. |
+| a storage | `lfs.pushurl`, else `lfs.url`, is `http://127.0.0.1:23245/s/<storage>/<prefix>`. The storage's name and the prefix come from it. |
 | unknown | The site's files could not be read whole, and no local folder gives the state. |
 
 | Rule | Reason |
@@ -141,7 +141,7 @@ format and `git_attributes.rs` the lines of one attributes file.
 | A pattern of a sub-folder's file applies under that folder. A file then counts under the deepest file's last line that names its filter, and a line of `.git/info/attributes` wins over all. | git's order of precedence. A line that unsets a parent's pattern under a sub-folder takes that folder's files out of the parent's pattern, and the parent's pattern stays tracked. |
 | A pattern of the top folder's `.gitattributes` is shown as it is. Any other is shown with its folder, as `*.bin (assets/)`, or with `.git/info/attributes`. | Two files' `*.bin` are two lines the person tells apart. |
 | `lfs/attribute_files.rs` is the one reader of a clone's tracked patterns. The state, the window's patterns, `gluono repo lfs show`, `gluono repo lfs set`, the plan and the figures all take them from it. | One reader keeps the window and the command line in agreement. |
-| The port in the address is the port this Gluono serves, 23246 under `--dev`. An installed Gluono reads a repository configured from a checkout as site LFS or no LFS. | A repository configured from a checkout names the checkout's port, and is a draft. |
+| The port in the address is the port repositories name, 23245, and 23246 under `--dev`. The account's own port, when its service moved, makes no address Gluono's. An installed Gluono reads a repository configured from a checkout as site LFS or no LFS. | Every repository names 23245 under every account, and Gluono's git file rewrites it to the account's port ([git_setup.md](git_setup.md)). A repository configured from a checkout names the checkout's port, and is a draft. |
 
 ### What a refresh costs
 

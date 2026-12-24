@@ -51,7 +51,7 @@ pub fn local_folder_of<'a>(
 /// * `implementation` - The site's kind.
 /// * `local_repositories` - The repositories whose state is read from their
 ///   local folder, as `owner/name`.
-/// * `service_port` - The service's port, 23246 under `--dev`.
+/// * `named_port` - The port repositories name, 23246 under `--dev`.
 ///
 /// # Errors
 ///
@@ -66,7 +66,7 @@ pub async fn fetch_site(
     site: &SiteEntry,
     implementation: Arc<dyn Site>,
     local_repositories: &[String],
-    service_port: u16,
+    named_port: u16,
 ) -> Result<CachedSite, SiteTokenError> {
     let mut token = usable_site_token(config_root, platform, site, implementation.as_ref()).await?;
     let mut is_renewed = false;
@@ -127,7 +127,7 @@ pub async fn fetch_site(
             let token = token.clone();
             reads.spawn(async move {
                 let state =
-                    read_site_lfs_state(implementation.as_ref(), &token, &name, service_port).await;
+                    read_site_lfs_state(implementation.as_ref(), &token, &name, named_port).await;
                 (index, name, token, state)
             });
         }
@@ -180,14 +180,14 @@ pub async fn fetch_site(
 /// * `site` - The site, as `config.json` records it.
 /// * `fetched` - What [`fetch_site`] returned.
 /// * `folders` - The local folders of `config.json`.
-/// * `service_port` - The service's port, 23246 under `--dev`.
+/// * `named_port` - The port repositories name, 23246 under `--dev`.
 pub fn list_repositories(
     git: &GitOperator,
     cache_root: &Path,
     site: &SiteEntry,
     fetched: Result<CachedSite, SiteTokenError>,
     folders: &[Repository],
-    service_port: u16,
+    named_port: u16,
 ) -> RepositoryListing {
     let cache = SiteCache::new(cache_root);
     let (cached, failure) = match fetched {
@@ -220,7 +220,7 @@ pub fn list_repositories(
             let local_state = folder
                 .as_deref()
                 .filter(|folder| folder.is_dir())
-                .and_then(|folder| LfsState::read_folder(git, folder, service_port).ok());
+                .and_then(|folder| LfsState::read_folder(git, folder, named_port).ok());
             ListedRepository {
                 lfs_state: local_state.or(repository.lfs_state),
                 name: repository.name,
@@ -246,7 +246,7 @@ async fn read_site_lfs_state(
     implementation: &dyn Site,
     token: &Secret,
     repository: &str,
-    service_port: u16,
+    named_port: u16,
 ) -> Result<Option<LfsState>, SiteRequestError> {
     let tree = implementation.tree(token, repository).await?;
     let attributes: Vec<&SiteTreeFile> = tree
@@ -274,7 +274,7 @@ async fn read_site_lfs_state(
     Ok(Some(LfsState::new(
         lfs_config.as_deref(),
         tracked_patterns,
-        service_port,
+        named_port,
     )))
 }
 

@@ -43,9 +43,8 @@ pub fn entry() -> ExitCode {
 /// or of a window that cannot open.
 fn start(is_dev: bool) -> Result<i32, WindowStartError> {
     let invocation = read_window_invocation(is_dev)?;
-    let config_root = invocation.roots.config_root;
     let webview_root = invocation.roots.cache_root.join(WINDOW_WEBVIEW_DIR_NAME);
-    let appearance = match ConfigReader::new(&config_root).read_document() {
+    let appearance = match ConfigReader::new(&invocation.roots.config_root).read_document() {
         Ok(Some(document)) => document.appearance,
         _ => Appearance {
             language: LanguageSetting::System,
@@ -56,8 +55,9 @@ fn start(is_dev: bool) -> Result<i32, WindowStartError> {
         .map(|program| program.with_file_name(format!("{GLUONO_COMMAND}{EXE_SUFFIX}")))
         .unwrap_or_default();
     run(WindowOptions {
-        port: invocation.service_port,
-        config_root,
+        named_port: invocation.named_port,
+        spare_ports: invocation.spare_ports,
+        roots: invocation.roots,
         webview_root,
         program,
         platform_environment: invocation.platform_environment,

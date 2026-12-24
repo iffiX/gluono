@@ -28,7 +28,7 @@ fn read_optional(path: &Path) -> io::Result<Option<String>> {
 /// # Arguments
 ///
 /// * `folder` - The clone's top folder.
-/// * `service_port` - The service's port, 23246 under `--dev`.
+/// * `named_port` - The port repositories name, 23246 under `--dev`.
 ///
 /// # Errors
 ///
@@ -36,10 +36,10 @@ fn read_optional(path: &Path) -> io::Result<Option<String>> {
 /// read.
 pub fn read_folder_storage(
     folder: &Path,
-    service_port: u16,
+    named_port: u16,
 ) -> io::Result<Option<LfsStorageAddress>> {
     let lfs_config = read_optional(&folder.join(LFS_CONFIG_FILE_NAME))?;
-    Ok(lfs_config.and_then(|text| LfsConfig::parse(&text).storage_address(service_port)))
+    Ok(lfs_config.and_then(|text| LfsConfig::parse(&text).storage_address(named_port)))
 }
 
 /// The LFS state of a repository.
@@ -76,14 +76,14 @@ impl LfsState {
     ///
     /// * `lfs_config` - The text of `.lfsconfig`, or `None` without one.
     /// * `tracked_patterns` - The tracked patterns of every attributes file.
-    /// * `service_port` - The service's port, 23246 under `--dev`.
+    /// * `named_port` - The port repositories name, 23246 under `--dev`.
     pub fn new(
         lfs_config: Option<&str>,
         tracked_patterns: Vec<TrackedPattern>,
-        service_port: u16,
+        named_port: u16,
     ) -> Self {
         let address =
-            lfs_config.and_then(|text| LfsConfig::parse(text).storage_address(service_port));
+            lfs_config.and_then(|text| LfsConfig::parse(text).storage_address(named_port));
         match address {
             Some(address) => Self::Storage {
                 storage: address.storage,
@@ -101,7 +101,7 @@ impl LfsState {
     /// # Arguments
     ///
     /// * `folder` - The clone's top folder.
-    /// * `service_port` - The service's port, 23246 under `--dev`.
+    /// * `named_port` - The port repositories name, 23246 under `--dev`.
     ///
     /// # Errors
     ///
@@ -110,7 +110,7 @@ impl LfsState {
     pub fn read_folder(
         git: &GitOperator,
         folder: &Path,
-        service_port: u16,
+        named_port: u16,
     ) -> Result<Self, RepositoryLfsError> {
         let path = folder.join(LFS_CONFIG_FILE_NAME);
         let lfs_config =
@@ -119,7 +119,7 @@ impl LfsState {
         Ok(Self::new(
             lfs_config.as_deref(),
             tracked_patterns,
-            service_port,
+            named_port,
         ))
     }
 

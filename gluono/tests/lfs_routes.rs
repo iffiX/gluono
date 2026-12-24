@@ -66,7 +66,8 @@ impl Service {
         fs::create_dir_all(&nas).unwrap();
         write_config(&config_root(scratch.path()), storages(&nas), language);
         let server = ControlServer::bind(ControlServerOptions {
-            port: 0,
+            named_port: 0,
+            spare_ports: Vec::new(),
             config_root: config_root(scratch.path()),
             state_root: scratch.path().join("state"),
             cache_root: scratch.path().join("cache"),
@@ -74,7 +75,6 @@ impl Service {
             git_global_config: Some(scratch.path().join("gitconfig")),
             site_addresses: None,
             is_dev: true,
-            bind_retry_window: Duration::from_secs(1),
             stop_grace,
             purge_interval: Duration::from_secs(24 * 3600),
             is_log_on_stderr: false,

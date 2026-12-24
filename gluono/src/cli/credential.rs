@@ -1,6 +1,6 @@
 //! `gluono credential <operation>`: git's credential helper. `get` prints
-//! the credential of the service's address or of a site's host, from the
-//! secrets file. A site's token that ends soon is refreshed first. `erase`
+//! the credential of this account's service address or of a site's host,
+//! from the secrets file. A site's token that ends soon is refreshed first. `erase`
 //! of a site's token checks it with the site's API. Every other operation
 //! reads its input and does nothing.
 
@@ -48,8 +48,8 @@ pub(super) fn run(invocation: &Invocation, operation: &str) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let helper =
-        GitCredentialHelper::new(secrets.machine_key, secrets.sites, invocation.service_port);
+    let service_port = invocation.read_service_ports().own;
+    let helper = GitCredentialHelper::new(secrets.machine_key, secrets.sites, service_port);
     if let Some(credential) = helper.get(&request) {
         // git reads a closed or failed output as no credential.
         let _ = credential.write_to(&mut io::stdout().lock());

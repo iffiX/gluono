@@ -6,10 +6,10 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use gluono::config::Theme;
-use gluono::platforms::PlatformEnvironment;
+use gluono::platforms::{PlatformEnvironment, Roots};
 use reqwest::Url;
 use serde_json::Value;
 use tauri::async_runtime::{self, JoinHandle};
@@ -48,25 +48,32 @@ use crate::window_words::{WindowLanguage, WindowWords};
 /// * [`WindowStartError::Window`] when Tauri cannot build the window
 ///   program.
 pub fn run(options: WindowOptions) -> Result<i32, WindowStartError> {
-    let origin = service_origin(options.port)?;
-    let client = Arc::new(ServiceClient::new(
-        origin.clone(),
-        options.config_root.clone(),
-    )?);
     let starter = Arc::new(ServiceStarter::new(
-        options.port,
+        options.named_port,
+        options.spare_ports.clone(),
+        options.roots.clone(),
         options.program.clone(),
         options.platform_environment.clone(),
         options.dev_root.clone(),
         SERVICE_START_WAIT,
     ));
+    let origin = service_origin(starter.service_port())?;
+    let mut origins = vec![origin.clone(), service_origin(options.named_port)?];
+    for &port in &options.spare_ports {
+        origins.push(service_origin(port)?);
+    }
+    let client = Arc::new(ServiceClient::new(
+        origin.clone(),
+        options.roots.config_root.clone(),
+    )?);
     let screens = ScreenRenderer::new(
         options.language,
         options.theme,
         screen_address(SCREEN_RETRY_PATH),
     );
     let state = Arc::new(WindowState {
-        origin,
+        origin: RwLock::new(origin),
+        origins,
         webview_root: options.webview_root,
         client,
         starter,
@@ -135,10 +142,14 @@ pub fn run(options: WindowOptions) -> Result<i32, WindowStartError> {
 /// What the window program runs with.
 #[derive(Debug, Clone)]
 pub struct WindowOptions {
-    /// The service's port.
-    pub port: u16,
-    /// The configuration root, whose `secrets.json` holds the machine key.
-    pub config_root: PathBuf,
+    /// The port repositories name. The service listens on it unless
+    /// `config.json` records another.
+    pub named_port: u16,
+    /// The ports the service takes when its own port is held.
+    pub spare_ports: Vec<u16>,
+    /// The roots: the configuration root's `secrets.json` holds the machine
+    /// key, and the running service holds its lock in the state root.
+    pub roots: Roots,
     /// The folder of the web view's data, in the cache root.
     pub webview_root: PathBuf,
     /// The program `gluono` beside the window program.
@@ -156,7 +167,11 @@ pub struct WindowOptions {
 /// What the commands, the handlers and the tasks of the window program
 /// share.
 struct WindowState {
-    origin: Url,
+    /// The origin of this account's service, read again at each reach.
+    origin: RwLock<Url>,
+    /// Every origin the service can have: its port when the window opened,
+    /// the port repositories name and each spare port.
+    origins: Vec<Url>,
     /// The folder of the web view's data.
     webview_root: PathBuf,
     client: Arc<ServiceClient>,
@@ -174,9 +189,23 @@ struct WindowState {
 }
 
 impl WindowState {
+    /// Returns the origin of this account's service.
+    fn origin(&self) -> Url {
+        self.origin
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Reaches this account's service at an origin from now on.
+    fn set_origin(&self, origin: Url) {
+        self.client.set_origin(origin.clone());
+        *self.origin.write().unwrap_or_else(PoisonError::into_inner) = origin;
+    }
+
     /// Returns whether an address is on the service's origin.
     fn is_service_address(&self, url: &Url) -> bool {
-        url.origin() == self.origin.origin()
+        url.origin() == self.origin().origin()
     }
 
     /// Returns whether the webview shows the service's page.
@@ -205,14 +234,21 @@ impl WindowState {
 /// following its stream.
 fn setup(app: &AppHandle, state: &Arc<WindowState>) -> tauri::Result<()> {
     let mut capability = CapabilityBuilder::new(HOST_CAPABILITY_ID)
-        .remote(format!("{}*", state.origin))
         .local(false)
         .window(WINDOW_LABEL);
+    for origin in &state.origins {
+        capability = capability.remote(format!("{origin}*"));
+    }
     for permission in HOST_PERMISSIONS {
         capability = capability.permission(permission);
     }
     app.add_capability(capability)?;
-    let script = HOST_SCRIPT.replace("{origin}", &state.origin.origin().ascii_serialization());
+    let origins: Vec<String> = state
+        .origins
+        .iter()
+        .map(|origin| format!("\"{}\"", origin.origin().ascii_serialization()))
+        .collect();
+    let script = HOST_SCRIPT.replace("{origins}", &format!("[{}]", origins.join(", ")));
     let navigation_app = app.clone();
     let navigation_state = Arc::clone(state);
     let load_state = Arc::clone(state);
@@ -288,7 +324,13 @@ fn reach_service(app: &AppHandle, state: &Arc<WindowState>) {
             return;
         };
         let address = match reach {
-            ServiceReach::Reached => Some(task_state.origin.clone()),
+            ServiceReach::Reached(port) => match service_origin(port) {
+                Ok(origin) => {
+                    task_state.set_origin(origin.clone());
+                    Some(origin)
+                }
+                Err(_) => Url::parse(&screen_address(SCREEN_UNREACHABLE_PATH)).ok(),
+            },
             ServiceReach::Unreachable => Url::parse(&screen_address(SCREEN_UNREACHABLE_PATH)).ok(),
         };
         if let Some(address) = address {
@@ -317,7 +359,7 @@ fn show_page_again(window: &WebviewWindow, state: &WindowState) {
     if is_on_unreachable {
         // A navigation the web view refuses leaves the screen, whose button
         // reaches the service again.
-        let _ = window.navigate(state.origin.clone());
+        let _ = window.navigate(state.origin());
     }
 }
 
@@ -375,7 +417,7 @@ async fn host_request(
 ) -> HostAnswer {
     let state = Arc::clone(app.state::<Arc<WindowState>>().inner());
     let checked = if state.is_service_page(&webview) {
-        HostRequest::check(&state.origin, &method, &path, body)
+        HostRequest::check(&state.origin(), &method, &path, body)
     } else {
         Err(HostRefusal::RequestRefused { method, path })
     };

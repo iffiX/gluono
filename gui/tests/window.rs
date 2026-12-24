@@ -294,6 +294,16 @@ fn write_dev_root(scratch: &Path) -> PathBuf {
     dev_root
 }
 
+/// Takes the lock of the `--dev` root's service, as a running service of
+/// the account holds it. The window program then starts no service.
+fn hold_service_lock(scratch: &Path) -> std::fs::File {
+    let state = scratch.join("dev").join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    let lock = std::fs::File::create(state.join("service.lock")).unwrap();
+    lock.try_lock().unwrap();
+    lock
+}
+
 /// Returns the window program under `--dev` against the fake's port.
 fn window_program(scratch: &Path, port: u16) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_gluono_gui"));
@@ -361,6 +371,7 @@ fn save_screenshot(name: &str) {
 fn the_window_hosts_the_page_of_the_service() {
     let scratch = tempfile::tempdir().unwrap();
     write_dev_root(scratch.path());
+    let _lock = hold_service_lock(scratch.path());
     let fake = FakeService::start(true);
     let _window = WindowProcess(window_program(scratch.path(), fake.port).spawn().unwrap());
     let reports = fake.reports_until("ready");
@@ -467,6 +478,7 @@ fn the_window_hosts_the_page_of_the_service() {
 fn the_screen_of_a_service_that_does_not_answer_tries_again() {
     let scratch = tempfile::tempdir().unwrap();
     write_dev_root(scratch.path());
+    let _lock = hold_service_lock(scratch.path());
     let fake = FakeService::start(false);
     let _window = WindowProcess(window_program(scratch.path(), fake.port).spawn().unwrap());
     wait_until("the probe of the port", || {

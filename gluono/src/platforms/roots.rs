@@ -9,7 +9,7 @@ use crate::constants::{PLATFORM_CACHE_DIR_NAME, PLATFORM_STATE_DIR_NAME};
 pub struct Roots {
     /// The configuration root: `config.json` and `secrets.json`.
     pub config_root: PathBuf,
-    /// The state root: the logs.
+    /// The state root: the logs and the running service's lock.
     pub state_root: PathBuf,
     /// The cache root: what Gluono fetches again when it is lost.
     pub cache_root: PathBuf,

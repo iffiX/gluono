@@ -110,7 +110,7 @@ pub(super) fn open_local_clone(
         Err(error) => return Err(fail(describe_program_error(words, &error))),
     };
     check_folder_signed_in(machine, git, words, &folder)?;
-    let address = read_folder_storage(&folder, invocation.service_port).map_err(|error| {
+    let address = read_folder_storage(&folder, invocation.named_port).map_err(|error| {
         fail(words.word(
             "failure.read",
             &[

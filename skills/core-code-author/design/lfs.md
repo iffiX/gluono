@@ -17,7 +17,10 @@ the service are in [storage.md](storage.md).
 ## The routes
 
 The base of every LFS route is the address a repository's `.lfsconfig` names,
-`http://127.0.0.1:<port>/s/<storage>/<account>/<repository>`.
+`http://127.0.0.1:23245/s/<storage>/<account>/<repository>`. An account whose
+service moved to another port has Gluono's git file rewrite that address to
+its own port ([git_setup.md](git_setup.md)), and git-lfs sends every request
+there.
 
 | Method and path | Does |
 | --- | --- |
@@ -30,8 +33,9 @@ The base of every LFS route is the address a repository's `.lfsconfig` names,
 | Rule | Reason |
 | --- | --- |
 | git-lfs adds `/objects/batch` to the address of `.lfsconfig`, and the batch's actions name the other routes. | The Batch API document builds the batch address that way, and an action's `href` is any address. |
+| An action's `href` names the port the service listens on. | git-lfs uses an `href` as it is, and the rewrite of the named address reaches no address of a batch's answer. A push through a moved service was seen to send each transfer to the service's own port. |
 | A path of no route returns 404 with no body. | git-lfs sends `POST <base>/locks/verify` before a push. After a 404 it writes `locksverify = false` into the repository's `.git/config` and pushes (E1). |
-| `/api/version` and the page's files are the routes without the machine key ([state_document.md](state_document.md), "Routes"). | `gluono settings show` and a second `gluono serve` tell Gluono's service from another program on the port by it. |
+| `/api/version` and the page's files are the routes without the machine key ([state_document.md](state_document.md), "Routes"). | `gluono settings show` and the window tell Gluono's service from another program on the port by it. |
 | `control/server.rs` merges the routes of each file of `control/` into one router. | A route of the page is then one more file beside `lfs_routes.rs`. |
 
 ## Who can call
@@ -43,7 +47,10 @@ The base of every LFS route is the address a repository's `.lfsconfig` names,
 | A request with no `Authorization` returns 401 with `WWW-Authenticate` and `LFS-Authenticate`, both `Basic realm="Gluono"`. | git-lfs then asks git's credential helpers and sends the request again with the key (E2). |
 | A request with any other key returns 403. | E2: git-lfs 3.0.2 repeats a request refused with 401 with no end, 1,255 times in 60 s. Both versions stop at the first 403. |
 | The password and the machine key are each hashed with SHA-256, and every byte of the two hashes is compared. | The time of a refusal then depends on neither value. |
-| A request whose `Host` is other than `127.0.0.1:<port>` or `localhost:<port>` returns 403 on every route. | A web page that points a domain name at `127.0.0.1` sends that name as its `Host`. |
+| A request whose `Host` is other than `127.0.0.1:<port>` or `localhost:<port>`, with the port the service listens on, returns 403 on every route. | A web page that points a domain name at `127.0.0.1` sends that name as its `Host`. |
+| Another account's key returns 403, as any other key. | Each account's `secrets.json` holds a machine key of its own. |
+| When the account's port is held at the service's start, the service moves to a spare port, and git follows the rewrite. The holder of the held port receives nothing from this account's git. | Another account of the machine can bind a port. A test holds the named port with a listener that is no Gluono, pushes through the moved service, and the listener gets no connection. |
+| While an account's service is stopped, a program that binds the account's port receives what this account's git sends to it, the machine key included. Gluono does not defend against it. | git-lfs sends the key to whatever program returns 401 at the address, and nothing tells git who listens there. A service runs while its account is logged in. |
 
 ## What a batch returns
 
@@ -143,12 +150,15 @@ written to its standard error.
 | Rule | Reason |
 | --- | --- |
 | SIGINT and SIGTERM stop it, and Ctrl+C or the console's closing on Windows. It takes no new connection, lets running requests end for 30 s, cuts the rest, and exits 0. | A service stopped at logout or by `systemctl` ends its transfers or reports them cut. |
-| A port another program holds is bound again every second for 60 s, then refused with `service_port_taken`. | E9: on Linux a loopback connection that used the port blocks the bind until 60 s after it closes. |
-| A port where Gluono's service returns `/api/version` is refused at once with `service_running`, and `serve` exits 1. | One service runs on each machine ([product.md](product.md)). |
+| The service first takes the lock `service.lock` of the state root ([files.md](files.md)) and holds it for its life. A lock another process holds is tried every 100 ms for 2 s, then refused with `service_running`, and `serve` exits 1. | One service runs for each account ([product.md](product.md)). The system releases the lock when the process ends, however it ends. A check of the lock by the window, `install`, `uninstall` or `gluono settings show` holds it for an instant. |
+| The service binds the port `config.json` records as `service_port`, else the port repositories name, 23245. | A machine with one account then listens where the repositories point, as before. |
+| When that bind fails because the address is in use, the service binds the first free port of `SERVICE_SPARE_PORTS`, 23247 to 23254. It records the port in `config.json`, writes Gluono's git file again with the rewrite of the named address, then accepts a request. | The decision uses the bind alone, and the service sends no request to the held port. The list is below 32768, where Linux starts the ports of outgoing connections (the work file's P1). On Windows a port of a range the system reserved fails with an access error, and counts as held. |
+| A recorded port is kept when 23245 is free again. It moves again only when it is held itself at a start. | git's rewrite and the credential helper then name one port for the account's whole life. |
+| When every port of the list is held, the service does not start and prints `service_port_taken` with the ports it tried. | The person stops one of those programs. |
 | Before each request, the service compares the modification time and the size of `config.json` and `secrets.json` with those of its last read. When either changed, it reads both files again and opens each storage's backend again. | A storage that `gluono storage add` writes is served at the next request. Two file stats per request cost microseconds. |
 | A file that cannot be read gives every authenticated request `service_config_unreadable`, and the log gets the cause. | The machine key is in `secrets.json`, so no request can be checked without it. |
 | An empty machine key in `secrets.json` is a file that cannot be read. | With an empty key, an empty password matches it. |
-| Under `--dev`, the port is 23246, or the port `GLUONO_DEV_SERVICE_PORT` names, `0` for one the system picks. | A test of the built program listens on a port the system picks ([tests.md](tests.md)). |
+| Under `--dev`, the port repositories name is 23246, or the port `GLUONO_DEV_SERVICE_PORT` names, `0` for one the system picks. `GLUONO_DEV_SERVICE_SPARE_PORTS` replaces the list, its ports separated by commas. | A test of the built program listens on a port the system picks ([tests.md](tests.md)), and a test runs two roots on one machine with no fixed port. |
 
 A clone on a machine whose service is stopped prints, from git-lfs 3.8.1:
 
@@ -187,7 +197,7 @@ starts with the UTC moment, as `20261223T120005Z`, and is one of these:
 | --- | --- |
 | `start 127.0.0.1:<port> gluono <version>` | when the service starts serving |
 | `<method> <path> <status> in <bytes> out <bytes> <ms> ms` | when a request's answer ends |
-| `port 127.0.0.1:<port> is taken, retried for 60 s` | at the first failed bind |
+| `port 127.0.0.1:<port> is taken, moved to 127.0.0.1:<port>` | when the service moves to a spare port |
 | `failure <code>: <cause>` and `failure <cause>` | when a storage, a file or the server fails |
 | `purge <storage> deleted <count> kept <count>`, with `failed <count>: <cause>` after a failed delete | when a storage's purge ends |
 | `purge <storage> failure <cause>` and `purge failure <cause>` | when a storage's purge, or the read of the configuration, fails |

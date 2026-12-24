@@ -21,24 +21,35 @@ pub const TIME_DAY_SECONDS: u64 = 86_400;
 /// The address the service listens on.
 pub const SERVICE_HOST: Ipv4Addr = Ipv4Addr::LOCALHOST;
 
-/// The service's port. Every committed `.lfsconfig` names it.
+/// The port every committed `.lfsconfig` names. An account's service
+/// listens on it, or on the port its `config.json` records.
 pub const SERVICE_PORT: u16 = 23245;
 
-/// The service's port under `--dev`. An installed service listens on
-/// `SERVICE_PORT`.
+/// The port a repository configured under `--dev` names. An installed
+/// service listens on `SERVICE_PORT`.
 pub const SERVICE_DEV_PORT: u16 = 23246;
+
+/// The ports a service takes in order when its own port is held, the first
+/// free one. They are below 32768, where Linux starts the ports of outgoing
+/// connections.
+pub const SERVICE_SPARE_PORTS: [u16; 8] = [23247, 23248, 23249, 23250, 23251, 23252, 23253, 23254];
+
+/// The lock a running service holds in the state root. One service runs
+/// for each account.
+pub const SERVICE_LOCK_FILE_NAME: &str = "service.lock";
+
+/// How long a starting service tries to take its lock. A check of the lock
+/// holds it for an instant.
+pub const SERVICE_LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// The pause between two attempts to take the service's lock.
+pub const SERVICE_LOCK_STEP: Duration = Duration::from_millis(100);
 
 /// How long `status` waits for a connection to the service.
 pub const SERVICE_PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The unauthenticated route that returns the program's name and version.
 pub const SERVICE_VERSION_PATH: &str = "/api/version";
-
-/// How long `serve` retries to bind a port another program holds.
-pub const SERVICE_BIND_RETRY_WINDOW: Duration = Duration::from_secs(60);
-
-/// The pause between two attempts to bind the port.
-pub const SERVICE_BIND_RETRY_STEP: Duration = Duration::from_secs(1);
 
 /// How long a stopping service lets running requests end before it exits.
 pub const SERVICE_STOP_GRACE: Duration = Duration::from_secs(30);
@@ -481,9 +492,12 @@ pub const ENV_DEV_GITHUB_API_ADDRESS: &str = "GLUONO_DEV_GITHUB_API_ADDRESS";
 /// The base address of GitHub's web pages under `--dev`, for a test's fake.
 pub const ENV_DEV_GITHUB_WEB_ADDRESS: &str = "GLUONO_DEV_GITHUB_WEB_ADDRESS";
 
-/// The service's port under `--dev`, for a test. `0` lets the system pick
-/// one.
+/// The port repositories name under `--dev`, for a test. `0` lets the
+/// system pick the service's port, and repositories name that one.
 pub const ENV_DEV_SERVICE_PORT: &str = "GLUONO_DEV_SERVICE_PORT";
+
+/// The spare ports under `--dev`, for a test, separated by commas.
+pub const ENV_DEV_SERVICE_SPARE_PORTS: &str = "GLUONO_DEV_SERVICE_SPARE_PORTS";
 
 // --- system ---
 

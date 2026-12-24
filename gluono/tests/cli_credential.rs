@@ -74,6 +74,33 @@ fn get_prints_nothing_for_any_other_address() {
 }
 
 #[test]
+fn a_recorded_port_gets_the_machine_key_and_the_named_port_nothing() {
+    let scratch = tempfile::tempdir().unwrap();
+    set_up(scratch.path());
+    let key = machine_key(&scratch.path().join("dev"));
+    let config = scratch.path().join("dev").join("config.json");
+    let mut document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
+    document["service_port"] = 23247.into();
+    fs::write(&config, document.to_string()).unwrap();
+    let (code, stdout) = credential(
+        scratch.path(),
+        "get",
+        "protocol=http\nhost=127.0.0.1:23247\n\n",
+    );
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, format!("username=gluono\npassword={key}\n"));
+    assert_eq!(
+        credential(
+            scratch.path(),
+            "get",
+            "protocol=http\nhost=127.0.0.1:23246\n\n"
+        ),
+        (Some(0), String::new())
+    );
+}
+
+#[test]
 fn store_and_erase_print_nothing() {
     let scratch = tempfile::tempdir().unwrap();
     set_up(scratch.path());

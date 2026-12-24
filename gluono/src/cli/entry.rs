@@ -14,8 +14,7 @@ use crate::cli::settings::describe_config_error;
 use crate::cli::settings::{self, SettingsCommand};
 use crate::cli::storage::{self, StorageCommand};
 use crate::cli::{credential, gui, install, serve, uninstall};
-use crate::config::{ConfigReader, ConfigWriter, MachineConfig};
-use crate::constants::ENV_DEV_SERVICE_PORT;
+use crate::config::{ConfigReader, ConfigWriter, MachineConfig, ServicePorts};
 use crate::constants::{
     DEV_GIT_CONFIG_FILE_NAME, DEV_ROOT_DIR_NAME, ENV_APPDATA, ENV_CARGO_MANIFEST_DIR, ENV_DEV_ROOT,
     ENV_GIT_CONFIG_GLOBAL, ENV_HOME, ENV_LOCALAPPDATA, ENV_USERDOMAIN, ENV_USERNAME,
@@ -25,6 +24,7 @@ use crate::constants::{
 use crate::constants::{
     ENV_DEV_GITHUB_API_ADDRESS, ENV_DEV_GITHUB_WEB_ADDRESS, GITHUB_API_ADDRESS, GITHUB_WEB_ADDRESS,
 };
+use crate::constants::{ENV_DEV_SERVICE_PORT, ENV_DEV_SERVICE_SPARE_PORTS, SERVICE_SPARE_PORTS};
 use crate::errors::Refusal;
 use crate::git_setup::{GitConfigApplier, choose_global_config, global_config_files};
 use crate::platforms::{self, Platform, PlatformEnvironment, Roots};
@@ -217,6 +217,28 @@ fn read_dev_root() -> Result<PathBuf, Refusal> {
     Ok(std::path::absolute(&root).unwrap_or(root))
 }
 
+/// Returns the spare ports under `--dev`: the ports
+/// `GLUONO_DEV_SERVICE_SPARE_PORTS` lists, else `SERVICE_SPARE_PORTS`.
+fn read_dev_spare_ports() -> Vec<u16> {
+    match read_string(ENV_DEV_SERVICE_SPARE_PORTS) {
+        Some(list) => list
+            .split(',')
+            .filter_map(|port| port.trim().parse().ok())
+            .collect(),
+        None => SERVICE_SPARE_PORTS.to_vec(),
+    }
+}
+
+/// Returns spare ports as `GLUONO_DEV_SERVICE_SPARE_PORTS` lists them,
+/// separated by commas.
+pub fn spare_ports_text(ports: &[u16]) -> String {
+    ports
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 /// Returns the files git considers for its global configuration, read from
 /// the environment by git's own rule.
 fn read_git_global_files() -> Vec<PathBuf> {
@@ -260,7 +282,8 @@ pub fn read_window_invocation(is_dev: bool) -> Result<WindowInvocation, Refusal>
     Ok(WindowInvocation {
         platform_environment: read_platform_environment(),
         roots: invocation.roots,
-        service_port: invocation.service_port,
+        named_port: invocation.named_port,
+        spare_ports: invocation.spare_ports,
         dev_root: invocation.dev_root,
     })
 }
@@ -272,9 +295,11 @@ pub struct WindowInvocation {
     pub platform_environment: PlatformEnvironment,
     /// The roots, the checkout's under `--dev`.
     pub roots: Roots,
-    /// The service's port, 23246 under `--dev` or the port
+    /// The port repositories name, 23246 under `--dev` or the port
     /// `GLUONO_DEV_SERVICE_PORT` names.
-    pub service_port: u16,
+    pub named_port: u16,
+    /// The ports the service takes when its own port is held.
+    pub spare_ports: Vec<u16>,
     /// The `--dev` root, or `None` for an installed Gluono.
     pub dev_root: Option<PathBuf>,
 }
@@ -285,9 +310,11 @@ pub(super) struct Invocation {
     pub(super) platform: Arc<dyn Platform>,
     /// The roots, the checkout's under `--dev`.
     pub(super) roots: Roots,
-    /// The service's port, 23246 under `--dev` or the port
+    /// The port repositories name, 23246 under `--dev` or the port
     /// `GLUONO_DEV_SERVICE_PORT` names.
-    pub(super) service_port: u16,
+    pub(super) named_port: u16,
+    /// The ports the service takes when its own port is held.
+    pub(super) spare_ports: Vec<u16>,
     /// The file git reads as its global configuration under `--dev`.
     pub(super) git_global_config: Option<PathBuf>,
     /// The `--dev` root, or `None` for an installed Gluono.
@@ -308,9 +335,10 @@ impl Invocation {
             let dev_root = read_dev_root()?;
             Ok(Self {
                 roots: Roots::dev(&dev_root),
-                service_port: read_string(ENV_DEV_SERVICE_PORT)
+                named_port: read_string(ENV_DEV_SERVICE_PORT)
                     .and_then(|port| port.parse().ok())
                     .unwrap_or(SERVICE_DEV_PORT),
+                spare_ports: read_dev_spare_ports(),
                 git_global_config: Some(dev_root.join(DEV_GIT_CONFIG_FILE_NAME)),
                 platform,
                 dev_root: Some(dev_root),
@@ -320,7 +348,8 @@ impl Invocation {
         } else {
             Ok(Self {
                 roots: platform.roots()?,
-                service_port: SERVICE_PORT,
+                named_port: SERVICE_PORT,
+                spare_ports: SERVICE_SPARE_PORTS.to_vec(),
                 git_global_config: None,
                 platform,
                 dev_root: None,
@@ -328,6 +357,15 @@ impl Invocation {
                 site_addresses: None,
             })
         }
+    }
+
+    /// Returns the port repositories name and the port this account's
+    /// service listens on, read from `config.json`. A file that cannot be
+    /// read gives the named port.
+    pub(super) fn read_service_ports(&self) -> ServicePorts {
+        ConfigReader::new(&self.roots.config_root)
+            .read_service_ports(self.named_port)
+            .unwrap_or(ServicePorts::unmoved(self.named_port))
     }
 
     /// Returns the applier of Gluono's git configuration. The person's file

@@ -3,6 +3,7 @@
 //! and never returned to the page.
 
 use std::path::PathBuf;
+use std::sync::{PoisonError, RwLock};
 
 use gluono::config::{ConfigReader, Secret};
 use gluono::constants::GIT_SETUP_SERVICE_USERNAME;
@@ -92,9 +93,9 @@ pub struct HostAnswer {
 }
 
 /// The client the host reaches the service with.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct ServiceClient {
-    origin: Url,
+    origin: RwLock<Url>,
     config_root: PathBuf,
     client: reqwest::Client,
 }
@@ -119,10 +120,23 @@ impl ServiceClient {
             .connect_timeout(HOST_CONNECT_TIMEOUT)
             .build()?;
         Ok(Self {
-            origin,
+            origin: RwLock::new(origin),
             config_root,
             client,
         })
+    }
+
+    /// Returns the service's origin the client reaches.
+    pub fn origin(&self) -> Url {
+        self.origin
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Reaches the service at another origin from the next request on.
+    pub fn set_origin(&self, origin: Url) {
+        *self.origin.write().unwrap_or_else(PoisonError::into_inner) = origin;
     }
 
     /// Sends a checked request with the machine key, and returns the
@@ -159,10 +173,8 @@ impl ServiceClient {
     ///
     /// Returns the [`reqwest::Error`] of a service that does not answer.
     pub async fn open_events(&self, path: &str) -> Result<reqwest::Response, reqwest::Error> {
-        let url = self
-            .origin
-            .join(path)
-            .unwrap_or_else(|_| self.origin.clone());
+        let origin = self.origin();
+        let url = origin.join(path).unwrap_or(origin);
         let mut builder = self.client.get(url);
         if let Some(key) = self.machine_key() {
             builder = builder.basic_auth(GIT_SETUP_SERVICE_USERNAME, Some(key.expose()));
@@ -317,7 +329,7 @@ mod tests {
         let (port, received) = serve_once(201, String::new(), "{\"echo\": [1, 2]}");
         let (_scratch, client) = client_with_key(port);
         let request = HostRequest::check(
-            &client.origin,
+            &client.origin(),
             "POST",
             "/api/actions/echo",
             Some(json!({ "x": "y" })),
@@ -351,7 +363,7 @@ mod tests {
     async fn a_body_that_is_no_json_is_null() {
         let (port, _received) = serve_once(404, String::new(), "not json");
         let (_scratch, client) = client_with_key(port);
-        let request = HostRequest::check(&client.origin, "GET", "/api/none", None).unwrap();
+        let request = HostRequest::check(&client.origin(), "GET", "/api/none", None).unwrap();
         assert_eq!(
             client.send(&request).await,
             HostAnswer {
@@ -371,7 +383,7 @@ mod tests {
         );
         let (port, received) = serve_once(302, format!("location: {target}\r\n"), "{}");
         let (_scratch, client) = client_with_key(port);
-        let request = HostRequest::check(&client.origin, "GET", "/api/state", None).unwrap();
+        let request = HostRequest::check(&client.origin(), "GET", "/api/state", None).unwrap();
         assert_eq!(
             client.send(&request).await,
             HostAnswer {
@@ -393,7 +405,7 @@ mod tests {
             listener.local_addr().unwrap().port()
         };
         let (_scratch, client) = client_with_key(port);
-        let request = HostRequest::check(&client.origin, "GET", "/api/state", None).unwrap();
+        let request = HostRequest::check(&client.origin(), "GET", "/api/state", None).unwrap();
         let answer = client.send(&request).await;
         assert_eq!(
             serde_json::to_value(&answer).unwrap(),

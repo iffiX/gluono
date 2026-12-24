@@ -11,7 +11,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::task::JoinSet;
 
 use crate::backends::{list_every_object, open_backend};
-use crate::config::{ConfigDocument, MachineConfig, Site as SiteEntry, SiteKind, Storage};
+use crate::config::{
+    ConfigDocument, MachineConfig, ServicePorts, Site as SiteEntry, SiteKind, Storage,
+};
 use crate::config::{ConfigReader, ConfigWriter};
 use crate::constants::{
     GIT_SETUP_FILE_NAME, GITHUB_API_ADDRESS, GLUONO_VERSION, STORAGE_PROBE_TIMEOUT,
@@ -192,7 +194,7 @@ async fn refresh_sites(store: &Arc<ControlStore>, document: &ConfigDocument, sit
                     site,
                     implementation,
                     &local_repositories,
-                    environment.port,
+                    environment.named_port,
                 )
                 .await
             }
@@ -202,7 +204,7 @@ async fn refresh_sites(store: &Arc<ControlStore>, document: &ConfigDocument, sit
             let cache_root = environment.cache_root.clone();
             let site = site.clone();
             let folders = document.repositories.clone();
-            let port = environment.port;
+            let port = environment.named_port;
             let git = environment.git.clone();
             tokio::task::spawn_blocking(move || {
                 list_repositories(&git, &cache_root, &site, fetched, &folders, port)
@@ -370,7 +372,7 @@ async fn refresh_storage(store: &Arc<ControlStore>, machine: &MachineConfig, sto
             read_storage_figures(
                 &environment.git,
                 &document,
-                environment.port,
+                environment.named_port,
                 &storage_name,
                 &listing,
             )
@@ -513,7 +515,13 @@ pub(super) fn rewrite_git_setup(store: &ControlStore) {
         .and_then(|document| {
             let sites = document.map(|document| document.sites).unwrap_or_default();
             rewriter
-                .rewrite(&sites, environment.port)
+                .rewrite(
+                    &sites,
+                    ServicePorts {
+                        named: environment.named_port,
+                        own: environment.port,
+                    },
+                )
                 .map_err(|error| error_chain(&error))
         });
     if let Err(failure) = rewritten {
@@ -610,7 +618,7 @@ pub(super) async fn start_clone(
 
 /// Starts the refresh of the storage a local clone's `.lfsconfig` names.
 pub(super) async fn refresh_storage_of_folder(store: &Arc<ControlStore>, folder: &Path) {
-    let port = store.environment.port;
+    let port = store.environment.named_port;
     let folder = folder.to_path_buf();
     let address = tokio::task::spawn_blocking(move || read_folder_storage(&folder, port).ok())
         .await
@@ -728,7 +736,7 @@ async fn plan_clean(
     let storage_name = name.to_owned();
     let read = tokio::task::spawn_blocking(move || {
         let environment = &reading.environment;
-        let clones = local_clones_of(&document, environment.port, &storage_name);
+        let clones = local_clones_of(&document, environment.named_port, &storage_name);
         read_clean_usages(&environment.git, &clones, &mut |_| {})
     })
     .await

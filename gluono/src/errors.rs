@@ -623,11 +623,12 @@ impl Refusal {
         Self::with_parameters(RefusalCode::ServiceRunning, &[("address", address)])
     }
 
-    /// Refuses to start the service on a port another program holds.
+    /// Refuses to start the service when other programs hold its port and
+    /// every spare port.
     ///
     /// # Arguments
     ///
-    /// * `address` - The service's address, as `127.0.0.1:23245`.
+    /// * `address` - The ports tried, as `127.0.0.1:23245, 23247, 23248`.
     pub fn service_port_taken(address: &str) -> Self {
         Self::with_parameters(RefusalCode::ServicePortTaken, &[("address", address)])
     }
@@ -1211,9 +1212,22 @@ impl From<Refusal> for GitLfsRequestError {
 /// A failure to start the service.
 #[derive(Debug, thiserror::Error)]
 pub enum ServiceStartError {
-    /// Another service or program holds the port.
+    /// This account's service runs already, or other programs hold every
+    /// port the service can take.
     #[error(transparent)]
     Refused(#[from] Refusal),
+    /// The service's lock could not be taken for another reason.
+    #[error("cannot take the lock {path}")]
+    Lock {
+        /// The lock file.
+        path: PathBuf,
+        /// The cause.
+        #[source]
+        source: io::Error,
+    },
+    /// The port the service moved to could not be recorded in `config.json`.
+    #[error("cannot record the service's port")]
+    Record(#[source] ConfigFileError),
     /// The port could not be bound for another reason.
     #[error("cannot listen on {address}")]
     Bind {

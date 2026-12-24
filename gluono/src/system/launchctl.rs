@@ -33,9 +33,18 @@ impl LaunchctlOperator {
     ///
     /// # Errors
     ///
+    /// The errors of [`LaunchctlOperator::user_id`].
+    pub fn gui_domain(&self) -> Result<String, ProgramRunError> {
+        Ok(format!("gui/{}", self.user_id()?))
+    }
+
+    /// Returns the account's user id, as `id -u` prints it.
+    ///
+    /// # Errors
+    ///
     /// * [`ProgramRunError::UnexpectedOutput`] when id printed no number.
     /// * Any other [`ProgramRunError`] when id failed.
-    pub fn gui_domain(&self) -> Result<String, ProgramRunError> {
+    pub fn user_id(&self) -> Result<u32, ProgramRunError> {
         let output = run_program(
             &self.id_program,
             &[OsStr::new("-u")],
@@ -43,15 +52,13 @@ impl LaunchctlOperator {
             SYSTEM_PROGRAM_TIMEOUT,
         )?
         .into_success(&self.id_program)?;
-        let user_id: u32 =
-            output
-                .stdout
-                .trim()
-                .parse()
-                .map_err(|_| ProgramRunError::UnexpectedOutput {
-                    program: self.id_program.clone(),
-                })?;
-        Ok(format!("gui/{user_id}"))
+        output
+            .stdout
+            .trim()
+            .parse()
+            .map_err(|_| ProgramRunError::UnexpectedOutput {
+                program: self.id_program.clone(),
+            })
     }
 
     /// Returns whether launchd has a domain or a service, as `gui/501` or

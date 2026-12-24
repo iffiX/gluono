@@ -89,7 +89,7 @@
   "code.storage_field_invalid": "{field} is not valid for this storage. Correct or remove --{field}.",
   "code.storage_key_missing": "The secrets file has no key for storage {name}. Forget the storage and add it again.",
   "code.service_running": "Gluono's service already runs on {address}.",
-  "code.service_port_taken": "Another program listens on {address}. Stop it, then run gluono serve again.",
+  "code.service_port_taken": "Other programs listen on {address}. Stop one, then run gluono serve again.",
   "code.machine_key_missing": "Gluono's service needs the machine key. Run gluono install on this machine.",
   "code.machine_key_wrong": "Gluono's service refused the machine key. gluono settings show prints the credential helpers git uses for the service.",
   "code.host_refused": "Gluono's service takes requests for 127.0.0.1 and localhost alone.",

@@ -138,7 +138,7 @@ impl Platform for MacosPlatform {
         Ok(())
     }
 
-    fn unregister_service(&self) -> Result<(), ServiceRegistrationError> {
+    fn unregister_service(&self, _service_port: u16) -> Result<(), ServiceRegistrationError> {
         let path = self.plist_path()?;
         if !path.is_file() {
             return Ok(());
@@ -189,7 +189,8 @@ impl Platform for MacosPlatform {
     }
 
     fn stop_service_process(&self, port: u16) -> Result<(), ProgramRunError> {
-        for (process, command) in self.lsof.listeners(port)? {
+        let user = self.launchctl.user_id()?;
+        for (process, command) in self.lsof.listeners(port, user)? {
             if command == GLUONO_COMMAND {
                 self.kill.terminate(process)?;
             }
@@ -376,11 +377,11 @@ echo "sh $*" >> "$(dirname "$0")/calls"
         platform.set_service_start_at_login(false).unwrap();
         assert!(!platform.service_registration().unwrap().is_start_at_login);
         assert!(!platform.start_service().unwrap());
-        platform.unregister_service().unwrap();
+        platform.unregister_service(23245).unwrap();
         assert!(!plist.exists());
         assert!(!fake.join("loaded").exists());
         let before = calls(scratch.path()).len();
-        platform.unregister_service().unwrap();
+        platform.unregister_service(23245).unwrap();
         assert_eq!(calls(scratch.path()).len(), before);
         let calls = calls(scratch.path());
         assert!(
@@ -424,7 +425,7 @@ echo "sh $*" >> "$(dirname "$0")/calls"
         assert_eq!(
             calls(scratch.path()),
             [
-                "lsof -nP -a -iTCP@127.0.0.1:23245 -sTCP:LISTEN -Fpc".to_owned(),
+                "lsof -nP -a -u 501 -iTCP@127.0.0.1:23245 -sTCP:LISTEN -Fpc".to_owned(),
                 format!("sh -c kill -TERM \"$1\" {} 4242", shell.display()),
             ]
         );
@@ -437,7 +438,7 @@ echo "sh $*" >> "$(dirname "$0")/calls"
         platform.stop_service_process(23299).unwrap();
         assert_eq!(
             calls(scratch.path()),
-            ["lsof -nP -a -iTCP@127.0.0.1:23299 -sTCP:LISTEN -Fpc"]
+            ["lsof -nP -a -u 501 -iTCP@127.0.0.1:23299 -sTCP:LISTEN -Fpc"]
         );
     }
 }

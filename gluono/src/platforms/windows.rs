@@ -14,7 +14,7 @@ use tokio::signal::windows::{CtrlC, CtrlClose, ctrl_c, ctrl_close};
 
 use crate::constants::{
     ENV_USERNAME, ENV_USERPROFILE, GLUONO_COMMAND, PLATFORM_CACHE_DIR_NAME,
-    PLATFORM_STATE_DIR_NAME, PLATFORM_TITLE_DIR_NAME, SERVICE_PORT, SERVICE_TASK_FILE_NAME,
+    PLATFORM_STATE_DIR_NAME, PLATFORM_TITLE_DIR_NAME, SERVICE_TASK_FILE_NAME,
     SERVICE_TASK_NAME_PREFIX, SYSTEM_NETSTAT_PROGRAM, SYSTEM_SCHTASKS_PROGRAM,
     SYSTEM_TASKKILL_PROGRAM, SYSTEM_TASKLIST_PROGRAM, SYSTEM_WINDOWS_DETACHED_FLAGS,
 };
@@ -203,7 +203,7 @@ impl Platform for WindowsPlatform {
         Ok(())
     }
 
-    fn unregister_service(&self) -> Result<(), ServiceRegistrationError> {
+    fn unregister_service(&self, service_port: u16) -> Result<(), ServiceRegistrationError> {
         let name = self.task_name()?;
         if self.schtasks.query_xml(&name)?.is_none() {
             return Ok(());
@@ -211,7 +211,7 @@ impl Platform for WindowsPlatform {
         // A task with no running instance cannot be ended, and is deleted alike.
         let _ = self.schtasks.end(&name);
         // Ending the task ends conhost, and the service it started runs on.
-        let stopped = self.stop_service_process(SERVICE_PORT);
+        let stopped = self.stop_service_process(service_port);
         self.schtasks.remove(&name)?;
         stopped.map_err(ServiceRegistrationError::Stop)
     }
@@ -242,8 +242,12 @@ impl Platform for WindowsPlatform {
 
     fn stop_service_process(&self, port: u16) -> Result<(), ProgramRunError> {
         let image = format!("{GLUONO_COMMAND}{}", std::env::consts::EXE_SUFFIX);
+        let account = self.account().map_err(|source| ProgramRunError::Start {
+            program: SYSTEM_TASKLIST_PROGRAM.to_owned(),
+            source,
+        })?;
         for process in self.netstat.listeners(port)? {
-            let name = self.tasklist.image_name(process)?;
+            let name = self.tasklist.image_name(process, &account)?;
             if name.is_some_and(|name| name.eq_ignore_ascii_case(&image)) {
                 self.taskkill.end(process)?;
             }
@@ -425,9 +429,11 @@ exit /b 0\r
 ";
 
     /// A fake tasklist: every process is `gluono.exe`, or `other.exe` once
-    /// a file `other` exists.
+    /// a file `other` exists, or of another account once a file `foreign`
+    /// exists.
     const FAKE_TASKLIST: &str = "@echo off\r
 echo tasklist %*>>\"%~dp0calls\"\r
+if exist \"%~dp0foreign\" (echo INFO: No tasks are running which match the specified criteria.& exit /b 0)\r
 if exist \"%~dp0other\" (echo \"other.exe\",\"4242\") else (echo \"gluono.exe\",\"4242\")\r
 exit /b 0\r
 ";
@@ -552,11 +558,11 @@ exit /b 0\r
         platform.set_service_start_at_login(false).unwrap();
         assert!(!platform.service_registration().unwrap().is_start_at_login);
         assert!(!platform.start_service().unwrap());
-        platform.unregister_service().unwrap();
+        platform.unregister_service(23245).unwrap();
         assert!(!fake.join("task.xml").exists());
         assert!(!fake.join("running").exists());
         let before = calls(scratch.path()).len();
-        platform.unregister_service().unwrap();
+        platform.unregister_service(23245).unwrap();
         assert_eq!(calls(scratch.path()).len(), before + 1);
         let calls = calls(scratch.path());
         let create = format!(
@@ -572,6 +578,11 @@ exit /b 0\r
         assert!(calls.contains(&"/Change /TN Gluono_sample /DISABLE".to_owned()));
         assert!(calls.contains(&"/End /TN Gluono_sample".to_owned()));
         assert!(calls.contains(&"netstat -ano -p TCP".to_owned()));
+        assert!(
+            calls.iter().any(|call| call.replace('"', "")
+                == r"tasklist /FI PID eq 4242 /FI USERNAME eq SAMPLE-PC\sample /FO CSV /NH"),
+            "{calls:?}"
+        );
         assert!(calls.contains(&"taskkill /PID 4242 /F".to_owned()));
         assert!(!calls.iter().any(|call| call.contains("4343")), "{calls:?}");
         assert!(calls.contains(&"/Delete /TN Gluono_sample /F".to_owned()));
@@ -587,9 +598,26 @@ exit /b 0\r
             .unwrap();
         platform.register_service(&unit).unwrap();
         std::fs::write(fake.join("other"), "").unwrap();
-        platform.unregister_service().unwrap();
+        platform.unregister_service(23245).unwrap();
         assert!(!fake.join("task.xml").exists());
         let calls = calls(scratch.path());
+        assert!(
+            !calls.iter().any(|call| call.starts_with("taskkill")),
+            "{calls:?}"
+        );
+    }
+
+    #[test]
+    fn a_gluono_of_another_account_on_the_port_is_left_running() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_with_fake(scratch.path());
+        std::fs::write(scratch.path().join("fake").join("foreign"), "").unwrap();
+        platform.stop_service_process(23245).unwrap();
+        let calls = calls(scratch.path());
+        assert!(
+            calls.iter().any(|call| call.starts_with("tasklist")),
+            "{calls:?}"
+        );
         assert!(
             !calls.iter().any(|call| call.starts_with("taskkill")),
             "{calls:?}"
@@ -606,7 +634,7 @@ exit /b 0\r
             .unwrap();
         platform.register_service(&unit).unwrap();
         std::fs::write(fake.join("kill_fails"), "").unwrap();
-        let error = platform.unregister_service().unwrap_err();
+        let error = platform.unregister_service(23245).unwrap_err();
         assert!(
             matches!(error, ServiceRegistrationError::Stop(_)),
             "{error:?}"

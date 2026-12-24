@@ -204,24 +204,43 @@ impl MachineConfig {
         Ok(before)
     }
 
+    /// Records the port the service moved to. Inside the configuration lock,
+    /// it reads both files again into `self`, changes the port and writes the
+    /// document.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`MachineConfig::change_appearance`].
+    pub fn change_service_port(
+        &mut self,
+        service_port: u16,
+        reader: &ConfigReader,
+        writer: &ConfigWriter<'_>,
+    ) -> Result<(), ConfigFileError> {
+        let lock = lock_of(reader)?;
+        *self = Self::open_in_lock(reader, writer, &lock)?;
+        self.document.service_port = Some(service_port);
+        writer.write_document(&self.document)
+    }
+
     /// Returns a refusal when the storage cannot be forgotten.
     ///
     /// # Arguments
     ///
-    /// * `service_port` - The service's port, 23246 under `--dev`.
+    /// * `named_port` - The port repositories name, 23246 under `--dev`.
     ///
     /// # Errors
     ///
     /// Returns a [`Refusal`] with the code `storage_unknown`, or
     /// `storage_in_use` when the `.lfsconfig` of a repository's local folder
     /// names the storage.
-    pub fn check_forget_storage(&self, name: &str, service_port: u16) -> Result<(), Refusal> {
+    pub fn check_forget_storage(&self, name: &str, named_port: u16) -> Result<(), Refusal> {
         if self.document.storage(name).is_none() {
             return Err(Refusal::storage_unknown(name));
         }
         let user = self.document.repositories.iter().find(|repository| {
             matches!(
-                read_folder_storage(&repository.folder, service_port),
+                read_folder_storage(&repository.folder, named_port),
                 Ok(Some(address)) if address.storage == name
             )
         });
@@ -237,7 +256,7 @@ impl MachineConfig {
     ///
     /// # Arguments
     ///
-    /// * `service_port` - The service's port, 23246 under `--dev`.
+    /// * `named_port` - The port repositories name, 23246 under `--dev`.
     ///
     /// # Errors
     ///
@@ -250,13 +269,13 @@ impl MachineConfig {
     pub fn forget_storage(
         &mut self,
         name: &str,
-        service_port: u16,
+        named_port: u16,
         reader: &ConfigReader,
         writer: &ConfigWriter<'_>,
     ) -> Result<(), ConfigFileError> {
         let lock = lock_of(reader)?;
         *self = Self::open_in_lock(reader, writer, &lock)?;
-        self.check_forget_storage(name, service_port)?;
+        self.check_forget_storage(name, named_port)?;
         self.document
             .storages
             .retain(|storage| storage.name != name);

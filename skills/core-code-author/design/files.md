@@ -29,7 +29,8 @@ Each root is one directory, placed on each system as follows:
 `config.json` and `secrets.json` both lie in the configuration root.
 `config.json` holds the sites, the storages with the address of each one's
 kind, and the local folder of each repository. It also holds the parent
-folder of the last clone, the appearance and start at login:
+folder of the last clone, the appearance, start at login, and the port the
+service moved to when the port repositories name was held:
 
 ```json
 {
@@ -47,7 +48,8 @@ folder of the last clone, the appearance and start at login:
   ],
   "clone_parent": "/home/sample",
   "appearance": { "language": "system", "theme": "system" },
-  "is_start_at_login": true
+  "is_start_at_login": true,
+  "service_port": 23247
 }
 ```
 
@@ -75,10 +77,17 @@ storage's key, keyed as `config.json` keys the site or the storage:
 | A site's `refresh_token` and `expires_at` are present for a token that expires, and absent for one that does not. Their life is in [sites.md](sites.md). | A site stores what its sign-in answered. |
 | Every change to the sites or the storages takes the lock `config.lock` of the configuration root, and reads both files again inside it. | Without it, a refresh in one process and a write in another lose a token or a storage ([sites.md](sites.md), "The lock"). |
 | A storage's `address` is its kind's. An S3 address keeps the `provider` and the `endpoint`, `region` and `is_path_style` composed from the provider's fields, as [storage.md](storage.md) says. | The S3 kind reads the composed fields alone, and the provider names the fields the window shows. |
+| `service_port` is absent while the service listens on the port repositories name. The service writes it, inside the lock `config.lock`, when it moves to a spare port ([lfs.md](lfs.md), "Starting and stopping"). | Another account of the machine can hold the port. A machine with one account has a `config.json` with no such field. |
 
 The configuration root also holds `gluono.gitconfig`, Gluono's own git
 configuration file ([git_setup.md](git_setup.md)). It holds no key and no
 token.
+
+The state root holds `service.lock`, the lock the running service holds for
+its life ([lfs.md](lfs.md), "Starting and stopping"). The file is empty, and
+the system releases the lock when the service's process ends. Rust's
+`File::try_lock` takes it on the three systems alike, so `platforms/` has no
+part of it.
 
 The cache root holds `webview/`, the data the window's web view keeps
 ([window_program.md](window_program.md)). On macOS the system's WebKit

@@ -11,10 +11,9 @@ use crate::cli::entry::{Invocation, confirm, print_error, print_lines, print_ref
 use crate::cli::settings::{
     describe_config_error, describe_git_config_error, describe_registration_error, place_text,
 };
-use crate::cli::storage::block_on;
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig, Site};
-use crate::constants::{SERVICE_PROBE_TIMEOUT, SERVICE_SUBCOMMAND};
-use crate::control::{ServiceProbe, probe_service};
+use crate::constants::SERVICE_SUBCOMMAND;
+use crate::control::is_service_running;
 use crate::errors::{ProgramRunError, Refusal, RefusalCode, ServiceRegistrationError};
 use crate::git_setup::{GitConfigRenderer, GitConfigRewriter, IncludeState, helper_command};
 use crate::platforms::ServiceUnitPlace;
@@ -77,8 +76,12 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
             return ExitCode::FAILURE;
         }
     };
-    let rendered =
-        GitConfigRenderer::new(&document.sites, helper, invocation.service_port).render();
+    let rendered = GitConfigRenderer::new(
+        &document.sites,
+        helper,
+        document.service_ports(invocation.named_port),
+    )
+    .render();
     let state = match applier.include_state() {
         Ok(state) => state,
         Err(error) => {
@@ -206,7 +209,7 @@ fn describe_service_plan(
 }
 
 /// Registers the service, sets its start at log in as `config.json` says,
-/// and starts it unless Gluono's service answers on its port already. On a
+/// and starts it unless this account's service holds its lock already. On a
 /// system with no session of its service manager nothing is registered, and
 /// the service is started as a process that outlives the install.
 fn register_service(
@@ -243,12 +246,7 @@ fn register_service(
         ),
         None => words.word(key, &[]),
     };
-    let probe = block_on(probe_service(
-        invocation.service_port,
-        SERVICE_PROBE_TIMEOUT,
-    ))
-    .unwrap_or(ServiceProbe::Nothing);
-    if matches!(probe, ServiceProbe::Gluono { .. }) {
+    if is_service_running(&invocation.roots.state_root) {
         print_lines(&[done_line("install.service_running")]);
         return ExitCode::SUCCESS;
     }
@@ -408,7 +406,7 @@ pub(super) fn rewrite_git_setup(
 ) -> Result<bool, ExitCode> {
     let rewriter = git_config_rewriter(invocation, words)?;
     rewriter
-        .rewrite(sites, invocation.service_port)
+        .rewrite(sites, invocation.read_service_ports())
         .map_err(|error| {
             print_error(&describe_git_config_error(words, &error));
             ExitCode::FAILURE

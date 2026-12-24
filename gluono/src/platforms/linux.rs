@@ -77,6 +77,19 @@ fn socket_holders(proc_root: &Path, inodes: &[u64]) -> Vec<(u32, String)> {
         .collect()
 }
 
+/// Returns the real user id of a process of the process directory, from
+/// the `Uid:` line of its `status`, or `None` when it cannot be read.
+fn user_id_of(process_directory: &Path) -> Option<u32> {
+    let status = fs::read_to_string(process_directory.join("status")).ok()?;
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("Uid:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
 /// Linux.
 #[derive(Debug, Clone)]
 pub struct LinuxPlatform {
@@ -202,7 +215,7 @@ impl Platform for LinuxPlatform {
         Ok(())
     }
 
-    fn unregister_service(&self) -> Result<(), ServiceRegistrationError> {
+    fn unregister_service(&self, _service_port: u16) -> Result<(), ServiceRegistrationError> {
         let path = self.unit_path()?;
         if !path.is_file() {
             return Ok(());
@@ -248,8 +261,10 @@ impl Platform for LinuxPlatform {
         if inodes.is_empty() {
             return Ok(());
         }
+        let own_user = user_id_of(&self.proc_root.join("self"));
         for (process, command) in socket_holders(&self.proc_root, &inodes) {
-            if command == GLUONO_COMMAND {
+            let user = user_id_of(&self.proc_root.join(process.to_string()));
+            if command == GLUONO_COMMAND && user.is_some() && user == own_user {
                 self.kill.terminate(process)?;
             }
         }
@@ -441,11 +456,11 @@ echo "sh $*" >> "$(dirname "$0")/calls"
         );
         platform.set_service_start_at_login(false).unwrap();
         assert!(!platform.service_registration().unwrap().is_start_at_login);
-        platform.unregister_service().unwrap();
+        platform.unregister_service(23245).unwrap();
         assert!(!unit_path.exists());
         assert!(!scratch.path().join("fake/active").exists());
         let before = calls(scratch.path()).len();
-        platform.unregister_service().unwrap();
+        platform.unregister_service(23245).unwrap();
         assert_eq!(calls(scratch.path()).len(), before);
         assert_eq!(
             calls(scratch.path()),
@@ -480,7 +495,7 @@ echo "sh $*" >> "$(dirname "$0")/calls"
         platform.register_service(&unit).unwrap();
         platform.set_service_start_at_login(true).unwrap();
         fs::write(scratch.path().join("fake").join("stop_fails"), "").unwrap();
-        let error = platform.unregister_service().unwrap_err();
+        let error = platform.unregister_service(23245).unwrap_err();
         assert!(
             matches!(error, ServiceRegistrationError::Stop(_)),
             "{error:?}"
@@ -534,12 +549,18 @@ echo "sh $*" >> "$(dirname "$0")/calls"
    4: 0100007F:5ACD 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 888 1 0000000000000000 100 0 0 10 0
 ";
 
-    /// Writes a process of the fake process directory: its command and one
-    /// open socket.
+    /// The `status` of a process of a user, as Linux writes its first lines.
+    fn status_of(user: u32) -> String {
+        format!("Name:\tgluono\nState:\tS (sleeping)\nUid:\t{user}\t{user}\t{user}\t{user}\n")
+    }
+
+    /// Writes a process of the fake process directory: its command, one open
+    /// socket, and the status of the user 1000.
     fn fake_process(proc_root: &Path, process: u32, command: &str, inode: u64) {
         let directory = proc_root.join(process.to_string());
         fs::create_dir_all(directory.join("fd")).unwrap();
         fs::write(directory.join("comm"), format!("{command}\n")).unwrap();
+        fs::write(directory.join("status"), status_of(1000)).unwrap();
         std::os::unix::fs::symlink(format!("socket:[{inode}]"), directory.join("fd").join("3"))
             .unwrap();
     }
@@ -568,12 +589,31 @@ echo "sh $*" >> "$(dirname "$0")/calls"
         fake_process(&proc_root, 4343, "other", 888);
         fake_process(&proc_root, 4444, "gluono", 778);
         fake_process(&proc_root, 4545, "gluono", 780);
+        fs::create_dir_all(proc_root.join("self")).unwrap();
+        fs::write(proc_root.join("self").join("status"), status_of(1000)).unwrap();
         platform.stop_service_process(23245).unwrap();
         let shell = scratch.path().join("fake").join("sh");
         assert_eq!(
             calls(scratch.path()),
             [format!("sh -c kill -TERM \"$1\" {} 4242", shell.display())]
         );
+    }
+
+    #[test]
+    fn a_gluono_of_another_account_on_the_port_is_left_running() {
+        if cfg!(target_endian = "big") {
+            return;
+        }
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = platform_of(scratch.path());
+        let proc_root = scratch.path().join("proc");
+        fs::create_dir_all(proc_root.join("net")).unwrap();
+        fs::write(proc_root.join("net").join("tcp"), TCP_TABLE).unwrap();
+        fake_process(&proc_root, 4242, "gluono", 777);
+        fs::create_dir_all(proc_root.join("self")).unwrap();
+        fs::write(proc_root.join("self").join("status"), status_of(1001)).unwrap();
+        platform.stop_service_process(23245).unwrap();
+        assert!(calls(scratch.path()).is_empty());
     }
 
     #[test]

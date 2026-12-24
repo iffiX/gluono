@@ -15,7 +15,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageForgetArguments) -
         Err(code) => return code,
     };
     let name = arguments.name.as_str();
-    if let Err(refusal) = machine.check_forget_storage(name, invocation.service_port) {
+    if let Err(refusal) = machine.check_forget_storage(name, invocation.named_port) {
         print_error(&words.refusal(&refusal));
         return ExitCode::FAILURE;
     }
@@ -23,7 +23,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageForgetArguments) -
     if let Err(code) = confirm(&words, &question, arguments.is_yes) {
         return code;
     }
-    if let Err(error) = machine.forget_storage(name, invocation.service_port, &reader, &writer) {
+    if let Err(error) = machine.forget_storage(name, invocation.named_port, &reader, &writer) {
         return fail_config(&words, &error);
     }
     print_lines(&[words.word("storage.forgotten", &[("name", name)])]);

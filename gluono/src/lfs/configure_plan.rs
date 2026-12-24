@@ -24,7 +24,7 @@ fn text_of(bytes: Option<&[u8]>) -> Option<String> {
 /// service appended, in the text's line ending.
 fn lfs_config_with_storage(
     text: &[u8],
-    service_port: u16,
+    named_port: u16,
     storage: &str,
     prefix: &RepositoryPrefix,
 ) -> Vec<u8> {
@@ -40,7 +40,7 @@ fn lfs_config_with_storage(
     bytes.extend_from_slice(b"[lfs]");
     bytes.extend_from_slice(line_end);
     let address = format!(
-        "\turl = http://{SERVICE_HOST}:{service_port}{LFS_STORAGE_PATH_PREFIX}{storage}/{}",
+        "\turl = http://{SERVICE_HOST}:{named_port}{LFS_STORAGE_PATH_PREFIX}{storage}/{}",
         prefix.as_str()
     );
     bytes.extend_from_slice(address.as_bytes());
@@ -255,7 +255,7 @@ impl LfsConfigurePlan {
     /// * `prefix` - The repository's prefix, `<account>/<repository>` of its
     ///   site, or `None` when the folder is no clone of a site's repository.
     /// * `storages` - The names of this machine's storages.
-    /// * `service_port` - The service's port, 23246 under `--dev`.
+    /// * `named_port` - The port repositories name, 23246 under `--dev`.
     ///
     /// # Errors
     ///
@@ -276,7 +276,7 @@ impl LfsConfigurePlan {
         choice: &LfsConfigureChoice,
         prefix: Option<&RepositoryPrefix>,
         storages: &[String],
-        service_port: u16,
+        named_port: u16,
     ) -> Result<Self, Refusal> {
         let chosen = unique(&choice.tracked_patterns);
         let others = committed.other_tracked_patterns();
@@ -300,7 +300,7 @@ impl LfsConfigurePlan {
             .map(|pattern| TrackedPattern::top(pattern))
             .chain(committed.other_patterns.iter().cloned())
             .collect();
-        let state = LfsState::new(lfs_config_text.as_deref(), every_pattern, service_port);
+        let state = LfsState::new(lfs_config_text.as_deref(), every_pattern, named_port);
         let mut files = Vec::new();
         let storage = match (&state, &choice.storage) {
             (LfsState::Storage { storage, .. }, None) => {
@@ -334,7 +334,7 @@ impl LfsConfigurePlan {
                     name: LFS_CONFIG_FILE_NAME.to_owned(),
                     bytes: lfs_config_with_storage(
                         committed.lfs_config.as_deref().unwrap_or_default(),
-                        service_port,
+                        named_port,
                         name,
                         prefix,
                     ),

@@ -90,7 +90,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
         &choice,
         prefix.as_ref(),
         &storages,
-        invocation.service_port,
+        invocation.named_port,
     ) {
         Ok(plan) => plan,
         Err(refusal) => {

@@ -1,7 +1,7 @@
-//! The local HTTP server on `127.0.0.1`: the bind of its port with retries,
-//! the checks every request passes, the drain of a body no route read, a log
-//! line per request, and a stop that lets running requests end within a
-//! bound.
+//! The local HTTP server on `127.0.0.1`: the account's lock, the bind of its
+//! port or of the first free spare port, the checks every request passes,
+//! the drain of a body no route read, a log line per request, and a stop
+//! that lets running requests end within a bound.
 
 use std::future::{Future, IntoFuture, poll_fn};
 use std::io;
@@ -28,19 +28,20 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
+use crate::config::{ConfigReader, ConfigWriter, MachineConfig, ServicePorts};
 use crate::constants::{
-    GLUONO_COMMAND, GLUONO_VERSION, LFS_MEDIA_TYPE, SERVICE_BIND_RETRY_STEP, SERVICE_HOST,
-    SERVICE_PROBE_TIMEOUT, SERVICE_REALM, SERVICE_UNREAD_BODY_MAX, SERVICE_UNREAD_BODY_TIMEOUT,
-    SERVICE_VERSION_PATH,
+    CONFIG_FILE_NAME, GLUONO_COMMAND, GLUONO_VERSION, LFS_MEDIA_TYPE, SERVICE_HOST,
+    SERVICE_LOCK_FILE_NAME, SERVICE_LOCK_STEP, SERVICE_LOCK_WAIT, SERVICE_REALM,
+    SERVICE_UNREAD_BODY_MAX, SERVICE_UNREAD_BODY_TIMEOUT, SERVICE_VERSION_PATH,
 };
 use crate::control::basic_auth::{basic_password, is_machine_key};
 use crate::control::service_config::ServiceConfigSource;
+use crate::control::service_lock::ServiceLock;
 use crate::control::service_log::{ServiceLog, error_chain, log_path};
-use crate::control::service_probe::{ServiceProbe, probe_service};
 use crate::control::state_store::{ControlEnvironment, ControlStore};
 use crate::control::trash_purge::run_trash_purges;
 use crate::control::{lfs_routes, page, routes};
-use crate::errors::{Refusal, ServiceStartError};
+use crate::errors::{ConfigFileError, Refusal, ServiceStartError};
 use crate::git_setup::GitConfigRewriter;
 use crate::platforms::Platform;
 use crate::sites::SiteAddresses;
@@ -55,11 +56,14 @@ pub(super) fn message_response(status: StatusCode, message: &str) -> Response {
 /// The values the server starts with.
 #[derive(Clone)]
 pub struct ControlServerOptions {
-    /// The port, or 0 for one the system picks.
-    pub port: u16,
+    /// The port repositories name, or 0 for one the system picks. The
+    /// service listens on it unless `config.json` records another.
+    pub named_port: u16,
+    /// The ports the service takes in order when its own port is held.
+    pub spare_ports: Vec<u16>,
     /// The configuration root: `config.json` and `secrets.json`.
     pub config_root: PathBuf,
-    /// The state root, where the log is written.
+    /// The state root, where the lock is held and the log is written.
     pub state_root: PathBuf,
     /// The cache root, where the sites' answers are kept.
     pub cache_root: PathBuf,
@@ -72,8 +76,6 @@ pub struct ControlServerOptions {
     /// Whether the service runs under `--dev`, which registers no service
     /// with the service manager.
     pub is_dev: bool,
-    /// How long a port another program holds is retried.
-    pub bind_retry_window: Duration,
     /// How long running requests are let end after the stop.
     pub stop_grace: Duration,
     /// The time between two purges of each storage's trash. The first runs
@@ -82,12 +84,14 @@ pub struct ControlServerOptions {
     /// Whether each log line is also written to the standard error.
     pub is_log_on_stderr: bool,
     /// What writes Gluono's git configuration file again after a site is
-    /// added, or `None` when the service writes it never.
+    /// added or the service moves, or `None` when the service writes it
+    /// never.
     pub git_config_rewriter: Option<GitConfigRewriter>,
 }
 
 /// The service's HTTP server, bound to its port.
 pub struct ControlServer {
+    lock: ServiceLock,
     listener: TcpListener,
     context: Arc<ServiceContext>,
     store: Arc<ControlStore>,
@@ -97,40 +101,47 @@ pub struct ControlServer {
 }
 
 impl ControlServer {
-    /// Starts the log and binds the port on `127.0.0.1`. A port another
-    /// program holds is retried each second for the retry window.
+    /// Takes the account's lock, starts the log and binds the service's port
+    /// on `127.0.0.1`. A port another program holds moves the service to
+    /// the first free spare port, which `config.json` records and Gluono's
+    /// git configuration file names.
     ///
     /// # Errors
     ///
     /// * [`ServiceStartError::Refused`] with the code `service_running` when
-    ///   Gluono's service listens on the port, or `service_port_taken` when
-    ///   another program holds it past the window.
-    /// * [`ServiceStartError::Bind`] when the port cannot be bound for
+    ///   this account's service holds the lock, or `service_port_taken` when
+    ///   other programs hold the port and every spare port.
+    /// * [`ServiceStartError::Lock`] when the lock cannot be taken for
     ///   another reason.
+    /// * [`ServiceStartError::Bind`] when a port cannot be bound for another
+    ///   reason.
+    /// * [`ServiceStartError::Record`] when the port moved to cannot be
+    ///   recorded.
     pub async fn bind(options: ControlServerOptions) -> Result<Self, ServiceStartError> {
-        let (log, log_writer) = ServiceLog::start(&options.state_root, options.is_log_on_stderr);
-        let address = SocketAddrV4::new(SERVICE_HOST, options.port);
-        let window = options.bind_retry_window;
-        let bound = bind_with_retry(address, window, SERVICE_BIND_RETRY_STEP, |attempt| {
-            if attempt == 1 {
-                log.write(&format!(
-                    "port {address} is taken, retried for {} s",
-                    window.as_secs()
-                ));
-            }
+        let state_root = options.state_root.clone();
+        let locked = tokio::task::spawn_blocking(move || {
+            ServiceLock::acquire(&state_root, SERVICE_LOCK_WAIT, SERVICE_LOCK_STEP)
         })
         .await
-        .and_then(|listener| {
-            let port = listener
-                .local_addr()
-                .map_err(|source| ServiceStartError::Bind {
-                    address: address.to_string(),
+        .unwrap_or_else(|error| Err(io::Error::other(error)));
+        let lock = match locked {
+            Ok(lock) => lock,
+            Err(source) if source.kind() == io::ErrorKind::WouldBlock => {
+                let ports = ConfigReader::new(&options.config_root)
+                    .read_service_ports(options.named_port)
+                    .unwrap_or(ServicePorts::unmoved(options.named_port));
+                let address = SocketAddrV4::new(SERVICE_HOST, ports.own);
+                return Err(Refusal::service_running(&address.to_string()).into());
+            }
+            Err(source) => {
+                return Err(ServiceStartError::Lock {
+                    path: options.state_root.join(SERVICE_LOCK_FILE_NAME),
                     source,
-                })?
-                .port();
-            Ok((listener, port))
-        });
-        let (listener, port) = match bound {
+                });
+            }
+        };
+        let (log, log_writer) = ServiceLog::start(&options.state_root, options.is_log_on_stderr);
+        let (listener, ports) = match bind_own_port(&options, &log).await {
             Ok(bound) => bound,
             Err(error) => {
                 log.write(&format!("failure {}", error_chain(&error)));
@@ -140,10 +151,12 @@ impl ControlServer {
                 return Err(error);
             }
         };
+        let port = ports.own;
         let environment = ControlEnvironment {
             config_root: options.config_root.clone(),
             cache_root: options.cache_root,
             port,
+            named_port: ports.named,
             platform: options.platform,
             git: GitOperator::new(options.git_global_config.clone()),
             git_lfs: GitLfsOperator::new(options.git_global_config),
@@ -158,6 +171,7 @@ impl ControlServer {
             log,
         });
         Ok(Self {
+            lock,
             listener,
             context,
             store,
@@ -185,6 +199,7 @@ impl ControlServer {
         F: Future<Output = ()> + Send,
     {
         let Self {
+            lock,
             listener,
             context,
             store,
@@ -260,6 +275,7 @@ impl ControlServer {
         context.log.close();
         // A failed writer leaves nothing more to report.
         let _ = log_writer.await;
+        drop(lock);
         result
     }
 }
@@ -274,44 +290,131 @@ pub(super) struct ServiceContext {
     pub(super) log: ServiceLog,
 }
 
-/// Binds the address, and retries a port another program holds every step
-/// until the window ends.
+/// Binds the port `config.json` records, else the port repositories name.
+/// When another program holds it, binds the first free spare port, records
+/// it, and writes Gluono's git configuration file again with the rewrite of
+/// the named address. Returns the listener and the service's ports.
 ///
-/// # Arguments
+/// # Errors
 ///
-/// * `on_retry` - Runs after each failed attempt, with the attempt's number
-///   from 1.
-async fn bind_with_retry(
-    address: SocketAddrV4,
-    window: Duration,
-    step: Duration,
-    mut on_retry: impl FnMut(u32),
-) -> Result<TcpListener, ServiceStartError> {
-    let deadline = Instant::now() + window;
-    let mut attempt = 0;
-    loop {
-        match TcpListener::bind(address).await {
-            Ok(listener) => return Ok(listener),
-            Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
-                let probe = probe_service(address.port(), SERVICE_PROBE_TIMEOUT).await;
-                if matches!(probe, ServiceProbe::Gluono { .. }) {
-                    return Err(Refusal::service_running(&address.to_string()).into());
-                }
-                if Instant::now() >= deadline {
-                    return Err(Refusal::service_port_taken(&address.to_string()).into());
-                }
-                attempt += 1;
-                on_retry(attempt);
-                tokio::time::sleep(step).await;
-            }
-            Err(source) => {
-                return Err(ServiceStartError::Bind {
-                    address: address.to_string(),
-                    source,
-                });
-            }
-        }
+/// The errors of [`ControlServer::bind`], the lock's left out.
+async fn bind_own_port(
+    options: &ControlServerOptions,
+    log: &ServiceLog,
+) -> Result<(TcpListener, ServicePorts), ServiceStartError> {
+    let reader = ConfigReader::new(&options.config_root);
+    let recorded = reader
+        .read_service_ports(options.named_port)
+        .unwrap_or(ServicePorts::unmoved(options.named_port));
+    let first = SocketAddrV4::new(SERVICE_HOST, recorded.own);
+    if let Some(listener) = bind_free(first).await? {
+        let port = bound_port(&listener, first)?;
+        let ports = if options.named_port == 0 {
+            ServicePorts::unmoved(port)
+        } else {
+            recorded
+        };
+        return Ok((listener, ports));
     }
+    let mut tried = vec![recorded.own.to_string()];
+    for &spare in &options.spare_ports {
+        if spare == recorded.own || spare == recorded.named {
+            continue;
+        }
+        let address = SocketAddrV4::new(SERVICE_HOST, spare);
+        let Some(listener) = bind_free(address).await? else {
+            tried.push(spare.to_string());
+            continue;
+        };
+        let ports = ServicePorts {
+            named: recorded.named,
+            own: bound_port(&listener, address)?,
+        };
+        log.write(&format!("port {first} is taken, moved to {address}"));
+        record_port(options, ports, log).await?;
+        return Ok((listener, ports));
+    }
+    let tried = format!("{SERVICE_HOST}:{}", tried.join(", "));
+    Err(Refusal::service_port_taken(&tried).into())
+}
+
+/// Binds an address, or returns `None` when another program holds it.
+///
+/// # Errors
+///
+/// Returns [`ServiceStartError::Bind`] when the address cannot be bound for
+/// another reason.
+async fn bind_free(address: SocketAddrV4) -> Result<Option<TcpListener>, ServiceStartError> {
+    match TcpListener::bind(address).await {
+        Ok(listener) => Ok(Some(listener)),
+        // Windows refuses a port of a range the system reserved with an
+        // access error.
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(source) => Err(ServiceStartError::Bind {
+            address: address.to_string(),
+            source,
+        }),
+    }
+}
+
+/// Returns the port a listener is bound to.
+///
+/// # Errors
+///
+/// Returns [`ServiceStartError::Bind`] when the system names no address.
+fn bound_port(listener: &TcpListener, address: SocketAddrV4) -> Result<u16, ServiceStartError> {
+    listener
+        .local_addr()
+        .map(|bound| bound.port())
+        .map_err(|source| ServiceStartError::Bind {
+            address: address.to_string(),
+            source,
+        })
+}
+
+/// Records the port the service moved to in `config.json`, then writes
+/// Gluono's git configuration file again when an install wrote it. A file
+/// of git's that cannot be written is logged, and the service starts.
+///
+/// # Errors
+///
+/// Returns [`ServiceStartError::Record`] when `config.json` cannot be read
+/// or written.
+async fn record_port(
+    options: &ControlServerOptions,
+    ports: ServicePorts,
+    log: &ServiceLog,
+) -> Result<(), ServiceStartError> {
+    let config_root = options.config_root.clone();
+    let platform = Arc::clone(&options.platform);
+    let rewriter = options.git_config_rewriter.clone();
+    let config_file = config_root.join(CONFIG_FILE_NAME);
+    let recorded = tokio::task::spawn_blocking(move || {
+        let reader = ConfigReader::new(&config_root);
+        let writer = ConfigWriter::new(&config_root, platform.as_ref());
+        let mut machine = MachineConfig::open(&reader, &writer)?;
+        machine.change_service_port(ports.own, &reader, &writer)?;
+        Ok(rewriter.map(|rewriter| rewriter.rewrite(&machine.document.sites, ports)))
+    })
+    .await
+    .unwrap_or_else(|error| {
+        Err(ConfigFileError::Write {
+            path: config_file,
+            source: io::Error::other(error),
+        })
+    })
+    .map_err(ServiceStartError::Record)?;
+    if let Some(Err(error)) = recorded {
+        log.write(&format!("failure {}", error_chain(&error)));
+    }
+    Ok(())
 }
 
 /// Returns the server's routes: the version, the LFS routes, the page and
@@ -703,50 +806,142 @@ mod tests {
         assert_eq!(received.load(Ordering::Relaxed), 1024);
     }
 
-    #[tokio::test]
-    async fn a_held_port_is_retried_until_it_is_free() {
-        let held = StdTcpListener::bind("127.0.0.1:0").unwrap();
-        let address = match held.local_addr().unwrap() {
-            std::net::SocketAddr::V4(address) => address,
-            other => panic!("{other}"),
-        };
-        let (retried, mut retries) = tokio::sync::mpsc::unbounded_channel();
-        let binding = tokio::spawn(bind_with_retry(
-            address,
-            Duration::from_secs(60),
-            Duration::from_millis(20),
-            move |attempt| {
-                let _ = retried.send(attempt);
-            },
-        ));
-        assert_eq!(retries.recv().await, Some(1));
-        drop(held);
-        let listener = binding.await.unwrap().unwrap();
-        assert_eq!(listener.local_addr().unwrap().port(), address.port());
+    /// Returns the options of a server on a scratch root, with both
+    /// configuration files written.
+    fn options_of(
+        root: &std::path::Path,
+        named_port: u16,
+        spare_ports: Vec<u16>,
+    ) -> ControlServerOptions {
+        let config_root = root.join("config");
+        std::fs::create_dir_all(&config_root).unwrap();
+        std::fs::write(
+            config_root.join(CONFIG_FILE_NAME),
+            serde_json::to_string(&crate::config::ConfigDocument::default()).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            config_root.join(crate::constants::SECRETS_FILE_NAME),
+            "{\"version\": 1, \"machine_key\": \"00\", \"sites\": [], \"storages\": []}",
+        )
+        .unwrap();
+        ControlServerOptions {
+            named_port,
+            spare_ports,
+            config_root,
+            state_root: root.join("state"),
+            cache_root: root.join("cache"),
+            platform: crate::platforms::current(crate::platforms::PlatformEnvironment::default())
+                .into(),
+            git_global_config: None,
+            site_addresses: None,
+            is_dev: true,
+            stop_grace: Duration::from_secs(1),
+            purge_interval: Duration::from_secs(3600),
+            is_log_on_stderr: false,
+            git_config_rewriter: None,
+        }
+    }
+
+    /// Returns a port no program listens on, from the system.
+    fn free_port() -> u16 {
+        StdTcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    }
+
+    /// Returns a listener of the system's choice and its port.
+    fn held_port() -> (StdTcpListener, u16) {
+        let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        (listener, port)
+    }
+
+    fn recorded_port(options: &ControlServerOptions) -> Option<u16> {
+        ConfigReader::new(&options.config_root)
+            .read_document()
+            .unwrap()
+            .unwrap()
+            .service_port
     }
 
     #[tokio::test]
-    async fn a_port_held_past_the_window_is_refused_with_its_address() {
-        let held = StdTcpListener::bind("127.0.0.1:0").unwrap();
-        let address = match held.local_addr().unwrap() {
-            std::net::SocketAddr::V4(address) => address,
-            other => panic!("{other}"),
-        };
-        let error = bind_with_retry(
-            address,
-            Duration::from_millis(100),
-            Duration::from_millis(20),
-            |_| {},
-        )
-        .await
-        .unwrap_err();
+    async fn a_free_named_port_is_bound_and_nothing_is_recorded() {
+        let scratch = tempfile::tempdir().unwrap();
+        let named = free_port();
+        let options = options_of(scratch.path(), named, vec![free_port()]);
+        let (log, _lines) = ServiceLog::to_channel();
+        let (listener, ports) = bind_own_port(&options, &log).await.unwrap();
+        assert_eq!(ports, ServicePorts::unmoved(named));
+        assert_eq!(listener.local_addr().unwrap().port(), named);
+        assert_eq!(recorded_port(&options), None);
+    }
+
+    #[tokio::test]
+    async fn a_held_port_moves_the_service_to_the_first_free_spare_port_and_records_it() {
+        let scratch = tempfile::tempdir().unwrap();
+        let (_named_holder, named) = held_port();
+        let (_spare_holder, held_spare) = held_port();
+        let free_spare = free_port();
+        let options = options_of(scratch.path(), named, vec![held_spare, free_spare]);
+        let (log, mut lines) = ServiceLog::to_channel();
+        let (listener, ports) = bind_own_port(&options, &log).await.unwrap();
+        assert_eq!(
+            ports,
+            ServicePorts {
+                named,
+                own: free_spare
+            }
+        );
+        assert_eq!(listener.local_addr().unwrap().port(), free_spare);
+        assert_eq!(recorded_port(&options), Some(free_spare));
+        assert_eq!(
+            lines.next().await.unwrap(),
+            format!("port 127.0.0.1:{named} is taken, moved to 127.0.0.1:{free_spare}")
+        );
+        drop(listener);
+        let (listener, ports) = bind_own_port(&options, &log).await.unwrap();
+        assert_eq!(ports.own, free_spare, "a recorded port is kept");
+        assert_eq!(listener.local_addr().unwrap().port(), free_spare);
+    }
+
+    #[tokio::test]
+    async fn every_port_held_is_refused_with_the_ports_tried() {
+        let scratch = tempfile::tempdir().unwrap();
+        let (_named_holder, named) = held_port();
+        let (_spare_holder, spare) = held_port();
+        let options = options_of(scratch.path(), named, vec![spare, named]);
+        let (log, _lines) = ServiceLog::to_channel();
+        let error = bind_own_port(&options, &log).await.unwrap_err();
         match error {
             ServiceStartError::Refused(refusal) => {
                 assert_eq!(refusal.code(), RefusalCode::ServicePortTaken);
-                assert_eq!(refusal.parameters(), &[("address", address.to_string())]);
+                assert_eq!(
+                    refusal.parameters(),
+                    &[("address", format!("127.0.0.1:{named}, {spare}"))]
+                );
             }
             other => panic!("{other:?}"),
         }
-        drop(held);
+        assert_eq!(recorded_port(&options), None);
+    }
+
+    #[tokio::test]
+    async fn a_second_server_of_one_account_is_refused_by_the_lock() {
+        let scratch = tempfile::tempdir().unwrap();
+        let options = options_of(scratch.path(), 0, Vec::new());
+        let first = ControlServer::bind(options.clone()).await.unwrap();
+        let error = ControlServer::bind(options.clone()).await.err().unwrap();
+        match error {
+            ServiceStartError::Refused(refusal) => {
+                assert_eq!(refusal.code(), RefusalCode::ServiceRunning);
+            }
+            other => panic!("{other:?}"),
+        }
+        first.run(async {}).await.unwrap();
+        let again = ControlServer::bind(options).await.unwrap();
+        again.run(async {}).await.unwrap();
     }
 }

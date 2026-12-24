@@ -182,12 +182,12 @@ impl LfsConfig {
     ///
     /// # Arguments
     ///
-    /// * `service_port` - The service's port, 23246 under `--dev`.
-    pub fn storage_address(&self, service_port: u16) -> Option<LfsStorageAddress> {
+    /// * `named_port` - The port repositories name, 23246 under `--dev`.
+    pub fn storage_address(&self, named_port: u16) -> Option<LfsStorageAddress> {
         [&self.push_url, &self.url]
             .into_iter()
             .flatten()
-            .find_map(|address| LfsStorageAddress::parse(address, service_port))
+            .find_map(|address| LfsStorageAddress::parse(address, named_port))
     }
 }
 
@@ -207,9 +207,9 @@ impl LfsStorageAddress {
     ///
     /// # Arguments
     ///
-    /// * `service_port` - The service's port, 23246 under `--dev`.
-    pub fn parse(address: &str, service_port: u16) -> Option<Self> {
-        let base = format!("http://{SERVICE_HOST}:{service_port}{LFS_STORAGE_PATH_PREFIX}");
+    /// * `named_port` - The port repositories name, 23246 under `--dev`.
+    pub fn parse(address: &str, named_port: u16) -> Option<Self> {
+        let base = format!("http://{SERVICE_HOST}:{named_port}{LFS_STORAGE_PATH_PREFIX}");
         let rest = address.strip_prefix(&base)?.trim_end_matches('/');
         let (storage, prefix) = rest.split_once('/')?;
         if storage.is_empty() || prefix.is_empty() {

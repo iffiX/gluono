@@ -32,4 +32,4 @@ mod storage_list;
 mod storage_show;
 mod uninstall;
 
-pub use entry::{WindowInvocation, entry, read_window_invocation};
+pub use entry::{WindowInvocation, entry, read_window_invocation, spare_ports_text};

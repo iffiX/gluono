@@ -97,11 +97,15 @@ pub trait Platform: Send + Sync {
     /// Stops the service and removes its registration. A service that is not
     /// registered is left as it is.
     ///
+    /// # Arguments
+    ///
+    /// * `service_port` - The port this account's service listens on.
+    ///
     /// # Errors
     ///
     /// The errors of [`Platform::register_service`], the file's being one
     /// that could not be removed.
-    fn unregister_service(&self) -> Result<(), ServiceRegistrationError>;
+    fn unregister_service(&self, service_port: u16) -> Result<(), ServiceRegistrationError>;
 
     /// Turns the registered service's start at log in on or off.
     ///
@@ -133,12 +137,13 @@ pub trait Platform: Send + Sync {
     ///   failed.
     fn check_service_manager(&self) -> Result<(), ServiceRegistrationError>;
 
-    /// Ends each `gluono` process that listens on a port of `127.0.0.1`. A
-    /// process of another program there is left alone.
+    /// Ends each `gluono` process of this account that listens on a port of
+    /// `127.0.0.1`. A process of another program or of another account
+    /// there is left alone.
     ///
     /// # Arguments
     ///
-    /// * `port` - The service's port.
+    /// * `port` - The port this account's service listens on.
     ///
     /// # Errors
     ///

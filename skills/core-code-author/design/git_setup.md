@@ -25,6 +25,7 @@ includes it, as its last section:
 | --- | --- |
 | The applier writes exactly one thing into the person's file: the include section, at its end. Every other line Gluono needs is in Gluono's file. | The person's file changes twice in the life of an install, at the install and at the uninstall. A site added later rewrites Gluono's file alone. |
 | `gluono repo site add`, `gluono repo site remove`, the service's sign-in and `gluono settings import` render Gluono's file again from the sites after they change them, with the helper's command of the install, and write it only when it exists. A failed write is printed, or logged by the service, and the change of the sites stands. | The file names each site's host, and a machine where `gluono install` never ran keeps no file of Gluono's. |
+| A service that moves to a spare port at its start renders Gluono's file again the same way, before it accepts a request ([lfs.md](lfs.md), "Starting and stopping"). | The file names the service's own port. |
 | The include is the person's last section. An install finds it elsewhere and moves it to the end. | git reads an included file at the place of its include. E2 showed that a generic `credential.helper` read after Gluono's lines receives every `store`. That includes the machine key, git's password for the service, and each site's token. |
 | `gluono settings show` warns of a generic helper read after the include. | `git config --global credential.helper store` writes into the person's `[credential]` section when there is one, before the include. With none, it appends a new section after the include. |
 | The person's file is the one git writes as its global configuration: `$GIT_CONFIG_GLOBAL`, else `~/.gitconfig`, else the XDG file `git/config` when only that one exists. | git reads its global settings from that file alone. |
@@ -33,9 +34,11 @@ includes it, as its last section:
 
 ## The rendered file
 
-The renderer takes the sites of `config.json`, the helper's command and the
-service's port, and returns the whole text of Gluono's file. With one site
-on `github.com`, an installed Gluono at `/usr/local/bin/gluono` renders:
+The renderer takes the sites of `config.json`, the helper's command, the
+port repositories name and the port the account's service listens on. It
+returns the whole text of Gluono's file. With one site on `github.com`, an
+installed Gluono at `/usr/local/bin/gluono`, and a service on 23245
+renders:
 
 ```ini
 # Gluono's git configuration. Gluono rewrites this file, and `gluono uninstall` deletes it.
@@ -55,12 +58,30 @@ on `github.com`, an installed Gluono at `/usr/local/bin/gluono` renders:
 	insteadOf = ssh://git@github.com/
 ```
 
+An account whose service moved to 23247, because another account's service
+holds 23245, gets the service's own address in both places:
+
+```ini
+[credential "http://127.0.0.1:23247"]
+	helper =
+	helper = /usr/local/bin/gluono credential
+[credential "https://github.com"]
+	helper =
+	helper = /usr/local/bin/gluono credential
+[url "http://127.0.0.1:23247/"]
+	insteadOf = http://127.0.0.1:23245/
+[url "https://github.com/"]
+	insteadOf = git@github.com:
+	insteadOf = ssh://git@github.com/
+```
+
 | Lines | Reason |
 | --- | --- |
 | `[filter "lfs"]` with `required = true` | The lines `git lfs install` writes. E1 showed they are enough: git-lfs adds its hooks to a repository at the first `git add` of a tracked file. |
 | One `[credential "<address>"]` for the service, and one for each site's host | git runs the helpers set for an address for that address alone. A host that is no site of Gluono's keeps the person's own helpers. |
 | `helper =` before Gluono's helper | An empty value resets the helpers git has read so far. E2 showed that a generic helper written before Gluono's lines is never asked. |
-| The service's address is `http://127.0.0.1:<port>` | E2 showed that git matches the address of `.lfsconfig` as written. `localhost` gets no helper. |
+| The service's address is `http://127.0.0.1:<port>`, with the port the account's service listens on | E2 showed that git matches the address of `.lfsconfig` as written. `localhost` gets no helper. With the rewrite below, git asks for the rewritten address. |
+| `[url "http://127.0.0.1:<port>/"]` with `insteadOf = http://127.0.0.1:23245/`, only when the account's port is another than 23245 | Every repository names 23245, on every machine and under every account. An experiment of the work file ran git 2.34.1 with git-lfs 3.0.2, and git 2.56.1 with git-lfs 3.8.1. git-lfs sent the locks query, the locks verify and the batch to the rewritten port, and none to 23245. A machine with one account has no such section, and its file is what it was before. |
 | One `[url "https://<host>/"]` for each site, with `git@<host>:` and `ssh://git@<host>/` | E5 showed that both SSH forms then go over HTTPS: a clone, each submodule and git-lfs's endpoint. A machine without an SSH key clones from a site. |
 | Two sites on one host give one section of each kind | git keeps one list of helpers for an address. The helper picks the site by the request's `username`. |
 
@@ -113,7 +134,7 @@ attribute.
 
 | Request | Output on standard output |
 | --- | --- |
-| `get`, `protocol=http`, `host=127.0.0.1:<port>` of the service | `username=gluono` and `password=<machine key>` |
+| `get`, `protocol=http`, `host=127.0.0.1:<port>` of the account's service, the port `config.json` records or else 23245 | `username=gluono` and `password=<machine key>` |
 | `get`, `protocol=https`, `host=<site host>` | `username=<account>` and `password=<token>` of the site whose account is the request's `username`. Without a `username`, of the first site on that host in `secrets.json`. A token that ends within 30 minutes is refreshed first ([sites.md](sites.md)). |
 | `get` for a site whose sign-in expired, or whose refresh failed after its token ended | nothing, and the reason in one line on standard error |
 | `get` for any other address, a host with another port among them | nothing |
@@ -165,7 +186,8 @@ one `[y/N]` question, then changes it. `--yes` changes without asking, and
 | `--dev` installs nothing. It names a missing program and goes on. | A checkout changes nothing outside `gluono_dev_root/`. |
 
 `gluono uninstall` prints the section it removes, the file it deletes and
-the service's registration it removes. It reads a `y` before it changes
+the service's registration it removes. The rewrite of the named address goes
+with Gluono's file. It reads a `y` before it changes
 anything, or none with `--yes`, and `--dry-run` prints and stops. It then
 stops the service and removes its registration, or stops the service that
 runs with none. It leaves `config.json` and `secrets.json` in place, and git

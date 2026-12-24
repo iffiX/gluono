@@ -1,5 +1,6 @@
 //! The configuration document `config.json`: the sites, the storages, each
-//! repository's local folder, the appearance and start at login.
+//! repository's local folder, the appearance, start at login and the
+//! service's port.
 
 use std::path::PathBuf;
 
@@ -29,12 +30,29 @@ pub struct ConfigDocument {
     pub appearance: Appearance,
     /// Whether the service starts when the person logs in.
     pub is_start_at_login: bool,
+    /// The port the service moved to when the port repositories name was
+    /// held, or `None` for that port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_port: Option<u16>,
 }
 
 impl ConfigDocument {
     /// Returns the storage of a name.
     pub fn storage(&self, name: &str) -> Option<&Storage> {
         self.storages.iter().find(|storage| storage.name == name)
+    }
+
+    /// Returns the port repositories name and the port this account's
+    /// service listens on: the recorded port, else the named one.
+    ///
+    /// # Arguments
+    ///
+    /// * `named_port` - The port repositories name, 23246 under `--dev`.
+    pub fn service_ports(&self, named_port: u16) -> ServicePorts {
+        ServicePorts {
+            named: named_port,
+            own: self.service_port.unwrap_or(named_port),
+        }
     }
 }
 
@@ -53,7 +71,36 @@ impl Default for ConfigDocument {
                 theme: Theme::System,
             },
             is_start_at_login: true,
+            service_port: None,
         }
+    }
+}
+
+/// The port repositories name and the port this account's service listens
+/// on. Gluono's git configuration file rewrites the first to the second
+/// when they differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServicePorts {
+    /// The port of the address every repository's `.lfsconfig` names.
+    pub named: u16,
+    /// The port this account's service listens on.
+    pub own: u16,
+}
+
+impl ServicePorts {
+    /// Returns the ports of a service that listens on the port repositories
+    /// name.
+    pub fn unmoved(port: u16) -> Self {
+        Self {
+            named: port,
+            own: port,
+        }
+    }
+
+    /// Returns whether the service listens on another port than the one
+    /// repositories name.
+    pub fn is_moved(&self) -> bool {
+        self.named != self.own
     }
 }
 

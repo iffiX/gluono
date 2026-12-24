@@ -103,7 +103,8 @@ impl Service {
             &gluono_config.to_string_lossy(),
         );
         let server = ControlServer::bind(ControlServerOptions {
-            port: 0,
+            named_port: 0,
+            spare_ports: Vec::new(),
             config_root: scratch.path().join("config"),
             state_root: scratch.path().join("state"),
             cache_root: scratch.path().join("cache"),
@@ -114,7 +115,6 @@ impl Service {
                 web: fake.address().to_owned(),
             }),
             is_dev,
-            bind_retry_window: Duration::from_secs(1),
             stop_grace: Duration::from_secs(10),
             purge_interval: Duration::from_secs(24 * 3600),
             is_log_on_stderr: false,
@@ -289,7 +289,7 @@ impl Platform for FakeManagerPlatform {
         Ok(())
     }
 
-    fn unregister_service(&self) -> Result<(), ServiceRegistrationError> {
+    fn unregister_service(&self, _service_port: u16) -> Result<(), ServiceRegistrationError> {
         *self.registration.lock().unwrap() = ServiceRegistration::absent();
         Ok(())
     }

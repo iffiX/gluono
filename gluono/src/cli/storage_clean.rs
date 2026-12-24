@@ -21,7 +21,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageCleanArguments) ->
         print_error(&words.refusal(&Refusal::storage_unknown(&arguments.name)));
         return ExitCode::FAILURE;
     };
-    let clones = local_clones_of(&machine.document, invocation.service_port, &storage.name);
+    let clones = local_clones_of(&machine.document, invocation.named_port, &storage.name);
     if clones.is_empty() {
         print_lines(&[words.word("clean.no_folder", &[("name", &storage.name)])]);
         return ExitCode::SUCCESS;

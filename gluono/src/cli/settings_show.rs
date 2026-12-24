@@ -15,7 +15,7 @@ use crate::cli::settings::{
 };
 use crate::cli::storage::block_on;
 use crate::constants::{GLUONO_VERSION, SERVICE_HOST, SERVICE_PROBE_TIMEOUT};
-use crate::control::{ServiceProbe, probe_service, read_start_at_login};
+use crate::control::{ServiceProbe, is_service_running, probe_service, read_start_at_login};
 use crate::errors::{ProgramRunError, ServiceRegistrationError};
 use crate::git_setup::{
     GitConfigApplier, IncludeState, credential_helpers_for, credential_urls, generic_helpers_after,
@@ -31,12 +31,17 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
         Err(code) => return code,
     };
     let config_root = &invocation.roots.config_root;
-    let address = SocketAddrV4::new(SERVICE_HOST, invocation.service_port).to_string();
-    let probe = block_on(probe_service(
-        invocation.service_port,
-        SERVICE_PROBE_TIMEOUT,
-    ))
-    .unwrap_or(ServiceProbe::Other);
+    let service_port = machine.document.service_ports(invocation.named_port).own;
+    let address = SocketAddrV4::new(SERVICE_HOST, service_port).to_string();
+    let probe = match block_on(probe_service(service_port, SERVICE_PROBE_TIMEOUT)) {
+        // Gluono's service of another account answers on a port of this one
+        // while this one's is stopped.
+        Ok(ServiceProbe::Gluono { .. }) if !is_service_running(&invocation.roots.state_root) => {
+            ServiceProbe::Other
+        }
+        Ok(probe) => probe,
+        Err(_) => ServiceProbe::Other,
+    };
     let service_line = match probe {
         ServiceProbe::Gluono { version } => words.word(
             "status.service_gluono",
@@ -50,7 +55,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
     let git = GitOperator::new(invocation.git_global_config.clone());
     let git_lfs = GitLfsOperator::new(invocation.git_global_config.clone());
     let helpers = git.credential_helpers(&format!("http://{address}"));
-    let urls = credential_urls(&machine.document.sites, invocation.service_port);
+    let urls = credential_urls(&machine.document.sites, service_port);
     let setup_lines = match invocation.git_config_applier(&git) {
         Ok(applier) => describe_setup(&words, &git, &applier, &urls),
         Err(refusal) => vec![words.refusal(&refusal)],

@@ -16,8 +16,8 @@ pub use config_export::ConfigExport;
 pub use config_import::ConfigImport;
 pub use config_lock::ConfigLock;
 pub use document::{
-    Appearance, ConfigDocument, DirectoryAddress, LanguageSetting, Repository, S3Address, Site,
-    SiteKind, Storage, StorageAddress, Theme, is_storage_name,
+    Appearance, ConfigDocument, DirectoryAddress, LanguageSetting, Repository, S3Address,
+    ServicePorts, Site, SiteKind, Storage, StorageAddress, Theme, is_storage_name,
 };
 pub use export_passphrase::{
     ExportPassphrase, PassphraseGrade, PassphraseShortfall, PassphraseStrength, passphrase_strength,

@@ -50,7 +50,8 @@ pub const SCREEN_STYLE: &str = include_str!("../../frontend/style.css");
 // --- host ---
 
 /// The script the window program gives the service's page before the
-/// page's own scripts run. `{origin}` is the service's origin.
+/// page's own scripts run. `{origins}` is the list of the origins the service
+/// can have.
 pub const HOST_SCRIPT: &str = include_str!("../data/host.js");
 
 /// The start of every path a page's request may name.

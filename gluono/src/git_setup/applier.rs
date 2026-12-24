@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::config::Site;
+use crate::config::{ServicePorts, Site};
 use crate::errors::GitConfigFileError;
 use crate::git_setup::GitConfigRenderer;
 use crate::system::GitConfigEntry;
@@ -318,8 +318,8 @@ pub enum IncludeState {
     NotLast,
 }
 
-/// What writes Gluono's own file again after the sites change: the applier
-/// and the helper's command an install writes.
+/// What writes Gluono's own file again after the sites or the service's
+/// port change: the applier and the helper's command an install writes.
 #[derive(Debug, Clone)]
 pub struct GitConfigRewriter {
     /// The applier of the person's file and Gluono's own file.
@@ -329,15 +329,20 @@ pub struct GitConfigRewriter {
 }
 
 impl GitConfigRewriter {
-    /// Renders Gluono's own file from the sites and writes it again when it
-    /// exists, and returns whether it did, as [`GitConfigApplier::rewrite`].
+    /// Renders Gluono's own file from the sites and the service's ports and
+    /// writes it again when it exists, and returns whether it did, as
+    /// [`GitConfigApplier::rewrite`].
     ///
     /// # Errors
     ///
     /// Returns [`GitConfigFileError::Write`] when the file cannot be written.
-    pub fn rewrite(&self, sites: &[Site], service_port: u16) -> Result<bool, GitConfigFileError> {
+    pub fn rewrite(
+        &self,
+        sites: &[Site],
+        service_ports: ServicePorts,
+    ) -> Result<bool, GitConfigFileError> {
         let rendered =
-            GitConfigRenderer::new(sites, self.helper_command.clone(), service_port).render();
+            GitConfigRenderer::new(sites, self.helper_command.clone(), service_ports).render();
         self.applier.rewrite(&rendered)
     }
 }
@@ -702,17 +707,25 @@ mod tests {
             host: "github.com".to_owned(),
             account: "sample".to_owned(),
         }];
-        assert!(!rewriter.rewrite(&sites, 23245).unwrap());
+        assert!(
+            !rewriter
+                .rewrite(&sites, ServicePorts::unmoved(23245))
+                .unwrap()
+        );
         assert!(!gluono.exists());
         rewriter.applier.install("").unwrap();
         let installed = fs::read(&person).unwrap();
-        assert!(rewriter.rewrite(&sites, 23245).unwrap());
+        assert!(
+            rewriter
+                .rewrite(&sites, ServicePorts::unmoved(23245))
+                .unwrap()
+        );
         let text = fs::read_to_string(&gluono).unwrap();
         assert!(
             text.contains("[credential \"https://github.com\"]"),
             "{text}"
         );
-        assert!(rewriter.rewrite(&[], 23245).unwrap());
+        assert!(rewriter.rewrite(&[], ServicePorts::unmoved(23245)).unwrap());
         let text = fs::read_to_string(&gluono).unwrap();
         assert!(!text.contains("github.com"), "{text}");
         assert_eq!(fs::read(&person).unwrap(), installed);

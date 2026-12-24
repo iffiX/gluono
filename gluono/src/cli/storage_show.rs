@@ -76,7 +76,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageShowArguments) -> 
     let figures = read_storage_figures(
         &git,
         &machine.document,
-        invocation.service_port,
+        invocation.named_port,
         &storage.name,
         &listing,
     );

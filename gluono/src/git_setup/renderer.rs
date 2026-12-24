@@ -1,10 +1,11 @@
 //! Renders Gluono's own git configuration file from the sites and the
-//! service's port: the LFS filter, the credential helper of each address and
-//! the HTTPS addresses in place of each site's SSH addresses.
+//! service's ports: the LFS filter, the credential helper of each address,
+//! the service's own address in place of the one repositories name, and the
+//! HTTPS addresses in place of each site's SSH addresses.
 
 use std::fmt::Write;
 
-use crate::config::Site;
+use crate::config::{ServicePorts, Site};
 use crate::constants::{
     ENV_DEV_ROOT, GIT_SETUP_HELPER_SUBCOMMAND, GIT_SETUP_SSH_USER, SERVICE_HOST,
 };
@@ -21,8 +22,9 @@ pub fn site_url(host: &str) -> String {
     format!("https://{host}")
 }
 
-/// Returns every address Gluono's helper serves for the sites and the
-/// service's port: the service's, then each site's host once.
+/// Returns every address Gluono's helper serves for the sites and the port
+/// this account's service listens on: the service's, then each site's host
+/// once.
 pub fn credential_urls(sites: &[Site], service_port: u16) -> Vec<String> {
     urls_of(&unique_hosts(sites), service_port)
 }
@@ -102,30 +104,32 @@ fn config_subsection(name: &str) -> String {
 pub struct GitConfigRenderer {
     site_hosts: Vec<String>,
     helper_command: String,
-    service_port: u16,
+    service_ports: ServicePorts,
 }
 
 impl GitConfigRenderer {
     /// Returns the renderer of the file for the sites, the helper and the
-    /// service's port.
+    /// service's ports.
     ///
     /// # Arguments
     ///
     /// * `sites` - The sites of the configuration document. Two sites of one
     ///   host give one host.
     /// * `helper_command` - The command of [`helper_command`].
-    pub fn new(sites: &[Site], helper_command: String, service_port: u16) -> Self {
+    /// * `service_ports` - The port repositories name and this account's
+    ///   own. The file rewrites the first to the second when they differ.
+    pub fn new(sites: &[Site], helper_command: String, service_ports: ServicePorts) -> Self {
         Self {
             site_hosts: unique_hosts(sites),
             helper_command,
-            service_port,
+            service_ports,
         }
     }
 
     /// Returns every address Gluono's helper serves: the service's, then
     /// each site's.
     pub fn credential_urls(&self) -> Vec<String> {
-        urls_of(&self.site_hosts, self.service_port)
+        urls_of(&self.site_hosts, self.service_ports.own)
     }
 
     /// Returns the file's text.
@@ -146,6 +150,15 @@ impl GitConfigRenderer {
                 text,
                 "[credential {}]\n\thelper =\n\thelper = {helper}\n",
                 config_subsection(&url)
+            );
+        }
+        if self.service_ports.is_moved() {
+            // Writing to a String does not fail.
+            let _ = write!(
+                text,
+                "[url {}]\n\tinsteadOf = {}\n",
+                config_subsection(&format!("{}/", service_url(self.service_ports.own))),
+                config_value(&format!("{}/", service_url(self.service_ports.named))),
             );
         }
         for host in &self.site_hosts {
@@ -193,7 +206,11 @@ mod tests {
     }
 
     fn renderer(sites: &[Site]) -> GitConfigRenderer {
-        GitConfigRenderer::new(sites, helper_command("/usr/local/bin/gluono", None), 23245)
+        GitConfigRenderer::new(
+            sites,
+            helper_command("/usr/local/bin/gluono", None),
+            ServicePorts::unmoved(23245),
+        )
     }
 
     #[test]
@@ -248,6 +265,38 @@ mod tests {
         assert!(text.find("[url \"https://github.com/\"]").unwrap() < example);
         assert!(text[example..].contains("\tinsteadOf = git@git.example.org:\n"));
         assert_eq!(text.matches("\thelper =\n").count(), 3);
+    }
+
+    #[test]
+    fn a_moved_service_gets_its_credential_and_the_rewrite_of_the_named_address() {
+        let ports = ServicePorts {
+            named: 23245,
+            own: 23247,
+        };
+        let renderer = GitConfigRenderer::new(
+            &[site("github.com", "sample-account")],
+            helper_command("/usr/local/bin/gluono", None),
+            ports,
+        );
+        assert_eq!(
+            renderer.credential_urls(),
+            ["http://127.0.0.1:23247", "https://github.com"]
+        );
+        assert_eq!(
+            renderer.render(),
+            format!(
+                "{HEAD}[credential \"http://127.0.0.1:23247\"]\n\
+                 \thelper =\n\thelper = /usr/local/bin/gluono credential\n\
+                 [credential \"https://github.com\"]\n\
+                 \thelper =\n\thelper = /usr/local/bin/gluono credential\n\
+                 [url \"http://127.0.0.1:23247/\"]\n\
+                 \tinsteadOf = http://127.0.0.1:23245/\n\
+                 [url \"https://github.com/\"]\n\
+                 \tinsteadOf = git@github.com:\n\
+                 \tinsteadOf = ssh://git@github.com/\n"
+            )
+        );
+        assert!(!renderer.render().contains("23245\"]"));
     }
 
     #[test]
