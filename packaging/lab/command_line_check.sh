@@ -26,7 +26,10 @@
 #                 with the same sha256; a refusing pre-commit hook that leaves
 #                 the clone as before, then another pattern; a push to an
 #                 unreachable remote, then a run with nothing to commit that
-#                 pushes
+#                 pushes, by the command and by the service's configure_lfs
+#   gitignore     on m1, a repository whose .gitignore names .gitattributes,
+#                 .lfsconfig and *.data: both files committed and pushed, an
+#                 ignored file of the person's left out
 #
 # The lab is taken down when the suite ends, whether it passed or not.
 set -euo pipefail
@@ -309,4 +312,71 @@ test "$(git --git-dir=/srv/git/empty-flow.git rev-parse main)" = "$(git rev-pars
     && echo "PASS pushed" || { echo "FAIL not pushed"; exit 1; }
 gluono repo lfs set --track '*.zip' --push --yes | grep -q 'Nothing to change.' \
     && echo "PASS a third run changes nothing" || { echo "FAIL the third run"; exit 1; }
+SCRIPT
+
+step "no identity: a push-only configure_lfs, as the window sends it, pushes an earlier run's commit on m1"
+on "$m1" <<'SCRIPT'
+set -euo pipefail
+cd ~/work/empty-flow
+mv /srv/git/empty-flow.git /srv/git/empty-flow.off
+if gluono repo lfs set --track '*.iso' --push --yes > /dev/null 2>&1; then
+    echo "FAIL the push passed"
+    exit 1
+fi
+mv /srv/git/empty-flow.off /srv/git/empty-flow.git
+head="$(git rev-parse HEAD)"
+patterns="$(git show HEAD:.gitattributes | awk '{printf "%s\"%s\"", (NR > 1 ? "," : ""), $1}')"
+body="{\"host\":\"github.com\",\"repository\":\"lab/empty-flow\",\"storage\":null,\"is_site_lfs\":false,\"patterns\":[$patterns],\"is_convert\":true,\"is_push\":true,\"message\":null}"
+key="$(grep -o '"machine_key": *"[0-9a-f]*"' ~/.config/gluono/secrets.json | grep -o '[0-9a-f]*"$' | tr -d '"')"
+curl -fsS -u "gluono:$key" -H 'Content-Type: application/json' -d "$body" \
+    http://127.0.0.1:23245/api/actions/configure_lfs > /dev/null
+for _ in $(seq 1 30); do
+    [ "$(git --git-dir=/srv/git/empty-flow.git rev-parse main)" = "$head" ] && break
+    sleep 1
+done
+test "$(git --git-dir=/srv/git/empty-flow.git rev-parse main)" = "$head" \
+    && echo "PASS the service pushed" || { echo "FAIL the service did not push"; exit 1; }
+test "$(git rev-parse HEAD)" = "$head" && echo "PASS no new commit" || { echo "FAIL a commit was made"; exit 1; }
+grep -q 'POST /api/actions/configure_lfs 200' ~/.local/state/gluono/service.log \
+    && echo "PASS the action answered 200" || { echo "FAIL the action's log line"; exit 1; }
+SCRIPT
+
+step "gitignore: a .gitignore that names .gitattributes, .lfsconfig and *.data, on m1"
+on "$m2" <<'SCRIPT'
+set -euo pipefail
+seed="$(mktemp -d)"
+git init -q --bare /srv/git/ignored-flow.git
+cd "$seed"
+git init -q
+printf '.gitattributes\n.lfsconfig\n*.data\nsecret.txt\n' > .gitignore
+head -c 12582912 /dev/urandom > scan.data
+sha256sum scan.data > SHA256SUMS
+git add .gitignore SHA256SUMS
+git add --force scan.data
+git commit -q -m "Add an ignored data file."
+git push -q https://github.com/lab/ignored-flow.git main
+rm -rf "$seed"
+SCRIPT
+on "$m1" <<'SCRIPT'
+set -euo pipefail
+gluono repo clone lab/ignored-flow --into ~/work --yes
+cd ~/work/ignored-flow
+echo "the person's" > secret.txt
+gluono repo lfs set --storage lab-nas --track '*.data' --push --yes > /dev/null
+failed=0
+check() {
+    if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: expected [$3], got [$2]"; failed=1; fi
+}
+check "first commit" "$(git show --name-only --format= HEAD~1 | sort | tr '\n' ' ')" ".gitattributes .lfsconfig "
+check "second commit" "$(git show --name-only --format= HEAD | tr '\n' ' ')" "scan.data "
+check "pushed" "$(git --git-dir=/srv/git/ignored-flow.git rev-parse main)" "$(git rev-parse HEAD)"
+check "the person's ignored file" "$(git ls-files secret.txt)" ""
+exit "$failed"
+SCRIPT
+on "$m2" <<'SCRIPT'
+set -euo pipefail
+gluono repo clone lab/ignored-flow --into ~/work --yes
+cd ~/work/ignored-flow
+sha256sum -c SHA256SUMS
+echo "PASS clone on m2"
 SCRIPT
