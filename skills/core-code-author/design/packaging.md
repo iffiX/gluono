@@ -119,7 +119,7 @@ An install runs in this order:
 1. For the deb, the rpm and the dmg it runs `sudo -v` once, and keeps the ticket fresh while it runs.
 1. It downloads `SHA256SUMS` and the one package, and stops when the package's sha256 differs from its line.
 1. It installs the package, then runs `gluono install` on the terminal, or with `--yes`.
-1. When the service ran before the install, `install.sh` restarts it: `systemctl --user restart` or `launchctl kickstart -k`. On Windows `install.ps1` stops the `gluono.exe` and `gluono_gui.exe` of the install folder before the installer runs, and `gluono install` starts the new service.
+1. When the service ran before the install, `install.sh` restarts it: `systemctl --user restart` or `launchctl kickstart -k`. On Linux with no service manager, it stops the account's `gluono serve` of the installed program before the package, and `gluono install` starts the new one. On Windows `install.ps1` stops the `gluono.exe` and `gluono_gui.exe` of the install folder before the installer runs, checks that the installed `gluono.exe --version` names the installer's version, and stops with one line when it does not. `gluono install` starts the new service.
 
 | Rule | Reason |
 | --- | --- |
@@ -154,7 +154,7 @@ uninstall` removes: the include, `gluono.gitconfig` and the registration.
 It leaves:
 
 - `config.json` and `secrets.json` in the configuration root.
-- The state root with the service's log, and the cache root.
+- The state root with the service's log, and the cache root with the window's web view data in `webview/`.
 - `git`, `git-lfs` and every other dependency the package manager installed.
 - On Windows, `%LOCALAPPDATA%\Gluono` itself, which holds the state and the cache roots.
 
