@@ -17,9 +17,10 @@
 #                                             /usr/local/bin/gluono
 #
 # The deb, the rpm and macOS ask for the sudo password once, before anything
-# is downloaded. An install over an older one upgrades it and restarts a
-# running service, or stops a `gluono serve` that runs with no service
-# manager, which gluono install then starts again.
+# is downloaded. An install over an older one upgrades it, and an install
+# over another build of the same version replaces its files. Then it
+# restarts a running service, or stops a `gluono serve` that runs with no
+# service manager, which gluono install then starts again.
 #
 # GLUONO_VERSION names a release, such as 0.1.0; the latest when unset.
 # GLUONO_ASSET_DIR names a directory that holds SHA256SUMS and the packages;
@@ -145,13 +146,14 @@ fetch() {
     curl -fsSL --retry 3 -o "$work/$1" "$base/$1" || fail "Could not download $base/$1."
 }
 
-# Installs a deb with apt-get. An install whose output names stale package
-# lists runs apt-get update once, then the install again.
+# Installs a deb with apt-get, its files again when the same version is
+# installed. An install whose output names stale package lists runs apt-get
+# update once, then the install again.
 install_deb() {
     for attempt in first last; do
         {
             code=0
-            $as_root env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get install -y \
+            $as_root env DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get install -y --reinstall \
                 -o DPkg::Lock::Timeout="$APT_LOCK_WAIT_S" "$1" 2>&1 || code=$?
             echo "$code" >"$work/apt_exit"
         } | tee "$work/apt_out"
@@ -163,6 +165,17 @@ install_deb() {
         echo "Updating the package lists to find the package's dependencies"
         $as_root apt-get update -o DPkg::Lock::Timeout="$APT_LOCK_WAIT_S" || return
     done
+}
+
+# Installs an rpm with dnf, and reinstalls it when the same version is
+# installed: `dnf install` of an installed version changes nothing.
+install_rpm() {
+    if rpm -q gluono >/dev/null 2>&1 \
+        && [ "$(rpm -q --qf '%{EVR}' gluono)" = "$(rpm -qp --qf '%{EVR}' "$1" 2>/dev/null)" ]; then
+        $as_root dnf reinstall -y "$1"
+    else
+        $as_root dnf install -y "$1"
+    fi
 }
 
 # Marks packages as installed by the person, so that removing Gluono's
@@ -424,7 +437,7 @@ main() {
             $as_root apt-mark manual git git-lfs >/dev/null
             ;;
         rpm)
-            $as_root dnf install -y "$package"
+            install_rpm "$package"
             mark_rpm_installed git git-lfs
             ;;
         tar) install_tar "$package" ;;
@@ -447,7 +460,7 @@ main() {
         "$program" install </dev/tty
     fi
     if [ -n "$was_running" ]; then
-        restart_service
+        restart_service || fail "Gluono's service could not be restarted, and may still run the earlier program."
     fi
 }
 

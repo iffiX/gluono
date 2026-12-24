@@ -136,6 +136,7 @@ An install runs in this order:
 | `install.ps1` runs msiexec with `-Verb RunAs`, one confirmation, and `gluono install` as the account after it. On a standard account the confirmation asks for an administrator's name and password. | The MSI writes for the whole machine, and git setup and the service are the account's own. |
 | msiexec's exit 3010 or 1641, a file left for the next restart, stops `install.ps1` with one line, as every exit but 0 does. Its log is `gluono_msiexec.log` in the account's temporary folder. | A file left for the next restart is an old program still in place. |
 | When the MSI's product code is the one installed, `install.ps1` passes `REINSTALL=ALL REINSTALLMODE=amus`. | Each build has a product code of its own, and a second build replaces the first. The installed build's own MSI changes nothing unless it is told to install its files again. |
+| When the version of the deb or the rpm is the one installed, `install.sh` installs its files again: `apt-get install --reinstall`, `dnf reinstall`. The tar's `gluono` and the dmg's `Gluono.app` are copied over the installed ones at every install. | A second build of a version replaces the first, as on Windows. `apt-get install` and `dnf install` of the installed version change nothing and exit 0. |
 
 ## What an install writes
 
