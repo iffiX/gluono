@@ -258,12 +258,17 @@ mod tests {
     }
 
     #[test]
-    fn the_push_address_of_a_public_download_names_the_storage() {
-        let text = "[lfs]\n  url = https://dl.example.workers.dev/s/r2-main/acme/atlas\n  pushurl = http://127.0.0.1:23245/s/r2-main/acme/atlas\n";
+    fn the_push_address_names_the_storage_before_the_download_address() {
+        let text = "[lfs]\n  url = https://lfs.example.com/acme/atlas\n  pushurl = http://127.0.0.1:23245/s/r2-main/acme/atlas\n";
         let config = LfsConfig::parse(text);
         assert_eq!(
             config.storage_address(23245),
             address("r2-main", "acme/atlas")
+        );
+        let text = "[lfs]\n  url = http://127.0.0.1:23245/s/lab-nas-down/acme/atlas\n  pushurl = http://127.0.0.1:23245/s/lab-nas/acme/atlas\n";
+        assert_eq!(
+            LfsConfig::parse(text).storage_address(23245),
+            address("lab-nas", "acme/atlas")
         );
     }
 
