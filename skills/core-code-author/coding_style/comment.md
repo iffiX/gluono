@@ -29,19 +29,19 @@ belongs in the design pages.
 
 ## Example: the shortest sentence that names the mechanism
 
-Both comments sit above `CLEAN_MIN_AGE_DAYS` in `gluono/core/src/constants.rs`,
-the age under which a clean leaves an object alone.
+Both comments sit above `TRASH_DAYS` in `gluono/core/src/constants.rs`,
+the days an object stays in the trash.
 
 ```rust
 // BAD, a riddle and a reason in every sentence
-// How long a new object is left alone, which is how long the other side
-// might take: an object uploaded there whose commit is still on its way is
-// referenced by nothing visible here yet, so cleaning it would lose it.
+// How long a cleaned object is kept around, which is how long the other
+// side might take: something there can still want it and nothing visible
+// here says so yet, so deleting it sooner would lose it.
 
 // GOOD, names the rule and the failure it prevents
-// Objects uploaded within this many days are never cleaned. The commit of
-// another machine that uses one can still be unpushed.
-pub const CLEAN_MIN_AGE_DAYS: u64 = 7;
+// The days an object stays in the trash before it is deleted for good.
+// Another machine that still uses it takes it back in that time.
+pub const TRASH_DAYS: u64 = 30;
 ```
 
 A short comment still names the thing. A comment kept short by hiding its

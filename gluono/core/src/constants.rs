@@ -322,6 +322,7 @@ pub const LFS_COMMIT_EMAIL: &str = "gluono@noreply.invalid";
 // --- cleaning ---
 
 /// The days an object stays in the trash before it is deleted for good.
+/// Another machine that still uses it takes it back in that time.
 pub const TRASH_DAYS: u64 = 30;
 
 // --- config ---
