@@ -15,6 +15,7 @@ mod systemctl;
 mod taskkill;
 mod tasklist;
 
+pub use git::{GitChangedFile, GitCommitChanges};
 pub use git::{GitConfigEntry, GitIdentity, GitIndexEntry, GitOperator, GitRemote, GitUpstream};
 pub use git::{GitListedObject, GitObjectHeader, GitPathCommit};
 pub use git_lfs::GitLfsOperator;

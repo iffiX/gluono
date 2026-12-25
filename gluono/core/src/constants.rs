@@ -648,6 +648,16 @@ pub const SYSTEM_GIT_HISTORY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// zone, as the page writes a moment.
 pub const SYSTEM_GIT_LOCAL_TIME_FORMAT: &str = "--date=format-local:%Y-%m-%d %H:%M";
 
+/// The most paths a walk of the history names on git's command line. More
+/// paths walk every file, since git matches each named path against each
+/// changed file of each commit.
+pub const SYSTEM_GIT_PATHSPEC_PATHS_MAX: usize = 16;
+
+/// The most bytes of paths a walk of the history names on git's command
+/// line. Windows starts no program with a command line over 32,767
+/// characters.
+pub const SYSTEM_GIT_PATHSPEC_BYTES_MAX: usize = 16 * 1024;
+
 /// The program that runs a package manager with administrator rights on
 /// Linux.
 pub const SYSTEM_SUDO_PROGRAM: &str = "sudo";

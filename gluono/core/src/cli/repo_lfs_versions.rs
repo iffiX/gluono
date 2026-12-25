@@ -3,6 +3,7 @@
 //! it and that commit's time, its size, and whether it is in use, obsolete,
 //! in the trash or not in the storage.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -42,9 +43,10 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsVersionsArguments)
             return ExitCode::FAILURE;
         }
     };
-    let read = read_file_versions(&git, &clone.folder, &path).and_then(|versions| {
+    let paths = BTreeSet::from([path.as_str()]);
+    let read = read_file_versions(&git, &clone.folder, &paths).and_then(|mut versions| {
         let usage = LfsUsage::read(&git, &clone.folder)?;
-        Ok((versions, usage))
+        Ok((versions.remove(&path).unwrap_or_default(), usage))
     });
     let (versions, usage) = match read {
         Ok(read) => read,

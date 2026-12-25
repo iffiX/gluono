@@ -181,6 +181,7 @@ its pointer (`file_versions.rs`). A commit's time is in the local time zone,
 | Files go largest first, then by path, and each file's versions newest commit first. A version of no known commit goes last. | The window and the command line show one plan in one order. |
 | An object goes under the first path in byte order its clone's history lists it at, or under its oid when the history has none. | The figures count it there ("The figures"). |
 | A trash's repository with no local folder here has the count and the bytes of its objects alone. | Its history is on no disk of this machine. |
+| The versions of a repository's files come from one walk of every ref's history: one `git log` gives the files each commit changes, and two `git cat-file` read their pointers, however many files the list has. Up to 16 files are named on git's command line, and more walk every file. | One `git log` per file took 112 s for a plan of 2,000 files over 8,000 commits, and one walk takes 0.6 s. Git matches each named file against each commit's changes, so many named files walk slower than every file. |
 | A plan that moves nothing gives the moment the first obsolete object kept only by its 7 days can move, or none. The command line prints it in UTC. | The person learns when a clean can act. A terminal has the time zone of no page. |
 
 | Command | Does |

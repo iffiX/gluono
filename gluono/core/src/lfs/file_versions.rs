@@ -1,21 +1,27 @@
-//! The LFS versions of a file in every ref's history of a local clone:
-//! each object the file's pointer names, once, with the oldest commit that
+//! The LFS versions of files in every ref's history of a local clone:
+//! each object a file's pointer names, once, with the oldest commit that
 //! brought it. `gluono repo lfs versions` prints them, and the lists of a
 //! clean and of a trash name each version by that commit.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use crate::constants::{
+    LFS_POINTER_SIZE_MAX, SYSTEM_GIT_PATHSPEC_BYTES_MAX, SYSTEM_GIT_PATHSPEC_PATHS_MAX,
+};
 use crate::errors::ProgramRunError;
 use crate::lfs::LfsPointer;
 use crate::system::{GitOperator, GitPathCommit};
 
-/// Returns each LFS version of a file, oldest first: the versions its
+/// Returns each LFS version of each file, oldest first: the versions its
 /// commits' pointers name, each one with the first commit in the history's
-/// order that names it. A commit whose file is no pointer names none.
+/// order that names it. A commit whose file is no pointer names none, and a
+/// file no commit changes has none. Git walks the history once for all the
+/// files, named on its command line when they are few.
 ///
 /// # Arguments
 ///
-/// * `path` - The file's path from the top folder.
+/// * `paths` - The files' paths from the top folder.
 ///
 /// # Errors
 ///
@@ -23,15 +29,61 @@ use crate::system::{GitOperator, GitPathCommit};
 pub fn read_file_versions(
     git: &GitOperator,
     folder: &Path,
-    path: &str,
-) -> Result<Vec<LfsFileVersion>, ProgramRunError> {
-    let commits = git.path_commits(folder, path)?;
-    let names: Vec<String> = commits
-        .iter()
-        .map(|commit| format!("{}:{path}", commit.commit))
+    paths: &BTreeSet<&str>,
+) -> Result<BTreeMap<String, Vec<LfsFileVersion>>, ProgramRunError> {
+    if paths.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let bytes: usize = paths.iter().map(|path| path.len() + 1).sum();
+    let is_named =
+        paths.len() <= SYSTEM_GIT_PATHSPEC_PATHS_MAX && bytes <= SYSTEM_GIT_PATHSPEC_BYTES_MAX;
+    let named: Vec<&str> = if is_named {
+        paths.iter().copied().collect()
+    } else {
+        Vec::new()
+    };
+    let mut changes: BTreeMap<String, Vec<(GitPathCommit, Option<String>)>> = BTreeMap::new();
+    for commit in git.history_changes(folder, &named)? {
+        for file in commit.files {
+            if paths.contains(file.path.as_str()) {
+                changes
+                    .entry(file.path)
+                    .or_default()
+                    .push((commit.commit.clone(), file.blob));
+            }
+        }
+    }
+    let blobs: BTreeSet<&str> = changes
+        .values()
+        .flatten()
+        .filter_map(|(_, blob)| blob.as_deref())
         .collect();
-    let contents = git.blob_contents(folder, &names)?;
-    Ok(file_versions(commits, contents))
+    let blobs: Vec<String> = blobs.into_iter().map(str::to_owned).collect();
+    let small: Vec<String> = git
+        .object_headers(folder, &blobs)?
+        .into_iter()
+        .flatten()
+        .filter(|header| header.kind == "blob" && header.size < LFS_POINTER_SIZE_MAX)
+        .map(|header| header.oid)
+        .collect();
+    let contents: BTreeMap<String, Vec<u8>> = small
+        .iter()
+        .cloned()
+        .zip(git.blob_contents(folder, &small)?)
+        .filter_map(|(blob, bytes)| Some((blob, bytes?)))
+        .collect();
+    Ok(paths
+        .iter()
+        .map(|path| {
+            let (commits, bytes): (Vec<GitPathCommit>, Vec<Option<Vec<u8>>>) = changes
+                .remove(*path)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(commit, blob)| (commit, blob.and_then(|blob| contents.get(&blob).cloned())))
+                .unzip();
+            ((*path).to_owned(), file_versions(commits, bytes))
+        })
+        .collect())
 }
 
 /// Returns the versions of a file from its commits, each before its

@@ -120,18 +120,15 @@ fn folder_of<'a>(
         .map(|(folder, _)| folder.as_path())
 }
 
-/// Reads the versions of each path of the objects, by path. A path git
-/// fails to read has none, and its versions are named by no commit.
+/// Reads the versions of each path of the objects, by path. When git fails
+/// to read the history, no path has any, and no commit names a version.
 fn read_versions(
     git: &GitOperator,
     folder: &Path,
     objects: &[(Oid, u64, String)],
 ) -> BTreeMap<String, Vec<LfsFileVersion>> {
     let paths: BTreeSet<&str> = objects.iter().map(|(_, _, path)| path.as_str()).collect();
-    paths
-        .into_iter()
-        .filter_map(|path| Some((path.to_owned(), read_file_versions(git, folder, path).ok()?)))
-        .collect()
+    read_file_versions(git, folder, &paths).unwrap_or_default()
 }
 
 /// Orders two versions newest commit first, a version of no known commit
