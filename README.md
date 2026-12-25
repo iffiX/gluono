@@ -234,6 +234,15 @@ It stays there. A repository without `.lfsconfig` uses its site's own LFS, the w
 </details>
 
 <details>
+<summary><b>Workflow files after an upgrade from 0.1.0</b></summary>
+
+GitHub rejects a push that adds or changes a file under `.github/workflows/` when the token lacks the `workflow` scope. A sign-in made with Gluono 0.1.0 holds the `repo` scope alone, so such a push fails with GitHub's line `refusing to allow an OAuth App to create or update workflow`. A sign-in made with 0.1.1 or later holds both scopes.
+
+After the upgrade, sign in to GitHub once more: select **Sign in** on the GitHub card of **Repositories**, or run `gluono repo site add github`. The new token replaces the old one. Until you sign in again, the card shows **Workflow files need a new sign-in**, `gluono repo site list` prints the same, and pushes of other files work.
+
+</details>
+
+<details>
 <summary><b>The difference from git-annex and DVC</b></summary>
 
 git-annex is another way of working: its own commands, and files that are links into `.git/annex`. DVC adds a second set of commands and a `.dvc` file for each data file beside git's. Gluono is standard Git LFS with the storage changed. The commands are git's, and the pointer files are the ones git-lfs already writes.

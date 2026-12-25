@@ -234,6 +234,15 @@ GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/<account>/<repository>.git
 </details>
 
 <details>
+<summary><b>从 0.1.0 升级后推送工作流文件</b></summary>
+
+如果令牌没有 `workflow` 权限，GitHub 拒绝新增或修改 `.github/workflows/` 下文件的推送。胶子 0.1.0 的登录只有 `repo` 权限，推送这类文件时 GitHub 返回 `refusing to allow an OAuth App to create or update workflow`。胶子 0.1.1 及以后版本的登录同时有这两个权限。
+
+升级之后，你要重新登录一次 GitHub：在**仓库**页的 GitHub 卡片上选择**登录**，或者运行 `gluono repo site add github`。新的令牌会替换旧的令牌。重新登录之前，卡片上显示**推送工作流文件要重新登录**，`gluono repo site list` 也显示这一行，推送其他文件照常进行。
+
+</details>
+
+<details>
 <summary><b>和 git-annex、DVC 的区别</b></summary>
 
 git-annex 是另一套做法：它有自己的命令，文件变成指向 `.git/annex` 的链接。DVC 在 git 的命令之外再加一套命令，每个数据文件还配一个 `.dvc` 文件。胶子是换了存储的标准 Git LFS，命令是 git 的，指针文件就是 git-lfs 原本写的那种。
