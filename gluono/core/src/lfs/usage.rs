@@ -103,6 +103,47 @@ fn check_trusted(
     }
 }
 
+/// Lists the objects of the trees of a local clone's tips: its branches, its
+/// remote-tracking branches and each worktree's checked-out commit, and the
+/// objects of the trees its tags reach.
+fn list_tips_and_tags(
+    git: &GitOperator,
+    folder: &Path,
+) -> Result<(Vec<GitListedObject>, Vec<GitListedObject>), ProgramRunError> {
+    let heads = git.worktree_heads(folder)?;
+    let mut tip_revisions = vec!["--no-walk", "--branches", "--remotes"];
+    tip_revisions.extend(heads.iter().map(String::as_str));
+    let tips = git.listed_objects(folder, &tip_revisions)?;
+    let tags = git.listed_objects(folder, &["--no-walk", "--tags"])?;
+    Ok((tips, tags))
+}
+
+/// Reads the pointer file of each listed blob that is one, by blob id.
+fn read_pointers<'a>(
+    git: &GitOperator,
+    folder: &Path,
+    objects: impl Iterator<Item = &'a GitListedObject>,
+) -> Result<BTreeMap<String, LfsPointer>, ProgramRunError> {
+    let named: BTreeSet<&str> = objects
+        .filter(|object| object.path.is_some())
+        .map(|object| object.oid.as_str())
+        .collect();
+    let named: Vec<String> = named.into_iter().map(str::to_owned).collect();
+    let headers = git.object_headers(folder, &named)?;
+    let small_blobs: Vec<String> = headers
+        .into_iter()
+        .flatten()
+        .filter(|header| header.kind == "blob" && header.size < LFS_POINTER_SIZE_MAX)
+        .map(|header| header.oid)
+        .collect();
+    let contents = git.blob_contents(folder, &small_blobs)?;
+    Ok(small_blobs
+        .into_iter()
+        .zip(contents)
+        .filter_map(|(blob, bytes)| Some((blob, LfsPointer::parse(&bytes?)?)))
+        .collect())
+}
+
 /// Adds an object's pointer and the path it was listed at to a set.
 fn add_object(set: &mut BTreeMap<Oid, LfsObjectUse>, pointer: &LfsPointer, path: Option<&str>) {
     let object = set.entry(pointer.oid.clone()).or_default();
@@ -253,34 +294,27 @@ impl LfsUsage {
     ///
     /// Returns the [`ProgramRunError`] of a git that failed to run.
     pub fn read(git: &GitOperator, folder: &Path) -> Result<Self, ProgramRunError> {
-        let heads = git.worktree_heads(folder)?;
-        let mut tip_revisions = vec!["--no-walk", "--branches", "--remotes"];
-        tip_revisions.extend(heads.iter().map(String::as_str));
-        let tips = git.listed_objects(folder, &tip_revisions)?;
-        let tags = git.listed_objects(folder, &["--no-walk", "--tags"])?;
+        let (tips, tags) = list_tips_and_tags(git, folder)?;
         let history = git.listed_objects(folder, &["--all"])?;
-        let named: BTreeSet<&str> = tips
+        let pointers = read_pointers(git, folder, tips.iter().chain(&tags).chain(&history))?;
+        Ok(Self::from_listed(&tips, &tags, &history, &pointers))
+    }
+
+    /// Reads the objects in use of a local clone with git: the walks of its
+    /// tips and of its tags, with no fetch and no walk of older commits.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`ProgramRunError`] of a git that failed to run.
+    pub fn read_in_use(git: &GitOperator, folder: &Path) -> Result<BTreeSet<Oid>, ProgramRunError> {
+        let (tips, tags) = list_tips_and_tags(git, folder)?;
+        let pointers = read_pointers(git, folder, tips.iter().chain(&tags))?;
+        Ok(tips
             .iter()
             .chain(&tags)
-            .chain(&history)
-            .filter(|object| object.path.is_some())
-            .map(|object| object.oid.as_str())
-            .collect();
-        let named: Vec<String> = named.into_iter().map(str::to_owned).collect();
-        let headers = git.object_headers(folder, &named)?;
-        let small_blobs: Vec<String> = headers
-            .into_iter()
-            .flatten()
-            .filter(|header| header.kind == "blob" && header.size < LFS_POINTER_SIZE_MAX)
-            .map(|header| header.oid)
-            .collect();
-        let contents = git.blob_contents(folder, &small_blobs)?;
-        let pointers: BTreeMap<String, LfsPointer> = small_blobs
-            .into_iter()
-            .zip(contents)
-            .filter_map(|(blob, bytes)| Some((blob, LfsPointer::parse(&bytes?)?)))
-            .collect();
-        Ok(Self::from_listed(&tips, &tags, &history, &pointers))
+            .filter_map(|object| pointers.get(&object.oid))
+            .map(|pointer| pointer.oid.clone())
+            .collect())
     }
 
     /// Fetches every remote of a local clone with its tags, then reads its

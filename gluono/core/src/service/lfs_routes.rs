@@ -29,6 +29,7 @@ use crate::lfs::{
 use crate::service::server::{ServiceContext, message_response};
 use crate::service::service_config::ServiceConfig;
 use crate::service::service_log::error_chain;
+use crate::service::trash_purge::take_back_line;
 
 /// Returns the LFS routes.
 pub(super) fn routes() -> Router<Arc<ServiceContext>> {
@@ -74,7 +75,14 @@ async fn batch(
             .await
     };
     match answered.await {
-        Ok(answer) => batch_response(&answer),
+        Ok(answer) => {
+            if let Some(prefix) = RepositoryPrefix::new(&account, &repository) {
+                for oid in &answer.taken_back {
+                    context.log.write(&take_back_line(&storage, &prefix, oid));
+                }
+            }
+            batch_response(&answer)
+        }
         Err(error) => failure_response(&context, &config, &error, LfsRoute::Batch),
     }
 }

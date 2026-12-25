@@ -1069,12 +1069,8 @@ pub const LFS_DEV_PORT: u16 = gluono::constants::SERVICE_DEV_PORT;
 /// The directory storage of an [`LfsScratch`].
 pub const LFS_STORAGE: &str = "lab-nas";
 
-/// The age of an object stored long enough ago for a clean.
+/// The age of an object the scratch storage holds.
 pub const LFS_OLD: Duration = Duration::from_secs(10 * 24 * 3600);
-
-/// The age of an object stored 6 days and 23 hours ago, too young for a
-/// clean.
-pub const LFS_YOUNG: Duration = Duration::from_secs(7 * 24 * 3600 - 3600);
 
 /// Returns an LFS object's oid: the SHA-256 of its contents in hex.
 pub fn lfs_oid(contents: &str) -> String {
@@ -1376,8 +1372,8 @@ pub const E8_OBSOLETE: [&str; 3] = ["A1", "D1", "R1"];
 /// origin/remote-only, pushed from a second clone: only.bin=R1, then R2
 /// ```
 ///
-/// Every object is in the storage under `acme/atlas`, 10 days old but R1 at
-/// 6 days 23 hours. The storage also has U1, which no history names, and A1
+/// Every object is in the storage under `acme/atlas`, 10 days old. The
+/// storage also has U1, which no history names, and A1
 /// under `acme/other`.
 pub fn build_e8(scratch: &mut LfsScratch) -> E8History {
     build_e8_of(scratch, "acme/atlas")
@@ -1432,8 +1428,7 @@ pub fn build_e8_of(scratch: &mut LfsScratch, repository: &str) -> E8History {
     commits.insert("R2".to_owned(), scratch.commit(&other, "R2"));
     scratch.git(&other, &["push", "-q", "origin", "remote-only"]);
     for name in E8_IN_USE.iter().chain(&E8_OBSOLETE) {
-        let age = if *name == "R1" { LFS_YOUNG } else { LFS_OLD };
-        scratch.store(repository, name, age);
+        scratch.store(repository, name, LFS_OLD);
     }
     scratch.store(repository, "U1", LFS_OLD);
     scratch.store("acme/other", "A1", LFS_OLD);

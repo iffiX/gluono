@@ -5,7 +5,6 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::SystemTime;
 
 use clap::Args;
 
@@ -23,7 +22,7 @@ use crate::lfs::{
     read_clean_usages,
 };
 use crate::system::GitOperator;
-use crate::words::{Words, size_text, utc_moment_text};
+use crate::words::{Words, size_text};
 
 /// Plans the clean of the clone's repository, asks, then moves.
 pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsCleanArguments) -> ExitCode {
@@ -108,11 +107,7 @@ pub(super) fn clean_storage(
             return ExitCode::FAILURE;
         }
     };
-    let planned = block_on(plan_storage_clean(
-        backend.as_ref(),
-        &read.usages,
-        SystemTime::now(),
-    ));
+    let planned = block_on(plan_storage_clean(backend.as_ref(), &read.usages));
     let plan = match planned {
         Ok(Ok(plan)) => plan,
         Ok(Err(error)) => {
@@ -125,14 +120,7 @@ pub(super) fn clean_storage(
         }
     };
     if plan.is_empty() {
-        let line = match plan.next_move_at() {
-            Some(moment) => words.word(
-                "clean.too_recent",
-                &[("name", &storage.name), ("time", &utc_moment_text(moment))],
-            ),
-            None => words.word("clean.nothing", &[("name", &storage.name)]),
-        };
-        print_lines(&[line]);
+        print_lines(&[words.word("clean.nothing", &[("name", &storage.name)])]);
         return failed;
     }
     let list = list_clean(git, clones, &plan);

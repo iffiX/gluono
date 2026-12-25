@@ -163,7 +163,7 @@ impl ControlServer {
             named_port: ports.named,
             platform: options.platform,
             git: GitOperator::new(options.git_global_config.clone()),
-            git_lfs: GitLfsOperator::new(options.git_global_config),
+            git_lfs: GitLfsOperator::new(options.git_global_config.clone()),
             site_addresses: options.site_addresses,
             is_dev: options.is_dev,
             git_config_rewriter: options.git_config_rewriter,
@@ -171,6 +171,8 @@ impl ControlServer {
         let store = ControlStore::start(environment, log.clone()).await;
         let context = Arc::new(ServiceContext {
             port,
+            named_port: ports.named,
+            git: GitOperator::new(options.git_global_config.clone()),
             config: ServiceConfigSource::new(&options.config_root),
             log,
         });
@@ -288,6 +290,10 @@ impl ControlServer {
 pub(super) struct ServiceContext {
     /// The port the server listens on.
     pub(super) port: u16,
+    /// The port repositories name, 23246 under `--dev`.
+    pub(super) named_port: u16,
+    /// The driver of git, for the local clones the purge reads.
+    pub(super) git: GitOperator,
     /// The configuration, read again when its files change.
     pub(super) config: ServiceConfigSource,
     /// The log.

@@ -47,12 +47,14 @@ pub use lfs_suggestion::{LfsSuggestion, scan_suggestions, suggest_patterns};
 pub use pattern_matches::{LfsPatternMatch, count_pattern_matches, patterns_of_paths};
 pub use pointer::LfsPointer;
 pub use relay::{LfsVerifyRequest, RelayedDownload, relay_download, relay_upload, verify_object};
+pub use storage_clean::read_in_use;
 pub use storage_clean::{
     LfsCleanUsages, local_clones_of, plan_storage_clean, read_clean_usages, read_storage_figures,
 };
 pub use storage_figures::{
     LfsFileFigures, LfsLocalRepository, LfsPrefixFigures, LfsStorageFigures,
 };
+pub use trash::LfsInUse;
 pub use trash::{LfsObjectMove, LfsPurgeReport, LfsTrash, LfsTrashEntry, LfsTrashListing};
 pub use usage::{LfsCleanFacts, LfsObjectUse, LfsRemoteFacts, LfsUsage, clean_refusal};
 pub use version_list::{

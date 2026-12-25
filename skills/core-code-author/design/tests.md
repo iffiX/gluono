@@ -61,12 +61,15 @@ its unit tests are the most detailed of the crate. They pin at least these:
 - An object a branch tip or a tag uses is in use, and is never in a plan.
 - An object only older commits use is obsolete.
 - An object a tag uses is never in a plan, whatever its age.
-- An object uploaded fewer than 7 days ago is never in a plan.
+- An obsolete object stored a second ago is in a plan, and an object in
+  neither set is in none.
 - A plan lists, for each repository, the objects it moves and the bytes they
   free.
 
 `lfs/trash.rs` is tested against a directory storage in a scratch
-directory: a move, a restore, and a deletion after 30 days on a fake clock.
+directory: a move, a restore, and a deletion after 30 days on a fake clock,
+with an object a local tip uses taken back before the purge and before an
+emptying.
 
 ## What a change owes
 

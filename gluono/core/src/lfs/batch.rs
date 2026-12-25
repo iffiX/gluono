@@ -1,6 +1,8 @@
 //! git-lfs's Batch API: the request, the answer, and the actions the service
 //! gives each object of a storage's prefix. git-lfs sends a transfer to a
-//! storage that signs addresses, and the service relays every other one.
+//! storage that signs addresses, and the service relays every other one. A
+//! download of an object missing at its key and present in the trash moves
+//! it back first.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -17,7 +19,8 @@ use crate::constants::{
     LFS_ACTION_LIFETIME, LFS_BATCH_STAT_CONCURRENCY, LFS_HASH_ALGO, LFS_STORAGE_PATH_PREFIX,
     LFS_TRANSFER_BASIC, S3_PUT_SIZE_MAX, SERVICE_HOST,
 };
-use crate::errors::{GitLfsRequestError, Refusal, StorageRequestError};
+use crate::errors::{GitLfsRequestError, ObjectMoveError, Refusal, StorageRequestError};
+use crate::lfs::{LfsObjectMove, LfsTrash};
 
 /// A storage's prefix as git-lfs reaches it through the service.
 pub struct LfsEndpoint {
@@ -105,7 +108,11 @@ impl LfsEndpoint {
             .iter()
             .map(|object| Oid::parse(&object.oid))
             .collect();
-        let stats = self.stat_all(&oids).await;
+        let mut stats = self.stat_all(&oids).await;
+        let taken_back = match request.operation {
+            LfsOperation::Download => self.take_back_missing(&oids, &mut stats).await,
+            LfsOperation::Upload => Vec::new(),
+        };
         let mut objects = Vec::with_capacity(request.objects.len());
         for ((object, oid), stat) in request.objects.iter().zip(&oids).zip(stats) {
             let answer = match (oid, stat) {
@@ -120,7 +127,44 @@ impl LfsEndpoint {
             transfer: LFS_TRANSFER_BASIC,
             objects,
             hash_algo: LFS_HASH_ALGO,
+            taken_back,
         })
+    }
+
+    /// Moves each object a download asks for that is missing at its key
+    /// back out of the trash, when the trash holds it, and stats it again.
+    /// Returns the oids this batch moved back.
+    async fn take_back_missing(
+        &self,
+        oids: &[Option<Oid>],
+        stats: &mut [Option<Result<ObjectInfo, StorageRequestError>>],
+    ) -> Vec<Oid> {
+        let trash = LfsTrash::new(self.backend.as_ref());
+        let mut taken_back = Vec::new();
+        for (oid, stat) in oids.iter().zip(stats.iter_mut()) {
+            let (Some(oid), Some(Err(StorageRequestError::ObjectMissing { .. }))) =
+                (oid, stat.as_ref())
+            else {
+                continue;
+            };
+            let moved = match trash.restore(&self.prefix, oid).await {
+                Ok(moved) => moved,
+                Err(ObjectMoveError::Refused(_)) => continue,
+                Err(ObjectMoveError::Request { source, .. }) => {
+                    *stat = Some(Err(source));
+                    continue;
+                }
+                Err(ObjectMoveError::CopyMismatch { .. }) => {
+                    *stat = Some(Err(StorageRequestError::AnswerInvalid));
+                    continue;
+                }
+            };
+            if matches!(moved, LfsObjectMove::Moved { .. }) {
+                taken_back.push(oid.clone());
+            }
+            *stat = Some(self.backend.stat(&self.object_key(oid)).await);
+        }
+        taken_back
     }
 
     /// Returns the address of an object the service relays.
@@ -326,6 +370,10 @@ pub struct LfsBatchResponse {
     pub objects: Vec<LfsObjectResponse>,
     /// The hash algorithm, `sha256`.
     pub hash_algo: &'static str,
+    /// The objects of a download this batch moved back out of the trash.
+    /// It is not part of the answer git-lfs reads.
+    #[serde(skip)]
+    pub taken_back: Vec<Oid>,
 }
 
 /// The answer for one object of a batch.
@@ -466,12 +514,12 @@ mod tests {
     }
 
     /// A storage in memory: object sizes by key, signed addresses when it
-    /// signs, and the stats it served.
+    /// signs, and the keys of the stats it served.
     struct FakeBackend {
         sizes: HashMap<String, u64>,
         is_signing: bool,
         mode: FakeMode,
-        stats: Mutex<usize>,
+        stats: Mutex<Vec<String>>,
     }
 
     impl Backend for FakeBackend {
@@ -488,7 +536,7 @@ mod tests {
         }
 
         fn stat<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ObjectInfo> {
-            *self.stats.lock().unwrap() += 1;
+            self.stats.lock().unwrap().push(key.as_str().to_owned());
             Box::pin(async move {
                 match self.mode {
                     FakeMode::Unreachable => Err(StorageRequestError::Io(std::io::Error::other(
@@ -551,6 +599,14 @@ mod tests {
     }
 
     fn endpoint(stored: &[(&str, u64)], is_signing: bool, mode: FakeMode) -> LfsEndpoint {
+        endpoint_and_backend(stored, is_signing, mode).0
+    }
+
+    fn endpoint_and_backend(
+        stored: &[(&str, u64)],
+        is_signing: bool,
+        mode: FakeMode,
+    ) -> (LfsEndpoint, Arc<FakeBackend>) {
         let prefix = RepositoryPrefix::new("sample-account", "atlas-assets").unwrap();
         let sizes = stored
             .iter()
@@ -567,9 +623,10 @@ mod tests {
             sizes,
             is_signing,
             mode,
-            stats: Mutex::new(0),
+            stats: Mutex::new(Vec::new()),
         });
-        LfsEndpoint::new("lab-nas", prefix, backend, 23245)
+        let endpoint = LfsEndpoint::new("lab-nas", prefix, Arc::clone(&backend) as _, 23245);
+        (endpoint, backend)
     }
 
     fn request(operation: &str, objects: &[(&str, u64)]) -> LfsBatchRequest {
@@ -708,6 +765,41 @@ mod tests {
                 "error": { "code": 404, "message": "words for object_missing" },
             })
         );
+    }
+
+    #[tokio::test]
+    async fn a_download_of_stored_objects_asks_the_trash_nothing() {
+        let (endpoint, backend) =
+            endpoint_and_backend(&[(OID_A, 5), (OID_B, 9)], false, FakeMode::Answer);
+        let down = answer(&endpoint, &request("download", &[(OID_A, 5), (OID_B, 9)])).await;
+        assert!(
+            down["objects"][1]["actions"]["download"].is_object(),
+            "{down}"
+        );
+        let stats = backend.stats.lock().unwrap().clone();
+        assert_eq!(stats.len(), 2, "{stats:?}");
+        assert!(
+            !stats.iter().any(|key| key.starts_with("_gluono/")),
+            "{stats:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_download_of_an_object_in_neither_place_looks_in_the_trash_once() {
+        let (endpoint, backend) = endpoint_and_backend(&[], false, FakeMode::Answer);
+        let down = answer(&endpoint, &request("download", &[(OID_A, 5)])).await;
+        assert_eq!(down["objects"][0]["error"]["code"], 404, "{down}");
+        let trash = format!("_gluono/trash/sample-account/atlas-assets/{OID_A}");
+        let stats = backend.stats.lock().unwrap().clone();
+        assert_eq!(
+            stats.iter().filter(|key| **key == trash).count(),
+            1,
+            "{stats:?}"
+        );
+        let (endpoint, backend) = endpoint_and_backend(&[], false, FakeMode::Answer);
+        let up = answer(&endpoint, &request("upload", &[(OID_A, 5)])).await;
+        assert!(up["objects"][0]["actions"]["upload"].is_object(), "{up}");
+        assert_eq!(backend.stats.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

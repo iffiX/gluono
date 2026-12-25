@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
@@ -247,7 +246,6 @@ fn compose_storage(storage: &Storage, held: Option<&StorageModel>) -> ControlSto
                     .collect(),
                 size: clean.list.bytes(),
                 objects: clean.list.object_count(),
-                next_move_at: clean.plan.next_move_at().map(unix_seconds),
             }),
         purge: held
             .and_then(|held| held.purge.as_ref())
@@ -295,13 +293,6 @@ fn compose_list(list: &LfsVersionList) -> Vec<ControlListedRepository> {
             }),
         })
         .collect()
-}
-
-/// Returns the seconds since the Unix epoch of a moment, 0 before it.
-fn unix_seconds(moment: SystemTime) -> u64 {
-    moment
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 /// Returns the sign-in in progress, or the one that failed.
@@ -527,9 +518,6 @@ pub struct ControlClean {
     pub size: u64,
     /// The number of objects the clean moves.
     pub objects: usize,
-    /// The moment the first obsolete object kept only by its 7 days can
-    /// move, or `None` when none waits.
-    pub next_move_at: Option<u64>,
 }
 
 /// A storage's trash read to empty it.

@@ -3,8 +3,11 @@
 //! size, then deletes the source, so a stop at any step leaves the object in
 //! one place or in two. An object stays in the trash 30 days from the moment
 //! it entered, the stored moment of its copy, and the purge then deletes it.
-//! Emptying the trash deletes the objects of a listing at once.
+//! Emptying the trash deletes the objects of a listing at once. Before the
+//! purge or the emptying deletes, each object a local clone of this machine
+//! uses goes back to its key.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, SystemTime};
 
 use crate::backends::{
@@ -144,41 +147,56 @@ impl<'a> LfsTrash<'a> {
         })
     }
 
-    /// Deletes for good every object of the storage's trash that entered it
-    /// 30 days before a moment or earlier. Each such object is stated again
-    /// before its delete, and one that entered again since stays. A key of
-    /// the trash outside the layout stays.
+    /// Moves each object of a listing of the trash that a local clone uses
+    /// back to its key, then deletes for good each other object that
+    /// entered the trash 30 days before a moment or earlier. Each such
+    /// object is stated again before its delete, and one that entered again
+    /// since stays. A prefix whose clone git failed to read keeps every
+    /// object.
     ///
     /// # Arguments
     ///
+    /// * `in_use` - The objects the local clones of this machine use.
     /// * `now` - The moment the 30 days are counted to.
-    ///
-    /// # Errors
-    ///
-    /// Returns the [`StorageRequestError`] of a page of the trash's list that
-    /// failed. A failed delete is in the report.
-    pub async fn purge(&self, now: SystemTime) -> Result<LfsPurgeReport, StorageRequestError> {
-        let listing = self.listing().await?;
+    pub async fn purge(
+        &self,
+        listing: &LfsTrashListing,
+        in_use: &LfsInUse,
+        now: SystemTime,
+    ) -> LfsPurgeReport {
         let mut report = LfsPurgeReport::default();
-        for entry in listing.entries {
+        for entry in &listing.entries {
+            if !self.take_back(entry, in_use, &mut report).await {
+                continue;
+            }
             if !entry.is_past(now) {
                 report.kept += 1;
                 continue;
             }
-            self.delete_entry(entry, &mut report, |info| {
+            self.delete_entry(entry.clone(), &mut report, |info| {
                 purge_moment(info.stored_at) <= now
             })
             .await;
         }
-        Ok(report)
+        report
     }
 
-    /// Deletes for good each object of a listing of the trash. Each is
-    /// stated again before its delete, and one whose stored moment differs
-    /// from the listing's stays: it entered the trash again since.
-    pub async fn empty(&self, listing: &LfsTrashListing) -> LfsPurgeReport {
+    /// Moves each object of a listing of the trash that a local clone uses
+    /// back to its key, then deletes for good each other object of the
+    /// listing. Each is stated again before its delete, and one whose
+    /// stored moment differs from the listing's stays: it entered the trash
+    /// again since. A prefix whose clone git failed to read keeps every
+    /// object.
+    ///
+    /// # Arguments
+    ///
+    /// * `in_use` - The objects the local clones of this machine use.
+    pub async fn empty(&self, listing: &LfsTrashListing, in_use: &LfsInUse) -> LfsPurgeReport {
         let mut report = LfsPurgeReport::default();
         for entry in &listing.entries {
+            if !self.take_back(entry, in_use, &mut report).await {
+                continue;
+            }
             let listed_at = whole_seconds(entry.entered_at);
             self.delete_entry(entry.clone(), &mut report, |info| {
                 whole_seconds(info.stored_at) == listed_at
@@ -186,6 +204,31 @@ impl<'a> LfsTrash<'a> {
             .await;
         }
         report
+    }
+
+    /// Moves a trash entry a local clone uses back to its key. Returns
+    /// whether the entry may still be deleted: `false` for an entry taken
+    /// back, one whose move failed, and one of a prefix whose clone git
+    /// failed to read.
+    async fn take_back(
+        &self,
+        entry: &LfsTrashEntry,
+        in_use: &LfsInUse,
+        report: &mut LfsPurgeReport,
+    ) -> bool {
+        if in_use.unread.contains(entry.prefix.as_str()) {
+            report.unread += 1;
+            return false;
+        }
+        if !in_use.contains(&entry.prefix, &entry.oid) {
+            return true;
+        }
+        match self.restore(&entry.prefix, &entry.oid).await {
+            Ok(_) => report.taken_back.push(entry.clone()),
+            Err(ObjectMoveError::Refused(_)) => {}
+            Err(error) => report.take_back_failed.push((entry.clone(), error)),
+        }
+        false
     }
 
     /// Stats a trash entry's key again, and deletes the object when the
@@ -315,16 +358,63 @@ impl LfsTrashListing {
     }
 }
 
+/// The objects the local clones of this machine use, by prefix: what the
+/// trash moves back before it deletes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LfsInUse {
+    by_prefix: BTreeMap<String, BTreeSet<Oid>>,
+    unread: BTreeSet<String>,
+}
+
+impl LfsInUse {
+    /// Adds the objects a local clone of a prefix uses.
+    pub fn add(&mut self, prefix: &RepositoryPrefix, oids: BTreeSet<Oid>) {
+        self.by_prefix
+            .entry(prefix.as_str().to_owned())
+            .or_default()
+            .extend(oids);
+    }
+
+    /// Records a prefix with a local clone git failed to read. The trash
+    /// then deletes none of its objects.
+    pub fn add_unread(&mut self, prefix: &RepositoryPrefix) {
+        self.unread.insert(prefix.as_str().to_owned());
+    }
+
+    /// Returns whether a local clone of a prefix uses an object.
+    pub fn contains(&self, prefix: &RepositoryPrefix, oid: &Oid) -> bool {
+        self.by_prefix
+            .get(prefix.as_str())
+            .is_some_and(|oids| oids.contains(oid))
+    }
+}
+
 /// What a purge or the emptying of the trash did.
 #[derive(Debug, Default)]
 pub struct LfsPurgeReport {
+    /// The objects moved back to their keys, since a local clone uses them.
+    pub taken_back: Vec<LfsTrashEntry>,
     /// The objects deleted for good.
     pub deleted: Vec<LfsTrashEntry>,
     /// The objects whose delete failed, each with its error.
     pub failed: Vec<(LfsTrashEntry, StorageRequestError)>,
+    /// The objects a local clone uses whose move back failed, each with its
+    /// error. None of them is deleted.
+    pub take_back_failed: Vec<(LfsTrashEntry, ObjectMoveError)>,
     /// The number of objects kept: their 30 days are not over, or they
     /// entered the trash again after the listing.
     pub kept: usize,
+    /// The number of objects kept since git failed to read a local clone of
+    /// their prefix.
+    pub unread: usize,
+}
+
+impl LfsPurgeReport {
+    /// Returns the number of objects a request failed for, a delete or a
+    /// move back.
+    pub fn failure_count(&self) -> usize {
+        self.failed.len() + self.take_back_failed.len()
+    }
 }
 
 #[cfg(test)]
@@ -402,7 +492,13 @@ mod tests {
             listing: &objects,
             usage: &usage,
         };
-        LfsCleanupPlan::new(&[input], SystemTime::now() + days(8))
+        LfsCleanupPlan::new(&[input])
+    }
+
+    /// Lists the trash and purges it at a moment.
+    async fn purge_at(trash: &LfsTrash<'_>, in_use: &LfsInUse, now: SystemTime) -> LfsPurgeReport {
+        let listing = trash.listing().await.unwrap();
+        trash.purge(&listing, in_use, now).await
     }
 
     async fn clean(backend: &dyn Backend, numbers: &[u8]) -> Vec<Result<LfsObjectMove, String>> {
@@ -482,11 +578,11 @@ mod tests {
         put(&storage, &check, 2).await;
         let entered_at = LfsTrash::new(&storage).entries(&prefix()).await.unwrap()[0].entered_at;
         let trash = LfsTrash::new(&storage);
-        let report = trash.purge(entered_at + days(29)).await.unwrap();
+        let report = purge_at(&trash, &LfsInUse::default(), entered_at + days(29)).await;
         assert!(report.deleted.is_empty());
         assert_eq!(report.kept, 1);
         assert_eq!(trash.entries(&prefix()).await.unwrap().len(), 1);
-        let report = trash.purge(entered_at + days(30)).await.unwrap();
+        let report = purge_at(&trash, &LfsInUse::default(), entered_at + days(30)).await;
         assert_eq!(report.deleted.len(), 1);
         assert_eq!(report.deleted[0].oid, oid(1));
         assert!(report.failed.is_empty());
@@ -499,8 +595,89 @@ mod tests {
                 (object_key(&prefix(), &oid(2)).as_str().to_owned(), 20)
             ]
         );
-        let again = trash.purge(entered_at + days(31)).await.unwrap();
+        let again = purge_at(&trash, &LfsInUse::default(), entered_at + days(31)).await;
         assert!(again.deleted.is_empty() && again.failed.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_purge_takes_back_what_a_local_tip_uses_and_deletes_the_rest_at_30_days() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = DirectoryBackend::new(scratch.path());
+        for (n, size) in [(1, 10), (2, 20), (3, 30)] {
+            put(&storage, &object_key(&prefix(), &oid(n)), size).await;
+        }
+        clean(&storage, &[1, 2, 3]).await;
+        let entries = LfsTrash::new(&storage).entries(&prefix()).await.unwrap();
+        let first_in = entries.iter().map(|entry| entry.entered_at).min().unwrap();
+        let last_in = entries.iter().map(|entry| entry.entered_at).max().unwrap();
+        let mut in_use = LfsInUse::default();
+        in_use.add(&prefix(), [oid(2), oid(9)].into());
+        let trash = LfsTrash::new(&storage);
+        let report = purge_at(&trash, &in_use, first_in + days(29)).await;
+        assert_eq!(report.taken_back.len(), 1);
+        assert_eq!(report.taken_back[0].oid, oid(2));
+        assert!(report.deleted.is_empty());
+        assert_eq!(report.kept, 2);
+        assert_eq!(
+            storage
+                .stat(&object_key(&prefix(), &oid(2)))
+                .await
+                .unwrap()
+                .size,
+            20
+        );
+        let report = purge_at(&trash, &in_use, last_in + days(30)).await;
+        let mut deleted: Vec<Oid> = report.deleted.iter().map(|e| e.oid.clone()).collect();
+        deleted.sort();
+        assert_eq!(deleted, [oid(1), oid(3)]);
+        assert!(report.taken_back.is_empty());
+        assert_eq!(
+            listing(&storage).await,
+            [(object_key(&prefix(), &oid(2)).as_str().to_owned(), 20)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_prefix_whose_clone_git_cannot_read_keeps_its_whole_trash() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = DirectoryBackend::new(scratch.path());
+        put(&storage, &object_key(&prefix(), &oid(1)), 10).await;
+        clean(&storage, &[1]).await;
+        let mut in_use = LfsInUse::default();
+        in_use.add_unread(&prefix());
+        let trash = LfsTrash::new(&storage);
+        let listing = trash.listing().await.unwrap();
+        let report = trash.empty(&listing, &in_use).await;
+        assert!(report.deleted.is_empty());
+        assert_eq!(report.unread, 1);
+        let report = purge_at(&trash, &in_use, SystemTime::now() + days(40)).await;
+        assert!(report.deleted.is_empty());
+        assert_eq!(trash.entries(&prefix()).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn emptying_takes_back_what_a_local_tip_uses_and_deletes_the_others() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = DirectoryBackend::new(scratch.path());
+        for (n, size) in [(1, 10), (2, 20), (3, 30)] {
+            put(&storage, &object_key(&prefix(), &oid(n)), size).await;
+        }
+        clean(&storage, &[1, 2, 3]).await;
+        let mut in_use = LfsInUse::default();
+        in_use.add(&prefix(), [oid(3)].into());
+        let trash = LfsTrash::new(&storage);
+        let listing = trash.listing().await.unwrap();
+        let report = trash.empty(&listing, &in_use).await;
+        assert_eq!(report.taken_back.len(), 1);
+        assert_eq!(report.taken_back[0].oid, oid(3));
+        let mut deleted: Vec<Oid> = report.deleted.iter().map(|e| e.oid.clone()).collect();
+        deleted.sort();
+        assert_eq!(deleted, [oid(1), oid(2)]);
+        assert_eq!(report.failure_count(), 0);
+        assert_eq!(
+            listing_of(&storage).await,
+            [object_key(&prefix(), &oid(3)).as_str().to_owned()]
+        );
     }
 
     #[tokio::test]
@@ -519,10 +696,12 @@ mod tests {
             inner: storage,
             listing: vec![entry],
         };
-        let report = LfsTrash::new(&listed)
-            .purge(SystemTime::now())
-            .await
-            .unwrap();
+        let report = purge_at(
+            &LfsTrash::new(&listed),
+            &LfsInUse::default(),
+            SystemTime::now(),
+        )
+        .await;
         assert!(report.deleted.is_empty());
         assert_eq!(report.kept, 1);
     }
@@ -583,7 +762,7 @@ mod tests {
             LfsObjectMove::Moved { .. }
         ));
         put(&storage, &trash_key(&prefix(), &oid(5)), 50).await;
-        let report = trash.empty(&listing).await;
+        let report = trash.empty(&listing, &LfsInUse::default()).await;
         let mut deleted: Vec<Oid> = report
             .deleted
             .iter()

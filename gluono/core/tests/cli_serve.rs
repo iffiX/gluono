@@ -19,7 +19,8 @@ use std::path::Path;
 use std::process::Output;
 
 use fakes::{
-    ServeProcess, git, gluono, has_git, http_get, lfs_oid, machine_key, slash_path, unused_port,
+    LFS_OLD, LfsScratch, ServeProcess, git, gluono, has_git, http_get, lfs_oid, machine_key,
+    slash_path, unused_port,
 };
 
 #[test]
@@ -329,4 +330,49 @@ fn a_push_through_a_moved_service_sends_the_holder_of_the_named_port_nothing() {
     let log = fs::read_to_string(dev.join("state").join("service.log")).unwrap();
     assert!(log.contains(&format!("start 127.0.0.1:{spare} ")), "{log}");
     assert!(!log.contains(&key), "{log}");
+}
+
+#[test]
+fn the_service_takes_back_at_its_start_what_a_local_branch_never_pushed_uses() {
+    let Some(mut scratch) = LfsScratch::with_storage() else {
+        return;
+    };
+    let holder = TcpListener::bind("127.0.0.1:0").unwrap();
+    holder.set_nonblocking(true).unwrap();
+    let named = holder.local_addr().unwrap().port();
+    let spare = unused_port();
+    scratch.new_remote("acme/atlas");
+    let work = scratch.new_clone("work", "acme/atlas", "acme/atlas");
+    fs::write(
+        work.join(".lfsconfig"),
+        format!("[lfs]\n\turl = http://127.0.0.1:{named}/s/lab-nas/acme/atlas\n"),
+    )
+    .unwrap();
+    scratch.put_file(&work, "data.bin", "V0");
+    scratch.commit(&work, "V0");
+    scratch.put_file(&work, "data.bin", "V1");
+    let kept = scratch.commit(&work, "V1");
+    scratch.git(&work, &["branch", "kept", &kept]);
+    scratch.put_file(&work, "data.bin", "V2");
+    scratch.commit(&work, "V2");
+    scratch.git(&work, &["push", "-q", "origin", "main"]);
+    scratch.store("acme/atlas", "V2", LFS_OLD);
+    let trash = scratch.storage.join("_gluono/trash/acme/atlas");
+    fs::create_dir_all(&trash).unwrap();
+    for name in ["V0", "V1"] {
+        fs::write(trash.join(scratch.oid(name)), &scratch.contents[name]).unwrap();
+    }
+    scratch.record_folders(&[("acme/atlas", &work)]);
+    let mut service = ServeProcess::start_on(scratch.path(), named, &[spare]);
+    let purge = service.wait_for_line(" purge lab-nas ");
+    let taken = format!("take back lab-nas acme/atlas {}", &scratch.oid("V1")[..8]);
+    service.stop();
+    drop(holder);
+    let log =
+        fs::read_to_string(scratch.path().join("dev").join("state").join("service.log")).unwrap();
+    assert!(log.contains(&taken), "{log}");
+    assert!(!log.contains(&scratch.oid("V0")[..8]), "{log}");
+    assert!(purge.ends_with("deleted 0 kept 1"), "{purge}");
+    assert_eq!(scratch.names_under("_gluono/trash/acme/atlas/"), ["V0"]);
+    assert_eq!(scratch.names_under("acme/atlas/"), ["V1", "V2"]);
 }

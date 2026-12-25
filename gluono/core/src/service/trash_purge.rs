@@ -1,14 +1,28 @@
 //! The purge of each storage's trash, run by the service at its start and
-//! every 24 hours on the storages of the configuration at that moment. A
-//! purge cut by the stop leaves the objects it did not reach for the next
-//! pass.
+//! every 24 hours on the storages of the configuration at that moment.
+//! Each object of the trash a local clone of this machine uses goes back to
+//! its key first. A purge cut by the stop leaves the objects it did not
+//! reach for the next pass.
 
 use std::future::Future;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use crate::lfs::{LfsPurgeReport, LfsTrash};
+use crate::backends::{Backend, Oid, RepositoryPrefix};
+use crate::config::ConfigDocument;
+use crate::constants::SERVICE_LOG_OID_LENGTH;
+use crate::lfs::{LfsPurgeReport, LfsTrash, local_clones_of, read_in_use};
 use crate::service::server::ServiceContext;
 use crate::service::service_log::error_chain;
+
+/// Returns the log line of an object moved back out of the trash.
+pub(super) fn take_back_line(storage: &str, prefix: &RepositoryPrefix, oid: &Oid) -> String {
+    let short = oid
+        .as_str()
+        .get(..SERVICE_LOG_OID_LENGTH)
+        .unwrap_or_default();
+    format!("take back {storage} {} {short}", prefix.as_str())
+}
 
 /// Purges each storage's trash at once and after each interval, until the
 /// stop future ends. A purge still running at the stop is cut.
@@ -55,13 +69,46 @@ async fn purge_each_storage(context: &ServiceContext, now: SystemTime) {
     for (name, backend) in config.storages() {
         let line = match backend {
             Err(refusal) => format!("purge {name} failure {}", refusal.code().as_str()),
-            Ok(backend) => match LfsTrash::new(backend.as_ref()).purge(now).await {
-                Ok(report) => report_line(name, &report),
-                Err(error) => format!("purge {name} failure {}", error_chain(&error)),
-            },
+            Ok(backend) => purge_storage(context, &config.document, name, backend, now).await,
         };
         context.log.write(&line);
     }
+}
+
+/// Reads what the local clones of a storage use, lists its trash once,
+/// moves back what they use, and purges the rest. Returns the storage's log
+/// line, after one line for each object moved back.
+async fn purge_storage(
+    context: &ServiceContext,
+    document: &Arc<ConfigDocument>,
+    name: &str,
+    backend: &Arc<dyn Backend>,
+    now: SystemTime,
+) -> String {
+    let git = context.git.clone();
+    let named_port = context.named_port;
+    let reading = Arc::clone(document);
+    let storage = name.to_owned();
+    let in_use = match tokio::task::spawn_blocking(move || {
+        read_in_use(&git, &local_clones_of(&reading, named_port, &storage))
+    })
+    .await
+    {
+        Ok(in_use) => in_use,
+        Err(error) => return format!("purge {name} failure {}", error_chain(&error)),
+    };
+    let trash = LfsTrash::new(backend.as_ref());
+    let listing = match trash.listing().await {
+        Ok(listing) => listing,
+        Err(error) => return format!("purge {name} failure {}", error_chain(&error)),
+    };
+    let report = trash.purge(&listing, &in_use, now).await;
+    for entry in &report.taken_back {
+        context
+            .log
+            .write(&take_back_line(name, &entry.prefix, &entry.oid));
+    }
+    report_line(name, &report)
 }
 
 /// Returns the log line of a storage's purge: the objects deleted and
@@ -70,14 +117,20 @@ fn report_line(name: &str, report: &LfsPurgeReport) -> String {
     let mut line = format!(
         "purge {name} deleted {} kept {}",
         report.deleted.len(),
-        report.kept
+        report.kept + report.unread
     );
-    if let Some((_, error)) = report.failed.first() {
-        line.push_str(&format!(
-            " failed {}: {}",
-            report.failed.len(),
-            error_chain(error)
-        ));
+    let first_failure = report
+        .failed
+        .first()
+        .map(|(_, error)| error_chain(error))
+        .or_else(|| {
+            report
+                .take_back_failed
+                .first()
+                .map(|(_, error)| error_chain(error))
+        });
+    if let Some(cause) = first_failure {
+        line.push_str(&format!(" failed {}: {cause}", report.failure_count()));
     }
     line
 }
@@ -108,6 +161,7 @@ mod tests {
     };
     use crate::service::service_config::ServiceConfigSource;
     use crate::service::service_log::ServiceLog;
+    use crate::system::GitOperator;
 
     const DAY: u64 = 86_400;
 
@@ -175,6 +229,8 @@ mod tests {
         let (log, mut lines) = ServiceLog::to_channel();
         let context = ServiceContext {
             port: 0,
+            named_port: 0,
+            git: GitOperator::new(None),
             config: ServiceConfigSource::new(&config_root),
             log,
         };

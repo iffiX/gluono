@@ -454,17 +454,17 @@ fn a_storage_clean_moves_every_local_repository_s_objects_after_one_question() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(stdout.matches("[y/N]").count(), 1, "{stdout}");
     assert!(
-        stdout.contains("acme/atlas: 2 obsolete objects"),
+        stdout.contains("acme/atlas: 3 obsolete objects"),
         "{stdout}"
     );
     assert!(
         stdout.contains("acme/tide: 1 obsolete object, 12 B"),
         "{stdout}"
     );
-    assert!(stdout.contains("Total: 3 objects, 36 B"), "{stdout}");
+    assert!(stdout.contains("Total: 4 objects, 48 B"), "{stdout}");
     assert_eq!(
         scratch.names_under("_gluono/trash/acme/atlas/"),
-        ["A1", "D1"]
+        ["A1", "D1", "R1"]
     );
     assert_eq!(scratch.names_under("_gluono/trash/acme/tide/"), ["W1"]);
     assert_eq!(scratch.names_under("acme/tide/"), ["W2"]);
@@ -522,7 +522,7 @@ fn a_purge_prints_the_trash_by_version_asks_and_deletes_it_for_good() {
     let stdout = stdout_of(&dry);
     let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(
-        lines[0], "acme/atlas: 2 objects in the trash, 24 B",
+        lines[0], "acme/atlas: 3 objects in the trash, 36 B",
         "{stdout}"
     );
     assert_eq!(lines[1], "  model.bin: 1 version, 12 B", "{stdout}");
@@ -530,11 +530,14 @@ fn a_purge_prints_the_trash_by_version_asks_and_deletes_it_for_good() {
     assert!(lines[2].ends_with("  12 B"), "{stdout}");
     assert_eq!(lines[3], "  old.bin: 1 version, 12 B", "{stdout}");
     assert!(lines[4].starts_with(&format!("    {commit}  ")), "{stdout}");
+    assert_eq!(lines[5], "  only.bin: 1 version, 12 B", "{stdout}");
+    let only = &atlas.commits["R1"][..10];
+    assert!(lines[6].starts_with(&format!("    {only}  ")), "{stdout}");
     assert_eq!(
-        &lines[5..],
+        &lines[7..],
         [
             "acme/gone: 1 object in the trash, 14 B",
-            "Total: 3 objects, 38 B",
+            "Total: 4 objects, 50 B",
             "Nothing was deleted: --dry-run.",
         ],
         "{stdout}"
@@ -556,6 +559,9 @@ fn a_purge_prints_the_trash_by_version_asks_and_deletes_it_for_good() {
     );
     assert_eq!(scratch.listing(), before);
 
+    // A local branch never pushed holds C1: its A1 and D1 go back to their
+    // keys before the deletion.
+    scratch.git(&atlas.work, &["branch", "kept", &atlas.commits["C1"]]);
     let purged = scratch.gluono(
         scratch.path(),
         &["storage", "purge", "lab-nas"],
@@ -565,15 +571,23 @@ fn a_purge_prints_the_trash_by_version_asks_and_deletes_it_for_good() {
     assert!(purged.status.success(), "{purged:?}");
     assert!(
         stdout_of(&purged).ends_with(
-            "Deleted 3 objects, 38 B, from the trash of lab-nas.
+            "Deleted 2 objects, 26 B, from the trash of lab-nas.
 "
         ),
         "{purged:?}"
     );
-    let left: Vec<(String, u64)> = before
+    let mut left: Vec<(String, u64)> = before
         .into_iter()
         .filter(|(key, _)| !key.starts_with("_gluono/trash/"))
         .collect();
+    for name in ["A1", "D1"] {
+        let oid = scratch.oid(name);
+        left.push((
+            format!("acme/atlas/{}/{}/{oid}", &oid[0..2], &oid[2..4]),
+            12,
+        ));
+    }
+    left.sort();
     assert_eq!(scratch.listing(), left);
     assert!(!scratch.storage.join("_gluono").exists());
     assert!(

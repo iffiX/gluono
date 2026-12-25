@@ -1,17 +1,15 @@
 //! What a clean moves to the trash. An object moves when the storage holds
-//! it at its key under the repository's prefix, it is obsolete, no tag
-//! reaches it, and it was stored 7 days ago or more. A pure function of the
-//! storage's listing, the sets and a clock.
+//! it at its key under the repository's prefix, it is obsolete, and no tag
+//! reaches it, whatever the moment it was stored. A pure function of the
+//! storage's listing and the sets.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::{Duration, SystemTime};
 
 use crate::backends::{ObjectInfo, ObjectKey, Oid, RepositoryPrefix, object_key, oid_of_key};
-use crate::constants::{CLEAN_MIN_AGE_DAYS, TIME_DAY_SECONDS};
 use crate::lfs::LfsUsage;
 
-/// Returns the oid of a listed object when every rule of a clean but its
-/// age lets it move, or `None` when any of them keeps it.
+/// Returns the oid of a listed object when every rule of a clean lets it
+/// move, or `None` when any of them keeps it.
 fn candidate_oid(prefix: &RepositoryPrefix, object: &ObjectInfo, usage: &LfsUsage) -> Option<Oid> {
     let oid = oid_of_key(prefix, &object.key)?;
     let is_at_its_key = object.key == object_key(prefix, &oid);
@@ -21,18 +19,9 @@ fn candidate_oid(prefix: &RepositoryPrefix, object: &ObjectInfo, usage: &LfsUsag
     (is_at_its_key && is_obsolete).then_some(oid)
 }
 
-/// Returns the moment an object stored at a moment is old enough to move.
-fn movable_at(stored_at: SystemTime) -> SystemTime {
-    stored_at + Duration::from_secs(CLEAN_MIN_AGE_DAYS * TIME_DAY_SECONDS)
-}
-
 /// Returns the objects of one prefix that every input of it lets move, in
-/// oid order, and the moment the first of those that wait for their age
-/// can move.
-fn plan_prefix(
-    inputs: &[&LfsCleanupInput<'_>],
-    now: SystemTime,
-) -> (Vec<LfsCleanupObject>, Option<SystemTime>) {
+/// oid order.
+fn plan_prefix(inputs: &[&LfsCleanupInput<'_>]) -> Vec<LfsCleanupObject> {
     let mut candidates: Option<BTreeMap<Oid, &ObjectInfo>> = None;
     for input in inputs {
         let this: BTreeMap<Oid, &ObjectInfo> = input
@@ -48,15 +37,8 @@ fn plan_prefix(
                 .collect(),
         });
     }
-    let mut next_move_at: Option<SystemTime> = None;
     let mut objects = Vec::new();
     for (oid, object) in candidates.unwrap_or_default() {
-        // A moment after the clock is no age at all.
-        let at = movable_at(object.stored_at);
-        if object.stored_at > now || at > now {
-            next_move_at = Some(next_move_at.map_or(at, |next| next.min(at)));
-            continue;
-        }
         let paths: BTreeSet<String> = inputs
             .iter()
             .filter_map(|input| input.usage.obsolete.get(&oid))
@@ -69,7 +51,7 @@ fn plan_prefix(
             paths: paths.into_iter().collect(),
         });
     }
-    (objects, next_move_at)
+    objects
 }
 
 /// A repository's part of a clean's inputs.
@@ -87,7 +69,6 @@ pub struct LfsCleanupInput<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LfsCleanupPlan {
     repositories: Vec<LfsRepositoryCleanup>,
-    next_move_at: Option<SystemTime>,
 }
 
 impl LfsCleanupPlan {
@@ -95,11 +76,7 @@ impl LfsCleanupPlan {
     ///
     /// Inputs of one prefix, from several local clones, are joined: an
     /// object moves only when the rules let it move in each of them.
-    ///
-    /// # Arguments
-    ///
-    /// * `now` - The moment the objects' ages are counted to.
-    pub fn new(inputs: &[LfsCleanupInput<'_>], now: SystemTime) -> Self {
+    pub fn new(inputs: &[LfsCleanupInput<'_>]) -> Self {
         let mut by_prefix: BTreeMap<&str, Vec<&LfsCleanupInput<'_>>> = BTreeMap::new();
         for input in inputs {
             by_prefix
@@ -108,15 +85,11 @@ impl LfsCleanupPlan {
                 .push(input);
         }
         let mut repositories = Vec::new();
-        let mut next_move_at: Option<SystemTime> = None;
         for inputs in by_prefix.into_values() {
             let Some(first) = inputs.first() else {
                 continue;
             };
-            let (objects, next) = plan_prefix(&inputs, now);
-            if let Some(at) = next {
-                next_move_at = Some(next_move_at.map_or(at, |before| before.min(at)));
-            }
+            let objects = plan_prefix(&inputs);
             if !objects.is_empty() {
                 repositories.push(LfsRepositoryCleanup {
                     prefix: first.prefix.clone(),
@@ -124,10 +97,7 @@ impl LfsCleanupPlan {
                 });
             }
         }
-        Self {
-            repositories,
-            next_move_at,
-        }
+        Self { repositories }
     }
 
     /// Returns the repositories with an object to move, in prefix order.
@@ -154,12 +124,6 @@ impl LfsCleanupPlan {
     /// Returns whether the plan moves nothing.
     pub fn is_empty(&self) -> bool {
         self.repositories.is_empty()
-    }
-
-    /// Returns the moment the first object kept only by its 7 days can
-    /// move, or `None` when no object waits for its age.
-    pub fn next_move_at(&self) -> Option<SystemTime> {
-        self.next_move_at
     }
 }
 
@@ -211,7 +175,7 @@ pub struct LfsCleanupObject {
     clippy::indexing_slicing
 )]
 mod tests {
-    use std::time::UNIX_EPOCH;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use super::*;
     use crate::backends::trash_key;
@@ -219,7 +183,6 @@ mod tests {
     use crate::system::GitListedObject;
 
     const DAY: u64 = 86_400;
-    const HOUR: u64 = 3_600;
 
     fn now() -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(1_800_000_000)
@@ -278,16 +241,6 @@ mod tests {
             .collect()
     }
 
-    fn plan_of(listing: &[ObjectInfo], usage: &LfsUsage) -> LfsCleanupPlan {
-        let atlas = prefix("atlas");
-        let input = LfsCleanupInput {
-            prefix: &atlas,
-            listing,
-            usage,
-        };
-        LfsCleanupPlan::new(&[input], now())
-    }
-
     fn plan_one(listing: &[ObjectInfo], usage: &LfsUsage) -> Vec<u8> {
         let atlas = prefix("atlas");
         let input = LfsCleanupInput {
@@ -295,7 +248,7 @@ mod tests {
             listing,
             usage,
         };
-        planned(&LfsCleanupPlan::new(&[input], now()))
+        planned(&LfsCleanupPlan::new(&[input]))
             .into_iter()
             .flat_map(|(_, numbers)| numbers)
             .collect()
@@ -342,108 +295,34 @@ mod tests {
     }
 
     #[test]
-    fn an_object_under_seven_days_stays_and_one_of_seven_days_moves() {
+    fn an_obsolete_object_stored_a_second_ago_moves() {
         let atlas = prefix("atlas");
         let listing = [
-            stored(&atlas, 1, 1, 7 * DAY - HOUR),
-            stored(&atlas, 2, 1, 7 * DAY),
-            stored(&atlas, 3, 1, 7 * DAY - 1),
-            stored(&atlas, 4, 1, 0),
+            stored(&atlas, 1, 1, 1),
+            stored(&atlas, 2, 1, 0),
+            stored(&atlas, 3, 1, 400 * DAY),
         ];
-        assert_eq!(plan_one(&listing, &usage(&[], &[1, 2, 3, 4], &[])), [2]);
+        assert_eq!(plan_one(&listing, &usage(&[], &[1, 2, 3], &[])), [1, 2, 3]);
     }
 
     #[test]
-    fn a_plan_of_young_objects_alone_names_the_moment_the_first_can_move() {
+    fn a_tag_s_object_and_an_object_in_neither_set_stay_however_new() {
         let atlas = prefix("atlas");
         let listing = [
-            stored(&atlas, 1, 1, 2 * DAY),
-            stored(&atlas, 2, 1, 5 * DAY),
-            stored(&atlas, 3, 1, 6 * DAY + 23 * HOUR),
-            stored(&atlas, 4, 1, 30 * DAY),
-            stored(&atlas, 5, 1, 30 * DAY),
+            stored(&atlas, 1, 1, 1),
+            stored(&atlas, 2, 1, 1),
+            stored(&atlas, 3, 1, 1),
         ];
-        // 3 is in use, 4 tag-reached, 5 unknown to the history: none of them
-        // waits for its age.
-        let mut sets = usage(&[3, 4], &[1, 2, 3, 4], &[4]);
-        sets.obsolete.remove(&oid(3));
-        let input = LfsCleanupInput {
-            prefix: &atlas,
-            listing: &listing,
-            usage: &sets,
-        };
-        let plan = LfsCleanupPlan::new(&[input], now());
-        assert!(plan.is_empty(), "{plan:?}");
-        let expected = now() - Duration::from_secs(5 * DAY) + Duration::from_secs(7 * DAY);
-        assert_eq!(plan.next_move_at(), Some(expected));
-        let later = LfsCleanupPlan::new(&[input], expected);
-        assert_eq!(planned(&later), [("acme/atlas".to_owned(), vec![2])]);
-        assert_eq!(
-            later.next_move_at(),
-            Some(now() - Duration::from_secs(2 * DAY) + Duration::from_secs(7 * DAY))
-        );
+        // 1 is tag-reached, 2 is in neither set, 3 is obsolete.
+        assert_eq!(plan_one(&listing, &usage(&[1], &[3], &[1])), [3]);
     }
 
     #[test]
-    fn a_plan_with_no_young_object_names_no_moment() {
-        let atlas = prefix("atlas");
-        let listing = [stored(&atlas, 1, 1, 30 * DAY), stored(&atlas, 2, 1, DAY)];
-        let plan = plan_of(&listing, &usage(&[2], &[1], &[]));
-        assert_eq!(planned(&plan), [("acme/atlas".to_owned(), vec![1])]);
-        assert_eq!(plan.next_move_at(), None);
-        assert_eq!(LfsCleanupPlan::new(&[], now()).next_move_at(), None);
-    }
-
-    #[test]
-    fn an_object_stored_after_the_clock_waits_7_days_from_its_moment() {
-        let atlas = prefix("atlas");
-        let mut object = stored(&atlas, 1, 1, 0);
-        object.stored_at = now() + Duration::from_secs(DAY);
-        let plan = plan_of(&[object], &usage(&[], &[1], &[]));
-        assert!(plan.is_empty());
-        assert_eq!(
-            plan.next_move_at(),
-            Some(now() + Duration::from_secs(8 * DAY))
-        );
-    }
-
-    #[test]
-    fn two_clones_wait_only_for_an_object_both_let_move() {
-        let atlas = prefix("atlas");
-        let listing = [stored(&atlas, 1, 1, DAY), stored(&atlas, 2, 1, 3 * DAY)];
-        let first = usage(&[], &[1, 2], &[]);
-        let second = usage(&[2], &[1], &[]);
-        let plan = LfsCleanupPlan::new(
-            &[
-                LfsCleanupInput {
-                    prefix: &atlas,
-                    listing: &listing,
-                    usage: &first,
-                },
-                LfsCleanupInput {
-                    prefix: &atlas,
-                    listing: &listing,
-                    usage: &second,
-                },
-            ],
-            now(),
-        );
-        assert!(plan.is_empty());
-        assert_eq!(
-            plan.next_move_at(),
-            Some(now() + Duration::from_secs(6 * DAY))
-        );
-    }
-
-    #[test]
-    fn an_object_stored_after_the_clock_stays() {
+    fn an_object_stored_after_the_clock_moves() {
         let atlas = prefix("atlas");
         let mut object = stored(&atlas, 1, 1, 0);
         object.stored_at = now() + Duration::from_secs(30 * DAY);
-        assert_eq!(
-            plan_one(&[object], &usage(&[], &[1], &[])),
-            Vec::<u8>::new()
-        );
+        assert_eq!(plan_one(&[object], &usage(&[], &[1], &[])), [1]);
     }
 
     #[test]
@@ -488,7 +367,7 @@ mod tests {
         assert!(plan_one(&[], &usage(&[1], &[2, 3], &[1])).is_empty());
         let listing = [stored(&atlas, 1, 1, 300 * DAY)];
         assert!(plan_one(&listing, &LfsUsage::default()).is_empty());
-        let plan = LfsCleanupPlan::new(&[], now());
+        let plan = LfsCleanupPlan::new(&[]);
         assert!(plan.is_empty());
         assert_eq!(plan.bytes(), 0);
     }
@@ -501,21 +380,18 @@ mod tests {
         let tide_listing = [stored(&tide, 1, 100, 30 * DAY)];
         let atlas_usage = usage(&[], &[1], &[]);
         let tide_usage = usage(&[1], &[], &[]);
-        let plan = LfsCleanupPlan::new(
-            &[
-                LfsCleanupInput {
-                    prefix: &atlas,
-                    listing: &atlas_listing,
-                    usage: &atlas_usage,
-                },
-                LfsCleanupInput {
-                    prefix: &tide,
-                    listing: &tide_listing,
-                    usage: &tide_usage,
-                },
-            ],
-            now(),
-        );
+        let plan = LfsCleanupPlan::new(&[
+            LfsCleanupInput {
+                prefix: &atlas,
+                listing: &atlas_listing,
+                usage: &atlas_usage,
+            },
+            LfsCleanupInput {
+                prefix: &tide,
+                listing: &tide_listing,
+                usage: &tide_usage,
+            },
+        ]);
         assert_eq!(planned(&plan), [("acme/atlas".to_owned(), vec![1])]);
         assert_eq!(
             plan.repositories()[0].objects()[0].key,
@@ -533,21 +409,18 @@ mod tests {
         ];
         let first = usage(&[], &[1, 2, 3], &[]);
         let second = usage(&[2], &[1], &[]);
-        let plan = LfsCleanupPlan::new(
-            &[
-                LfsCleanupInput {
-                    prefix: &atlas,
-                    listing: &listing,
-                    usage: &first,
-                },
-                LfsCleanupInput {
-                    prefix: &atlas,
-                    listing: &listing,
-                    usage: &second,
-                },
-            ],
-            now(),
-        );
+        let plan = LfsCleanupPlan::new(&[
+            LfsCleanupInput {
+                prefix: &atlas,
+                listing: &listing,
+                usage: &first,
+            },
+            LfsCleanupInput {
+                prefix: &atlas,
+                listing: &listing,
+                usage: &second,
+            },
+        ]);
         assert_eq!(planned(&plan), [("acme/atlas".to_owned(), vec![1])]);
     }
 
@@ -565,7 +438,7 @@ mod tests {
             listing: &listing,
             usage: &sets,
         };
-        let plan = LfsCleanupPlan::new(&[input], now());
+        let plan = LfsCleanupPlan::new(&[input]);
         let cleanup = &plan.repositories()[0];
         assert_eq!(cleanup.objects().len(), 2);
         assert_eq!(cleanup.objects()[0].size, 1_000);
@@ -854,23 +727,14 @@ mod tests {
 
     /// Returns a storage listing of the generated objects and a few unknown
     /// ones: at their keys of the prefix, in the trash, under another
-    /// prefix, some twice, at ages around the 7 days.
+    /// prefix, some twice, at any age, some after the clock.
     fn random_listing(
         random: &mut Seeded,
         atlas: &RepositoryPrefix,
         objects: u8,
     ) -> Vec<ObjectInfo> {
         let other = prefix("other");
-        let ages = [
-            0,
-            7 * DAY - 1,
-            7 * DAY - HOUR,
-            7 * DAY,
-            8 * DAY,
-            400 * DAY,
-            400 * DAY,
-            400 * DAY,
-        ];
+        let ages = [0, 1, DAY, 8 * DAY, 400 * DAY];
         let mut listing = Vec::new();
         for n in 1..=objects + 3 {
             let age = ages[random.index(ages.len())];
@@ -931,7 +795,7 @@ mod tests {
                     usage,
                 })
                 .collect();
-            let plan = LfsCleanupPlan::new(&inputs, now());
+            let plan = LfsCleanupPlan::new(&inputs);
             let moved: BTreeSet<Oid> = plan
                 .repositories()
                 .iter()
@@ -948,17 +812,13 @@ mod tests {
             guarded_objects += listing
                 .iter()
                 .filter(|object| {
-                    let is_old = now()
-                        .duration_since(object.stored_at)
-                        .is_ok_and(|age| age.as_secs() >= 7 * DAY);
                     let oid = oid_of_key(&atlas, &object.key);
-                    is_old
-                        && oid.as_ref().is_some_and(|oid| {
-                            object.key == object_key(&atlas, oid)
-                                && clones
-                                    .iter()
-                                    .any(|refs| reference_protected(&history, refs).contains(oid))
-                        })
+                    oid.as_ref().is_some_and(|oid| {
+                        object.key == object_key(&atlas, oid)
+                            && clones
+                                .iter()
+                                .any(|refs| reference_protected(&history, refs).contains(oid))
+                    })
                 })
                 .count();
             let mut expected: Option<BTreeSet<Oid>> = None;
@@ -973,10 +833,7 @@ mod tests {
                         else {
                             return false;
                         };
-                        let is_old = now()
-                            .duration_since(object.stored_at)
-                            .is_ok_and(|age| age.as_secs() >= 7 * DAY);
-                        known.contains(&oid(n)) && !protected.contains(&oid(n)) && is_old
+                        known.contains(&oid(n)) && !protected.contains(&oid(n))
                     })
                     .map(|object| oid_of_key(&atlas, &object.key).unwrap())
                     .collect();
@@ -1003,6 +860,6 @@ mod tests {
             listing: &listing,
             usage: &sets,
         };
-        assert_eq!(LfsCleanupPlan::new(&[input], now()).bytes(), 777);
+        assert_eq!(LfsCleanupPlan::new(&[input]).bytes(), 777);
     }
 }

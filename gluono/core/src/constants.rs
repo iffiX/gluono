@@ -321,10 +321,6 @@ pub const LFS_COMMIT_EMAIL: &str = "gluono@noreply.invalid";
 
 // --- cleaning ---
 
-/// Objects uploaded within this many days are never cleaned. The commit of
-/// another machine that uses one can still be unpushed.
-pub const CLEAN_MIN_AGE_DAYS: u64 = 7;
-
 /// The days an object stays in the trash before it is deleted for good.
 pub const TRASH_DAYS: u64 = 30;
 

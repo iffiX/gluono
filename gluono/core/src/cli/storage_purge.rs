@@ -8,10 +8,11 @@ use clap::Args;
 
 use crate::backends::open_backend;
 use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
+use crate::cli::repo_lfs::describe_move_error;
 use crate::cli::repo_lfs_clean::describe_list;
 use crate::cli::storage::{block_on, describe_request_error};
 use crate::errors::Refusal;
-use crate::lfs::{LfsTrash, list_trash, local_clones_of};
+use crate::lfs::{LfsTrash, list_trash, local_clones_of, read_in_use};
 use crate::system::GitOperator;
 use crate::words::size_text;
 
@@ -60,7 +61,8 @@ pub(super) fn run(invocation: &Invocation, arguments: &StoragePurgeArguments) ->
     if let Err(code) = confirm(&words, &question, arguments.is_yes) {
         return code;
     }
-    let report = match block_on(trash.empty(&listing)) {
+    let in_use = read_in_use(&git, &clones);
+    let report = match block_on(trash.empty(&listing, &in_use)) {
         Ok(report) => report,
         Err(error) => {
             print_error(&words.word("failure.runtime", &[("error", &error.to_string())]));
@@ -73,6 +75,15 @@ pub(super) fn run(invocation: &Invocation, arguments: &StoragePurgeArguments) ->
             &[
                 ("oid", entry.oid.as_str()),
                 ("error", &describe_request_error(&words, error)),
+            ],
+        ));
+    }
+    for (entry, error) in &report.take_back_failed {
+        print_error(&words.word(
+            "purge.not_deleted",
+            &[
+                ("oid", entry.oid.as_str()),
+                ("error", &describe_move_error(&words, error)),
             ],
         ));
     }
@@ -90,8 +101,11 @@ pub(super) fn run(invocation: &Invocation, arguments: &StoragePurgeArguments) ->
     if report.kept > 0 {
         lines.push(words.word("purge.kept", &[("count", &report.kept.to_string())]));
     }
+    if report.unread > 0 {
+        lines.push(words.word("purge.unread", &[("count", &report.unread.to_string())]));
+    }
     print_lines(&lines);
-    if report.failed.is_empty() {
+    if report.failure_count() == 0 {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

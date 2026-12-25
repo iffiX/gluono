@@ -43,8 +43,8 @@ digits. The size an object has in the sets is its pointer's.
 
 ## What a clean moves
 
-`cleanup_plan.rs` is a pure function. The storage's listing under each prefix,
-the sets of each local clone and a clock go in. For each repository, the objects
+`cleanup_plan.rs` is a pure function. The storage's listing under each prefix
+and the sets of each local clone go in. For each repository, the objects
 to move with the bytes each frees come out. The bytes are the listing's sizes.
 
 An object moves only when every rule below lets it:
@@ -53,10 +53,13 @@ An object moves only when every rule below lets it:
 | --- | --- |
 | The storage holds it at its key under the repository's prefix. | A key of another prefix, of the trash or outside the layout is no object of this repository. |
 | It is obsolete. | An object in use is one a checkout of a tip needs. |
-| No tag reaches it, whatever its age. The plan checks the tag-reached set besides the in-use set. | A tag marks a version a person checks out at any time. |
-| It was stored 7 days ago or more, by its `stored_at` in the listing. A `stored_at` after the clock counts as no age. | The commit of another machine that uses a new object can still be unpushed. |
+| No tag reaches it. The plan checks the tag-reached set besides the in-use set. | A tag marks a version a person checks out at any time. |
 | An object in neither set stays. | Another machine can have pushed it on a branch this clone has not fetched yet. |
 | Two local clones of one prefix are joined, and an object moves only when each of them lets it move. | A mirror of the repository on a second site, a hosting account of product.md, can have a branch the first clone does not know. |
+
+The moment an object was stored counts for none of the rules: an obsolete
+object moves the day it was pushed. A machine whose unpushed branch uses an
+object takes it back from the trash ("Taking back").
 
 ## When there is no clean
 
@@ -104,13 +107,14 @@ least one place:
 | Rule | Reason |
 | --- | --- |
 | Only `trash.rs` calls a storage's delete or copy, and a unit test of it fails on such a call in any other file. The one exception is `backends/backend.rs`, which deletes the object `storage add` checks a storage with. | The decision to delete data has one place, and it is tested hardest. |
-| The trash moves only the objects of a plan. Its move takes a plan's part of a repository, never an oid. | An object no plan named never reaches the trash. |
-| The copy's `stored_at` is the moment it entered the trash. A restore sets the object's `stored_at` to the moment of the restore. | A restored object then waits 7 days again before a clean, which keeps it longer and never shorter. |
+| The trash moves only the objects of a plan into it. Its move takes a plan's part of a repository, never an oid. | An object no plan named never reaches the trash. |
+| The copy's `stored_at` is the moment it entered the trash. A restore sets the object's `stored_at` to the moment of the restore. | The 30 days of the trash count from the moment an object entered it, and an object that enters again starts them again. |
 
 ## The trash and the purge
 
 An object stays in the trash 30 days from the moment it entered, then the purge
-deletes it for good. The purge lists `_gluono/trash/` of the storage, and deletes each
+deletes it for good. The purge lists `_gluono/trash/` of the storage, takes back
+what this machine uses ("Taking back"), and deletes each other
 key of the layout whose `stored_at` is 30 days or more before its clock. It
 stats each such key again before the delete, and keeps one that entered the
 trash again after the list.
@@ -126,9 +130,9 @@ lists `_gluono/check/` or any other key.
 Emptying the trash deletes every object of a storage's trash at once,
 whatever its age, on the person's word: **清空回收站** in the window, or
 `gluono storage purge`. `LfsTrash::listing` lists `_gluono/trash/` and keeps the keys
-of the layout, and the person reads that listing. `LfsTrash::empty` then
-deletes the objects of the listing, each stated again before its delete, on
-the purge's own path of deletion.
+of the layout, and the person reads that listing. `LfsTrash::empty` then takes
+back what this machine uses and deletes the other objects of the listing, each
+stated again before its delete, on the purge's own path of deletion.
 
 | Rule | Reason |
 | --- | --- |
@@ -136,13 +140,39 @@ the purge's own path of deletion.
 | An object whose `stored_at` differs from the listing's in whole seconds stays. | It entered the trash again after the list. An S3 list gives `LastModified` to the millisecond and a stat gives `Last-Modified` to the second. |
 | An emptying that fails on some objects ends in `purge_incomplete`, and the others are gone. | The person runs it again for the rest. |
 
-Two limits remain. The first needs an object cleaned 30 days ago, pushed
-again, and cleaned again on one machine while another machine purges. The purge's
-second stat can come before the new copy and its delete after it. The purge
-then deletes the new copy, and the object is gone. The second is a push that
-reuses an object while a clean moves it. Its git-lfs uploads nothing, so the
-object waits in the trash. A fetch of it fails until
-`gluono repo lfs restore` brings it back.
+## Taking back
+
+Taking back moves an object of the trash back to its key when a machine still
+needs it. It uses the trash's own restore, and it runs at two moments:
+
+| Moment | What goes back | Reason |
+| --- | --- | --- |
+| A batch download of an object missing at its key | That object, when its trash key holds it. The batch then answers as for a stored object. | A checkout of a commit whose object a clean moved gets the object with no command. A push that reused an object while a clean moved it leaves the object in the trash, and the first download brings it back. |
+| The service's start and every 24 hours, before the purge of each storage, and the start of an emptying | Each object of a prefix's trash that a local clone of the prefix uses: the objects of its tips and of its tags, read from its own refs with no fetch. | A branch this machine has not pushed uses objects no other machine knows of. The machine that needs them takes them back before its trash deletes anything. |
+
+| Rule | Reason |
+| --- | --- |
+| A download looks at the trash only for an object missing at its key. A batch of stored objects makes no request more. | A download pays nothing for a case that is rare. |
+| An upload batch looks at no trash. An object missing at its key is uploaded again. | git-lfs then sends the bytes, and the object is whole at its key. |
+| Every local clone counts, also one a clean refuses: shallow, partial, or of replaced history. | Taking back can only keep more. |
+| A prefix with a local clone git fails to read keeps its whole trash on this machine: the purge and the emptying delete none of its objects. | What that clone uses is unknown. |
+| The step reads the trash's list once, the list the purge then deletes from. | Each machine lists a storage's trash once a day, as before. |
+| `LfsTrash::purge` and `LfsTrash::empty` take the objects in use and take them back first. Only `trash.rs` copies and deletes. | Nothing is deleted from a trash before this machine took back what it uses. |
+| An object the emptying takes back is no longer in the trash, and the count of deleted objects lacks it. | The person's list named it, and this machine uses it. |
+| A `--dry-run` and a plan take nothing back. | They move nothing. |
+| The service log has one line `take back <storage> <prefix> <oid>` for each object taken back. The window and the command line say nothing of it. | Nothing is left for the person to do. The log tells where an object went. |
+
+Three limits remain:
+
+- An object 30 days in the trash is deleted. A machine that needs it after
+  that finds it gone, unless that machine ran its service in those 30 days.
+- While one machine keeps a branch it has not pushed and another machine
+  cleans again, an object moves into the trash and back once per clean. It
+  is never lost.
+- An object cleaned 30 days ago, pushed again, and cleaned again on one
+  machine while another machine purges: the purge's second stat can come
+  before the new copy and its delete after it. The purge then deletes the new
+  copy, and the object is gone.
 
 ## The figures
 
@@ -182,7 +212,6 @@ its pointer (`file_versions.rs`). A commit's time is in the local time zone,
 | An object goes under the first path in byte order its clone's history lists it at, or under its oid when the history has none. | The figures count it there ("The figures"). |
 | A trash's repository with no local folder here has the count and the bytes of its objects alone. | Its history is on no disk of this machine. |
 | The versions of a repository's files come from one walk of every ref's history: one `git log` gives the files each commit changes, and two `git cat-file` read their pointers, however many files the list has. Up to 16 files are named on git's command line, and more walk every file. | One `git log` per file took 112 s for a plan of 2,000 files over 8,000 commits, and one walk takes 0.6 s. Git matches each named file against each commit's changes, so many named files walk slower than every file. |
-| A plan that moves nothing gives the moment the first obsolete object kept only by its 7 days can move, or none. The command line prints it in UTC. | The person learns when a clean can act. A terminal has the time zone of no page. |
 
 | Command | Does |
 | --- | --- |

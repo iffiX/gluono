@@ -522,6 +522,57 @@ async fn a_missing_object_is_its_own_404_and_its_get_a_404() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_download_of_an_object_in_the_trash_takes_it_back_and_two_at_once_agree() {
+    let service = nas_service().await;
+    let (bytes, oid) = object_of(10, 2);
+    let trash = service
+        .nas()
+        .join("_gluono")
+        .join("trash")
+        .join("sample-account")
+        .join("atlas-assets");
+    fs::create_dir_all(&trash).unwrap();
+    fs::write(trash.join(&oid), &bytes).unwrap();
+    let objects = [(oid.as_str(), 10)];
+    let ((first_status, first), (second_status, second)) = tokio::join!(
+        service.batch("lab-nas", "download", &objects),
+        service.batch("lab-nas", "download", &objects),
+    );
+    for (status, answer) in [(first_status, &first), (second_status, &second)] {
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            answer["objects"][0]["actions"]["download"].is_object(),
+            "{answer}"
+        );
+    }
+    let key = service
+        .nas()
+        .join("sample-account")
+        .join("atlas-assets")
+        .join(&oid[0..2])
+        .join(&oid[2..4])
+        .join(&oid);
+    assert_eq!(fs::read(&key).unwrap(), bytes);
+    assert!(!trash.join(&oid).exists());
+    let download = &first["objects"][0]["actions"]["download"];
+    let response = service
+        .action(reqwest::Method::GET, download)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.bytes().await.unwrap().as_ref(), bytes.as_slice());
+    let log = service.stop().await;
+    assert!(
+        log.contains(&format!(
+            "take back lab-nas sample-account/atlas-assets {}",
+            &oid[..8]
+        )),
+        "{log}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_upload_of_a_wrong_hash_or_length_leaves_nothing() {
     let service = nas_service().await;
     let (data, oid) = object_of(50_000, 3);

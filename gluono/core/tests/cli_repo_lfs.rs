@@ -21,10 +21,11 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::Duration;
 
 use fakes::{
-    E8_IN_USE, FAKE_ACCOUNT, LFS_YOUNG, LfsScratch, build_e8, build_two_files, git, gluono,
-    local_command, write_signed_in,
+    E8_IN_USE, FAKE_ACCOUNT, LfsScratch, build_e8, build_two_files, git, gluono, local_command,
+    write_signed_in,
 };
 
 /// The identity of the scratch global file.
@@ -1574,10 +1575,11 @@ fn a_dry_run_prints_the_plan_by_file_and_moves_nothing() {
     assert!(output.status.success(), "{output:?}");
     for line in [
         "Fetching every remote of ",
-        "acme/atlas: 2 obsolete objects, 24 B",
+        "acme/atlas: 3 obsolete objects, 36 B",
         "  model.bin: 1 version, 12 B",
         "  old.bin: 1 version, 12 B",
-        "Total: 2 objects, 24 B",
+        "  only.bin: 1 version, 12 B",
+        "Total: 3 objects, 36 B",
         "Nothing was moved: --dry-run.",
     ] {
         assert!(stdout.contains(line), "{line} in {stdout}");
@@ -1600,27 +1602,24 @@ fn a_dry_run_prints_the_plan_by_file_and_moves_nothing() {
 }
 
 #[test]
-fn a_plan_of_young_objects_alone_names_the_moment_the_first_can_move() {
+fn an_obsolete_object_stored_a_second_ago_moves_at_once() {
     let Some(mut scratch) = LfsScratch::with_storage() else {
         return;
     };
     let tide = build_two_files(&mut scratch, "acme/tide");
-    scratch.store("acme/tide", "W1", LFS_YOUNG);
-    let before = scratch.listing();
+    scratch.store("acme/tide", "W1", Duration::from_secs(1));
     let output = scratch.gluono(&tide, &["repo", "lfs", "clean", "--yes"], "");
     assert!(output.status.success(), "{output:?}");
-    let stdout = stdout_of(&output);
-    let line = stdout
-        .lines()
-        .find(|line| line.starts_with("Nothing to clean in lab-nas yet: "))
-        .unwrap_or_else(|| panic!("{stdout}"));
     assert!(
-        line.contains(
-            "every obsolete object was stored less than 7 days ago. The first can move at 20"
-        ) && line.ends_with(" UTC."),
-        "{line}"
+        stdout_of(&output).contains("Moved 1 object, 12 B, to the trash of lab-nas."),
+        "{output:?}"
     );
-    assert_eq!(scratch.listing(), before);
+    assert_eq!(scratch.names_under("_gluono/trash/acme/tide/"), ["W1"]);
+    let again = scratch.gluono(&tide, &["repo", "lfs", "clean", "--yes"], "");
+    assert!(
+        stdout_of(&again).contains("Nothing to clean in lab-nas: no obsolete object."),
+        "{again:?}"
+    );
 }
 
 #[test]
@@ -1633,15 +1632,15 @@ fn a_clean_moves_the_old_obsolete_objects_and_a_restore_brings_back_the_listing(
     let cleaned = scratch.gluono(&history.work, &["repo", "lfs", "clean", "--yes"], "");
     assert!(cleaned.status.success(), "{cleaned:?}");
     assert!(
-        stdout_of(&cleaned).contains("Moved 2 objects, 24 B, to the trash of lab-nas."),
+        stdout_of(&cleaned).contains("Moved 3 objects, 36 B, to the trash of lab-nas."),
         "{cleaned:?}"
     );
     assert_eq!(
         scratch.names_under("_gluono/trash/acme/atlas/"),
-        ["A1", "D1"]
+        ["A1", "D1", "R1"]
     );
     let mut kept: Vec<String> = E8_IN_USE.iter().map(|name| (*name).to_owned()).collect();
-    kept.extend(["R1".to_owned(), "U1".to_owned()]);
+    kept.push("U1".to_owned());
     kept.sort();
     assert_eq!(scratch.names_under("acme/atlas/"), kept);
     assert_eq!(scratch.names_under("acme/other/"), ["A1"]);
@@ -1699,6 +1698,12 @@ fn a_clean_moves_the_old_obsolete_objects_and_a_restore_brings_back_the_listing(
         "",
     );
     assert!(by_path.status.success(), "{by_path:?}");
+    let only = scratch.gluono(
+        &history.work,
+        &["repo", "lfs", "restore", "--yes", &scratch.oid("R1")],
+        "",
+    );
+    assert!(only.status.success(), "{only:?}");
     assert_eq!(scratch.listing(), before);
 
     let in_place = scratch.gluono(

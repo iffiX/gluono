@@ -60,7 +60,8 @@ answer per object in the request's order.
 | Object | S3 kind | Directory kind |
 | --- | --- | --- |
 | download, stored | a signed GET | a GET of the service |
-| download, missing | the object's error 404, `object_missing` | the object's error 404, `object_missing` |
+| download, missing, in the trash | moved back to its key ([cleaning.md](cleaning.md), "Taking back"), then a signed GET | moved back to its key, then a GET of the service |
+| download, missing, not in the trash | the object's error 404, `object_missing` | the object's error 404, `object_missing` |
 | upload, stored with the request's size | no action | no action |
 | upload, missing, up to 5,000,000,000 bytes | a signed PUT and a verify | a PUT of the service and a verify |
 | upload, missing, over 5,000,000,000 bytes | a PUT of the service and a verify | a PUT of the service and a verify |
@@ -200,6 +201,7 @@ starts with the UTC moment, as `20261223T120005Z`, and is one of these:
 | `port 127.0.0.1:<port> is taken, moved to 127.0.0.1:<port>` | when the service moves to a spare port |
 | `failure <code>: <cause>` and `failure <cause>` | when a storage, a file or the server fails |
 | `failure refused: <code>` | when the service does not start: `service_running`, `service_port_taken` |
+| `take back <storage> <prefix> <oid>`, the oid cut to its first 8 digits | when a download, the purge or an emptying moves an object back out of the trash |
 | `purge <storage> deleted <count> kept <count>`, with `failed <count>: <cause>` after a failed delete | when a storage's purge ends |
 | `purge <storage> failure <cause>` and `purge failure <cause>` | when a storage's purge, or the read of the configuration, fails |
 | `stopping`, `stop` | at the stop signal, and when the service ends |

@@ -1,5 +1,5 @@
-//! The configuration the service serves: each storage's backend, the
-//! machine key and the command line's words for git-lfs. It is read again
+//! The configuration the service serves: the document, each storage's
+//! backend, the machine key and the command line's words for git-lfs. It is read again
 //! when the modification time or the size of `config.json` or
 //! `secrets.json` changes, checked on every request.
 
@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use tokio::sync::Mutex;
 
 use crate::backends::{Backend, open_backend};
-use crate::config::{ConfigReader, Secret};
+use crate::config::{ConfigDocument, ConfigReader, Secret};
 use crate::constants::{CONFIG_FILE_NAME, SECRETS_FILE_NAME};
 use crate::errors::{Refusal, StorageRequestError};
 use crate::service::service_log::error_chain;
@@ -21,6 +21,8 @@ use crate::words::Words;
 pub(super) struct ServiceConfig {
     /// The words of a refusal git-lfs prints, in English.
     pub(super) words: Words,
+    /// The configuration document, empty when the files failed to read.
+    pub(super) document: Arc<ConfigDocument>,
     /// The machine key, or the log text of the files' failure to read.
     machine_key: Result<Secret, String>,
     /// Each storage's backend, or the refusal of its configuration, keyed by
@@ -61,6 +63,7 @@ impl ServiceConfig {
             .collect();
         Self {
             words: Words::new(),
+            document: Arc::new(document),
             machine_key: Ok(secrets.machine_key),
             storages,
         }
@@ -70,6 +73,7 @@ impl ServiceConfig {
     fn failed(failure: String) -> Self {
         Self {
             words: Words::new(),
+            document: Arc::new(ConfigDocument::default()),
             machine_key: Err(failure),
             storages: BTreeMap::new(),
         }

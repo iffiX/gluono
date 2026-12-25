@@ -28,7 +28,7 @@ use crate::lfs::{
     count_pattern_matches, is_gluono_identity, local_clones_of, plan_storage_clean,
     read_clean_usages, read_folder_storage, read_storage_figures, scan_suggestions,
 };
-use crate::lfs::{list_clean, list_trash};
+use crate::lfs::{list_clean, list_trash, read_in_use};
 use crate::service::failure_codes::{
     clone_refusal, config_refusal, lfs_refusal, site_request_refusal, site_token_refusal,
     storage_refusal, usage_refusal,
@@ -38,6 +38,7 @@ use crate::service::start_at_login::read_start_at_login;
 use crate::service::state_model::PurgeModel;
 use crate::service::state_model::{CleanModel, HelperOwner, JobKind, repository_key};
 use crate::service::state_store::{ControlEnvironment, ControlStore};
+use crate::service::trash_purge::take_back_line;
 use crate::service::update_check::{is_newer_version, latest_release};
 use crate::sites::{
     SiteState, add_site, clone_repository, fetch_site, https_clone_address, list_repositories,
@@ -758,7 +759,7 @@ async fn plan_clean(
     .map_err(|_| Refusal::storage_unreachable(name))?;
     let backend = open_backend(storage, machine.secrets.storage_key(name))
         .map_err(|error| storage_refusal(name, error))?;
-    let plan = plan_storage_clean(backend.as_ref(), &read.usages, SystemTime::now())
+    let plan = plan_storage_clean(backend.as_ref(), &read.usages)
         .await
         .map_err(|error| storage_refusal(name, error))?;
     let listing = Arc::clone(store);
@@ -927,8 +928,25 @@ pub(super) async fn start_purge(
         let emptied: Result<usize, Refusal> = async {
             let backend = open_backend(&storage, machine.secrets.storage_key(&name))
                 .map_err(|error| storage_refusal(&name, error))?;
-            let report = LfsTrash::new(backend.as_ref()).empty(&listing).await;
-            Ok(report.failed.len())
+            let reading = Arc::clone(&purging);
+            let document = machine.document.clone();
+            let storage_name = name.clone();
+            let in_use = tokio::task::spawn_blocking(move || {
+                let environment = &reading.environment;
+                let clones = local_clones_of(&document, environment.named_port, &storage_name);
+                read_in_use(&environment.git, &clones)
+            })
+            .await
+            .map_err(|_| Refusal::storage_unreachable(&name))?;
+            let report = LfsTrash::new(backend.as_ref())
+                .empty(&listing, &in_use)
+                .await;
+            for entry in &report.taken_back {
+                purging
+                    .log
+                    .write(&take_back_line(&name, &entry.prefix, &entry.oid));
+            }
+            Ok(report.failure_count())
         }
         .await;
         purging.change(|model| {

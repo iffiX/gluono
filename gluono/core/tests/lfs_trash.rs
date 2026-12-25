@@ -30,7 +30,8 @@ use gluono::backends::{
 };
 use gluono::config::{S3Address, Secret, StorageKey};
 use gluono::lfs::{
-    LfsCleanupInput, LfsCleanupPlan, LfsObjectMove, LfsTrash, LfsUsage, list_clean, list_trash,
+    LfsCleanupInput, LfsCleanupPlan, LfsInUse, LfsObjectMove, LfsTrash, LfsUsage, list_clean,
+    list_trash,
 };
 use gluono::system::GitOperator;
 
@@ -122,10 +123,7 @@ fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
             listing: &objects,
             usage: &usage,
         };
-        let now = SystemTime::now();
-        let young = LfsCleanupPlan::new(&[input], now + Duration::from_secs(7 * DAY - 3600));
-        assert!(young.is_empty(), "{young:?}");
-        let plan = LfsCleanupPlan::new(&[input], now + Duration::from_secs(8 * DAY));
+        let plan = LfsCleanupPlan::new(&[input]);
         let mut expected: Vec<Oid> = E8_OBSOLETE
             .iter()
             .map(|name| Oid::parse(&scratch.oid(name)).unwrap())
@@ -145,10 +143,14 @@ fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
         let entries = trash.entries(&prefix).await.unwrap();
         assert_eq!(entries.len(), 3, "{entries:?}");
         let entered_at = entries.iter().map(|entry| entry.entered_at).max().unwrap();
+        let trash_listing = trash.listing().await.unwrap();
         let kept = trash
-            .purge(entered_at + Duration::from_secs(29 * DAY))
-            .await
-            .unwrap();
+            .purge(
+                &trash_listing,
+                &LfsInUse::default(),
+                entered_at + Duration::from_secs(29 * DAY),
+            )
+            .await;
         assert!(
             kept.deleted.is_empty() && kept.failed.is_empty(),
             "{kept:?}"
@@ -170,7 +172,7 @@ fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
             listing: &objects,
             usage: &usage,
         };
-        let plan = LfsCleanupPlan::new(&[input], SystemTime::now() + Duration::from_secs(8 * DAY));
+        let plan = LfsCleanupPlan::new(&[input]);
         for cleanup in plan.repositories() {
             trash.move_cleanup(cleanup).await;
         }
@@ -182,10 +184,14 @@ fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
             .map(|entry| entry.entered_at)
             .max()
             .unwrap();
+        let trash_listing = trash.listing().await.unwrap();
         let purged = trash
-            .purge(entered_at + Duration::from_secs(30 * DAY))
-            .await
-            .unwrap();
+            .purge(
+                &trash_listing,
+                &LfsInUse::default(),
+                entered_at + Duration::from_secs(30 * DAY),
+            )
+            .await;
         assert_eq!(purged.deleted.len(), 3, "{purged:?}");
         assert!(trash.entries(&prefix).await.unwrap().is_empty());
         let left = listing(&backend, &prefix).await;
@@ -241,15 +247,7 @@ fn a_clean_s_list_and_the_emptying_of_the_trash_on_an_s3_storage() {
             listing: &objects,
             usage: &usage,
         };
-        let now = SystemTime::now();
-        let young = LfsCleanupPlan::new(&[input], now);
-        assert!(young.is_empty(), "{young:?}");
-        let first_move = young.next_move_at().unwrap();
-        assert!(
-            first_move > now + Duration::from_secs(6 * DAY),
-            "{first_move:?}"
-        );
-        let plan = LfsCleanupPlan::new(&[input], now + Duration::from_secs(8 * DAY));
+        let plan = LfsCleanupPlan::new(&[input]);
         let list = list_clean(&git, &clones, &plan);
         let files = list.repositories[0].files.clone().unwrap();
         let named: Vec<(&str, &str)> = files
@@ -317,7 +315,7 @@ fn a_clean_s_list_and_the_emptying_of_the_trash_on_an_s3_storage() {
                 "the stored moment did not move"
             );
         }
-        let report = trash.empty(&trash_listing).await;
+        let report = trash.empty(&trash_listing, &LfsInUse::default()).await;
         assert_eq!(report.deleted.len(), 2, "{report:?}");
         assert_eq!(report.kept, 1, "{report:?}");
         assert!(report.failed.is_empty(), "{report:?}");

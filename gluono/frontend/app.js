@@ -871,9 +871,7 @@ function clean_dialog(name) {
       if (!draft.answer) close();
     }
     const nothing = clean && !clean.repositories.length && !clean.refused.length
-      ? h(".reason", null, clean.next_move_at != null
-        ? word("clean.too_recent", { date: moment(clean.next_move_at) }) : word("clean.none"))
-      : null;
+      ? h(".reason", null, word("clean.none")) : null;
     const body = is_planning
       ? [h(".row", null, h("span.spin"), h("span.muted", null, word("job.plan_clean")))]
       : clean ? [

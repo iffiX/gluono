@@ -549,18 +549,15 @@ function open_storage_dialog(storage, open) {
   return { body, buttons, text: text_of(body) };
 }
 
-test("a clean with nothing to move names the moment the first object can", () => {
-  const waiting = open_storage_dialog({ obsolete: 10, clean: { repositories: [], refused: [],
-    size: 0, objects: 0, next_move_at: 1798351559 } }, "clean_dialog");
-  assert.ok(waiting.text.startsWith("clean.too_recent"), waiting.text);
-  assert.ok(waiting.buttons[1].hasAttribute("disabled"));
+test("a clean with nothing to move has one line and a disabled button", () => {
   const none = open_storage_dialog({ obsolete: 10, clean: { repositories: [], refused: [],
-    size: 0, objects: 0, next_move_at: null } }, "clean_dialog");
+    size: 0, objects: 0 } }, "clean_dialog");
   assert.ok(none.text.startsWith("clean.none"), none.text);
+  assert.ok(none.buttons[1].hasAttribute("disabled"));
   const moving = open_storage_dialog({ obsolete: 10, clean: { repositories: [
     { prefix: "acme/atlas", size: 300, objects: 2, files: [LISTED_FILE] }], refused: [],
-  size: 300, objects: 2, next_move_at: 1798351559 } }, "clean_dialog");
-  assert.ok(!moving.text.includes("clean.too_recent"), moving.text);
+  size: 300, objects: 2 } }, "clean_dialog");
+  assert.ok(!moving.text.includes("clean.none"), moving.text);
   assert.ok(moving.text.includes("data/model.bin"), moving.text);
   assert.ok(!moving.buttons[1].hasAttribute("disabled"));
 });

@@ -322,15 +322,13 @@ in the form of **上次检查**, and the version's size, all three in mono.
 **标签和分支最新提交用到的对象不在其中。30 天后从回收站删除。** Its buttons
 are **取消** and **移入回收站**, which is red.
 
-When nothing can move, the dialog shows one line in place of the list,
-and **移入回收站** is disabled. While every obsolete object waits for its 7
-days, the line is **过时对象存入都未满 7 天，最早 `{date}` 可以移入回收站**,
-with the moment the first can move. Otherwise it is
-**没有能移入回收站的过时对象**.
+When nothing can move, the dialog shows the line
+**没有能移入回收站的过时对象** in place of the list, and **移入回收站** is
+disabled.
 
 | Rule | Reason |
 | --- | --- |
-| The list holds what this press moves. A version that waits for its 7 days is in no list, and no line names it beside those that move. | iffi, 2026-12-24, after a dialog that showed a total of 0 and no reason. The person reads what the press does. |
+| The list holds what this press moves. | iffi, 2026-12-24, after a dialog that showed a total of 0 and no reason. The person reads what the press does. |
 | A file names its versions by commit and time, and draws no chart. | The commit is what the person knows a version by, and `gluono repo lfs versions` names it the same way. |
 
 ### Empty trash

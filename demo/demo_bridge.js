@@ -163,9 +163,9 @@ const DAY = 86400;
 // in the trash.
 const DEMO_NEWEST_COMMIT = new Date(2026, 11, 12, 18, 40).getTime() / 1000;
 const DEMO_NEWEST_TRASHED = new Date(2026, 10, 2, 11, 15).getTime() / 1000;
-// The storages whose obsolete objects were all stored less than 7 days ago,
-// each with the moment the first can move.
-const DEMO_YOUNG = { "lab-nas": new Date(2026, 11, 28, 14, 5).getTime() / 1000 };
+// The storages whose plan moves nothing: after the clean's fetch, every
+// object the figures count obsolete is in use.
+const DEMO_NOTHING_TO_MOVE = new Set(["lab-nas"]);
 // The sample trash of a repository with a local folder here: older
 // versions of its first two files with obsolete ones, two of the first and
 // three of the second, its trash's bytes split 3 to 1. A repository with
@@ -208,17 +208,15 @@ function demo_repository(prefix, files, newest) {
 }
 
 // The clean a storage's sample prefixes plan: every obsolete version, or
-// none and the moment the first can move.
+// none.
 function demo_clean(storage) {
-  const is_young = storage.name in DEMO_YOUNG;
-  const repositories = is_young ? [] : storage.prefixes.filter((prefix) => prefix.obsolete > 0)
+  const repositories = DEMO_NOTHING_TO_MOVE.has(storage.name) ? [] : storage.prefixes.filter((prefix) => prefix.obsolete > 0)
     .map((prefix) => demo_repository(prefix.prefix, prefix.files
       .filter((file) => file.obsolete > 0)
       .map((file) => [file.path, file.obsolete_count, file.obsolete]), DEMO_NEWEST_COMMIT));
   return { repositories, refused: [],
     size: repositories.reduce((total, repository) => total + repository.size, 0),
-    objects: repositories.reduce((total, repository) => total + repository.objects, 0),
-    next_move_at: is_young ? DEMO_YOUNG[storage.name] : null };
+    objects: repositories.reduce((total, repository) => total + repository.objects, 0) };
 }
 
 // What a storage's sample trash holds.

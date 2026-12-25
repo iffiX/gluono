@@ -5,7 +5,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use crate::backends::{
     Backend, ObjectInfo, RepositoryPrefix, list_every_object, objects_list_prefix,
@@ -14,8 +13,8 @@ use crate::backends::{
 use crate::config::ConfigDocument;
 use crate::errors::{StorageRequestError, UsageReadError};
 use crate::lfs::{
-    LfsAttributeFiles, LfsCleanupInput, LfsCleanupPlan, LfsLocalRepository, LfsStorageFigures,
-    LfsUsage, patterns_of_paths, read_folder_storage,
+    LfsAttributeFiles, LfsCleanupInput, LfsCleanupPlan, LfsInUse, LfsLocalRepository,
+    LfsStorageFigures, LfsUsage, patterns_of_paths, read_folder_storage,
 };
 use crate::system::GitOperator;
 
@@ -101,6 +100,25 @@ pub fn read_storage_figures(
     LfsStorageFigures::new(listing, &local)
 }
 
+/// Reads the objects each local clone uses from its own refs, with no
+/// fetch: what the trash moves back before it deletes. A clone a clean
+/// refuses counts too, and one git fails to read keeps its prefix's whole
+/// trash.
+///
+/// # Arguments
+///
+/// * `clones` - Each local clone's top folder and its prefix.
+pub fn read_in_use(git: &GitOperator, clones: &[(PathBuf, RepositoryPrefix)]) -> LfsInUse {
+    let mut in_use = LfsInUse::default();
+    for (folder, prefix) in clones {
+        match LfsUsage::read_in_use(git, folder) {
+            Ok(oids) => in_use.add(prefix, oids),
+            Err(_) => in_use.add_unread(prefix),
+        }
+    }
+    in_use
+}
+
 /// Fetches each local clone and reads its sets for a clean. A prefix with a
 /// clone that is refused or that git fails to read has no sets in the
 /// result.
@@ -137,7 +155,6 @@ pub fn read_clean_usages(
 /// # Arguments
 ///
 /// * `usages` - Each prefix with the sets of a local clone of it.
-/// * `now` - The moment the objects' ages are counted to.
 ///
 /// # Errors
 ///
@@ -145,7 +162,6 @@ pub fn read_clean_usages(
 pub async fn plan_storage_clean(
     backend: &dyn Backend,
     usages: &[(RepositoryPrefix, LfsUsage)],
-    now: SystemTime,
 ) -> Result<LfsCleanupPlan, StorageRequestError> {
     let prefixes: BTreeMap<&str, &RepositoryPrefix> = usages
         .iter()
@@ -166,7 +182,7 @@ pub async fn plan_storage_clean(
             })
         })
         .collect();
-    Ok(LfsCleanupPlan::new(&inputs, now))
+    Ok(LfsCleanupPlan::new(&inputs))
 }
 
 /// The sets of the local clones of a storage's clean.

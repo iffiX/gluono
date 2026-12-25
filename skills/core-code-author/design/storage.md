@@ -118,10 +118,9 @@ _gluono/check/<random number>                       the object storage add check
 
 ## The moment an object was stored
 
-The trash reads two moments of an object. The moment it was stored starts
-the 7 days a new object is never cleaned. The moment it was moved to the
-trash starts the 30 days it waits there. Both are one fact of the kind,
-`stored_at`.
+The trash reads one moment of an object: the moment it was moved to the
+trash starts the 30 days it waits there. It is one fact of the kind,
+`stored_at`, and a clean reads no moment.
 
 | Kind | `stored_at` is |
 | --- | --- |
@@ -132,7 +131,7 @@ trash starts the 30 days it waits there. Both are one fact of the kind,
 | --- | --- |
 | A copy writes a new object, so its `stored_at` is the moment of the copy. | Moving to the trash is a copy to `_gluono/trash/...` and a delete. The trash entry's `stored_at` is then the moment it entered the trash. |
 | No metadata and no file beside an object records a moment. | A list returns `stored_at` with every entry, so a sweep of the trash reads one list and no object. Both kinds write it with every object. |
-| A restore copies an object back and resets its `stored_at`. | A restored object then waits 7 days again before a clean, which keeps it longer and never shorter. |
+| A restore copies an object back and resets its `stored_at`. | An object that enters the trash again then waits its whole 30 days. |
 
 ## Requests, timeouts and retries
 
