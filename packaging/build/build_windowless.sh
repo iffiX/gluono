@@ -3,10 +3,10 @@
 # the program gluono of the same source, linked for the Windows subsystem.
 # The pair is named as python.exe and pythonw.exe are. gluono.exe is a
 # console program, for a terminal, a script or a pipe, all of which hand it
-# their standard handles; gluonow.exe opens no console, for the login task
+# their standard handles; gluonow.exe opens no console, for the Run value
 # and the window program. One executable cannot be both: a windowed one
 # started with pipes and no console loses the pipes, and a console one
-# started by a task opens a window.
+# started at a log on opens a window.
 #
 #   build_windowless.sh <directory of gluono.exe> [cargo arguments]...
 #

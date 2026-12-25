@@ -70,7 +70,7 @@ pub(super) fn describe_start_at_login(words: &Words, is_on: bool) -> String {
 }
 
 /// Returns a registration's place as a line names it: the file's path, or
-/// the task's name.
+/// the registry value's key and name.
 pub(super) fn place_text(place: &ServiceUnitPlace) -> String {
     match place {
         ServiceUnitPlace::File(path) => path.display().to_string(),
