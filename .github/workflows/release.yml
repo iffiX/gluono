@@ -20,8 +20,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The build machine's image, with its tools, and the target folder with
+      # the cargo home in it, kept between runs. A run with neither builds
+      # both from nothing.
+      - name: Name the build machine's image
+        id: image
+        run: echo "name=gluono-build-linux:$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: image_cache
+        with:
+          path: linux_image.tar.zst
+          key: linux-image-${{ hashFiles('rust-toolchain.toml', 'packaging/build/linux.Dockerfile', 'packaging/build/tauri_cli.sh') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            !target/x86_64-unknown-linux-gnu/release/bundle
+          key: linux-target-${{ hashFiles('rust-toolchain.toml', 'packaging/build/linux.Dockerfile', 'packaging/build/tauri_cli.sh') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: linux-target-${{ hashFiles('rust-toolchain.toml', 'packaging/build/linux.Dockerfile', 'packaging/build/tauri_cli.sh') }}-
+      - name: Load the build machine's image
+        if: steps.image_cache.outputs.cache-hit == 'true'
+        run: zstd -dc linux_image.tar.zst | docker load
       - name: Build the deb and the rpm on Ubuntu 22.04
         run: packaging/build/build_linux.sh dist
+      - name: Keep the build machine's image
+        if: steps.image_cache.outputs.cache-hit != 'true'
+        run: docker save "${{ steps.image.outputs.name }}" | zstd -T0 -3 -q -o linux_image.tar.zst
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux-desktop
@@ -76,20 +100,34 @@ jobs:
         run: packaging/build/tauri_cli.sh
       - name: Build the disk image
         run: packaging/build/build_macos.sh dist
-      # A second build of the same source with another `-C metadata`: its
-      # programs differ by their bytes, and the install check replaces one
-      # build by the other.
-      - name: Build a second disk image for the install check
-        env:
-          RUSTFLAGS: -C metadata=gluono-other-build
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target_other
-        run: packaging/build/build_macos.sh other_build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-macos
           path: dist/
           if-no-files-found: error
           retention-days: 7
+
+  # A second build of the same source for the install check, beside the
+  # first: another `-C metadata` makes its programs differ by their bytes,
+  # and it is built with no link-time optimisation, as no release is.
+  macos_other:
+    name: macos second disk image for the install check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the Tauri command line
+        run: packaging/build/tauri_cli.sh
+      - name: Build a second disk image
+        env:
+          RUSTFLAGS: -C metadata=gluono-other-build
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: packaging/build/build_macos.sh other_build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: check-macos-other-build
@@ -114,16 +152,36 @@ jobs:
         run: packaging/build/tauri_cli.sh
       - name: Build the MSI
         run: packaging/build/build_windows.sh dist
-      # A second build of the same source is another product of the same
-      # version: the install check upgrades from one to the other.
-      - name: Build a second MSI for the install check
-        run: packaging/build/build_windows.sh other_build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-windows
           path: dist/
           if-no-files-found: error
           retention-days: 7
+
+  # A second build of the same source is another product of the same
+  # version: the install check upgrades from one to the other. It is built
+  # beside the first, with no link-time optimisation, as no release is.
+  windows_other:
+    name: windows second msi for the install check
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the Tauri command line
+        run: packaging/build/tauri_cli.sh
+      - name: Build a second MSI
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: packaging/build/build_windows.sh other_build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: check-windows-other-build
@@ -155,7 +213,7 @@ jobs:
 
   install_check:
     name: install scripts on ${{ matrix.os }}
-    needs: release_files
+    needs: [release_files, macos_other, windows_other]
     strategy:
       fail-fast: false
       matrix:

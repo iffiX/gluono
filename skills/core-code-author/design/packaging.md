@@ -217,6 +217,8 @@ program that no longer exists.
 | The workflow starts on `workflow_dispatch` and on a tag alone. The job `publish` runs only when `github.event_name` is `push` and the ref is a tag `v*`. | A branch push and a manual run never publish. |
 | `publish` alone has `contents: write`. | Every build job reads the repository and nothing more. |
 | `publish` needs `install_check`. | A release whose install scripts fail on Windows or macOS is never published. |
+| The second build of macOS and of Windows, which `install_check` installs before the release's files, is a job of its own beside the first build. It is built with `CARGO_PROFILE_RELEASE_LTO=off` and `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`, and on macOS with another `-C metadata`. | The check needs another build of the same version whose programs differ by their bytes, and nothing it compares depends on the optimisation. Built beside the first, it adds no time to a run. |
+| The Linux desktop job keeps the image of its build machine and the target folder, with the cargo home in it, in the Actions cache. The image's key is the hash of `rust-toolchain.toml`, `linux.Dockerfile` and `tauri_cli.sh`, the target folder's that hash and `Cargo.lock`'s. | The image's tools and the compiled dependencies are the same from one run to the next. A run with no cache builds both from nothing. |
 | A workflow's `name` is its file's name, lower case with under_score: `release.yml` is `release`. A job's `name` is lower case, a proper noun too: `macos disk image`, `windows msi`. A step's name is a sentence. | The name in the Actions list is the file a person opens, and every job's name is written one way (iffi, 2026-12-24). |
 
 ## Where each part is checked
