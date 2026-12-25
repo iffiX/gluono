@@ -248,6 +248,14 @@ Gluono is built on these projects:
 - [Tauri](https://tauri.app): the window and the tray
 - [age](https://age-encryption.org): the format of an export's encryption
 
+## Reporting problems and wishes
+
+Gluono holds your storage keys and your GitHub sign-in, and one person cannot find every problem in it. Scan this repository as hard as you like with any AI tool.
+
+- Security problems: [report privately](https://github.com/iffiX/gluono/security/advisories/new), not in a public issue; [SECURITY.md](SECURITY.md) has the process. Thank you to everyone who reports privately.
+- Other problems: [bug report](https://github.com/iffiX/gluono/issues/new?template=bug_report.yml)
+- Wishes: [something you want Gluono to do](https://github.com/iffiX/gluono/issues/new?template=feature_request.yml)
+
 ## Licence
 
 Gluono is distributed under the [MIT](LICENSE) licence. Author: Muhan Li / iffiX.

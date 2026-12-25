@@ -248,6 +248,14 @@ Gluono 建立在这些项目之上：
 - [Tauri](https://tauri.app)：窗口和托盘
 - [age](https://age-encryption.org)：导出所用的加密格式
 
+## 报告问题和许愿
+
+Gluono 保管着你的存储密钥和 GitHub 登录，一个人查不完所有问题，欢迎用任何 AI 工具猛猛地扫描这个仓库。
+
+- 安全问题：[私下报告](https://github.com/iffiX/gluono/security/advisories/new)，不要开公开的 issue，处理流程见 [SECURITY.md](SECURITY.md)。非常感谢每一位私下报告的人。
+- 其他问题：[问题反馈](https://github.com/iffiX/gluono/issues/new?template=bug_report.yml)
+- 许愿：[想让 Gluono 做的事](https://github.com/iffiX/gluono/issues/new?template=feature_request.yml)
+
 ## 许可证
 
 Gluono 使用 [MIT](LICENSE) 许可证分发。作者 Muhan Li / iffiX。

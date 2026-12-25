@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: README / 说明
+    url: https://github.com/iffiX/gluono#readme
+    about: Install, the first steps, the questions most often asked. / 安装、第一次使用、常见问题。
+  - name: Security issue / 安全问题
+    url: https://github.com/iffiX/gluono/security/advisories/new
+    about: Report it privately here, not as a public issue; SECURITY.md has the process. / 在这里私下报告，不要开公开的 issue；流程见 SECURITY.md。

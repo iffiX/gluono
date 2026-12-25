@@ -20,10 +20,14 @@ shares code with the crates.
 ```text
 README.md              What Gluono is, the comparison, the install commands.
 README.zh-CN.md        The same page in Chinese.
+SECURITY.md            The private report, its handling, the known
+                       limitations, in English and Chinese.
 Cargo.toml             The workspace: the two crates, the shared lints, the
                        release profile, and the version of a release.
 .github/workflows/     ci.yml the gates on every push, release.yml the
                        packages of a release (packaging.md).
+.github/ISSUE_TEMPLATE/
+                       The forms of a bug report, a wish and a question.
 rust-toolchain.toml    The pinned Rust version.
 gluono/                The program's parts, side by side.
   core/                The crate `gluono`.

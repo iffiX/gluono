@@ -1,0 +1,83 @@
+name: Bug report / 问题反馈
+description: Something does not work the way the README says. / 和 README 说的不一样。
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove keys, tokens, passwords, passphrases and export texts from everything you paste.
+        贴上来的内容里，先去掉密钥、令牌、密码、口令和导出的文字。
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / 发生了什么
+      description: What you did, what you saw, and the error code on the screen or in the terminal if there was one. / 你做了什么，看到了什么，界面或终端里的错误码是什么。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected / 本来应该怎样
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component / 哪个部件
+      options:
+        - Service / 服务
+        - Command line / 命令行
+        - Window / 窗口
+        - Install script / 安装脚本
+        - README
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / 版本
+      description: "`gluono --version`, or About on the window's Settings page. / 或窗口「设置」页的「关于」。"
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: git_version
+    attributes:
+      label: git and git-lfs / git 和 git-lfs
+      description: "`git --version` and `git lfs version`."
+      placeholder: "git 2.43.0, git-lfs 3.4.1"
+  - type: input
+    id: system
+    attributes:
+      label: System / 系统
+      placeholder: "Ubuntu 24.04 x86_64; Windows 11; macOS 15 Apple silicon"
+    validations:
+      required: true
+  - type: dropdown
+    id: storage
+    attributes:
+      label: Storage / 存储
+      options:
+        - Cloudflare R2
+        - Amazon S3
+        - Backblaze B2
+        - Tencent COS / 腾讯云 COS
+        - Alibaba OSS / 阿里云 OSS
+        - MinIO
+        - Other S3 / 其他 S3
+        - Directory / 目录
+        - Not about a storage / 和存储无关
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / 日志
+      description: |
+        The service's log, `service.log`: `~/.local/state/gluono/` on Linux, `~/Library/Logs/Gluono/` on macOS, `%LOCALAPPDATA%\Gluono\state\` on Windows.
+        The output of the git or gluono command that failed.
+        服务的日志 `service.log`，位置见上；以及失败的 git 或 gluono 命令的输出。
+      render: text
+  - type: checkboxes
+    id: scrubbed
+    attributes:
+      label: Check / 确认
+      options:
+        - label: What I pasted has no keys, tokens, passwords, passphrases or export texts in it. / 贴上来的内容里没有密钥、令牌、密码、口令和导出的文字。
+          required: true
