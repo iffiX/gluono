@@ -30,6 +30,8 @@ Gluono is Git LFS with the storage of your choice, for anyone who keeps large fi
 
 A repository of Blender scenes passes GitHub's 10 GiB of free LFS in a few commits, and GitHub keeps every old version. With Gluono the same files go to your storage, and you clean the old versions when you choose.
 
+<img src="images/readme/app_screens.webp" width="100%" alt="Gluono, the red and white wolf, beside three windows of the program: repositories, storages and a storage's details" />
+
 ## Git setup
 
 The install command installs git and git-lfs through your system's package manager when one of them is missing. You sign in to GitHub in the browser with a one-time code, and git then uses that sign-in for every repository of that GitHub account.
@@ -48,6 +50,8 @@ A storage is one of these kinds:
 | --- | --- |
 | S3 | Cloudflare R2, Amazon S3, Backblaze B2, Tencent COS, Alibaba OSS, MinIO, and any other service with an S3 API |
 | Directory | a folder on a disk or on a mounted NAS |
+
+<img src="images/readme/warehouse_hall.webp" width="100%" alt="Gluono juggles large files in his red warehouse; tracks run from two git repositories through him to S3, R2, B2, NAS, SSH and shared-folder storage" />
 
 ## Cleaning
 

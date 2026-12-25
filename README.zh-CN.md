@@ -30,6 +30,8 @@ Gluono 是存储由你选的 Git LFS，给在 git 里存大文件的人用，比
 
 存 Blender 场景的仓库，提交几次就会超过 GitHub 免费的 10 GiB LFS 额度，旧版本 GitHub 也一直保留。用 Gluono，这些文件存进你的存储，旧版本何时清理由你决定。
 
+<img src="images/readme/app_screens_zh.webp" width="100%" alt="红白小狼胶子站在圆台上，旁边是软件的三个窗口：仓库、存储和存储详情" />
+
 ## 配置 git
 
 安装命令通过系统的包管理器安装缺少的 git 和 git-lfs。你在浏览器里用一次性验证码登录 GitHub，之后这个 GitHub 账户的每个仓库，git 都使用这次登录。
@@ -48,6 +50,8 @@ Gluono 还把托管平台的 SSH 地址改写成 HTTPS。没有 SSH 密钥的机
 | --- | --- |
 | S3 | Cloudflare R2、Amazon S3、Backblaze B2、腾讯云 COS、阿里云 OSS、MinIO，以及其他提供 S3 接口的服务 |
 | 目录 | 磁盘上的一个文件夹，或者挂载好的 NAS |
+
+<img src="images/readme/warehouse_hall.webp" width="100%" alt="胶子在红色仓库里抛接大文件；轨道从两个 git 仓库经过他，通往 S3、R2、B2、NAS、SSH 和共享文件夹" />
 
 ## 清理
 

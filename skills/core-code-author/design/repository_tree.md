@@ -130,7 +130,7 @@ packaging/             build/ one script per release target, the
 skills/                core-code-author/ this standard, doc-author/ how
                        every .md is written.
 images/                icons/ the program's icons, which gluono/gui/ reads at
-                       build time.
+                       build time; readme/ the README's pictures.
 tmp-docs/              The work file of the version in flight, and notes
                        about this machine. Gitignored.
 ```
