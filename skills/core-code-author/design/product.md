@@ -69,8 +69,9 @@ documents. The Chinese column is the page's wording.
 | service | 服务 | An account's process on `127.0.0.1`, at the address repositories name, `127.0.0.1:23245`, or at the port the account's `config.json` records. |
 | export, import | 导出, 导入 | One passphrase-encrypted text that carries the sites and the storages to another machine. |
 
-The product's name is Gluono in every language, 胶子 where a Chinese
-sentence needs a word. The command is `gluono`.
+The product's name is Gluono. A Chinese text calls it 胶子 (iffi,
+2026-12-25), and keeps Gluono where it is what a screen shows or a person
+types: the program's name, a path, an address. The command is `gluono`.
 
 ## What Gluono is not
 

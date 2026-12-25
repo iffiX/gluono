@@ -74,7 +74,7 @@ a rule without one gets negotiated away under deadline.
 | A finished how-to is detailed enough for a reader who knows nothing to finish the job from the page alone, in connected prose. | The outline's brevity does not carry over: a short page the reader cannot follow is worth nothing. |
 | The two languages share the outline and nothing else; each is written from its own register file, never from the other language's text. | A sentence carried across languages keeps the source language's clause order. |
 | A Chinese page also follows the skill `humanizer-zh` (upstream `op7418/Humanizer-zh`), an English page the skill `humanizer:humanizer` (upstream `blader/humanizer`). Where one differs from this standard, the stricter rule holds. | The register files name single patterns; these passes read the whole page for what still sounds machine-written. |
-| Product terms are fixed: the names of [product.md](../core-code-author/design/product.md), "Names that are fixed", in both languages. The product is Gluono in every language, and 胶子 where a Chinese sentence needs a word. | One name per thing across every page. |
+| Product terms are fixed: the names of [product.md](../core-code-author/design/product.md), "Names that are fixed", in both languages. The product is Gluono, and 胶子 in a Chinese text, which keeps Gluono where it is what a screen shows or a person types. | One name per thing across every page. |
 
 ## Budgets
 

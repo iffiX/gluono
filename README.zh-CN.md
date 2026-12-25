@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="images/icons/gluono.svg" width="128" alt="Gluono" />
+<img src="images/icons/gluono.svg" width="128" alt="胶子" />
 
-# Gluono
+# 胶子
 
 **强大又灵活的 Git LFS，存储由你选**
 
@@ -19,16 +19,16 @@
 
 </div>
 
-## Gluono 是什么
+## 胶子是什么
 
-Gluono 是存储由你选的 Git LFS，给在 git 里存大文件的人用，比如 3D 场景、贴图、视频和模型权重。
+胶子（Gluono）是存储由你选的 Git LFS，给在 git 里存大文件的人用，比如 3D 场景、贴图、视频和模型权重。
 
-- **只用 git**：你照常运行 `git add`、`git commit` 和 `git push`，Gluono 不增加日常命令。
-- **你的存储**：云端的 S3 存储，比如 Cloudflare R2、Amazon S3、Backblaze B2，或者你的 NAS。费用按存储自己的价格算，云端 S3 存储每 GB 每月几美分。Gluono 本身免费。
+- **只用 git**：你照常运行 `git add`、`git commit` 和 `git push`，胶子不增加日常命令。
+- **你的存储**：云端的 S3 存储，比如 Cloudflare R2、Amazon S3、Backblaze B2，或者你的 NAS。费用按存储自己的价格算，云端 S3 存储每 GB 每月几美分。胶子本身免费。
 
-**一条命令安装，运行在你自己的机器上，不用租服务器，Gluono 也没有要注册的账号。**
+**一条命令安装，运行在你自己的机器上，不用租服务器，胶子也没有要注册的账号。**
 
-存 Blender 场景的仓库，提交几次就会超过 GitHub 免费的 10 GiB LFS 额度，旧版本 GitHub 也一直保留。用 Gluono，这些文件存进你的存储，旧版本何时清理由你决定。
+存 Blender 场景的仓库，提交几次就会超过 GitHub 免费的 10 GiB LFS 额度，旧版本 GitHub 也一直保留。用胶子，这些文件存进你的存储，旧版本何时清理由你决定。
 
 <img src="images/readme/app_screens_zh.webp" width="100%" alt="红白小狼胶子站在圆台上，旁边是软件的三个窗口：仓库、存储和存储详情" />
 
@@ -36,11 +36,11 @@ Gluono 是存储由你选的 Git LFS，给在 git 里存大文件的人用，比
 
 安装命令通过系统的包管理器安装缺少的 git 和 git-lfs。你在浏览器里用一次性验证码登录 GitHub，之后这个 GitHub 账户的每个仓库，git 都使用这次登录。
 
-Gluono 还把托管平台的 SSH 地址改写成 HTTPS。没有 SSH 密钥的机器也能使用 `git@github.com:` 开头的地址。
+胶子还把托管平台的 SSH 地址改写成 HTTPS。没有 SSH 密钥的机器也能使用 `git@github.com:` 开头的地址。
 
 ## 大文件
 
-在窗口里，在仓库那一行选择**配置 LFS**，选一个存储，再填跟踪规则，比如 `*.blend` 或 `assets/**`。Gluono 在你的本地克隆里提交 `.lfsconfig` 和 `.gitattributes`，提交说明可以修改。这次提交之后，`git push` 把每个大文件发到你的存储，你在另一台机器上运行 `git clone` 时从存储取回。
+在窗口里，在仓库那一行选择**配置 LFS**，选一个存储，再填跟踪规则，比如 `*.blend` 或 `assets/**`。胶子在你的本地克隆里提交 `.lfsconfig` 和 `.gitattributes`，提交说明可以修改。这次提交之后，`git push` 把每个大文件发到你的存储，你在另一台机器上运行 `git clone` 时从存储取回。
 
 已经提交过的文件由第二个提交转换，转换的是它们当前的版本。之前的提交保持原样。
 
@@ -64,7 +64,7 @@ Git LFS 完整保存文件的每个版本，所以每次修改都会让存储变
 - **导出与导入**：**导出**用一个口令把托管平台和存储加密成一段文字，令牌和密钥也在里面。**导入**把它们添加到另一台机器。
 - **一台机器多个账户**：每个账户运行自己的服务，托管平台、存储和密钥各属于各的账户。
 - **没有桌面的机器**：`gluono` 一个程序就是服务和全部命令行。登录时命令行显示验证码，你在任意设备的浏览器里输入。
-- **平台 LFS**：没有 `.lfsconfig` 的仓库继续使用托管平台自带的 LFS。Gluono 显示它的状态，不改动它。
+- **平台 LFS**：没有 `.lfsconfig` 的仓库继续使用托管平台自带的 LFS。胶子显示它的状态，不改动它。
 - **先显示计划再改动**：会改动机器或存储的命令先显示计划，读到 `y` 才执行。`--dry-run` 只显示计划。
 
 ## 对比
@@ -74,7 +74,7 @@ Git LFS 完整保存文件的每个版本，所以每次修改都会让存储变
 - **标准格式**：大文件是 Git LFS 对象，在仓库里各对应一个指针文件，和任何 LFS 相同。
 - **能清理**：旧版本进回收站，30 天后删除。
 
-| | Gluono | git 加 GitHub 自带的 LFS | git-annex | DVC |
+| | 胶子 | git 加 GitHub 自带的 LFS | git-annex | DVC |
 | --- | --- | --- | --- | --- |
 | 命令 | ✅ 只有 git 的 | ✅ 只有 git 的 | ❌ 另一套做法：`git annex add`，再同步，文件变成指向 `.git/annex` 的链接 | ❌ 在 git 上再加一层：`dvc add`、`dvc push`，每个数据文件配一个 `.dvc` 文件 |
 | 存储和价格 | ✅ 你自己的任意存储：云端 S3 存储、NAS 或文件夹，价格是存储自己的。添加一次，每个仓库从列表里选。换到另一台机器时，复制一段**导出**用你的口令加密的文字 | ❌ 只能用 GitHub 的：前 10 GiB 免费，之后每 GiB 每月 $0.07 | ❌ 能用你自己的存储，但要手动配置：每个克隆都要用命令启用一个 special remote | ❌ 能用你自己的存储，但要手动配置：每个仓库用命令写入一个 remote，每台机器再配一次密钥 |
@@ -103,7 +103,7 @@ irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1 | iex
 安装之后，从程序列表打开窗口，或者运行 `gluono gui`：
 
 1. 登录 GitHub。选择**登录**，或者运行 `gluono repo site add github`，然后在 GitHub 的页面输入一次性验证码。
-1. 添加存储。在**存储**页选择**添加**，或者运行 `gluono storage add`。Gluono 先写入、读取并删除一个测试对象，然后保存这个存储。
+1. 添加存储。在**存储**页选择**添加**，或者运行 `gluono storage add`。胶子先写入、读取并删除一个测试对象，然后保存这个存储。
 1. 配置仓库。在仓库那一行选择**配置 LFS**，或者在仓库的文件夹里运行 `gluono repo lfs set`。然后用 `git push` 推送。
 
 <details>
@@ -171,7 +171,7 @@ macOS 和 Windows 的安装包没有开发者签名。安装命令不经过浏�
 <details>
 <summary><b>卸载</b></summary>
 
-运行安装命令并加上 `--uninstall`。脚本先显示 `gluono uninstall` 要从 git 配置里删除的内容，读到 `y` 之后删除 Gluono 写入的行、服务和安装包。
+运行安装命令并加上 `--uninstall`。脚本先显示 `gluono uninstall` 要从 git 配置里删除的内容，读到 `y` 之后删除胶子写入的行、服务和安装包。
 
 ```bash
 curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh | sh -s -- --uninstall
@@ -183,16 +183,16 @@ curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh |
 
 卸载保留 `config.json`、`secrets.json`、git 和 git-lfs，以后再安装时，托管平台和存储都还在。如果你要手动删除安装包，先运行卸载，这样 git 的配置里就没有指向已删除程序的行。
 
-deb、rpm、macOS 的应用和 Windows 的 MSI 是整台机器共用的，卸载时一起删除。如果这台机器的其他账户也在使用 Gluono，每个账户都要先运行 `gluono uninstall`。
+deb、rpm、macOS 的应用和 Windows 的 MSI 是整台机器共用的，卸载时一起删除。如果这台机器的其他账户也在使用胶子，每个账户都要先运行 `gluono uninstall`。
 
 </details>
 
 ## 常见问题
 
 <details>
-<summary><b>没有安装 Gluono 的机器</b></summary>
+<summary><b>没有安装胶子的机器</b></summary>
 
-配置过的仓库，`.lfsconfig` 里写的是读取它的那台机器上 `127.0.0.1` 的 Gluono 服务。有 git-lfs 而没有 Gluono 服务的机器能克隆提交，`git clone` 在检出第一个大文件时失败。
+配置过的仓库，`.lfsconfig` 里写的是读取它的那台机器上 `127.0.0.1` 的胶子服务。有 git-lfs 而没有胶子服务的机器能克隆提交，`git clone` 在检出第一个大文件时失败。
 
 要在这样的机器上克隆，并让每个大文件保持为指针，设置 `GIT_LFS_SKIP_SMUDGE`：
 
@@ -207,7 +207,7 @@ GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/<account>/<repository>.git
 <details>
 <summary><b>你的另一台机器</b></summary>
 
-安装 Gluono，登录 GitHub，再用相同的名称添加同一个存储。然后在仓库那一行选择**克隆**，或者运行 `gluono repo clone`，参数是 `<account>/<repository>` 形式的仓库。直接运行 `git clone` 也可以。
+安装胶子，登录 GitHub，再用相同的名称添加同一个存储。然后在仓库那一行选择**克隆**，或者运行 `gluono repo clone`，参数是 `<account>/<repository>` 形式的仓库。直接运行 `git clone` 也可以。
 
 仓库的 `.lfsconfig` 记录的是存储的名称，所以克隆这个仓库的每台机器都要有同名的存储。在第一台机器上**导出**，在第二台机器上**导入**，托管平台和存储就会连同名称和密钥一起添加好。
 
@@ -229,20 +229,20 @@ GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/<account>/<repository>.git
 <details>
 <summary><b>已经使用平台 LFS 的仓库</b></summary>
 
-这样的仓库保持不变。没有 `.lfsconfig` 的仓库使用托管平台自带的 LFS，窗口把它显示为**平台 LFS**，Gluono 不改动它。
+这样的仓库保持不变。没有 `.lfsconfig` 的仓库使用托管平台自带的 LFS，窗口把它显示为**平台 LFS**，胶子不改动它。
 
 </details>
 
 <details>
 <summary><b>和 git-annex、DVC 的区别</b></summary>
 
-git-annex 是另一套做法：它有自己的命令，文件变成指向 `.git/annex` 的链接。DVC 在 git 的命令之外再加一套命令，每个数据文件还配一个 `.dvc` 文件。Gluono 是换了存储的标准 Git LFS，命令是 git 的，指针文件就是 git-lfs 原本写的那种。
+git-annex 是另一套做法：它有自己的命令，文件变成指向 `.git/annex` 的链接。DVC 在 git 的命令之外再加一套命令，每个数据文件还配一个 `.dvc` 文件。胶子是换了存储的标准 Git LFS，命令是 git 的，指针文件就是 git-lfs 原本写的那种。
 
 </details>
 
 ## 致谢
 
-Gluono 建立在这些项目之上：
+胶子建立在这些项目之上：
 
 - [Git LFS](https://git-lfs.com)：传输协议，以及 git 运行的客户端
 - [Tauri](https://tauri.app)：窗口和托盘
@@ -250,12 +250,12 @@ Gluono 建立在这些项目之上：
 
 ## 报告问题和许愿
 
-Gluono 保管着你的存储密钥和 GitHub 登录，一个人查不完所有问题，欢迎用任何 AI 工具猛猛地扫描这个仓库。
+胶子保管着你的存储密钥和 GitHub 登录，一个人查不完所有问题，欢迎用任何 AI 工具猛猛地扫描这个仓库。
 
 - 安全问题：[私下报告](https://github.com/iffiX/gluono/security/advisories/new)，不要开公开的 issue，处理流程见 [SECURITY.md](SECURITY.md)。非常感谢每一位私下报告的人。
 - 其他问题：[问题反馈](https://github.com/iffiX/gluono/issues/new?template=bug_report.yml)
-- 许愿：[想让 Gluono 做的事](https://github.com/iffiX/gluono/issues/new?template=feature_request.yml)
+- 许愿：[想让胶子做的事](https://github.com/iffiX/gluono/issues/new?template=feature_request.yml)
 
 ## 许可证
 
-Gluono 使用 [MIT](LICENSE) 许可证分发。作者 Muhan Li / iffiX。
+胶子使用 [MIT](LICENSE) 许可证分发。作者 Muhan Li / iffiX。

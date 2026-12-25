@@ -5,7 +5,7 @@ and it sets up git on every machine it runs on. A hole in Gluono is a hole in
 each of those. Scan it as hard as you like, by hand or with any AI tool, and
 report what you find privately.
 
-Gluono 保管你的存储密钥和 GitHub 登录的令牌，还配置每台装了它的机器上的 git。
+胶子保管你的存储密钥和 GitHub 登录的令牌，还配置每台装了它的机器上的 git。
 它的漏洞就是这些东西的漏洞。欢迎随意扫描，手工也好，用任何 AI 工具也好，发现
 问题请私下报告。
 
@@ -65,7 +65,7 @@ macOS 和 Windows 的安装包没有开发者签名。macOS 的程序只有临�
 来自同一个 GitHub 发布。
 
 令牌和密钥存在 `secrets.json` 里，只有你的账户能读：Linux 和 macOS 上权限是
-600，Windows 上访问列表里只有你的账户。Gluono 不用系统的钥匙串。你的账户下运行
+600，Windows 上访问列表里只有你的账户。胶子不用系统的钥匙串。你的账户下运行
 的任何程序都能读这个文件，再用里面的机器密钥调用你的服务。这样的程序本来就能读
 你账户的所有文件，所以它并没有多得到什么。有人报告说本人账户下的程序能读到本人
 的密钥、能调用本人的服务，按这一条限制处理。
