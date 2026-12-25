@@ -209,8 +209,8 @@ program that no longer exists.
 
 | Path | Trigger | Runs |
 | --- | --- | --- |
-| Manual | `workflow_dispatch` on any branch | every build, `SHA256SUMS`, and `packaging/ci/install_check.sh` on macOS and `install_check.ps1` on Windows. The files are the run's artifacts for 7 days. |
-| Tag | a pushed tag `v<version>` | the same, then the job `publish`. It checks the tag against the version of `Cargo.toml`. `gh release create` then publishes every file, with the annotated tag's message as the notes. |
+| Manual | `workflow_dispatch` on any branch | every build, `SHA256SUMS`, and `packaging/ci/install_check.sh` on macOS and `install_check.ps1` on Windows. `release_notes.sh` reads the notes of the repository's newest tag `v*`, when one exists. The files are the run's artifacts for 7 days. |
+| Tag | a pushed tag `v<version>` | the same, then the job `publish`. It checks the tag against the version of `Cargo.toml`. `packaging/build/release_notes.sh` fetches the annotated tag, since a checkout of a tag leaves a lightweight one, and prints its message. It fails when the tag is not annotated or its message is empty. `gh release create` then publishes every file, with that message passed as a file with `--notes-file`. |
 
 | Rule | Reason |
 | --- | --- |

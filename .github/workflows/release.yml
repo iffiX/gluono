@@ -204,6 +204,16 @@ jobs:
           merge-multiple: true
       - name: Add the install scripts and SHA256SUMS
         run: packaging/build/build_checksums.sh release
+      # The script publish runs, on the repository's newest tag, if any.
+      - name: Read the notes of the newest tag
+        run: |
+          tag="$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's#.*refs/tags/##' | sort -V | tail -n 1)"
+          if [[ -z "$tag" ]]; then
+            echo "no tag v* yet"
+          else
+            packaging/build/release_notes.sh "$tag" > "$RUNNER_TEMP/notes.md"
+            echo "$tag: $(wc -l < "$RUNNER_TEMP/notes.md") lines, the first: $(head -n 1 "$RUNNER_TEMP/notes.md")"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -271,10 +281,14 @@ jobs:
           version="$(packaging/build/release_version.sh)"
           [[ "$TAG" == "v$version" ]] || { echo "tag $TAG, version $version" >&2; exit 1; }
       # The release's notes are the message of the annotated tag.
+      - name: Write the notes of the annotated tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: packaging/build/release_notes.sh "$TAG" > "$RUNNER_TEMP/notes.md"
       - name: Create the release with its files
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Gluono ${TAG#v}" --notes-from-tag
+            --title "Gluono ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
