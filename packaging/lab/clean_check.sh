@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
-# The clean suite: real git and git-lfs push through `gluono serve` on m1,
-# then a clean, its list, the list of the trash and its emptying through the
-# built program, and a clone on m2 that checks every file of the tip. One
-# repository is on the lab's MinIO and one on a directory both machines
-# mount.
+# The clean suite: real git and git-lfs push through `gluono serve` on m1
+# (machine A), a clean at once, the take-back by m2 (machine B), whose
+# branch never pushed uses the old version, the take-back by a download of a
+# fresh clone C, and the emptying of the trash on B. One repository is on
+# the lab's MinIO and one on a directory both machines mount.
 #
 #   clean_check.sh <NNN> <old|new>     build, bring the lab up, run, take it down
 #
 # The cases, each printed under its own heading:
 #
-#   push          three versions of data.bin and one of keep.bin, pushed
-#   too recent    `gluono repo lfs clean --dry-run` right after the push
-#   clean         the directory's objects set 8 days back, then `gluono repo
-#                 lfs clean --yes`: the plan by file and by version, the move
-#   trash         the obsolete objects in MinIO copied into its trash by the
-#                 lab, as the clean of another machine leaves them
-#   purge         `gluono storage purge --dry-run`, then `--yes`, for each
-#                 storage: the list, the deletion, the folders left
+#   push          data.bin at v1, pushed, then at v2, pushed, from A
+#   branch on B   a clone on B with a branch at v1's commit, never pushed
+#   clean         `gluono repo lfs clean --yes` on A: v1 moves at once
+#   plan on B     `gluono storage clean --dry-run` and the window's plan on
+#                 B: nothing moves, nothing comes back
+#   service on B  B's service starts again: v1 is back at its key
+#   clean again   A cleans again: v1 moves again
+#   download by C a fresh clone on A checks out v1's commit: git-lfs gets v1
+#                 and the trash lacks it
+#   emptying on B A cleans a third time, B empties the trash: v1 comes back
 #   clone         clone_check.sh on m2 for each repository
 #
 # The lab is taken down when the suite ends, whether it passed or not.
@@ -111,79 +113,173 @@ on "$m1" <<SCRIPT
 echo "after storage add, the directory holds: [\$(ls -A $NAS | tr '\n' ' ')]"
 SCRIPT
 
-step "push: three versions of data.bin and one of keep.bin, to each storage"
+step "push: data.bin at v1, pushed, then at v2, pushed, from A"
 on "$m1" <<SCRIPT
 set -euo pipefail
 for storage in lab-nas lab-minio; do
     repo="t-\$storage"
-    rm -rf /srv/git/lab/\$repo.git ~/work/\$repo ~/work/\$repo.oids
+    rm -rf /srv/git/lab/\$repo.git ~/work/\$repo
     mkdir -p /srv/git/lab ~/work
     git init -q --bare /srv/git/lab/\$repo.git
     git init -q ~/work/\$repo
     cd ~/work/\$repo
     printf '[lfs]\n\turl = $SERVICE/s/%s/lab/%s\n' "\$storage" "\$repo" > .lfsconfig
     echo '*.bin filter=lfs diff=lfs merge=lfs -text' > .gitattributes
-    head -c 1048576 /dev/urandom > keep.bin
-    for version in 1 2 3; do
+    git remote add origin https://github.com/lab/\$repo.git
+    for version in 1 2; do
         head -c 1048576 /dev/urandom > data.bin
-        sha256sum data.bin | cut -d' ' -f1 >> ~/work/\$repo.oids
-        [ \$version -lt 3 ] || sha256sum ./*.bin > SHA256SUMS
+        sha256sum data.bin > SHA256SUMS
         git add -A
         git commit -q -m "Version \$version."
+        git push -q -u origin main 2>&1 | tail -n 1
+        [ \$version -eq 2 ] || echo "\$(sha256sum data.bin | cut -d' ' -f1) \$(git rev-parse HEAD)" > /srv/git/lab/\$repo.v1
     done
-    git remote add origin https://github.com/lab/\$repo.git
-    git push -q -u origin main 2>&1 | tail -n 2
-    echo "\$repo: pushed \$(git rev-list --count HEAD) commits"
+    read -r oid commit < /srv/git/lab/\$repo.v1
+    echo "\$repo: v1 \${oid:0:12} at \${commit:0:10}, pushed \$(git rev-list --count HEAD) commits"
 done
 SCRIPT
 
-step "too recent: a clean right after the push"
+# Prints where v1 of a repository is: at its key, in the trash, or neither.
+where_v1() {
+    local storage="$1"
+    local repo="t-$storage"
+    local oid
+    oid="$(docker exec "$m1" cut -d' ' -f1 "/srv/git/lab/$repo.v1")"
+    local key="lab/$repo/${oid:0:2}/${oid:2:2}/$oid"
+    local trash="_gluono/trash/lab/$repo/$oid"
+    local at_key=no in_trash=no
+    if [[ "$storage" == lab-nas ]]; then
+        docker exec "$m1" test -f "$NAS/$key" && at_key=yes
+        docker exec "$m1" test -f "$NAS/$trash" && in_trash=yes
+    else
+        s3 -o /dev/null -I "http://127.0.0.1:9000/gluono/$key" 2>/dev/null && at_key=yes
+        s3 -o /dev/null -I "http://127.0.0.1:9000/gluono/$trash" 2>/dev/null && in_trash=yes
+    fi
+    echo "$storage v1 ${oid:0:12}: at its key $at_key, in the trash $in_trash"
+}
+
+step "branch on B: a clone with a branch at v1's commit, never pushed"
+on "$m2" <<'SCRIPT'
+set -euo pipefail
+mkdir -p ~/work
+for storage in lab-nas lab-minio; do
+    repo="t-$storage"
+    rm -rf ~/work/$repo
+    git clone -q https://github.com/lab/$repo.git ~/work/$repo
+    read -r oid commit < /srv/git/lab/$repo.v1
+    git -C ~/work/$repo branch b-only "$commit"
+    echo "$repo on B: branches $(git -C ~/work/$repo branch --format='%(refname:short)' | tr '\n' ' ')upstream of b-only: $(git -C ~/work/$repo rev-parse --abbrev-ref b-only@{upstream} 2>/dev/null || echo none)"
+done
+config=~/.config/gluono/config.json
+sed -i 's|"repositories": \[\]|"repositories": [{"host": "github.com", "name": "lab/t-lab-nas", "folder": "/home/user/work/t-lab-nas"}, {"host": "github.com", "name": "lab/t-lab-minio", "folder": "/home/user/work/t-lab-minio"}]|' $config
+echo "local folders recorded on B: $(grep -o '"folder"' $config | wc -l)"
+SCRIPT
+
+step "clean on A: v1 moves at once"
 on "$m1" <<'SCRIPT'
 set -euo pipefail
-cd ~/work/t-lab-nas
-gluono repo lfs clean --dry-run
-SCRIPT
-
-step "clean: the directory's objects set 8 days back, then a clean of t-lab-nas"
-on "$m1" <<SCRIPT
-set -euo pipefail
-find $NAS/lab/t-lab-nas -type f -exec touch -d '8 days ago' {} +
-cd ~/work/t-lab-nas
-gluono repo lfs clean --yes
-echo "commits of version 2 and 1: \$(git log --skip=1 --format=%H | cut -c1-10 | tr '\n' ' ')"
-echo "trash of the directory: \$(ls $NAS/_gluono/trash/lab/t-lab-nas | cut -c1-12 | tr '\n' ' ')"
-echo "folders of the directory: \$(cd $NAS && find . -mindepth 1 -type d | sort | tr '\n' ' ')"
-echo "folders named _trash: \$(find $NAS -name _trash | wc -l)"
-echo "empty folders after the clean: \$(find $NAS -type d -empty | wc -l)"
-SCRIPT
-
-step "trash: the obsolete objects of t-lab-minio moved into MinIO's trash by the lab"
-for oid in $(docker exec "$m1" head -n 2 /home/user/work/t-lab-minio.oids); do
-    key="lab/t-lab-minio/${oid:0:2}/${oid:2:2}/$oid"
-    s3 -o /tmp/object "http://127.0.0.1:9000/gluono/$key"
-    s3 -X PUT --data-binary @/tmp/object "http://127.0.0.1:9000/gluono/_gluono/trash/lab/t-lab-minio/$oid" >/dev/null
-    s3 -X DELETE "http://127.0.0.1:9000/gluono/$key"
-    echo "trashed ${oid:0:12}"
-done
-docker exec "$p-minio" rm -f /tmp/object
-
-step "purge: the list, then the deletion, on each storage"
-on "$m1" <<SCRIPT
-set -euo pipefail
-config=~/.config/gluono/config.json
-sed -i 's|"repositories": \[\]|"repositories": [{"host": "github.com", "name": "lab/t-lab-nas", "folder": "/home/user/work/t-lab-nas"}, {"host": "github.com", "name": "lab/t-lab-minio", "folder": "/home/user/work/t-lab-minio"}]|' \$config
-echo "local folders recorded: \$(grep -c '"folder"' \$config)"
 for storage in lab-nas lab-minio; do
-    echo "-- \$storage"
-    gluono storage purge \$storage --dry-run
-    gluono storage purge \$storage --yes
-    gluono storage purge \$storage --yes
-    gluono storage show \$storage | grep -E '^(Repository|In use|Obsolete|Trash)'
+    cd ~/work/t-$storage
+    gluono repo lfs clean --yes | grep -E '^(Moved|Nothing)'
 done
-echo "the directory holds: [\$(ls -A $NAS | tr '\n' ' ')]"
-echo "empty folders after the purge: \$(find $NAS -type d -empty | wc -l)"
 SCRIPT
-echo "MinIO's keys under _gluono/: $(s3 "http://127.0.0.1:9000/gluono?list-type=2&prefix=_gluono/" | grep -o '<Key>' | wc -l)"
+where_v1 lab-nas
+where_v1 lab-minio
+
+step "plan on B: the dry run and the window's plan move nothing and take nothing back"
+on "$m2" <<'SCRIPT'
+set -euo pipefail
+for storage in lab-nas lab-minio; do
+    gluono storage clean $storage --dry-run | grep -E '^(Nothing|Total|lab/)' || true
+done
+SCRIPT
+key="$(docker exec "$m2" cat /home/user/.config/gluono/secrets.json | python3 -I -c 'import json,sys;print(json.load(sys.stdin)["machine_key"])')"
+# Prints the field of a storage in B's state document.
+b_state() {
+    docker exec "$m2" curl -fsS -u "gluono:$key" http://127.0.0.1:23245/api/state |
+        python3 -I -c "import json,sys;s=[x for x in json.load(sys.stdin)['storages'] if x['name']=='$1'][0];print($2)"
+}
+for storage in lab-nas lab-minio; do
+    docker exec "$m2" curl -fsS -u "gluono:$key" -H 'Content-Type: application/json' \
+        -d "{\"storage\": \"$storage\"}" http://127.0.0.1:23245/api/actions/plan_clean > /dev/null
+    for _ in $(seq 1 120); do
+        [ "$(b_state $storage "int(s['job'] is None and s['clean'] is not None)")" = 1 ] && break
+        sleep 0.5
+    done
+    echo "$storage page plan on B: objects $(b_state $storage "s['clean']['objects']")"
+done
+unset key
+echo "take back lines on B so far: $(docker exec "$m2" grep -c ' take back ' /home/user/.local/state/gluono/service.log || true)"
+where_v1 lab-nas
+where_v1 lab-minio
+
+step "service on B: it starts again and takes v1 back"
+on "$m2" <<'SCRIPT'
+set -euo pipefail
+log=~/.local/state/gluono/service.log
+purges=$(grep -c ' purge lab-nas ' $log || true)
+pkill -TERM -u "$(id -u)" -x gluono || true
+for _ in $(seq 1 80); do pgrep -u "$(id -u)" -x gluono > /dev/null || break; sleep 0.5; done
+setsid gluono serve >> /tmp/serve.out 2>&1 < /dev/null &
+for _ in $(seq 1 120); do
+    [ "$(grep -c ' purge lab-minio ' $log || true)" -gt "$purges" ] && break
+    sleep 0.5
+done
+grep -E ' take back | purge lab-' $log | tail -n 4 | cut -d' ' -f2-
+SCRIPT
+where_v1 lab-nas
+where_v1 lab-minio
+
+step "clean again on A: v1 moves again"
+on "$m1" <<'SCRIPT'
+set -euo pipefail
+for storage in lab-nas lab-minio; do
+    cd ~/work/t-$storage
+    gluono repo lfs clean --yes | grep -E '^(Moved|Nothing)'
+done
+SCRIPT
+where_v1 lab-nas
+where_v1 lab-minio
+
+step "download by C: a fresh clone on A checks out v1's commit"
+on "$m1" <<'SCRIPT'
+set -euo pipefail
+mkdir -p ~/c
+for storage in lab-nas lab-minio; do
+    repo="t-$storage"
+    rm -rf ~/c/$repo
+    git clone -q https://github.com/lab/$repo.git ~/c/$repo
+    read -r oid commit < /srv/git/lab/$repo.v1
+    git -C ~/c/$repo checkout -q "$commit"
+    got=$(sha256sum ~/c/$repo/data.bin | cut -d' ' -f1)
+    [ "$got" = "$oid" ] && echo "$repo: C has v1, SHA-256 matches the pushed file" || { echo "$repo: C has $got, not $oid"; exit 1; }
+done
+grep ' take back ' ~/.local/state/gluono/service.log | cut -d' ' -f2-
+SCRIPT
+where_v1 lab-nas
+where_v1 lab-minio
+
+step "emptying on B: A cleans a third time, B empties the trash"
+on "$m1" <<'SCRIPT'
+set -euo pipefail
+for storage in lab-nas lab-minio; do
+    cd ~/work/t-$storage
+    gluono repo lfs clean --yes | grep -E '^(Moved|Nothing)'
+done
+SCRIPT
+where_v1 lab-nas
+where_v1 lab-minio
+on "$m2" <<'SCRIPT'
+set -euo pipefail
+for storage in lab-nas lab-minio; do
+    gluono storage purge $storage --yes | tail -n 2
+done
+SCRIPT
+where_v1 lab-nas
+where_v1 lab-minio
+on "$m1" <<SCRIPT
+echo "empty folders of the directory: \$(find $NAS -type d -empty | wc -l)"
+SCRIPT
 
 step "clone: every file of the tip on m2"
 for storage in lab-nas lab-minio; do
