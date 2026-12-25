@@ -1,5 +1,6 @@
 # install.ps1 on Windows, for real, from a directory of a release's files:
-# an MSI with a changed byte refused, an install, an upgrade over itself,
+# the MSI's tables with no launch box and no start of the window after the
+# install, an MSI with a changed byte refused, an install, an upgrade over itself,
 # an upgrade from another build with this account's service, the window and
 # a second account's service running, an uninstall, and what each one
 # leaves.
@@ -93,6 +94,32 @@ function Write-MsiexecLines {
     }
 }
 
+# The rows a query of an MSI's tables returns, each one line of its first
+# columns joined by ' | '.
+function Get-MsiRows {
+    param([string]$Path, [string]$Query, [int]$Columns)
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($Path, 0))
+    $view = $database.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $database, @($Query))
+    $rows = @()
+    try {
+        $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+        while ($true) {
+            $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+            if ($null -eq $record) { break }
+            $fields = foreach ($column in 1..$Columns) {
+                $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, $column)
+            }
+            $rows += ($fields -join ' | ')
+        }
+    } finally {
+        $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) | Out-Null
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($database)
+    }
+    return , $rows
+}
+
 function Get-KeptFiles {
     Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $ConfigRoot 'config.json'), (Join-Path $ConfigRoot 'secrets.json') |
         ForEach-Object { "$($_.Hash) $(Split-Path -Leaf $_.Path)" }
@@ -166,6 +193,26 @@ function Start-Window {
 $PathBefore = [Environment]::GetEnvironmentVariable('Path', 'Machine')
 $UserPathBefore = [Environment]::GetEnvironmentVariable('Path', 'User')
 $marker = Get-Date
+
+Write-Step "the MSI's tables: no launch box, no start of the window"
+$msi = (Get-ChildItem -LiteralPath $Release -Filter 'gluono_*_windows_x86_64.msi' | Select-Object -First 1).FullName
+$boxes = Get-MsiRows $msi "SELECT Property, Value FROM Property WHERE Property = 'WIXUI_EXITDIALOGOPTIONALCHECKBOX' OR Property = 'WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT'" 2
+$exitEvents = Get-MsiRows $msi "SELECT Dialog_, Control_, Event, Argument, Condition FROM ControlEvent WHERE Dialog_ = 'ExitDialog'" 5
+$launchSequence = Get-MsiRows $msi "SELECT Action, Condition, Sequence FROM InstallExecuteSequence WHERE Action = 'LaunchApplication'" 3
+$launchAction = Get-MsiRows $msi "SELECT Action, Type, Source, Target FROM CustomAction WHERE Action = 'LaunchApplication'" 4
+$secure = Get-MsiRows $msi "SELECT Value FROM Property WHERE Property = 'SecureCustomProperties'" 1
+Write-Output "Property rows of the box: $($boxes.Count)"
+Write-Output "ControlEvent rows of ExitDialog:"
+$exitEvents | ForEach-Object { Write-Output "  $_" }
+Write-Output "InstallExecuteSequence rows of LaunchApplication: $($launchSequence.Count)"
+Write-Output "CustomAction rows of LaunchApplication: $($launchAction.Count)"
+Write-Output "SecureCustomProperties: $($secure -join '')"
+if ($boxes.Count -ne 0) { throw "the Property table holds the box: $($boxes -join '; ')" }
+if (@($exitEvents | Where-Object { $_ -match 'LaunchApplication' }).Count -ne 0) { throw 'a ControlEvent of ExitDialog names LaunchApplication' }
+if ($launchSequence.Count -ne 0) { throw 'InstallExecuteSequence names LaunchApplication' }
+if ($launchAction.Count -ne 0) { throw 'the CustomAction table holds LaunchApplication' }
+if (($secure -join '') -match 'AUTOLAUNCHAPP|LAUNCHAPPARGS') { throw 'SecureCustomProperties names a launch property' }
+Write-Took
 
 Write-Step 'refused: the MSI with its last byte changed'
 $changed = Join-Path ([IO.Path]::GetTempPath()) 'gluono-changed'
