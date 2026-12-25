@@ -21,7 +21,8 @@ use crate::service::state_model::{
     ControlModel, HelperOwner, JobKind, RepositoryModel, SignInModel, StorageModel, repository_key,
 };
 use crate::sites::{
-    SiteState, local_folder_of, site_kind_host, site_kind_label, site_kind_name, site_state,
+    SiteState, is_workflow_scope_missing, local_folder_of, site_kind_host, site_kind_label,
+    site_kind_name, site_state,
 };
 
 /// Returns the document of the configuration and of what the service
@@ -43,6 +44,7 @@ pub(super) fn compose_state(inputs: &ControlInputs<'_>) -> ControlState {
                     host: site.host.clone(),
                     account: site.account.clone(),
                     state: site_state(inputs.secrets, site),
+                    is_workflow_scope_missing: is_workflow_scope_missing(inputs.secrets, site),
                     fetched_at: held.and_then(|held| held.fetched_at),
                     repositories: held
                         .map(|held| {
@@ -411,6 +413,9 @@ pub struct ControlSite {
     pub account: String,
     /// The state of the sign-in.
     pub state: SiteState,
+    /// Whether the signed-in site's token lacks the scope a push of a
+    /// workflow file needs.
+    pub is_workflow_scope_missing: bool,
     /// When the site answered last, in seconds since the Unix epoch.
     pub fetched_at: Option<u64>,
     /// The repositories, in the site's order.
@@ -667,6 +672,7 @@ mod tests {
                 kind: SiteKind::Github,
                 host: "github.com".to_owned(),
                 account: "sample-account".to_owned(),
+                scopes: Some(vec!["repo".to_owned(), "workflow".to_owned()]),
             }],
             storages: vec![
                 Storage {
@@ -897,6 +903,37 @@ mod tests {
         assert_eq!(state.sites[0].state, SiteState::SignInExpired);
         let text = serde_json::to_string(&state).unwrap();
         assert!(text.contains("\"state\":\"sign_in_expired\""), "{text}");
+    }
+
+    #[test]
+    fn a_site_signed_in_without_the_workflow_scope_shows_it_missing() {
+        assert!(!compose(&model(), &secrets()).sites[0].is_workflow_scope_missing);
+        let mut document = document();
+        let compose_of = |document: &ConfigDocument, secrets: &SecretsDocument| {
+            compose_state(&ControlInputs {
+                document,
+                secrets,
+                model: &model(),
+                local_states: &BTreeMap::new(),
+                config_dir: Path::new("/config"),
+                port: 23246,
+            })
+        };
+        document.sites[0].scopes = Some(vec!["repo".to_owned()]);
+        let state = compose_of(&document, &secrets());
+        assert_eq!(state.sites[0].state, SiteState::Ok);
+        assert!(state.sites[0].is_workflow_scope_missing);
+        document.sites[0].scopes = None;
+        let text = serde_json::to_string(&compose_of(&document, &secrets())).unwrap();
+        assert!(
+            text.contains("\"is_workflow_scope_missing\":true"),
+            "{text}"
+        );
+        let mut signed_out = secrets();
+        signed_out.sites.clear();
+        let state = compose_of(&document, &signed_out);
+        assert_eq!(state.sites[0].state, SiteState::SignInExpired);
+        assert!(!state.sites[0].is_workflow_scope_missing);
     }
 
     #[test]

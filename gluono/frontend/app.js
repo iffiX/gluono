@@ -460,15 +460,18 @@ function repositories_page() {
 
 // A site's card: its label, its account, its repositories. An expired
 // sign-in shows on the title line, with Sign in beside it, and the rows are
-// one greyed block whose buttons take no press.
+// one greyed block whose buttons take no press. A sign-in without the
+// workflow scope shows Sign in on the title line and the amber line under it.
 function site_card(site) {
   const is_signed_out = site.state === "sign_in_expired";
   const is_busy = Boolean(site.job);
-  const action = is_signed_out
-    ? h(".row", null, h("span.err", null, word("site.signed_out")),
-      button("", "button.sign_in", () => start_sign_in(site.kind)))
-    : null;
+  const sign_in = () => button("", "button.sign_in", () => start_sign_in(site.kind));
+  let action = null;
+  if (is_signed_out) action = h(".row", null, h("span.err", null, word("site.signed_out")), sign_in());
+  else if (site.is_workflow_scope_missing) action = sign_in();
   return card_with_action(site.label, site.account, action,
+    site.is_workflow_scope_missing
+      ? h(".reason.warn", null, word("site.workflow_scope_missing")) : null,
     site.failure ? h(".err", null, failure_word(site.failure)) : null,
     h(".rows" + (is_signed_out ? ".greyed" : ""), { inert: is_signed_out },
       site.repositories

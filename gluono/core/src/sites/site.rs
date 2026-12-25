@@ -11,9 +11,11 @@ use serde::{Deserialize, Serialize};
 use crate::config::{Secret, SiteKind};
 use crate::constants::{
     GITHUB_API_ADDRESS, GITHUB_HOST, GITHUB_KIND_NAME, GITHUB_LABEL, GITHUB_WEB_ADDRESS,
+    GITHUB_WORKFLOW_SCOPE,
 };
-use crate::errors::SiteRequestError;
+use crate::errors::{Refusal, SiteRequestError};
 use crate::sites::GithubSite;
+use crate::sites::github::refused_workflow_file;
 
 /// The future a site's request returns.
 pub type SiteFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -45,6 +47,33 @@ pub fn site_kind_host(kind: SiteKind) -> &'static str {
     match kind {
         SiteKind::Github => GITHUB_HOST,
     }
+}
+
+/// Returns the scope a kind's token needs to push a workflow file, as
+/// `workflow`.
+pub fn site_kind_workflow_scope(kind: SiteKind) -> &'static str {
+    match kind {
+        SiteKind::Github => GITHUB_WORKFLOW_SCOPE,
+    }
+}
+
+/// Returns the refusal of a push that a site refused for a token without
+/// the scope of workflow files, or `None` for any other failed push.
+///
+/// # Arguments
+///
+/// * `output` - What git printed for the failed push.
+pub fn push_scope_refusal(output: &str) -> Option<Refusal> {
+    [SiteKind::Github].into_iter().find_map(|kind| {
+        let file = match kind {
+            SiteKind::Github => refused_workflow_file(output)?,
+        };
+        Some(Refusal::workflow_scope_missing(
+            site_kind_host(kind),
+            site_kind_name(kind),
+            &file,
+        ))
+    })
 }
 
 /// Returns the implementation of a kind.
@@ -117,14 +146,17 @@ pub trait Site: Send + Sync {
         refresh_token: &'a Secret,
     ) -> SiteFuture<'a, Result<SiteTokenGrant, SiteRequestError>>;
 
-    /// Returns the account's name.
+    /// Returns the account's name and the scopes the site names for the
+    /// token.
     ///
     /// # Errors
     ///
     /// * [`SiteRequestError::TokenRejected`] when the site rejected the token.
     /// * Any other [`SiteRequestError`] when the request failed.
-    fn account<'a>(&'a self, token: &'a Secret)
-    -> SiteFuture<'a, Result<String, SiteRequestError>>;
+    fn account<'a>(
+        &'a self,
+        token: &'a Secret,
+    ) -> SiteFuture<'a, Result<SiteAccount, SiteRequestError>>;
 
     /// Returns the repositories the account owns.
     ///
@@ -215,6 +247,18 @@ pub struct SiteTokenGrant {
     /// How long the access token stays valid from the grant, or `None` for a
     /// token that does not expire.
     pub expires_in: Option<Duration>,
+    /// The scopes the site granted, or `None` when the answer names none.
+    pub scopes: Option<Vec<String>>,
+}
+
+/// The account a token signs in, and the scopes the site names for the
+/// token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteAccount {
+    /// The account's name.
+    pub name: String,
+    /// The token's scopes, or `None` when the answer names none.
+    pub scopes: Option<Vec<String>>,
 }
 
 /// A repository of a site.
@@ -282,6 +326,30 @@ mod tests {
     }
 
     #[test]
+    fn github_s_refusal_of_a_workflow_file_is_the_refusal_workflow_scope_missing() {
+        assert_eq!(site_kind_workflow_scope(SiteKind::Github), "workflow");
+        let output = "remote: refusing to allow an OAuth App to create or update workflow \
+            `.github/workflows/ci.yml` without `workflow` scope\n";
+        let refusal = push_scope_refusal(output).unwrap();
+        assert_eq!(
+            refusal.code(),
+            crate::errors::RefusalCode::WorkflowScopeMissing
+        );
+        assert_eq!(
+            refusal.parameters(),
+            [
+                ("host", "github.com".to_owned()),
+                ("kind", "github".to_owned()),
+                ("file", ".github/workflows/ci.yml".to_owned()),
+            ]
+        );
+        assert_eq!(
+            push_scope_refusal(" ! [rejected] main -> main (fetch first)\n"),
+            None
+        );
+    }
+
+    #[test]
     fn the_github_kind_signs_in_to_github() {
         let site = site_of(SiteKind::Github, None).unwrap();
         assert_eq!(site.host(), "github.com");
@@ -304,6 +372,7 @@ mod tests {
             access_token: Secret::new("access-token-sample-value".to_owned()),
             refresh_token: Some(Secret::new("refresh-token-sample-value".to_owned())),
             expires_in: Some(Duration::from_secs(28_800)),
+            scopes: Some(vec!["repo".to_owned()]),
         };
         let text = format!("{login:?} {grant:?} {grant:#?}");
         for value in [

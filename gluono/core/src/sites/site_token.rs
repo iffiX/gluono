@@ -397,6 +397,7 @@ mod tests {
             kind: SiteKind::Github,
             host: "github.com".to_owned(),
             account: "sample-account".to_owned(),
+            scopes: None,
         }
     }
 
@@ -491,6 +492,7 @@ mod tests {
             access_token: Secret::new("access-sample".to_owned()),
             refresh_token: None,
             expires_in: Some(std::time::Duration::from_secs(28_800)),
+            scopes: None,
         };
         let token = token_of_grant(&site(), grant, NOW);
         assert_eq!(token.expires_at, Some(NOW + 28_800));

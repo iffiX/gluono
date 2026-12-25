@@ -30,6 +30,7 @@ Beside that table:
 | Switch line | what is true while it is on | **同名的托管平台和存储换成导出里的** |
 | Disabled reason | why, in one line, in place of a switch's line or on the row's reason line | **没有过时对象**, **`{names}` 正在使用** |
 | State word | the state, one or two words | **已连接**, **无法连接**, **等待授权**, **未使用 LFS** |
+| Warning line | what an action needs before it works, one line | **推送工作流文件要重新登录** |
 
 An English switch line has one shape, `Whether <what is true while it is
 on>.`, and never describes the off position. Each language follows its own

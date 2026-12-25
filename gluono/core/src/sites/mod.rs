@@ -20,12 +20,14 @@ pub use repository_listing::{
     ListedRepository, RepositoryListing, fetch_site, list_repositories, local_folder_of,
 };
 pub use site::{
-    Site, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteRevision, SiteTokenGrant,
-    SiteTree, SiteTreeFile, site_kind_host, site_kind_label, site_kind_name, site_kind_of, site_of,
+    Site, SiteAccount, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteRevision,
+    SiteTokenGrant, SiteTree, SiteTreeFile, push_scope_refusal, site_kind_host, site_kind_label,
+    site_kind_name, site_kind_of, site_kind_workflow_scope, site_of,
 };
 pub use site_cache::{CachedRepository, CachedSite, SiteCache};
 pub use site_registry::{
-    SiteState, add_site, check_signed_in, remove_site, site_of_repository, site_state,
+    SiteState, add_site, check_signed_in, is_workflow_scope_missing, remove_site,
+    site_of_repository, site_of_sign_in, site_state,
 };
 pub use site_token::{
     check_rejected_token, site_token_after_rejection, site_token_for_host, usable_site_token,

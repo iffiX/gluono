@@ -13,13 +13,14 @@ use serde::de::DeserializeOwned;
 use crate::config::Secret;
 use crate::constants::{
     GITHUB_API_VERSION, GITHUB_CLIENT_ID, GITHUB_DEVICE_GRANT_TYPE, GITHUB_HOST, GITHUB_KIND_NAME,
-    GITHUB_LINK_MODE, GITHUB_REPOSITORIES_PER_PAGE, GITHUB_SCOPE, GITHUB_TREE_REF, GLUONO_COMMAND,
-    GLUONO_VERSION, SITES_REQUEST_TIMEOUT, SITES_SLOW_DOWN_STEP,
+    GITHUB_LINK_MODE, GITHUB_REPOSITORIES_PER_PAGE, GITHUB_SCOPE, GITHUB_TREE_REF,
+    GITHUB_WORKFLOW_REFUSAL_END, GITHUB_WORKFLOW_REFUSAL_START, GLUONO_COMMAND, GLUONO_VERSION,
+    SITES_REQUEST_TIMEOUT, SITES_SLOW_DOWN_STEP,
 };
 use crate::errors::{Refusal, SiteRequestError};
 use crate::sites::{
-    Site, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteRevision, SiteTokenGrant,
-    SiteTree, SiteTreeFile,
+    Site, SiteAccount, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteRevision,
+    SiteTokenGrant, SiteTree, SiteTreeFile,
 };
 
 /// Returns the wait between two polls after a `slow_down` answer: the
@@ -63,6 +64,33 @@ fn next_page_address(link: &str) -> Option<String> {
             .any(|parameter| parameter.trim() == "rel=\"next\"");
         let address = address.trim().strip_prefix('<')?.strip_suffix('>')?;
         is_next.then(|| address.to_owned())
+    })
+}
+
+/// Returns the scopes of a token answer's `scope` or of `X-OAuth-Scopes`.
+/// GitHub separates them with commas, and the header adds a space after
+/// each.
+fn granted_scopes(text: &str) -> Vec<String> {
+    text.split([',', ' '])
+        .filter(|scope| !scope.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Returns the workflow file of GitHub's refusal of a push by a token
+/// without the scope `workflow`, or `None` for any other output of git.
+///
+/// # Arguments
+///
+/// * `output` - What git printed for the push, as
+///   ``! [remote rejected] main -> main (refusing to allow an OAuth App to
+///   create or update workflow `.github/workflows/ci.yml` without
+///   `workflow` scope)``.
+pub(crate) fn refused_workflow_file(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let (_, rest) = line.split_once(GITHUB_WORKFLOW_REFUSAL_START)?;
+        let (file, _) = rest.split_once(GITHUB_WORKFLOW_REFUSAL_END)?;
+        Some(file.to_owned())
     })
 }
 
@@ -147,6 +175,7 @@ impl GithubSite {
             access_token,
             refresh_token: answer.refresh_token,
             expires_in: answer.expires_in.map(Duration::from_secs),
+            scopes: answer.scope.as_deref().map(granted_scopes),
         })
     }
 
@@ -288,12 +317,16 @@ impl GithubSite {
         Self::grant_of(status, answer)
     }
 
-    async fn fetch_account(&self, token: &Secret) -> Result<String, SiteRequestError> {
+    async fn fetch_account(&self, token: &Secret) -> Result<SiteAccount, SiteRequestError> {
         let response = self
             .get_api_success(token, &format!("{}/user", self.api))
             .await?;
+        let scopes = header_text(response.headers(), "x-oauth-scopes").map(granted_scopes);
         let answer: AccountAnswer = read_json(response).await?;
-        Ok(answer.login)
+        Ok(SiteAccount {
+            name: answer.login,
+            scopes,
+        })
     }
 
     async fn fetch_repositories(
@@ -415,7 +448,7 @@ impl Site for GithubSite {
     fn account<'a>(
         &'a self,
         token: &'a Secret,
-    ) -> SiteFuture<'a, Result<String, SiteRequestError>> {
+    ) -> SiteFuture<'a, Result<SiteAccount, SiteRequestError>> {
         Box::pin(self.fetch_account(token))
     }
 
@@ -456,6 +489,7 @@ struct OauthAnswer {
     interval: Option<u64>,
     access_token: Option<Secret>,
     refresh_token: Option<Secret>,
+    scope: Option<String>,
 }
 
 /// The fields of `GET /user` Gluono reads.
@@ -525,6 +559,52 @@ mod tests {
         assert_eq!(rate_limit_minutes(None, None, Some("5"), 0), Some(1));
         assert_eq!(rate_limit_minutes(Some("12"), Some("1000"), None, 0), None);
         assert_eq!(rate_limit_minutes(None, None, None, 0), None);
+    }
+
+    #[test]
+    fn the_sign_in_asks_for_repo_and_workflow() {
+        assert_eq!(GITHUB_SCOPE, "repo workflow");
+    }
+
+    #[test]
+    fn the_granted_scopes_are_read_from_a_token_answer() {
+        let answer: OauthAnswer = serde_json::from_str(
+            r#"{"access_token": "sample-access", "token_type": "bearer", "scope": "repo,workflow"}"#,
+        )
+        .unwrap();
+        let grant = GithubSite::grant_of(200, answer).unwrap();
+        assert_eq!(
+            grant.scopes,
+            Some(vec!["repo".to_owned(), "workflow".to_owned()])
+        );
+        let narrower: OauthAnswer =
+            serde_json::from_str(r#"{"access_token": "sample-access", "scope": "repo"}"#).unwrap();
+        let grant = GithubSite::grant_of(200, narrower).unwrap();
+        assert_eq!(grant.scopes, Some(vec!["repo".to_owned()]));
+        let none: OauthAnswer =
+            serde_json::from_str(r#"{"access_token": "sample-access"}"#).unwrap();
+        assert_eq!(GithubSite::grant_of(200, none).unwrap().scopes, None);
+    }
+
+    #[test]
+    fn the_granted_scopes_are_read_from_the_scopes_header() {
+        assert_eq!(granted_scopes("repo, workflow"), ["repo", "workflow"]);
+        assert_eq!(granted_scopes("repo"), ["repo"]);
+        assert!(granted_scopes("").is_empty());
+    }
+
+    #[test]
+    fn github_s_refusal_of_a_workflow_file_names_the_file() {
+        let output = "To https://github.com/acme/atlas.git\n \
+            ! [remote rejected] main -> main (refusing to allow an OAuth App to create or \
+            update workflow `.github/workflows/demo.yml` without `workflow` scope)\n\
+            error: failed to push some refs to 'https://github.com/acme/atlas.git'\n";
+        assert_eq!(
+            refused_workflow_file(output).as_deref(),
+            Some(".github/workflows/demo.yml")
+        );
+        let other = " ! [rejected] main -> main (fetch first)\nerror: failed to push some refs\n";
+        assert_eq!(refused_workflow_file(other), None);
     }
 
     #[test]

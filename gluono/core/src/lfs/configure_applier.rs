@@ -17,8 +17,21 @@ use crate::errors::{GitCommandError, LfsConfigureError, Refusal, RepositoryLfsEr
 use crate::lfs::{
     LfsAttributeFiles, LfsAttributesBytes, LfsCommittedFiles, LfsConfigurePlan, LfsPlannedFile,
 };
-use crate::sites::is_remote_of;
+use crate::sites::{is_remote_of, push_scope_refusal};
 use crate::system::{GitIdentity, GitIndexEntry, GitOperator};
+
+/// Returns the failure of a push: the refusal `workflow_scope_missing` when
+/// the site refused a workflow file for the token's scopes, else git's
+/// failure.
+fn push_failure(error: GitCommandError) -> RepositoryLfsError {
+    match &error {
+        GitCommandError::Failed { output, .. } => match push_scope_refusal(output) {
+            Some(refusal) => refusal.into(),
+            None => error.into(),
+        },
+        GitCommandError::Run(_) => error.into(),
+    }
+}
 
 /// Returns a folder as its canonical path when it is the top folder of a
 /// git working tree.
@@ -194,7 +207,8 @@ impl<'a> LfsConfigureApplier<'a> {
     ///   the run, and the refusal `lfs_file_uncommitted` changes nothing.
     /// * [`LfsConfigureError::Convert`] when the conversion failed.
     /// * [`LfsConfigureError::Push`] when the push failed, with git's
-    ///   output.
+    ///   output, or with the refusal `workflow_scope_missing` when the site
+    ///   refused a workflow file for the token's scopes.
     pub fn apply(
         &self,
         plan: &LfsConfigurePlan,
@@ -234,7 +248,7 @@ impl<'a> LfsConfigureApplier<'a> {
                 .push(&self.folder, upstream, &mut |piece| {
                     on_step(LfsConfigureStep::PushProgress(piece));
                 })
-                .map_err(|error| LfsConfigureError::Push(error.into()))?;
+                .map_err(|error| LfsConfigureError::Push(push_failure(error)))?;
         }
         let is_pushed = push.is_some();
         Ok(LfsConfigureOutcome {
@@ -635,4 +649,46 @@ enum LfsPush {
         /// The branch, as `main`.
         branch: String,
     },
+}
+
+#[cfg(test)]
+// A test fails by panicking.
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use super::*;
+    use crate::errors::RefusalCode;
+
+    fn failed_push(output: &str) -> GitCommandError {
+        GitCommandError::Failed {
+            command: "push".to_owned(),
+            code: Some(1),
+            output: output.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_push_refused_for_the_workflow_scope_is_the_refusal_and_any_other_is_git_s() {
+        let refused = push_failure(failed_push(
+            " ! [remote rejected] main -> main (refusing to allow an OAuth App to create or \
+             update workflow `.github/workflows/demo.yml` without `workflow` scope)\n",
+        ));
+        match refused {
+            RepositoryLfsError::Refused(refusal) => {
+                assert_eq!(refusal.code(), RefusalCode::WorkflowScopeMissing);
+            }
+            other => panic!("not a refusal: {other:?}"),
+        }
+        let other = push_failure(failed_push(" ! [rejected] main -> main (fetch first)\n"));
+        assert!(matches!(
+            other,
+            RepositoryLfsError::Git(GitCommandError::Failed { .. })
+        ));
+    }
 }

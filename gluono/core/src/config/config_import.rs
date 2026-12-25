@@ -127,6 +127,7 @@ mod tests {
             kind: SiteKind::Github,
             host: "github.com".to_owned(),
             account: account.to_owned(),
+            scopes: None,
         }
     }
 

@@ -3,7 +3,8 @@
 A site is one account on one git hosting service, signed in through the
 browser with a one-time code. This page gives the interface of a site kind,
 the sign-in, the life of the token it returns with the lock around a
-refresh, and a sign-in that ended. It then gives where a repository's LFS state is read, the check of
+refresh, a sign-in that ended and a sign-in without the scope of workflow
+files. It then gives where a repository's LFS state is read, the check of
 a local folder, and the cache of what a site answered. The files that store
 a site and its token are in [files.md](files.md).
 
@@ -19,7 +20,7 @@ A site kind is one file of `gluono/core/src/sites/` that implements the trait
 | `start_sign_in` | The one-time code and the page where the person enters it. |
 | `finish_sign_in` | The token, after polling until the person enters the code. |
 | `refresh` | A new token for a refresh token. |
-| `account` | The account's name. |
+| `account` | The account's name, and the scopes the site names for the token. |
 | `repositories` | The account's repositories, each with its name and whether it is public. |
 | `tree` | The files of a repository's default branch, every folder's, each with its blob's id, and whether the site cut the listing short. |
 | `blob` | The text of one blob of a repository, by its id. |
@@ -37,7 +38,8 @@ GitHub's sign-in is its device flow, through the OAuth app Gluono. The app's
 client id is `GITHUB_CLIENT_ID` of `constants.rs`. It is no secret, and the
 app has no client secret.
 
-1. Gluono posts the client id and the scope `repo` to `/login/device/code`.
+1. Gluono posts the client id and the scopes `repo workflow` to
+   `/login/device/code`.
 1. `gluono repo site add` prints the code and the address for the person.
 1. Gluono polls `/login/oauth/access_token` at the interval GitHub names.
 1. After `slow_down`, the wait is the interval the answer names, else the
@@ -46,10 +48,19 @@ app has no client secret.
    `expired_token`, or the code's lifetime running out, ends it with
    `sign_in_code_expired`.
 1. A token answer is followed by `GET /user`, which names the account.
-1. The site enters `config.json` and its token enters `secrets.json`.
+1. The site enters `config.json` with its scopes, and its token enters
+   `secrets.json`.
 
 The scope `repo` is the narrowest one with which an OAuth app clones and
-pushes a private repository.
+pushes a private repository. GitHub rejects a push of a commit that adds or
+changes a file under `.github/workflows/` from an OAuth token without the
+scope `workflow`. Gluono posts that scope as well, and a repository's
+workflow files are then pushed like any other file.
+
+| Rule | Reason |
+| --- | --- |
+| A site's scopes are the token answer's `scope`, else the `X-OAuth-Scopes` header of `GET /user`. GitHub separates them with commas. | They are what GitHub granted. The person can grant fewer than Gluono posts. |
+| A sign-in that stores no scopes leaves `scopes` out of the site in `config.json`. | Gluono 0.1.0 stored none. |
 
 ## The token's life
 
@@ -113,6 +124,22 @@ keeps its token and stays `ok`, and its failure is `site_unreachable`.
 | A clone of its repository, and a configure that pushes in its local folder, are refused with `sign_in_expired` before anything changes. | Each needs the site, and a refusal at the start leaves no half-made folder or commit. |
 | On the command line, every command of its repositories is refused with `sign_in_expired` before anything is read or written: `gluono repo clone`, `gluono repo folder`, and each of `gluono repo lfs show`, `set`, `clean`, `versions` and `restore`, with or without `--push` or `--dry-run`. A command run in a folder takes the site of the folder's recorded repository, else of its first remote on a site's host. | The window greys the site's rows and leaves nothing of them to press, and the command line matches it. |
 | `gluono repo list`, `gluono repo site list`, `add` and `remove`, and every command under `gluono storage` and `gluono settings` still run. A folder whose remotes name no site of this machine is no signed-out site's. | They name no repository of the site, and `gluono repo site add` is the way back in. |
+
+## A sign-in without the workflow scope
+
+A signed-in site lacks the workflow scope when its stored scopes lack
+`workflow`, or when it stored none, as a sign-in of Gluono 0.1.0 did. The
+one function that tells is `is_workflow_scope_missing` of
+`sites/site_registry.rs`. The service and the command line both call it.
+
+| Rule | Reason |
+| --- | --- |
+| The site's state stays `ok`. Its repositories, its clones and every push of other files work as before. | The token works for everything but a workflow file. A token of 0.1.0 does not expire. |
+| The window's card shows **登录** on its title line and the amber line **推送工作流文件要重新登录** under it. `gluono repo site list` and `gluono repo list` print the site's line ending `workflow files need a new sign-in`. | The person sees the remedy on the site's card and on the site's line. |
+| A site whose sign-in ended shows its expired sign-in alone. | One reason per site, said once. |
+| A second sign-in, the card's **登录** or `gluono repo site add`, replaces the token and the scopes. | A machine has one site per host. |
+| GitHub rejects a push of a workflow file with its line `refusing to allow an OAuth App to create or update workflow`. A configure's push it rejects so ends in `workflow_scope_missing` with the host, the kind and the file, and the commits stay. | The person reads the cause and the remedy in place of git's last line. |
+| A push the person runs in a terminal prints git's own line. | Gluono runs no part of that push. |
 
 ## The LFS state
 

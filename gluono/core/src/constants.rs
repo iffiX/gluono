@@ -161,9 +161,20 @@ pub const GITHUB_API_ADDRESS: &str = "https://api.github.com";
 /// The base address of GitHub's web pages and of its OAuth endpoints.
 pub const GITHUB_WEB_ADDRESS: &str = "https://github.com";
 
-/// The OAuth scope Gluono asks for. It is the narrowest scope that clones
-/// and pushes a private repository.
-pub const GITHUB_SCOPE: &str = "repo";
+/// The OAuth scopes Gluono asks for, space-separated. `repo` clones and
+/// pushes a private repository. `workflow` pushes a commit that adds or
+/// changes a file under `.github/workflows/`.
+pub const GITHUB_SCOPE: &str = "repo workflow";
+
+/// The OAuth scope a push of a workflow file needs.
+pub const GITHUB_WORKFLOW_SCOPE: &str = "workflow";
+
+/// The part of GitHub's push refusal before the workflow file's path, in
+/// backticks.
+pub const GITHUB_WORKFLOW_REFUSAL_START: &str = "to create or update workflow `";
+
+/// The part of GitHub's push refusal after the workflow file's path.
+pub const GITHUB_WORKFLOW_REFUSAL_END: &str = "` without `workflow` scope";
 
 /// The REST API version every request names.
 pub const GITHUB_API_VERSION: &str = "2022-11-28";

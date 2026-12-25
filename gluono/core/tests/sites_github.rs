@@ -66,9 +66,18 @@ fn a_sign_in_polls_through_pending_and_slow_down_to_its_token() {
         format!("{}/login/device", fake.address())
     );
     assert_eq!(login.expires_in, Duration::from_secs(900));
-    assert_eq!(account, FAKE_ACCOUNT);
+    assert_eq!(account.name, FAKE_ACCOUNT);
+    assert_eq!(
+        account.scopes,
+        Some(vec!["repo".to_owned(), "workflow".to_owned()])
+    );
     assert_eq!(grant.expires_in, Some(Duration::from_secs(28_800)));
+    assert_eq!(
+        grant.scopes,
+        Some(vec!["repo".to_owned(), "workflow".to_owned()])
+    );
     let state = fake.state();
+    assert_eq!(state.asked_scope.as_deref(), Some("repo workflow"));
     assert_eq!(state.poll_count, 3);
     assert_eq!(grant.access_token.expose(), state.issued[1]);
     assert_eq!(
@@ -92,6 +101,26 @@ fn a_token_that_does_not_expire_comes_without_refresh_token_and_end() {
     });
     assert!(grant.refresh_token.is_none());
     assert!(grant.expires_in.is_none());
+}
+
+#[test]
+fn a_sign_in_takes_the_scopes_github_granted_and_names() {
+    let fake = FakeGithub::start();
+    {
+        let mut state = fake.state();
+        state.granted_scope = Some("repo".to_owned());
+        state.header_scopes = None;
+        state.device_answers.push_back(DeviceAnswer::Grant);
+    }
+    let github = github_at(&fake);
+    let (grant, account) = block_on(async {
+        let login = github.start_sign_in().await.unwrap();
+        let grant = github.finish_sign_in(&login).await.unwrap();
+        let account = github.account(&grant.access_token).await.unwrap();
+        (grant, account)
+    });
+    assert_eq!(grant.scopes, Some(vec!["repo".to_owned()]));
+    assert_eq!(account.scopes, None);
 }
 
 #[test]
@@ -242,7 +271,7 @@ fn a_refresh_replaces_both_tokens_and_the_old_token_stops_at_once() {
     let old_answer = block_on(github.account(&old_access)).unwrap_err();
     assert!(matches!(old_answer, SiteRequestError::TokenRejected));
     assert_eq!(
-        block_on(github.account(&grant.access_token)).unwrap(),
+        block_on(github.account(&grant.access_token)).unwrap().name,
         FAKE_ACCOUNT
     );
     let again = block_on(github.refresh(&old_refresh)).unwrap_err();

@@ -710,6 +710,7 @@ mod tests {
             kind: crate::config::SiteKind::Github,
             host: "github.com".to_owned(),
             account: "sample".to_owned(),
+            scopes: None,
         }];
         assert!(
             !rewriter

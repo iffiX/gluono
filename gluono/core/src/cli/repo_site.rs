@@ -10,10 +10,11 @@ use clap::{Args, Subcommand};
 use crate::cli::entry::{Invocation, confirm, error_chain, open_machine, print_error, print_lines};
 use crate::cli::install::rewrite_git_setup;
 use crate::cli::settings::describe_config_error;
-use crate::config::{ConfigReader, MachineConfig, Site as SiteEntry};
+use crate::config::{ConfigReader, MachineConfig};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
 use crate::sites::{
-    SiteCache, SiteState, add_site, remove_site, site_kind_host, site_kind_of, site_of, site_state,
+    SiteCache, SiteState, add_site, is_workflow_scope_missing, remove_site, site_kind_host,
+    site_kind_of, site_of, site_of_sign_in, site_state,
 };
 use crate::words::Words;
 
@@ -122,11 +123,8 @@ fn add(invocation: &Invocation, words: &Words, kind_name: &str) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let site = SiteEntry {
-        kind,
-        host: host.to_owned(),
-        account: account.clone(),
-    };
+    let site = site_of_sign_in(kind, account, &grant);
+    let account = site.account.clone();
     let config_root = &invocation.roots.config_root;
     if let Err(error) = add_site(config_root, invocation.platform.as_ref(), site, grant) {
         print_error(&describe_site_error(words, host, &error));
@@ -165,6 +163,9 @@ fn list(machine: &MachineConfig, words: &Words) -> ExitCode {
         .iter()
         .map(|site| {
             let key = match site_state(&machine.secrets, site) {
+                SiteState::Ok if is_workflow_scope_missing(&machine.secrets, site) => {
+                    "site.line_workflow_scope_missing"
+                }
                 SiteState::Ok => "site.line_ok",
                 SiteState::SignInExpired => "site.line_sign_in_expired",
             };

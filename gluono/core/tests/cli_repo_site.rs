@@ -80,8 +80,14 @@ fn site_add_prints_the_code_waits_and_names_the_account() {
     let dev_root = scratch.path().join("dev");
     assert_eq!(
         sites_in_config(&dev_root),
-        [serde_json::json!({ "kind": "github", "host": "github.com", "account": "fake-account" })]
+        [serde_json::json!({
+            "kind": "github",
+            "host": "github.com",
+            "account": "fake-account",
+            "scopes": ["repo", "workflow"],
+        })]
     );
+    assert_eq!(fake.state().asked_scope.as_deref(), Some("repo workflow"));
     let issued = fake.state().issued.clone();
     assert_eq!(stored_token(&dev_root).as_deref(), Some(issued[1].as_str()));
 }
@@ -133,6 +139,144 @@ fn a_token_that_does_not_expire_is_used_until_the_site_rejects_it() {
     assert_eq!(
         stdout_of(&expired),
         "github.com · fake-account · sign-in expired\n"
+    );
+}
+
+/// Writes `config.json` and `secrets.json` as Gluono 0.1.0 wrote them: a
+/// site with no stored scopes, a storage, a local folder and the settings.
+fn write_0_1_0_machine(dev_root: &Path, access: &str) {
+    fs::create_dir_all(dev_root).unwrap();
+    let config = r#"{
+  "version": 1,
+  "sites": [
+    {
+      "kind": "github",
+      "host": "github.com",
+      "account": "fake-account"
+    }
+  ],
+  "storages": [
+    {
+      "name": "lab-nas",
+      "address": {
+        "kind": "directory",
+        "path": "/srv/lab-nas"
+      }
+    }
+  ],
+  "repositories": [
+    {
+      "host": "github.com",
+      "name": "fake-account/atlas",
+      "folder": "/work/atlas"
+    }
+  ],
+  "clone_parent": "/work",
+  "appearance": {
+    "language": "zh-CN",
+    "theme": "dark"
+  },
+  "is_start_at_login": false
+}"#;
+    fs::write(dev_root.join("config.json"), config).unwrap();
+    let secrets = serde_json::json!({
+        "version": 1,
+        "machine_key": "00".repeat(32),
+        "sites": [{ "host": "github.com", "account": "fake-account", "token": access }],
+        "storages": [],
+    });
+    fs::write(
+        dev_root.join("secrets.json"),
+        serde_json::to_string_pretty(&secrets).unwrap(),
+    )
+    .unwrap();
+}
+
+/// Returns `config.json` without its sites.
+fn config_beside_sites(dev_root: &Path) -> serde_json::Value {
+    let text = fs::read_to_string(dev_root.join("config.json")).unwrap();
+    let mut config: serde_json::Value = serde_json::from_str(&text).unwrap();
+    config.as_object_mut().unwrap().remove("sites");
+    config
+}
+
+#[test]
+fn a_0_1_0_sign_in_needs_a_new_one_for_workflow_files_and_each_sign_in_replaces_the_scopes() {
+    let scratch = tempfile::tempdir().unwrap();
+    let fake = FakeGithub::start();
+    let dev_root = scratch.path().join("dev");
+    fake.state().is_expiring = false;
+    let (access, _) = fake.state().grant();
+    write_0_1_0_machine(&dev_root, &access);
+    let config_before = fs::read_to_string(dev_root.join("config.json")).unwrap();
+    let secrets_before = fs::read_to_string(dev_root.join("secrets.json")).unwrap();
+    let beside_before = config_beside_sites(&dev_root);
+    let listed = run(scratch.path(), &fake, &["repo", "site", "list"]);
+    assert!(listed.status.success(), "{listed:?}");
+    assert_eq!(
+        stdout_of(&listed),
+        "github.com · fake-account · signed in · workflow files need a new sign-in\n"
+    );
+    let helper = run_with_input(
+        gluono_at(scratch.path(), fake.address()).args(["--dev", "credential", "get"]),
+        "protocol=https\nhost=github.com\n\n",
+    );
+    assert_eq!(
+        stdout_of(&helper),
+        format!("username=fake-account\npassword={access}\n")
+    );
+    assert_eq!(
+        fs::read_to_string(dev_root.join("config.json")).unwrap(),
+        config_before
+    );
+    assert_eq!(
+        fs::read_to_string(dev_root.join("secrets.json")).unwrap(),
+        secrets_before
+    );
+    {
+        let mut state = fake.state();
+        state.granted_scope = Some("repo".to_owned());
+        state.header_scopes = Some("repo".to_owned());
+        state.device_answers.push_back(DeviceAnswer::Grant);
+    }
+    let narrower = run(scratch.path(), &fake, &["repo", "site", "add", "github"]);
+    assert!(narrower.status.success(), "{narrower:?}");
+    assert_eq!(
+        sites_in_config(&dev_root)[0]["scopes"],
+        serde_json::json!(["repo"])
+    );
+    assert_eq!(config_beside_sites(&dev_root), beside_before);
+    let listed = run(scratch.path(), &fake, &["repo", "site", "list"]);
+    assert_eq!(
+        stdout_of(&listed),
+        "github.com · fake-account · signed in · workflow files need a new sign-in\n"
+    );
+    {
+        let mut state = fake.state();
+        state.granted_scope = Some("repo,workflow".to_owned());
+        state.device_answers.push_back(DeviceAnswer::Grant);
+    }
+    let again = run(scratch.path(), &fake, &["repo", "site", "add", "github"]);
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(
+        sites_in_config(&dev_root),
+        [serde_json::json!({
+            "kind": "github",
+            "host": "github.com",
+            "account": "fake-account",
+            "scopes": ["repo", "workflow"],
+        })]
+    );
+    assert_eq!(config_beside_sites(&dev_root), beside_before);
+    let issued = fake.state().issued.clone();
+    assert_eq!(
+        stored_token(&dev_root).as_deref(),
+        issued.last().map(String::as_str)
+    );
+    let listed = run(scratch.path(), &fake, &["repo", "site", "list"]);
+    assert_eq!(
+        stdout_of(&listed),
+        "github.com · fake-account · signed in\n"
     );
 }
 

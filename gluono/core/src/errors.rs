@@ -59,6 +59,10 @@ refusal_codes! {
     /// The site refused the site's token and its refresh. The person signs in
     /// again. Parameters `host` and `kind`.
     SignInExpired => "sign_in_expired",
+    /// The site refused a push of a workflow file, since the site's token
+    /// lacks the scope of workflow files. The person signs in again.
+    /// Parameters `host`, `kind` and `file`.
+    WorkflowScopeMissing => "workflow_scope_missing",
     /// The site's rate limit is reached. Parameters `host` and `minutes`, the
     /// minutes until the limit resets.
     SiteRateLimited => "site_rate_limited",
@@ -335,6 +339,21 @@ impl Refusal {
         Self::with_parameters(
             RefusalCode::SignInExpired,
             &[("host", host), ("kind", kind)],
+        )
+    }
+
+    /// Refuses a push of a workflow file the site refused for a token
+    /// without the scope of workflow files.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The site kind's name, as `github`.
+    /// * `file` - The workflow file the site named, as
+    ///   `.github/workflows/ci.yml`.
+    pub fn workflow_scope_missing(host: &str, kind: &str, file: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::WorkflowScopeMissing,
+            &[("host", host), ("kind", kind), ("file", file)],
         )
     }
 

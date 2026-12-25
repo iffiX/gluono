@@ -1,8 +1,9 @@
 // A scene from the address: ?page=storages opens a page, and &press=详情
 // presses the first button with that word, so a screenshot shows a dialog.
-// ?signed_out adds a site whose sign-in expired. ?no_identity gives every
-// repository with a local folder a git with no identity, and ?push_due a
-// branch with commits to push. A press looks in
+// ?signed_out adds a site whose sign-in expired, and ?workflow_missing gives
+// the first site a sign-in without the workflow scope. ?no_identity gives
+// every repository with a local folder a git with no identity, and ?push_due
+// a branch with commits to push. A press looks in
 // the top dialog first, a switch is pressed by its name, and a file of a
 // dialog's list by its path. &fill=1:text types into the top dialog's first
 // field, counted from 1. The scene waits for the page's first document, and
@@ -22,6 +23,10 @@ window.addEventListener("load", () => {
   when_drawn(async () => {
     if (query.has("signed_out")) {
       DEMO_STATE.sites.push(DEMO_SIGNED_OUT_SITE);
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("workflow_missing")) {
+      DEMO_STATE.sites[0].is_workflow_scope_missing = true;
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.has("no_identity")) {

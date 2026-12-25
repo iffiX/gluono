@@ -30,7 +30,7 @@ nothing to show is `null`.
 | the document | `revision`, `machine`, `sites[]`, `storages[]`, `sign_in` |
 | `machine` | `version`, `git`, `git_lfs` (each a version, or `null` when absent), `credential_helper` (`gluono` when the one helper git runs for the service is Gluono's own, `other`, `unset`, or `null` before git was read), `port`, `config_dir`, `clone_parent` (the folder the last clone went into), `is_start_at_login` (what the service manager's registration reads back, `false` under `--dev`), `language` (`system`, `en`, `zh-CN`), `theme` (`system`, `light`, `dark`), `update`, `failure`, `commit_name` and `commit_email` (the identity a configure's commits carry when git has none the person configured) |
 | `machine.update` | `checked_at`, `latest`, `address` (the release's page), `is_newer`, `job`, `failure` |
-| `sites[]` | `kind`, `label`, `host`, `account`, `state` (`ok`, `sign_in_expired`), `fetched_at`, `repositories[]`, `job`, `failure` |
+| `sites[]` | `kind`, `label`, `host`, `account`, `state` (`ok`, `sign_in_expired`), `is_workflow_scope_missing`, `fetched_at`, `repositories[]`, `job`, `failure` |
 | `sites[].repositories[]` | `name`, `full_name` (`owner/name`), `is_public`, `lfs` (`none`, `site`, `storage`, `unknown`), `storage`, `prefix`, `folder`, `patterns` (every attributes file's, the top folder's `.gitattributes` first, each labelled as [sites.md](sites.md) shows it: `*.png`, `*.bin (assets/)`), `pattern_files` (the file of each label of `patterns` that is not the top folder's, as `{"*.bin (assets/)": "assets/.gitattributes"}`), `matches[]`, `usage`, `suggestions[]`, `is_gluono_identity`, `is_push_due`, `job`, `failure` |
 | `matches[]` | `pattern` (labelled as `patterns` labels it), `files`, `size`: the files of the current version each tracked pattern matches |
 | `usage` | `in_use`, `obsolete`, `trash`: the repository's prefix in its storage, after the storage's last listing |
@@ -53,6 +53,7 @@ nothing to show is `null`.
 | `patterns` holds every pattern **配置 LFS** shows and can remove. A label with no entry in `pattern_files` is the top folder's `.gitattributes`'s. The action's `patterns` names every pattern after, as `patterns` labels them. | The page names the file a removal writes from `pattern_files` alone, and the plan reads the labels back ([configure.md](configure.md), "The plan"). |
 | A recorded folder gone from disk keeps `folder`, takes the site's state, has no `matches` and no `usage`, and has `failure` `folder_missing`. `configure_lfs` on it is refused with `folder_missing`. | The record comes back with its drive ([sites.md](sites.md), "The local folder"). |
 | A site's `state` is `sign_in_expired` while `secrets.json` stores no token for it ([sites.md](sites.md), "A sign-in that ended"). Its `repositories[]` and `fetched_at` stay what the machine last read, and its `failure` is `null`. | The state is the reason, and the card draws it once. |
+| A site's `is_workflow_scope_missing` is true while its `state` is `ok` and its scopes lack `workflow` ([sites.md](sites.md), "A sign-in without the workflow scope"). | The token works for every other request, and the card names the one push it cannot make. |
 
 ## Jobs
 

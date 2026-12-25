@@ -156,6 +156,17 @@ A site whose sign-in expired, `state` `sign_in_expired`, shows
 | A new sign-in brings the rows back and starts a refresh. | The end of a sign-in starts the refresh of every site ([state_document.md](state_document.md), "Jobs"). |
 | A details page or a dialog of such a repository that is open when the sign-in ends stays open. The details page has no button, and the dialog's committing press is refused with `sign_in_expired` when it pushes. | A dialog interrupts the person until they choose ("Dialogs"), and a press that needs the site is refused with its code. |
 
+A signed-in site whose sign-in lacks the workflow scope has
+`is_workflow_scope_missing`. Its card shows **登录** on the title line and
+the amber line **推送工作流文件要重新登录** under it (iffi, 2026-12-25:
+"0.1.1新增workflow权限"):
+
+| Rule | Reason |
+| --- | --- |
+| The rows stay live, and their buttons act as on any signed-in site. | The token works for every repository, and a push of a workflow file alone needs the new sign-in ([sites.md](sites.md), "A sign-in without the workflow scope"). |
+| The line is a line of the card, and no row has a reason line for it. | One reason for the site, said once where **登录** is. |
+| A sign-in that ends with the scope removes the line and **登录**. | The service composes the field from `config.json` after the sign-in. |
+
 The last card is **添加托管平台**: a **类型** picker of site kinds, each with
 its host as the detail, and **登录** at the card's bottom right, which opens
 the sign-in dialog.

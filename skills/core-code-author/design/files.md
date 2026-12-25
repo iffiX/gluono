@@ -35,7 +35,8 @@ service moved to when the port repositories name was held:
 ```json
 {
   "version": 1,
-  "sites": [{ "kind": "github", "host": "github.com", "account": "sample-account" }],
+  "sites": [{ "kind": "github", "host": "github.com", "account": "sample-account",
+              "scopes": ["repo", "workflow"] }],
   "storages": [
     { "name": "r2-main",
       "address": { "kind": "s3", "provider": "r2",
@@ -75,6 +76,7 @@ storage's key, keyed as `config.json` keys the site or the storage:
 | When a file is missing, as on a new machine, Gluono writes it before going on. The new document is empty. The new secrets hold a machine key of 32 random bytes from the system, in hex. | git signs in to the service with the machine key. Another account of the machine cannot read `secrets.json`, so it cannot use the service. |
 | A key or a token is the type `Secret`. Its `Debug` prints `Secret(***)`, and it has no `Display`. | A derived `Debug` of a document prints every field into a log line, a key among them. |
 | A site's `refresh_token` and `expires_at` are present for a token that expires, and absent for one that does not. Their life is in [sites.md](sites.md). | A site stores what its sign-in answered. |
+| A site's `scopes` in `config.json` are the scopes its sign-in granted, and absent for a sign-in of Gluono 0.1.0 ([sites.md](sites.md), "Signing in"). A new sign-in replaces them. | They are no secret, and an issue report that draws on `config.json` shows them. |
 | Every change to the sites or the storages takes the lock `config.lock` of the configuration root, and reads both files again inside it. | Without it, a refresh in one process and a write in another lose a token or a storage ([sites.md](sites.md), "The lock"). |
 | A storage's `address` is its kind's. An S3 address keeps the `provider` and the `endpoint`, `region` and `is_path_style` composed from the provider's fields, as [storage.md](storage.md) says. | The S3 kind reads the composed fields alone, and the provider names the fields the window shows. |
 | `service_port` is absent while the service listens on the port repositories name. The service writes it, inside the lock `config.lock`, when it moves to a spare port ([lfs.md](lfs.md), "Starting and stopping"). | Another account of the machine can hold the port. A machine with one account has a `config.json` with no such field. |

@@ -201,6 +201,12 @@ pub struct FakeState {
     /// The version of Gluono's latest release, as `0.2.0`, or `None` for no
     /// release.
     pub latest_release: Option<String>,
+    /// The scope of the last device code request.
+    pub asked_scope: Option<String>,
+    /// The `scope` of a token answer, or `None` for an answer without it.
+    pub granted_scope: Option<String>,
+    /// The `X-OAuth-Scopes` of an API answer, or `None` for no header.
+    pub header_scopes: Option<String>,
     counter: usize,
     pushes: usize,
 }
@@ -281,6 +287,9 @@ impl FakeGithub {
             refresh_count: 0,
             poll_count: 0,
             latest_release: None,
+            asked_scope: None,
+            granted_scope: Some("repo,workflow".to_owned()),
+            header_scopes: Some("repo, workflow".to_owned()),
             counter: 0,
             pushes: 0,
         }));
@@ -383,7 +392,12 @@ pub fn write_signed_in(
     fs::create_dir_all(config_root).unwrap();
     let config = serde_json::json!({
         "version": 1,
-        "sites": [{ "kind": "github", "host": "github.com", "account": FAKE_ACCOUNT }],
+        "sites": [{
+            "kind": "github",
+            "host": "github.com",
+            "account": FAKE_ACCOUNT,
+            "scopes": ["repo", "workflow"],
+        }],
         "storages": [],
         "repositories": [],
         "appearance": { "language": "system", "theme": "system" },
@@ -549,7 +563,7 @@ fn route(
     match (method, path) {
         ("POST", "/login/device/code") => {
             let mut state = state.lock().unwrap();
-            assert_eq!(form.get("scope").map(String::as_str), Some("repo"));
+            state.asked_scope = form.get("scope").cloned();
             state.counter += 1;
             let device_code = format!("fake-device-code-{}", state.counter);
             state.issued.push(device_code.clone());
@@ -614,8 +628,10 @@ fn grant_answer(state: &mut FakeState) -> Answer {
     let mut answer = serde_json::json!({
         "access_token": access,
         "token_type": "bearer",
-        "scope": "repo",
     });
+    if let Some(scope) = &state.granted_scope {
+        answer["scope"] = scope.as_str().into();
+    }
     if let Some(refresh) = refresh {
         answer["refresh_token"] = refresh.into();
         answer["expires_in"] = 28_800.into();
@@ -680,7 +696,11 @@ fn api_answer(
         return answer;
     }
     if path == "/user" {
-        return Answer::json("200 OK", serde_json::json!({ "login": FAKE_ACCOUNT }));
+        let mut answer = Answer::json("200 OK", serde_json::json!({ "login": FAKE_ACCOUNT }));
+        if let Some(scopes) = &state.header_scopes {
+            answer.headers = vec![("x-oauth-scopes".to_owned(), scopes.clone())];
+        }
+        return answer;
     }
     if path == "/user/repos" {
         let parameters = decode_form(query);

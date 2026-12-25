@@ -28,6 +28,7 @@ const DEMO_STATE = {
       host: "github.com",
       account: "acme",
       state: "ok",
+      is_workflow_scope_missing: false,
       repositories: [
         { name: "atlas-assets", full_name: "acme/atlas-assets", is_public: false,
           lfs: "storage", storage: "r2-main",
@@ -147,6 +148,7 @@ const DEMO_SIGNED_OUT_SITE = {
   host: "gitlab.com",
   account: "acme",
   state: "sign_in_expired",
+  is_workflow_scope_missing: false,
   repositories: [
     { name: "kiln-textures", full_name: "acme/kiln-textures", is_public: false,
       lfs: "storage", storage: "lab-nas", prefix: "acme/kiln-textures",

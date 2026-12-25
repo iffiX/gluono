@@ -12,8 +12,8 @@ use crate::constants::{SITES_CACHE_AGE_IN_DAYS_FROM, SITES_CACHE_AGE_IN_HOURS_FR
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
 use crate::lfs::LfsState;
 use crate::sites::{
-    ListedRepository, RepositoryListing, SiteState, fetch_site, list_repositories, site_kind_name,
-    site_of, site_state,
+    ListedRepository, RepositoryListing, SiteState, fetch_site, is_workflow_scope_missing,
+    list_repositories, site_kind_name, site_of, site_state,
 };
 use crate::system::GitOperator;
 use crate::words::Words;
@@ -75,7 +75,11 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
             invocation.named_port,
         );
         is_failed |= listing.failure.is_some();
-        print_listing(words, &listing);
+        print_listing(
+            words,
+            &listing,
+            is_workflow_scope_missing(&machine.secrets, site),
+        );
     }
     if is_failed {
         ExitCode::FAILURE
@@ -84,12 +88,13 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
     }
 }
 
-/// Prints a site's line with an expired sign-in, the failure and the
-/// cache's age when the list came from the cache, and one aligned line per
-/// repository.
-fn print_listing(words: &Words, listing: &RepositoryListing) {
+/// Prints a site's line with an expired sign-in or a missing workflow
+/// scope, the failure and the cache's age when the list came from the
+/// cache, and one aligned line per repository.
+fn print_listing(words: &Words, listing: &RepositoryListing, is_workflow_scope_missing: bool) {
     let site = &listing.site;
     let site_key = match listing.state {
+        SiteState::Ok if is_workflow_scope_missing => "site.line_workflow_scope_missing",
         SiteState::Ok => "repo.site_line",
         SiteState::SignInExpired => "site.line_sign_in_expired",
     };

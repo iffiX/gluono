@@ -10,7 +10,7 @@ draws it in the tokens of "Tokens", one block per palette.
 | --- | --- | --- |
 | Accent | `--color-accent` | what the page is for, and what is selected: the open page in the bar, a picker's chosen row, a chip that is on, a switch that is on, the chosen chart tab |
 | Green | `--color-ok`, `--color-signal-ok` | healthy: a storage that answers, a repository that uses LFS |
-| Amber | `--color-warn`, `--color-signal-warn` | a step in flight and a change not yet committed: the wait of a sign-in, a dialog's lit frame, the line of a commit that carries Gluono's identity |
+| Amber | `--color-warn`, `--color-signal-warn` | a step in flight, a change not yet committed and a warning line: the wait of a sign-in, a dialog's lit frame, the line of a commit that carries Gluono's identity, the line of a sign-in without the workflow scope |
 | Red | `--color-error`, `--color-signal-error` | failed, and the destructive action itself: a storage that does not answer, **清理**, **清空回收站**, **忘记**, **移入回收站**, **永久删除** |
 | Blue and orange | `--color-series-1`, `--color-series-2` | in use and obsolete, in a chart and its legend |
 | Grey | `--color-text-muted` | a dot with nothing to report: a repository with no LFS, the **添加存储** row |
@@ -115,7 +115,7 @@ A palette is one block of tokens in `style.css`: `[data-theme="dark"]` and
 | `.wrap`, `.head`, `#content`, `#tabs`, `button.tab` | the window: the head, the page, the bar and its entries |
 | `.card`, `.card_header`, `.title_sub` | a card, its bold title and the mono subject beside it |
 | `.feat`, `.dot`, `.body`, `.title`, `.badge`, `.note`, `.sub`, `.reason`, `.err`, `.row_actions` | a row ([window.md](window.md), "The row") |
-| `.reason.warn` | a reason line in amber: the identity line of **配置 LFS** |
+| `.reason.warn` | a reason line in amber: the identity line of **配置 LFS**, the workflow line of a site's card |
 | `.block.push_only`, `button.switch.push` | the greyed **提交** block whose push switch alone can be pressed |
 | `.path_line`, `.path_head`, `.path_tail` | a path, an address or a pattern on one line, its last part whole ("Text that does not fit") |
 | `.name`, `.badges` | a row's name, cut with an ellipsis, and the badges beside it |

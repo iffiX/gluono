@@ -173,6 +173,7 @@ the command line and the service alike.
 | A detached HEAD is pushed as `git push --progress`. | git's words name what it cannot push. |
 | A run with nothing to commit and nothing to push changes nothing and says so. With commits to push, `gluono repo lfs set` asks and pushes, and `configure_lfs` pushes. The window's **提交** takes that press when the document's `is_push_due` is true ([window.md](window.md), "Configure LFS"). | The person who reran after a failed push gets the push. |
 | A failed push returns git's output, and the commits stay. Gluono never pulls, merges, rebases or forces. A remote ahead of the branch is refused by git, and nothing is fetched. | What the site decides is git's to say, and the person's history is the person's. |
+| A push GitHub rejects for a workflow file returns `workflow_scope_missing` in place of git's output ([sites.md](sites.md), "A sign-in without the workflow scope"). | The remedy is a new sign-in, which git's line does not name. |
 
 ## What a failure leaves
 

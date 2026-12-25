@@ -114,6 +114,10 @@ pub struct Site {
     pub host: String,
     /// The account's name on the host.
     pub account: String,
+    /// The scopes the site granted at the sign-in, or `None` for a sign-in
+    /// that stored none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scopes: Option<Vec<String>>,
 }
 
 /// A kind of git hosting service.

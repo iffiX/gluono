@@ -42,7 +42,7 @@ use crate::service::trash_purge::take_back_line;
 use crate::service::update_check::{is_newer_version, latest_release};
 use crate::sites::{
     SiteState, add_site, clone_repository, fetch_site, https_clone_address, list_repositories,
-    site_kind_host, site_of, site_state,
+    site_kind_host, site_of, site_of_sign_in, site_state,
 };
 
 /// Returns the seconds since the Unix epoch.
@@ -494,11 +494,7 @@ async fn sign_in(store: &Arc<ControlStore>, kind: SiteKind) -> Result<(), Refusa
         .await
         .map_err(|error| site_request_refusal(kind, &error))?;
     let recording = Arc::clone(store);
-    let site = SiteEntry {
-        kind,
-        host: host.to_owned(),
-        account,
-    };
+    let site = site_of_sign_in(kind, account, &grant);
     tokio::task::spawn_blocking(move || {
         let environment = &recording.environment;
         add_site(

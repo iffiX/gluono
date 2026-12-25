@@ -171,7 +171,7 @@ function sample_site(state) {
   const repository = (name, folder) => ({ name, full_name: "fake-account/" + name,
     is_public: false, lfs: "none", folder, patterns: [], job: null, failure: null });
   return { kind: "github", label: "GitHub", host: "github.com", account: "fake-account",
-    state, fetched_at: 1800000000, job: null, failure: null,
+    state, is_workflow_scope_missing: false, fetched_at: 1800000000, job: null, failure: null,
     repositories: [repository("atlas", null), repository("lantern", "/work/lantern"),
       repository("tide-gen", "/work/tide-gen")] };
 }
@@ -210,6 +210,25 @@ test("a signed-in site draws its rows live", () => {
   assert.strictEqual(buttons.length, 6);
   for (const node of buttons) assert.ok(!node.hasAttribute("disabled"), node.textContent);
   assert.ok(!card.children[0].textContent.includes("site.signed_out"));
+});
+
+test("a sign-in without the workflow scope shows Sign in and its line, and its rows stay live", () => {
+  const page = load_page();
+  const card = page.site_card({ ...sample_site("ok"), is_workflow_scope_missing: true });
+  const { block, buttons } = rows_of(card);
+  assert.ok(!block.classList.contains("greyed"));
+  assert.ok(!block.hasAttribute("inert"));
+  for (const node of buttons) assert.ok(!node.hasAttribute("disabled"), node.textContent);
+  const header = card.children[0];
+  assert.ok(!header.textContent.includes("site.signed_out"), header.textContent);
+  const sign_in = header.descendants().find((node) => node.tagName === "BUTTON");
+  assert.strictEqual(sign_in.textContent, "button.sign_in");
+  const line = card.children[1];
+  assert.ok(line.classList.contains("reason") && line.classList.contains("warn"));
+  assert.strictEqual(line.textContent, "site.workflow_scope_missing");
+  const plain = page.site_card(sample_site("ok"));
+  assert.ok(!plain.children[0].descendants().some((node) => node.tagName === "BUTTON"));
+  assert.ok(!plain.descendants().some((node) => node.textContent === "site.workflow_scope_missing"));
 });
 
 test("the filter narrows the greyed rows of a site whose sign-in expired", () => {

@@ -863,6 +863,42 @@ fn a_remote_ahead_of_the_local_branch_returns_git_s_refusal_and_changes_nothing(
 }
 
 #[test]
+fn github_s_refusal_of_a_workflow_file_names_the_file_and_the_sign_in() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    let remote = lab.remote("workflow");
+    let hooks = remote.join("hooks");
+    let sample = fs::read_dir(&hooks)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "sample")
+        })
+        .expect("git's templates have no sample hook");
+    let hook = hooks.join("pre-receive");
+    fs::copy(sample, &hook).unwrap();
+    fs::write(
+        &hook,
+        "#!/bin/sh\necho 'refusing to allow an OAuth App to create or update workflow \
+         `.github/workflows/demo.yml` without `workflow` scope' >&2\nexit 1\n",
+    )
+    .unwrap();
+    let repository = lab.repository("workflow");
+    let output = lab.gluono(&repository, SET_SITE_PUSH);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr_of(&output),
+        "github.com refused the push of .github/workflows/demo.yml, since the sign-in lacks \
+         the workflow scope. Sign in again with gluono repo site add github.\n\
+         The commits are made. Correct the cause, then run gluono repo lfs set --push again, \
+         or git push.\n"
+    );
+    assert_eq!(lab.remote_main(&remote), "");
+}
+
+#[test]
 fn a_failed_conversion_keeps_the_first_commit_and_a_second_run_converts() {
     let Some(lab) = Lab::new() else {
         return;

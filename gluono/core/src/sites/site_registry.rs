@@ -1,7 +1,7 @@
 //! The sites of this machine in `config.json` and their tokens in
-//! `secrets.json`: adding a signed-in site, removing one, each one's state,
-//! and the site a repository is on. Each change runs inside the lock of the
-//! configuration root.
+//! `secrets.json`: adding a signed-in site, removing one, each one's state
+//! and its missing scope, and the site a repository is on. Each change runs
+//! inside the lock of the configuration root.
 
 use std::path::Path;
 
@@ -9,12 +9,27 @@ use serde::Serialize;
 
 use crate::config::{
     ConfigDocument, ConfigLock, ConfigReader, ConfigWriter, MachineConfig, SecretsDocument,
-    Site as SiteEntry,
+    Site as SiteEntry, SiteKind,
 };
 use crate::errors::{Refusal, SiteTokenError};
 use crate::platforms::Platform;
 use crate::sites::site_token::{is_token_of, token_of_grant, unix_now};
-use crate::sites::{SiteTokenGrant, site_kind_name};
+use crate::sites::{
+    SiteAccount, SiteTokenGrant, site_kind_host, site_kind_name, site_kind_workflow_scope,
+};
+
+/// Returns the site a sign-in on a kind's host made: the account the token
+/// signs in, and the scopes the site granted. The token answer's scopes
+/// come first, and the scopes the account's answer names follow when the
+/// token answer names none.
+pub fn site_of_sign_in(kind: SiteKind, account: SiteAccount, grant: &SiteTokenGrant) -> SiteEntry {
+    SiteEntry {
+        kind,
+        host: site_kind_host(kind).to_owned(),
+        account: account.name,
+        scopes: grant.scopes.clone().or(account.scopes),
+    }
+}
 
 /// Records a signed-in site and its token, and replaces a site of the same
 /// host. git's credential request names a host, and one token serves it.
@@ -109,6 +124,18 @@ pub fn site_state(secrets: &SecretsDocument, site: &SiteEntry) -> SiteState {
     }
 }
 
+/// Returns whether a signed-in site's token lacks the scope a push of a
+/// workflow file needs. A site that stored no scopes signed in with Gluono
+/// 0.1.0, and lacks it.
+pub fn is_workflow_scope_missing(secrets: &SecretsDocument, site: &SiteEntry) -> bool {
+    let workflow = site_kind_workflow_scope(site.kind);
+    site_state(secrets, site) == SiteState::Ok
+        && !site
+            .scopes
+            .as_ref()
+            .is_some_and(|scopes| scopes.iter().any(|scope| scope == workflow))
+}
+
 /// Checks that the site of a host is signed in, before an action that needs
 /// the site: a clone, a push.
 ///
@@ -188,6 +215,14 @@ mod tests {
             kind: SiteKind::Github,
             host: "github.com".to_owned(),
             account: account.to_owned(),
+            scopes: None,
+        }
+    }
+
+    fn scoped_site(account: &str, scopes: &[&str]) -> SiteEntry {
+        SiteEntry {
+            scopes: Some(scopes.iter().map(|scope| (*scope).to_owned()).collect()),
+            ..site(account)
         }
     }
 
@@ -196,6 +231,7 @@ mod tests {
             access_token: Secret::new(value.to_owned()),
             refresh_token: Some(Secret::new(format!("{value}-refresh"))),
             expires_in: Some(Duration::from_secs(28_800)),
+            scopes: None,
         }
     }
 
@@ -215,6 +251,72 @@ mod tests {
         assert!(secrets.sites[0].expires_at.is_some());
         assert_eq!(site_state(&secrets, &site("second")), SiteState::Ok);
         assert!(platforms::is_owner_only(&root.join("secrets.json")));
+    }
+
+    #[test]
+    fn a_second_sign_in_replaces_the_stored_scopes() {
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path();
+        let platform = platform();
+        add_site(root, platform.as_ref(), site("first"), grant("token-one")).unwrap();
+        let both = scoped_site("first", &["repo", "workflow"]);
+        add_site(root, platform.as_ref(), both.clone(), grant("token-two")).unwrap();
+        let reader = ConfigReader::new(root);
+        let document = reader.read_document().unwrap().unwrap();
+        let secrets = reader.read_secrets().unwrap().unwrap();
+        assert_eq!(document.sites, vec![both.clone()]);
+        assert_eq!(secrets.sites[0].token.expose(), "token-two");
+        assert!(!is_workflow_scope_missing(&secrets, &both));
+    }
+
+    #[test]
+    fn a_site_lacks_the_workflow_scope_without_it_or_without_stored_scopes() {
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path();
+        let platform = platform();
+        add_site(root, platform.as_ref(), site("first"), grant("token-one")).unwrap();
+        let mut secrets = ConfigReader::new(root).read_secrets().unwrap().unwrap();
+        assert!(is_workflow_scope_missing(&secrets, &site("first")));
+        assert!(is_workflow_scope_missing(
+            &secrets,
+            &scoped_site("first", &["repo"])
+        ));
+        assert!(!is_workflow_scope_missing(
+            &secrets,
+            &scoped_site("first", &["repo", "workflow"])
+        ));
+        secrets.sites.clear();
+        assert!(!is_workflow_scope_missing(&secrets, &site("first")));
+    }
+
+    #[test]
+    fn a_sign_in_stores_the_granted_scopes_else_the_account_s() {
+        let account = |scopes: Option<&[&str]>| SiteAccount {
+            name: "first".to_owned(),
+            scopes: scopes.map(|scopes| scopes.iter().map(|scope| (*scope).to_owned()).collect()),
+        };
+        let mut granted = grant("token-one");
+        granted.scopes = Some(vec!["repo".to_owned()]);
+        assert_eq!(
+            site_of_sign_in(
+                SiteKind::Github,
+                account(Some(&["repo", "workflow"])),
+                &granted
+            ),
+            scoped_site("first", &["repo"])
+        );
+        assert_eq!(
+            site_of_sign_in(
+                SiteKind::Github,
+                account(Some(&["repo", "workflow"])),
+                &grant("token-one")
+            ),
+            scoped_site("first", &["repo", "workflow"])
+        );
+        assert_eq!(
+            site_of_sign_in(SiteKind::Github, account(None), &grant("token-one")),
+            site("first")
+        );
     }
 
     #[test]
