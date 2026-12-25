@@ -25,9 +25,10 @@ rustup target add "${TRIPLES[@]}"
 # tauri-build checks each architecture's gluono, and the bundler takes the
 # universal one.
 mkdir -p gluono/gui/binaries
+# One cargo for both architectures, which links them at the same time.
+cargo build --release --locked -p gluono "${TRIPLES[@]/#/--target=}"
 programs=()
 for triple in "${TRIPLES[@]}"; do
-    cargo build --release --locked -p gluono --target "$triple"
     programs+=("$target/$triple/release/gluono")
     cp "$target/$triple/release/gluono" "gluono/gui/binaries/gluono-$triple"
 done
