@@ -291,4 +291,4 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Gluono ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
