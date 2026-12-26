@@ -18,7 +18,7 @@
   "add_storage.minio_secret_key": "Secret Key",
   "add_storage.name": "Name",
   "add_storage.name_hint": "Written into each repository's .lfsconfig, equal on every machine",
-  "add_storage.note": "S3, R2, MinIO, B2, COS, OSS or a directory",
+  "add_storage.note": "S3, R2, MinIO, B2, COS, OSS, a directory or SFTP",
   "add_storage.oss_access_key_id": "AccessKey ID",
   "add_storage.oss_access_key_secret": "AccessKey Secret",
   "add_storage.path": "Path",

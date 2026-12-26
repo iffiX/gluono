@@ -18,7 +18,7 @@
   "add_storage.minio_secret_key": "Secret Key",
   "add_storage.name": "名称",
   "add_storage.name_hint": "写入每个仓库的 .lfsconfig，每台机器上必须相同",
-  "add_storage.note": "S3、R2、MinIO、B2、COS、OSS 或目录",
+  "add_storage.note": "S3、R2、MinIO、B2、COS、OSS、目录或 SFTP",
   "add_storage.oss_access_key_id": "AccessKey ID",
   "add_storage.oss_access_key_secret": "AccessKey Secret",
   "add_storage.path": "路径",
