@@ -88,7 +88,9 @@ gluono/                The program's parts, side by side.
       service/         The local HTTP server: server.rs, routes.rs the
                        page's API, lfs_routes.rs, basic_auth.rs, page.rs,
                        state.rs the state document, state_model.rs,
-                       state_store.rs, jobs.rs, actions.rs, failure_codes.rs,
+                       state_store.rs, jobs.rs, configure_progress.rs a
+                       running configure's step and transfer, actions.rs,
+                       failure_codes.rs,
                        service_config.rs what the service serves,
                        service_lock.rs the lock of the running service,
                        service_log.rs, service_probe.rs what listens on the

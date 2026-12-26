@@ -63,14 +63,16 @@ nothing to show is `null`.
 ## Jobs
 
 A job is an owned task of the service. Its kind and its progress are a
-field of the thing it belongs to, as `{"kind": ..., "percent": ...}`, with
-`percent` `null` for a job with no measure.
+field of the thing it belongs to, as
+`{"kind": ..., "percent": ..., "step": ..., "transfer": ...}`, with
+`percent` `null` for a job with no measure. `step` and `transfer` are a
+configure's, and `null` on every other job.
 
 | Kind | On | Started by |
 | --- | --- | --- |
 | `refresh` | each signed-in site and each storage | the first request, `refresh_repositories`, `refresh_storages`, and the end of a sign-in, a configure, a clean or a purge |
 | `clone` | a repository, with `percent` | `clone_repository` |
-| `configure` | a repository | `configure_lfs` |
+| `configure` | a repository, with `step`, and `percent` and `transfer` while the step moves objects | `configure_lfs` |
 | `plan_clean` | a storage | `plan_clean` |
 | `clean` | a storage | `clean_storage` |
 | `plan_purge` | a storage | `plan_purge` |
@@ -85,6 +87,8 @@ field of the thing it belongs to, as `{"kind": ..., "percent": ...}`, with
 | A job that ends in a refusal writes its code into `failure` of the thing it belongs to. A new action on that thing sets it to `null`. | The row shows what failed where the person pressed. |
 | A running sign-in is `sign_in.is_running`. `cancel_sign_in` stops it and sets `sign_in` to `null`. A sign-in that ends in a code keeps `sign_in` with its `failure` until the next sign-in or a cancel. | The dialog shows the end of the sign-in. |
 | A stop of the service cancels a clone's git and aborts every job's task. | Each job is a task of the service's one set, and the stop waits for each. |
+| A configure's `step` is `commit`, `remove_settings`, `convert`, `upload` or `push` ([configure.md](configure.md), "What a running configure shows"). Its `transfer` is `objects`, `objects_total`, `bytes` and `rate`, the rate `null` before git-lfs measured one. | The row names the step, and the measure of an upload of thousands of objects. |
+| A step's start and end send the document at once. A transfer's progress sends it at most once a second, `CONTROL_PROGRESS_INTERVAL` of `constants.rs`. | Each document is composed whole, every local clone's LFS state read with git. git-lfs prints its line every 200 ms and measures its rate once a second, so one document a second loses no rate. |
 
 ## Actions
 

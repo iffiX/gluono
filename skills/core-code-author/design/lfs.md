@@ -204,6 +204,8 @@ starts with the UTC moment, as `20261223T120005Z`, and is one of these:
 | `take back <storage> <prefix> <oid>`, the oid cut to its first 8 digits | when a download, the purge or an emptying moves an object back out of the trash |
 | `purge <storage> deleted <count> kept <count>`, with `failed <count>: <cause>` after a failed delete | when a storage's purge ends |
 | `purge <storage> failure <cause>` and `purge failure <cause>` | when a storage's purge, or the read of the configuration, fails |
+| `configure <repository> <step> start` | when a step of a configure starts, `<repository>` as `owner/name` |
+| `configure <repository> <step> end`, with `settings <count>` after `remove_settings`, `files <count>` after `convert`, and `objects <count> bytes <count>` after `upload` and `push` | when a step of a configure ends |
 | `stopping`, `stop` | at the stop signal, and when the service ends |
 
 | Rule | Reason |

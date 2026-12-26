@@ -164,10 +164,9 @@ is never rewritten: only the current versions change.
 
 The push is off by default and turned on with `--push`. After the commits,
 it runs when the branch holds commits its remote branch lacks, whether this
-run made them or an earlier one did. Each piece of git's progress goes to
-the caller as it arrives, and `gluono repo lfs set` prints it on a terminal
-alone. `apply` of `configure_applier.rs` runs the commits and the push for
-the command line and the service alike.
+run made them or an earlier one did. `apply` of `configure_applier.rs` runs
+the commits and the push for the command line and the service alike, and
+reports its progress as the next section gives it.
 
 | Rule | Reason |
 | --- | --- |
@@ -179,6 +178,35 @@ the command line and the service alike.
 | A push GitHub rejects for a workflow file returns `workflow_scope_missing` in place of git's output ([sites.md](sites.md), "A sign-in without the workflow scope"). | The remedy is a new sign-in, which git's line does not name. |
 | Before the push, a storage given to patterns with nothing on the site's LFS uploads every object of the site's branches that the clone holds. It runs `git lfs push --object-id <remote>`, 100 objects per run. Without the push, nothing is uploaded. | git-lfs's pre-push hook uploads the objects of the commits it pushes alone, and the site's branches are already on the site. |
 | The run still succeeds when the clone lacks objects of the site's branches. `lfs_objects_missing` names them after the run, with their count and the first three ids, and the window shows it on the row's failure line. | No place holds them, so no run can upload them, and the rest of the configure is done. |
+
+## What a running configure shows
+
+A configure names the step it is in, and a step that moves objects says how
+far it is. `apply` passes each step's start and end, each result and each
+progress line of a transfer to its caller as an `LfsConfigureEvent`. The
+service writes them into the repository's job ([state_document.md](state_document.md),
+"Jobs"), and `gluono repo lfs set` prints them on the standard error.
+
+| Step | `step` | Runs when | Measure |
+| --- | --- | --- | --- |
+| The first commit, with the writes of the plan's files | `commit` | the plan writes a file | none |
+| The removal of the clone's own LFS settings | `remove_settings` | the plan names a setting | none |
+| The conversion, the second commit | `convert` | `--no-convert` is not given | none |
+| The upload of the objects of the site's branches | `upload` | the push runs and the plan uploads them | git-lfs's progress line, every run of `git lfs push` added together |
+| The push | `push` | the push runs and the branch holds commits to send | git-lfs's progress line of its pre-push hook |
+
+| Rule | Reason |
+| --- | --- |
+| The measure is the objects done, the objects counted, the bytes done and the rate, as git-lfs prints them. `percent` is the objects done of the objects counted. A step with no progress line has none. | git-lfs prints no total of bytes. Its own percentage is the same ratio of objects, in `tq/meter.go` of 3.0.2 and 3.8.1. |
+| Every `git push` and `git lfs push` runs with `GIT_LFS_FORCE_PROGRESS=1`, and both of git's outputs are read piece by piece. A piece ends at a `\r` or a `\n`. | git-lfs prints its line only when its standard output is a terminal, or when the variable or `lfs.forceprogress` is set (`tasklog/log.go`, `config.go`). Without it, a pipe gets one last line. git-lfs writes an upload's line to its standard output (`commands/uploader.go`). git 2.34.1 and 2.56.1 leave a pre-push hook's standard output on git's own, as the lab showed. |
+| A progress line is `<words>: <percent>% (<done>/<counted>), <size> \| <rate>/s`. Blanks fill it to the terminal's width, 80 columns with none, and a `\r` ends it. Its last copy ends in `, done.` and a `\n`. `parse_progress` of `system/git_lfs.rs` reads it, and any other piece is no measure. | git-lfs 3.0.2 and 3.8.1 print the same line. The words are translated in 3.8.1, so the reader skips them. A line cut in the middle reads as nothing. |
+| A size on the line is in units of 1000: `B`, `KB`, `MB`, `GB`, `TB`, `PB`, with at most one decimal. The bytes are read to that precision. The page and the command line write them again in units of 1024 ([ui_text.md](ui_text.md)). | git-lfs's `humanize.FormatBytes` writes 1000. git's own progress lines write `bytes`, `KiB` and `MiB`, and the reader takes none of them. |
+| A rate of `0 B/s` reads as no rate. | git-lfs measures the rate once a second, and prints `0 B/s` before its first measure. |
+| The objects counted grow while git-lfs scans, so `percent` can fall. | git-lfs adds each object to the count as it finds it, and starts at `0% (0/1)`. |
+| The upload of the site's objects counts the objects of every run. The bytes add up, and the rate is the running run's. | It runs `git lfs push` once per 100 objects, and each run prints a line of its own objects. |
+| `git add --renormalize` prints no progress, so the conversion has no measure. The commit's hooks print none Gluono reads. | git has no progress of `add`, and a hook's output is the person's. |
+| The output a failed push or upload returns drops each piece a `\r` ends that no `\n` follows, but the last. | A half-hour upload prints 9,000 lines at git-lfs's 200 ms, and a failure names git's last words. |
+| On a terminal, `gluono repo lfs set` prints one line on the standard error and writes it over in place: the step, then the measure. A line with a measure stays when its step ends, and one without is blanked. Nothing is printed when the standard error is no terminal. | The person reads what runs. A script's output stays as it was. |
 
 ## What a failure leaves
 
