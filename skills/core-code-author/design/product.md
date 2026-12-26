@@ -34,7 +34,7 @@ the product and is asked first.
 | A storage's key is kept on each machine that uses it. | The cost of the row above, accepted: a lost machine means a new key at the storage's provider and an import on the other machines. |
 | `.lfsconfig` names a storage by its name and a prefix, `http://127.0.0.1:23245/s/<storage>/<prefix>`, and never an address, a bucket or a key. | The file is committed. A storage's name is the one thing every machine of the person holds equal, and an export carries it. |
 | A repository's storage is chosen once. No window and no command changes it. | Moving a repository's objects between storages is a migration nobody asked for, and the address in an old commit stays valid for ever. |
-| A repository with no `.lfsconfig` uses its site's own LFS. Gluono shows that and manages nothing there. | iffi keeps the public image repositories on GitHub LFS: text and a few pictures, far under the account's 10 GiB. |
+| A repository uses its site's own LFS when it tracks patterns, its `.lfsconfig` names no storage, and the site's LFS holds an object a branch of the site uses. Gluono shows that and manages nothing there. Tracked patterns with nothing on the site are no LFS, and take a storage. | iffi keeps the public image repositories on GitHub LFS: text and a few pictures, far under the account's 10 GiB. A repository with patterns that was never pushed read as site LFS and could take no storage. iffi, 2026-12-25: "你应该用gh的token识别一下这个到底在平台上推送了没有". |
 | A storage kind is anything that puts, gets, stats, lists and deletes an object by name. 0.1.0 has the S3 kind (R2, S3, MinIO, B2, COS, OSS) and the directory kind; SFTP follows. | The service is local, so a kind with no signed address is carried by the service itself. |
 | Public download is a setting of a repository, never of a storage, and exists for the S3 kind alone. Every other kind leaves the switch disabled, with the reason under it. | A Worker signs an address and moves no bytes. A directory or an SFTP server needs a server and bandwidth of the person's own, which Gluono does not run. iffi, 2026-12-24: the function is built in 0.2.0, and 0.1.0 shows nothing of it. |
 | A machine without Gluono fetches no LFS object of a private repository. | The address in `.lfsconfig` is that machine's own loopback. Accepted with the local service. |
@@ -59,7 +59,7 @@ documents. The Chinese column is the page's wording.
 | storage kind | 存储类型 | `s3`, `directory`, `sftp`. |
 | prefix | 前缀 | The path under which one repository's objects lie in a storage: always `<account>/<repository>` of the site the repository is configured from. No window shows it as a field and nothing edits it. |
 | tracked patterns | 跟踪规则 | The lines of `.gitattributes` that hand files to LFS: `*.blend`, `assets/**`. |
-| site LFS | 平台 LFS | The LFS a site hosts itself, used by a repository with no `.lfsconfig`. |
+| site LFS | 平台 LFS | The LFS a site hosts itself, used by a repository whose objects that LFS holds. |
 | in use | 在用 | An object a branch tip, a tag or the commit a worktree has checked out points at. |
 | obsolete | 过时 | An object only older commits point at. |
 | clean | 清理 | Moving obsolete objects to the trash. |
