@@ -160,6 +160,7 @@
   "storage_error.sftp_status": "the SFTP server returned {code}",
   "storage_error.sftp_status_message": "the SFTP server returned {code}: {message}",
   "failure.storage_check": "Nothing was added. The check of {name} failed at {step}: {error}",
+  "failure.storage_trust": "Nothing was changed. Storage {name}: {error}",
   "failure.secret_read": "Cannot read the secret key: {error}",
   "code.storage_name_invalid": "{name} is no storage name. Use lowercase letters, digits and hyphens, at most 63.",
   "code.storage_name_taken": "A storage named {name} exists already. Choose another name with --name.",

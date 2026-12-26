@@ -34,10 +34,9 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageTrustArguments) ->
     };
     let failed = |error: StorageRequestError| {
         print_error(&words.word(
-            "failure.storage_check",
+            "failure.storage_trust",
             &[
                 ("name", name),
-                ("step", "connect"),
                 ("error", &describe_request_error(&words, &error)),
             ],
         ));
