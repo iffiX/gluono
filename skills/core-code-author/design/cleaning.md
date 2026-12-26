@@ -160,6 +160,7 @@ needs it. It uses the trash's own restore, and it runs at two moments:
 | `LfsTrash::purge` and `LfsTrash::empty` take the objects in use and take them back first. Only `trash.rs` copies and deletes. | Nothing is deleted from a trash before this machine took back what it uses. |
 | An object the emptying takes back is no longer in the trash, and the count of deleted objects lacks it. | The person's list named it, and this machine uses it. |
 | A `--dry-run` and a plan take nothing back. | They move nothing. |
+| Two take-backs of one object at once end with the object at its key and no copy in the trash. A move whose copy fails while its source is gone and its target holds the source's size counts as done. A delete of the source that fails is tried again, up to 4 times 100 ms apart, and counts as done once the source is gone. | Two downloads, or a download and the step, can restore one object at the same moment. The second then finds the source taken from under its copy, and Windows refuses to delete a file another copy still reads. Without it a download answered 502, on CI runs 51900981239 and 51916239519. |
 | The service log has one line `take back <storage> <prefix> <oid>` for each object taken back. The window and the command line say nothing of it. | Nothing is left for the person to do. The log tells where an object went. |
 
 Three limits remain:
