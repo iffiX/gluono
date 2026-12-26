@@ -79,25 +79,18 @@ impl DirectoryBackend {
             root: self.root.clone(),
             is_renamed: false,
         };
-        let mut attempt = 1;
-        let mut file = loop {
-            let storage = self.clone();
-            let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
-            run_blocking(move || {
-                storage.check_root()?;
-                Ok(fs::create_dir_all(&parent)?)
-            })
-            .await?;
-            match tokio::fs::File::create_new(&partial.path).await {
-                Err(error)
-                    if error.kind() == io::ErrorKind::NotFound
-                        && attempt < STORAGE_FOLDER_CREATE_ATTEMPTS =>
-                {
-                    attempt += 1;
-                }
-                created => break created?,
-            }
-        };
+        let storage = self.clone();
+        let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let partial_path = partial.path.clone();
+        let file = run_blocking(move || {
+            storage.check_root()?;
+            Ok(in_new_folder(|| {
+                fs::create_dir_all(&parent)?;
+                fs::File::create_new(&partial_path)
+            })?)
+        })
+        .await?;
+        let mut file = tokio::fs::File::from_std(file);
         while let Some(chunk) = body.next_chunk().await {
             file.write_all(&chunk?).await?;
         }
@@ -115,20 +108,10 @@ impl DirectoryBackend {
     fn copy_file(&self, source: &Path, target: &Path) -> io::Result<()> {
         let parent = target.parent().unwrap_or(&self.root);
         let partial = Self::partial_path_of(target)?;
-        let mut attempt = 1;
-        let copied = loop {
+        let copied = in_new_folder(|| {
             fs::create_dir_all(parent)?;
-            match fs::copy(source, &partial) {
-                Err(error)
-                    if error.kind() == io::ErrorKind::NotFound
-                        && !parent.is_dir()
-                        && attempt < STORAGE_FOLDER_CREATE_ATTEMPTS =>
-                {
-                    attempt += 1;
-                }
-                copied => break copied,
-            }
-        }
+            fs::copy(source, &partial)
+        })
         .and_then(|_| {
             let file = fs::OpenOptions::new().write(true).open(&partial)?;
             file.set_modified(SystemTime::now())?;
@@ -309,6 +292,21 @@ fn remove_empty_folders(root: &Path, file: &Path) {
             return;
         }
         folder = current.parent();
+    }
+}
+
+/// Runs a step that creates a folder and a new file in it, again after any
+/// error, up to [`STORAGE_FOLDER_CREATE_ATTEMPTS`] times. A delete beside
+/// it can remove the folder in between, and each system fails the step
+/// with an error of its own: Linux with `ENOENT` or `EEXIST`, macOS also
+/// with `EINVAL`, Windows also with `ERROR_ACCESS_DENIED`.
+fn in_new_folder<T>(mut step: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut attempt = 1;
+    loop {
+        match step() {
+            Err(_) if attempt < STORAGE_FOLDER_CREATE_ATTEMPTS => attempt += 1,
+            done => return done,
+        }
     }
 }
 
@@ -724,6 +722,41 @@ mod tests {
             deleted.unwrap();
             assert_eq!(read(&storage, &format!("a/b/x-{n}"), None).await, b"x");
         }
+    }
+
+    #[test]
+    fn a_step_whose_folder_a_delete_removed_runs_again_after_each_system_s_error() {
+        // The errors CI runners gave a folder's or a file's creation while a
+        // delete removed the folder.
+        let cases: [(&str, &[io::ErrorKind]); 5] = [
+            ("Linux, the file", &[io::ErrorKind::NotFound]),
+            ("each system, the folder", &[io::ErrorKind::AlreadyExists]),
+            ("Windows, the file", &[io::ErrorKind::PermissionDenied]),
+            ("macOS, the file", &[io::ErrorKind::InvalidInput]),
+            (
+                "macOS, the file then the folder",
+                &[io::ErrorKind::InvalidInput, io::ErrorKind::InvalidInput],
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (case, errors) in cases {
+            let scratch = tempfile::tempdir().unwrap();
+            let folder = scratch.path().join("a/b");
+            let mut errors = errors.iter();
+            let created = in_new_folder(|| {
+                fs::create_dir_all(&folder)?;
+                if let Some(kind) = errors.next() {
+                    // The delete beside the write removes the folder.
+                    fs::remove_dir(&folder)?;
+                    return Err(io::Error::from(*kind));
+                }
+                fs::File::create_new(folder.join("x.partial"))
+            });
+            if created.is_err() {
+                wrong.push(format!("{case}: {created:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[tokio::test]
