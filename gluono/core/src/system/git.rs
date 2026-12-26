@@ -16,14 +16,15 @@ use crate::constants::{
     SYSTEM_GIT_NOT_REPOSITORY_CODE, SYSTEM_GIT_PROGRAM, SYSTEM_PROGRAM_TIMEOUT,
 };
 use crate::constants::{
-    ENV_GIT_INDEX_FILE, ENV_GIT_LITERAL_PATHSPECS, SYSTEM_GIT_ANSWER_NO_CODE,
-    SYSTEM_GIT_CLONE_PHASES,
+    ENV_GIT_INDEX_FILE, ENV_GIT_LFS_FORCE_PROGRESS, ENV_GIT_LITERAL_PATHSPECS,
+    SYSTEM_GIT_ANSWER_NO_CODE, SYSTEM_GIT_CLONE_PHASES,
 };
 use crate::constants::{
     LFS_ATTRIBUTES_PATHSPEC, LFS_POINTER_SIZE_MAX, LFS_PUSH_OBJECTS_PER_RUN,
     SYSTEM_GIT_FETCH_TIMEOUT, SYSTEM_GIT_HISTORY_TIMEOUT, SYSTEM_GIT_LOCAL_TIME_FORMAT,
 };
 use crate::errors::{GitCommandError, ProgramRunError};
+use crate::system::git_lfs::{GitLfsProgress, parse_progress};
 use crate::system::program::{ProgramBytesOutput, run_program_streamed, run_program_with_input};
 use crate::system::program::{ProgramOutput, run_program};
 
@@ -332,6 +333,20 @@ fn clone_percent(piece: &str) -> Option<u8> {
     let percent = percent.min(100);
     let span = u16::from(phase_end.saturating_sub(phase_start));
     u8::try_from(u16::from(phase_start) + span * percent / 100).ok()
+}
+
+/// Returns the progress of a run of `git lfs push` added to the runs that
+/// finished before it. The total is the objects of every run.
+fn progress_after(finished: &GitLfsProgress, run: &GitLfsProgress) -> GitLfsProgress {
+    let objects = finished.objects.saturating_add(run.objects);
+    GitLfsProgress {
+        objects,
+        objects_total: finished
+            .objects_total
+            .max(finished.objects.saturating_add(run.objects_total)),
+        bytes: finished.bytes.saturating_add(run.bytes),
+        rate: run.rate,
+    }
 }
 
 /// Returns a output when git exited with success, and its output as a
@@ -1572,9 +1587,9 @@ impl GitOperator {
         succeeded("reset", output).map(|_| ())
     }
 
-    /// Pushes the current branch, and passes each piece of git's progress to
-    /// a callback. With no upstream named, it runs `git push` with the
-    /// person's settings.
+    /// Pushes the current branch, and passes each progress line of the LFS
+    /// upload of git-lfs's pre-push hook to a callback. With no upstream
+    /// named, it runs `git push` with the person's settings.
     ///
     /// # Arguments
     ///
@@ -1589,41 +1604,25 @@ impl GitOperator {
         &self,
         folder: &Path,
         upstream: Option<(&str, &str)>,
-        on_progress: &mut dyn FnMut(&str),
+        on_progress: &mut dyn FnMut(GitLfsProgress),
     ) -> Result<(), GitCommandError> {
         let source = upstream.map(|(_, branch)| format!("refs/heads/{branch}"));
-        let mut arguments = vec![
-            OsStr::new("-C"),
-            folder.as_os_str(),
-            OsStr::new("push"),
-            OsStr::new("--progress"),
-        ];
+        let mut arguments = vec![OsStr::new("push"), OsStr::new("--progress")];
         if let (Some((remote, _)), Some(source)) = (upstream, &source) {
             arguments.extend(["--set-upstream", "--", remote, source].map(OsStr::new));
         }
-        let never = AtomicBool::new(false);
-        let global_config = self.global_config.as_deref().map(Path::as_os_str);
-        let environment = git_environment(global_config);
-        match run_program_streamed(
-            SYSTEM_GIT_PROGRAM,
-            &arguments,
-            &environment,
-            on_progress,
-            &never,
-        )? {
-            Some(output) => succeeded("push", output).map(|_| ()),
-            None => Err(ProgramRunError::Wait {
-                program: SYSTEM_GIT_PROGRAM.to_owned(),
-                source: std::io::Error::other("the push was stopped"),
+        self.run_lfs_transfer(folder, "push", &arguments, &mut |piece| {
+            if let Some(progress) = parse_progress(piece) {
+                on_progress(progress);
             }
-            .into()),
-        }
+        })
     }
 
     /// Uploads LFS objects of a local clone to the LFS address of a remote,
     /// as `git lfs push --object-id <remote> <oids>`, at most
     /// `LFS_PUSH_OBJECTS_PER_RUN` objects a run. An object the LFS server
-    /// holds already is skipped by its batch answer.
+    /// holds already is skipped by its batch answer. It passes the progress
+    /// of every run together to a callback.
     ///
     /// # Arguments
     ///
@@ -1638,12 +1637,32 @@ impl GitOperator {
         folder: &Path,
         remote: &str,
         oids: &[String],
+        on_progress: &mut dyn FnMut(GitLfsProgress),
     ) -> Result<(), GitCommandError> {
+        let total = u64::try_from(oids.len()).unwrap_or(u64::MAX);
+        let mut finished = GitLfsProgress {
+            objects: 0,
+            objects_total: total,
+            bytes: 0,
+            rate: None,
+        };
         for chunk in oids.chunks(LFS_PUSH_OBJECTS_PER_RUN) {
-            let mut arguments = vec!["lfs", "push", "--object-id", remote];
-            arguments.extend(chunk.iter().map(String::as_str));
-            let output = self.run_in_with_input(folder, &arguments, &[], &[], None)?;
-            succeeded("lfs push", output)?;
+            let mut arguments = ["lfs", "push", "--object-id", remote]
+                .map(OsStr::new)
+                .to_vec();
+            arguments.extend(chunk.iter().map(OsStr::new));
+            let mut last = None;
+            self.run_lfs_transfer(folder, "lfs push", &arguments, &mut |piece| {
+                if let Some(progress) = parse_progress(piece) {
+                    last = Some(progress);
+                    on_progress(progress_after(&finished, &progress));
+                }
+            })?;
+            let chunk_length = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
+            finished.objects = finished.objects.saturating_add(chunk_length);
+            finished.bytes = finished
+                .bytes
+                .saturating_add(last.map_or(0, |progress| progress.bytes));
         }
         Ok(())
     }
@@ -1700,6 +1719,32 @@ impl GitOperator {
             on_percent(100);
         }
         Ok(true)
+    }
+
+    /// Runs a git command that transfers LFS objects in a folder, with
+    /// git-lfs's progress line forced on, and passes each piece of its
+    /// standard error to a callback.
+    fn run_lfs_transfer(
+        &self,
+        folder: &Path,
+        command: &str,
+        arguments: &[&OsStr],
+        on_piece: &mut dyn FnMut(&str),
+    ) -> Result<(), GitCommandError> {
+        let mut all = vec![OsStr::new("-C"), folder.as_os_str()];
+        all.extend_from_slice(arguments);
+        let never = AtomicBool::new(false);
+        let global_config = self.global_config.as_deref().map(Path::as_os_str);
+        let mut environment = git_environment(global_config);
+        environment.push((ENV_GIT_LFS_FORCE_PROGRESS, OsStr::new("1")));
+        match run_program_streamed(SYSTEM_GIT_PROGRAM, &all, &environment, on_piece, &never)? {
+            Some(output) => succeeded(command, output).map(|_| ()),
+            None => Err(ProgramRunError::Wait {
+                program: SYSTEM_GIT_PROGRAM.to_owned(),
+                source: std::io::Error::other("the transfer was stopped"),
+            }
+            .into()),
+        }
     }
 
     /// Returns a blob's bytes, or `None` when the object does not exist.
@@ -2324,5 +2369,43 @@ mod tests {
             None
         );
         assert_eq!(clone_percent("Cloning into 'atlas'...\n"), None);
+    }
+
+    #[test]
+    fn a_run_of_lfs_push_counts_after_the_runs_before_it() {
+        let finished = GitLfsProgress {
+            objects: 200,
+            objects_total: 250,
+            bytes: 20_000_000,
+            rate: None,
+        };
+        let run = GitLfsProgress {
+            objects: 10,
+            objects_total: 50,
+            bytes: 1_000_000,
+            rate: Some(500_000),
+        };
+        assert_eq!(
+            progress_after(&finished, &run),
+            GitLfsProgress {
+                objects: 210,
+                objects_total: 250,
+                bytes: 21_000_000,
+                rate: Some(500_000),
+            }
+        );
+        let first = GitLfsProgress {
+            objects: 0,
+            objects_total: 250,
+            bytes: 0,
+            rate: None,
+        };
+        let scanning = GitLfsProgress {
+            objects: 0,
+            objects_total: 1,
+            bytes: 0,
+            rate: None,
+        };
+        assert_eq!(progress_after(&first, &scanning).objects_total, 250);
     }
 }

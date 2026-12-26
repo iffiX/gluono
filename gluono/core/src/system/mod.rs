@@ -18,7 +18,7 @@ mod tasklist;
 pub use git::{GitChangedFile, GitCommitChanges};
 pub use git::{GitConfigEntry, GitIdentity, GitIndexEntry, GitOperator, GitRemote, GitUpstream};
 pub use git::{GitListedObject, GitObjectHeader, GitPathCommit, GitScopedEntry};
-pub use git_lfs::GitLfsOperator;
+pub use git_lfs::{GitLfsOperator, GitLfsProgress};
 pub use icacls::restrict_to_account;
 pub use kill::KillOperator;
 pub use launchctl::LaunchctlOperator;

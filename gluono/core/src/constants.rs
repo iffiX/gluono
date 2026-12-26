@@ -562,6 +562,9 @@ pub const ENV_GIT_COMMITTER_NAME: &str = "GIT_COMMITTER_NAME";
 /// The committer's email of a commit, in place of git's configured one.
 pub const ENV_GIT_COMMITTER_EMAIL: &str = "GIT_COMMITTER_EMAIL";
 
+/// Makes git-lfs print its progress line when its output is no terminal.
+pub const ENV_GIT_LFS_FORCE_PROGRESS: &str = "GIT_LFS_FORCE_PROGRESS";
+
 /// git's repository-local variables, as `git rev-parse --local-env-vars`
 /// lists them on git 2.34 and 2.56. Each one points git at a repository
 /// other than the folder it runs in, and every program Gluono starts has
@@ -626,6 +629,10 @@ pub const SYSTEM_GIT_CLONE_PHASES: [(&str, u8, u8); 4] = [
     ("Updating files", 85, 100),
     ("Filtering content", 85, 100),
 ];
+
+/// The units of a size on git-lfs's progress line, each 1000 of the one
+/// before, as git-lfs's `humanize.FormatBytes` writes them.
+pub const SYSTEM_GIT_LFS_SIZE_UNITS: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
 
 /// The program that sets a file's access list on Windows.
 pub const SYSTEM_ICACLS_PROGRAM: &str = "icacls";
@@ -915,6 +922,10 @@ pub const CONTROL_EVENTS_KEEP_ALIVE: Duration = Duration::from_secs(15);
 /// The time between two checks of `config.json` and `secrets.json` for a
 /// change the document follows.
 pub const CONTROL_CONFIG_POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+/// The shortest time between two documents a running transfer's progress
+/// sends. git-lfs measures its rate once a second.
+pub const CONTROL_PROGRESS_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The repository whose releases the update check reads.
 pub const CONTROL_RELEASES_REPOSITORY: &str = "iffiX/gluono";

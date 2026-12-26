@@ -21,14 +21,14 @@ use crate::constants::{
 };
 use crate::errors::{LfsConfigureError, Refusal, RepositoryLfsError};
 use crate::lfs::{
-    LfsAddressSetting, LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsConfigureStep,
-    LfsPlannedFile, LfsStorageChoice, LfsSuggestion, TrackedPattern, is_gluono_identity,
-    scan_suggestions, shown_address, tracking_line,
+    LfsAddressSetting, LfsConfigureApplier, LfsConfigureChoice, LfsConfigureEvent,
+    LfsConfigurePlan, LfsConfigureStep, LfsPlannedFile, LfsStorageChoice, LfsSuggestion,
+    TrackedPattern, is_gluono_identity, scan_suggestions, shown_address, tracking_line,
 };
 use crate::sites::{
     FolderRepository, SiteObjectsRequest, choose_local_folder, site_objects_of_plan,
 };
-use crate::system::GitOperator;
+use crate::system::{GitLfsProgress, GitOperator};
 use crate::words::{Words, size_text};
 
 /// Plans the change, asks, and makes the commits and the push. A
@@ -182,30 +182,44 @@ fn apply(
     plan: &LfsConfigurePlan,
     repository: Option<(&str, &str)>,
 ) -> ExitCode {
-    let is_shown = is_progress_shown();
-    let mut stderr = io::stderr();
-    let applied = applier.apply(plan, repository, &mut |step| match step {
-        LfsConfigureStep::Committed => print_lines(&[words.word(
-            "lfs.committed",
-            &[("files", &file_names(plan)), ("message", &plan.message)],
-        )]),
-        LfsConfigureStep::SettingsRemoved(settings) => {
-            print_lines(&[words.word("lfs.settings_removed", &[("keys", &setting_keys(settings))])])
+    let mut line = ProgressLine::new(is_progress_shown());
+    let (mut running, mut is_measured) = (LfsConfigureStep::Commit, false);
+    let applied = applier.apply(plan, repository, &mut |event| match event {
+        LfsConfigureEvent::Started(step) => {
+            (running, is_measured) = (step, false);
+            line.show(&words.word(step_key(step), &[]));
         }
-        LfsConfigureStep::Converted(converted) => print_lines(&[words.word(
-            "lfs.converted",
-            &[
-                ("count", &converted.len().to_string()),
-                ("message", &plan.convert_message),
-            ],
-        )]),
-        LfsConfigureStep::PushProgress(piece) => {
-            if is_shown {
-                // A closed standard error drops git's progress.
-                let _ = stderr.write_all(piece.as_bytes());
-            }
+        LfsConfigureEvent::Transfer(progress) => {
+            is_measured = true;
+            line.show(&transfer_text(words, running, &progress));
         }
+        LfsConfigureEvent::Committed => {
+            line.clear();
+            print_lines(&[words.word(
+                "lfs.committed",
+                &[("files", &file_names(plan)), ("message", &plan.message)],
+            )]);
+        }
+        LfsConfigureEvent::SettingsRemoved(settings) => {
+            line.clear();
+            print_lines(
+                &[words.word("lfs.settings_removed", &[("keys", &setting_keys(settings))])],
+            );
+        }
+        LfsConfigureEvent::Converted(converted) => {
+            line.clear();
+            print_lines(&[words.word(
+                "lfs.converted",
+                &[
+                    ("count", &converted.len().to_string()),
+                    ("message", &plan.convert_message),
+                ],
+            )]);
+        }
+        LfsConfigureEvent::Ended(_) if is_measured => line.finish(),
+        LfsConfigureEvent::Ended(_) => line.clear(),
     });
+    line.clear();
     let outcome = match applied {
         Ok(outcome) => outcome,
         Err(error) => {
@@ -240,6 +254,38 @@ fn apply(
         print_lines(&[words.word("lfs.nothing", &[])]);
     }
     ExitCode::SUCCESS
+}
+
+/// Returns the key of a step's words.
+fn step_key(step: LfsConfigureStep) -> &'static str {
+    match step {
+        LfsConfigureStep::Commit => "lfs.step_commit",
+        LfsConfigureStep::RemoveSettings => "lfs.step_remove_settings",
+        LfsConfigureStep::Convert => "lfs.step_convert",
+        LfsConfigureStep::Upload => "lfs.step_upload",
+        LfsConfigureStep::Push => "lfs.step_push",
+    }
+}
+
+/// Returns the line of a transfer's progress: the step, the percentage, the
+/// objects, the bytes and the rate when git-lfs measured one.
+fn transfer_text(words: &Words, step: LfsConfigureStep, progress: &GitLfsProgress) -> String {
+    let key = match (step, progress.rate.is_some()) {
+        (LfsConfigureStep::Upload, true) => "lfs.transfer_upload",
+        (LfsConfigureStep::Upload, false) => "lfs.transfer_upload_no_rate",
+        (_, true) => "lfs.transfer_push",
+        (_, false) => "lfs.transfer_push_no_rate",
+    };
+    words.word(
+        key,
+        &[
+            ("percent", &progress.percent().to_string()),
+            ("objects", &progress.objects.to_string()),
+            ("total", &progress.objects_total.to_string()),
+            ("size", &size_text(progress.bytes)),
+            ("rate", &size_text(progress.rate.unwrap_or(0))),
+        ],
+    )
 }
 
 /// Records the folder as the repository's local folder when a remote named
@@ -437,4 +483,50 @@ pub(super) struct RepoLfsSetArguments {
     /// Make the commits without asking. The plan takes the suggestion unless --track or --untrack is given.
     #[arg(long = "yes")]
     is_yes: bool,
+}
+
+/// The line of a configure's progress on the standard error, rewritten in
+/// place. Nothing is written when the standard error is no terminal.
+struct ProgressLine {
+    is_shown: bool,
+    /// The characters of the line on the screen, 0 for none.
+    width: usize,
+}
+
+impl ProgressLine {
+    fn new(is_shown: bool) -> Self {
+        Self { is_shown, width: 0 }
+    }
+
+    /// Writes a text over the line, blanking what is left of a longer one.
+    fn show(&mut self, text: &str) {
+        let width = text.chars().count();
+        let blanks = " ".repeat(self.width.saturating_sub(width));
+        self.write(&format!("\r{text}{blanks}"));
+        self.width = width;
+    }
+
+    /// Blanks the line and puts the cursor at its start.
+    fn clear(&mut self) {
+        if self.width > 0 {
+            let blanks = " ".repeat(self.width);
+            self.write(&format!("\r{blanks}\r"));
+            self.width = 0;
+        }
+    }
+
+    /// Ends the line, which stays on the screen.
+    fn finish(&mut self) {
+        if self.width > 0 {
+            self.write("\n");
+            self.width = 0;
+        }
+    }
+
+    fn write(&self, text: &str) {
+        if self.is_shown {
+            // A closed standard error drops the progress.
+            let _ = io::stderr().lock().write_all(text.as_bytes());
+        }
+    }
 }

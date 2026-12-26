@@ -20,7 +20,7 @@ use crate::lfs::{
     LfsPlannedFile, read_listed_pointers,
 };
 use crate::sites::{is_remote_of, push_scope_refusal};
-use crate::system::{GitIdentity, GitIndexEntry, GitOperator};
+use crate::system::{GitIdentity, GitIndexEntry, GitLfsProgress, GitOperator};
 
 /// Returns the failure of a push: the refusal `workflow_scope_missing` when
 /// the site refused a workflow file for the token's scopes, else git's
@@ -205,16 +205,16 @@ impl<'a> LfsConfigureApplier<'a> {
     /// settings the plan names, the conversion when the plan asks for it,
     /// and the push when the plan asks for it and the branch holds commits
     /// its remote branch lacks. Before the push, a plan that uploads the
-    /// site's objects uploads those the clone has. It passes each finished
-    /// step to a callback, and returns what it made.
+    /// site's objects uploads those the clone has. It passes each step's
+    /// start and end, each result and each progress line of a transfer to a
+    /// callback, and returns what it made.
     ///
     /// # Arguments
     ///
     /// * `repository` - The site's host and the repository, as `github.com`
     ///   and `owner/name`. A branch with no upstream is pushed to the remote
     ///   that names it.
-    /// * `on_step` - Called with each finished step and each piece of the
-    ///   push's progress.
+    /// * `on_event` - Called with each event of the run, in order.
     ///
     /// # Errors
     ///
@@ -231,25 +231,33 @@ impl<'a> LfsConfigureApplier<'a> {
         &self,
         plan: &LfsConfigurePlan,
         repository: Option<(&str, &str)>,
-        on_step: &mut dyn FnMut(LfsConfigureStep<'_>),
+        on_event: &mut dyn FnMut(LfsConfigureEvent<'_>),
     ) -> Result<LfsConfigureOutcome, LfsConfigureError> {
         let identity = self.commit_identity().map_err(LfsConfigureError::Commit)?;
-        let is_committed = self
-            .commit_files(plan, identity)
-            .map_err(LfsConfigureError::Commit)?;
-        if is_committed {
-            on_step(LfsConfigureStep::Committed);
+        let mut is_committed = false;
+        if !plan.files.is_empty() {
+            on_event(LfsConfigureEvent::Started(LfsConfigureStep::Commit));
+            is_committed = self
+                .commit_files(plan, identity)
+                .map_err(LfsConfigureError::Commit)?;
+            if is_committed {
+                on_event(LfsConfigureEvent::Committed);
+            }
+            on_event(LfsConfigureEvent::Ended(LfsConfigureStep::Commit));
         }
         if !plan.removed_settings.is_empty() {
+            on_event(LfsConfigureEvent::Started(LfsConfigureStep::RemoveSettings));
             self.remove_settings(&plan.removed_settings)
                 .map_err(|error| LfsConfigureError::Settings {
                     is_committed,
                     error,
                 })?;
-            on_step(LfsConfigureStep::SettingsRemoved(&plan.removed_settings));
+            on_event(LfsConfigureEvent::SettingsRemoved(&plan.removed_settings));
+            on_event(LfsConfigureEvent::Ended(LfsConfigureStep::RemoveSettings));
         }
         let mut converted = Vec::new();
         if plan.is_convert {
+            on_event(LfsConfigureEvent::Started(LfsConfigureStep::Convert));
             converted =
                 self.convert(plan, identity)
                     .map_err(|error| LfsConfigureError::Convert {
@@ -257,14 +265,19 @@ impl<'a> LfsConfigureApplier<'a> {
                         error,
                     })?;
             if !converted.is_empty() {
-                on_step(LfsConfigureStep::Converted(&converted));
+                on_event(LfsConfigureEvent::Converted(&converted));
             }
+            on_event(LfsConfigureEvent::Ended(LfsConfigureStep::Convert));
         }
         let mut missing_objects = Vec::new();
         if plan.is_push && plan.is_upload_site_objects {
+            on_event(LfsConfigureEvent::Started(LfsConfigureStep::Upload));
             missing_objects = self
-                .upload_site_objects(repository)
+                .upload_site_objects(repository, &mut |progress| {
+                    on_event(LfsConfigureEvent::Transfer(progress));
+                })
                 .map_err(LfsConfigureError::Push)?;
+            on_event(LfsConfigureEvent::Ended(LfsConfigureStep::Upload));
         }
         let push = if plan.is_push {
             self.push_due(repository).map_err(LfsConfigureError::Push)?
@@ -276,11 +289,13 @@ impl<'a> LfsConfigureApplier<'a> {
                 LfsPush::AsConfigured => None,
                 LfsPush::SetUpstream { remote, branch } => Some((remote.as_str(), branch.as_str())),
             };
+            on_event(LfsConfigureEvent::Started(LfsConfigureStep::Push));
             self.git
-                .push(&self.folder, upstream, &mut |piece| {
-                    on_step(LfsConfigureStep::PushProgress(piece));
+                .push(&self.folder, upstream, &mut |progress| {
+                    on_event(LfsConfigureEvent::Transfer(progress));
                 })
                 .map_err(|error| LfsConfigureError::Push(push_failure(error)))?;
+            on_event(LfsConfigureEvent::Ended(LfsConfigureStep::Push));
         }
         let is_pushed = push.is_some();
         Ok(LfsConfigureOutcome {
@@ -312,6 +327,7 @@ impl<'a> LfsConfigureApplier<'a> {
     fn upload_site_objects(
         &self,
         repository: Option<(&str, &str)>,
+        on_progress: &mut dyn FnMut(GitLfsProgress),
     ) -> Result<Vec<String>, RepositoryLfsError> {
         let Some((host, name)) = repository else {
             return Ok(Vec::new());
@@ -343,7 +359,7 @@ impl<'a> LfsConfigureApplier<'a> {
             });
         if !present.is_empty() {
             self.git
-                .lfs_push_objects(&self.folder, &remote.name, &present)?;
+                .lfs_push_objects(&self.folder, &remote.name, &present, on_progress)?;
         }
         Ok(missing)
     }
@@ -709,17 +725,50 @@ pub struct LfsConfigureOutcome {
     pub missing_objects: Vec<String>,
 }
 
-/// A step of a configure run, passed to the caller as it finishes.
+/// A step of a configure run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LfsConfigureStep {
+    /// The first commit, with the writes of the plan's files.
+    Commit,
+    /// The removal of the clone's own LFS settings.
+    RemoveSettings,
+    /// The conversion of the committed files, in the second commit.
+    Convert,
+    /// The upload of the objects of the site's branches.
+    Upload,
+    /// The push of the branch, with git-lfs's upload of its objects.
+    Push,
+}
+
+impl LfsConfigureStep {
+    /// Returns the step's name, as the state document and the log write it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Commit => "commit",
+            Self::RemoveSettings => "remove_settings",
+            Self::Convert => "convert",
+            Self::Upload => "upload",
+            Self::Push => "push",
+        }
+    }
+}
+
+/// An event of a configure run, passed to the caller as it happens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LfsConfigureStep<'a> {
+pub enum LfsConfigureEvent<'a> {
+    /// A step started.
+    Started(LfsConfigureStep),
+    /// The progress line of the running step's transfer.
+    Transfer(GitLfsProgress),
     /// The first commit was made.
     Committed,
     /// These settings were removed from the clone's own configuration.
     SettingsRemoved(&'a [LfsAddressSetting]),
     /// The second commit converted these files.
     Converted(&'a [String]),
-    /// A piece of git's progress of the push.
-    PushProgress(&'a str),
+    /// A step ended with success.
+    Ended(LfsConfigureStep),
 }
 
 /// A file a configure writes, with its bytes before the run.
