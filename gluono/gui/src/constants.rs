@@ -86,11 +86,12 @@ pub const HOST_EVENTS_RECONNECT_PAUSE: Duration = Duration::from_secs(2);
 /// host's commands.
 pub const HOST_CAPABILITY_ID: &str = "service_page";
 
-/// The permissions of the host's four commands, as `tauri-build` names
+/// The permissions of the host's five commands, as `tauri-build` names
 /// them.
-pub const HOST_PERMISSIONS: [&str; 4] = [
+pub const HOST_PERMISSIONS: [&str; 5] = [
     "allow-host-request",
     "allow-host-pick-folder",
+    "allow-host-pick-file",
     "allow-host-open-url",
     "allow-host-quit",
 ];

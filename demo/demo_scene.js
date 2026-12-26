@@ -11,9 +11,13 @@
 // not set up, whose init dialog opens. ?configure gives the first repository
 // a configure at its push with numbers and the fifth one at its conversion,
 // and ?configure=long the push with numbers of ten digits. ?sftp adds a
-// storage on an SFTP server. A press looks in the top dialog first, a switch
-// is pressed by its name, and a file of a dialog's list by its path.
-// &pick=SFTP picks that row of the top dialog's first picker. &fill=1:text
+// storage on an SFTP server, and ?sftp=changed one whose host shows another
+// key. ?sftp_answer=trust makes the add of an SFTP storage ask to trust the
+// host's key, and ?sftp_answer=<code> refuses it with that code.
+// ?language=en-US shows the page in that language. A press
+// looks in the top dialog first, a switch is pressed by its name, and a file
+// of a dialog's list by its path. &pick=SFTP picks that row of the top
+// dialog's first picker, and &pick=2:密钥 of its second. &fill=1:text
 // types into the top dialog's first field, counted from 1. The scene waits
 // for the page's first document, and each press and fill waits for the
 // answers before it.
@@ -89,11 +93,18 @@ window.addEventListener("load", () => {
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.has("sftp")) {
-      DEMO_STATE.storages.push(DEMO_SFTP_STORAGE);
+      DEMO_STATE.storages.push(query.get("sftp") === "changed"
+        ? { ...DEMO_SFTP_STORAGE, state: "unreachable", failure: { code: "ssh_host_key_changed",
+          parameters: { name: DEMO_SFTP_STORAGE.name, host: "nas.local", ...DEMO_HOST_KEY } } }
+        : DEMO_SFTP_STORAGE);
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.get("theme")) {
       DEMO_STATE.machine.theme = query.get("theme");
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.get("language")) {
+      DEMO_STATE.machine.language = query.get("language");
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.get("page")) { view.page = query.get("page"); draw(); }
@@ -128,10 +139,11 @@ window.addEventListener("load", () => {
         if (target) target.click();
       }
       if (name === "pick") {
-        const field = top.querySelector(".picker_field");
+        const [, place, row_name] = value.match(/^(?:(\d+):)?(.*)$/);
+        const field = top.querySelectorAll(".picker_field")[Number(place || 1) - 1];
         if (field) field.click();
         const row = [...document.querySelectorAll(".picker_row")]
-          .find((node) => node.title === value);
+          .find((node) => node.title === row_name);
         if (row) row.click();
       }
       if (name === "fill") {

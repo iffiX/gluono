@@ -143,10 +143,13 @@ const DEMO_STATE = {
   sign_in: null,
 };
 
-// A storage on an SFTP server, empty. demo_scene.js adds it for ?sftp.
+// A storage on an SFTP server, empty. demo_scene.js adds it for ?sftp, and
+// with its host showing another key for ?sftp=changed.
 const DEMO_SFTP_STORAGE = { name: "nas-sftp", kind: "sftp", provider: null, state: "ok",
   address: "sftp://backup@nas.local:2222/volume1/gluono",
   size: 0, objects: 0, trash: 0, obsolete: 0, prefixes: [] };
+const DEMO_HOST_KEY = { key_type: "ssh-ed25519",
+  fingerprint: "SHA256:3vF8kq0mZ2XyLw1rT7uJpN4bC9dHsE6aGQoV5iYxKlM" };
 
 // A site whose sign-in expired, with the list the machine last read.
 // demo_scene.js adds it for ?signed_out.
@@ -256,6 +259,10 @@ const DEMO_ACTIONS = {
   forget_storage: ({ storage }) => {
     DEMO_STATE.storages = DEMO_STATE.storages.filter((item) => item.name !== storage);
   },
+  trust_host_key: ({ storage }) => {
+    const found = DEMO_STATE.storages.find((item) => item.name === storage);
+    if (found) Object.assign(found, { state: "ok", failure: null });
+  },
   plan_clean: ({ storage }) => {
     const found = DEMO_STATE.storages.find((item) => item.name === storage);
     if (found) found.clean = demo_clean(found);
@@ -329,6 +336,19 @@ const DEMO_EXPORT_TEXT =
 // data. With ?hold in the address their answers never arrive, so a
 // screenshot shows the button's job.
 const DEMO_ANSWERS = {
+  // ?sftp_answer=trust asks to trust the host's key once; another value is
+  // the refusal of that code.
+  add_storage: (parameters) => {
+    const answer = new URLSearchParams(location.search).get("sftp_answer");
+    const refusal = (code, more) => ({ code, parameters: { name: "sftp-nas-local",
+      host: parameters.host || "nas.local", ...more } });
+    if (parameters.provider !== "sftp" || !answer) return JSON.parse(JSON.stringify(DEMO_STATE));
+    if (answer === "trust") {
+      return parameters.host_key ? JSON.parse(JSON.stringify(DEMO_STATE))
+        : refusal("ssh_host_key_unknown", DEMO_HOST_KEY);
+    }
+    return refusal(answer, {});
+  },
   export: () => ({ text: DEMO_EXPORT_TEXT, sites: 1, storages: 3 }),
   import: ({ text, passphrase }) => {
     if (!text.includes("BEGIN AGE ENCRYPTED FILE")) return { code: "export_invalid", parameters: {} };
@@ -352,6 +372,7 @@ window.gluono_bridge = {
     return JSON.parse(JSON.stringify(DEMO_STATE));
   },
   pick_folder: async () => null,
+  pick_file: async () => "/home/user/.ssh/id_ed25519",
   open_url: (url) => window.open(url, "_blank", "noopener"),
   quit: () => {},
 };

@@ -24,6 +24,10 @@
         start: typeof start === "string" ? start : null,
       });
     },
+    // Opens the system's file dialog. Resolves to a path, or null.
+    pick_file() {
+      return invoke("host_pick_file", {});
+    },
     // Opens an http or https address in the system's browser. Resolves to
     // null, or to the refusal of another address.
     open_url(url) {

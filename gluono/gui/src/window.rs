@@ -105,6 +105,7 @@ pub fn run(options: WindowOptions) -> Result<i32, WindowStartError> {
         .invoke_handler(tauri::generate_handler![
             host_request,
             host_pick_folder,
+            host_pick_file,
             host_open_url,
             host_quit
         ])
@@ -472,6 +473,26 @@ async fn host_pick_folder(
         dialog = dialog.set_directory(start);
     }
     let picked = async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
+        .await
+        .ok()
+        .flatten()?;
+    let path = picked.into_path().ok()?;
+    path.to_str().map(str::to_owned)
+}
+
+/// Opens the system's file dialog over the window and returns the file
+/// picked, or `None`.
+#[tauri::command]
+async fn host_pick_file(app: AppHandle, webview: Webview) -> Option<String> {
+    let state = Arc::clone(app.state::<Arc<WindowState>>().inner());
+    if !state.is_service_page(&webview) {
+        return None;
+    }
+    let mut dialog = app.dialog().file();
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        dialog = dialog.set_parent(&window);
+    }
+    let picked = async_runtime::spawn_blocking(move || dialog.blocking_pick_file())
         .await
         .ok()
         .flatten()?;

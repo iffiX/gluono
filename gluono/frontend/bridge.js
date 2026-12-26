@@ -1,5 +1,5 @@
 // The page's bridge over the window program's host: the page calls these
-// five and nothing else, and the host carries each request to the service
+// six and nothing else, and the host carries each request to the service
 // with the machine key, which the page never holds.
 window.gluono_bridge = {
   // Returns the whole state document.
@@ -20,6 +20,10 @@ window.gluono_bridge = {
   // default place without one. Returns a path, or null.
   pick_folder(start) {
     return window.gluono_host.pick_folder(start || null);
+  },
+  // Opens the system's file dialog. Returns a path, or null.
+  pick_file() {
+    return window.gluono_host.pick_file();
   },
   // Opens an http or https address in the system's browser.
   open_url(url) {

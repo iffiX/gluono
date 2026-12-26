@@ -5,6 +5,7 @@ fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
         "host_request",
         "host_pick_folder",
+        "host_pick_file",
         "host_open_url",
         "host_quit",
     ]);

@@ -748,6 +748,20 @@ function storages_page() {
       const is_busy = Boolean(job);
       const clean_job = job && (job.kind === "plan_clean" || job.kind === "clean") ? job : null;
       const purge_job = job && (job.kind === "plan_purge" || job.kind === "purge") ? job : null;
+      const changed_key = storage.failure && storage.failure.code === "ssh_host_key_changed"
+        ? storage.failure.parameters : null;
+      const is_trust_armed = view.armed === "trust:" + storage.name;
+      const store_actions = changed_key
+        ? [button("bordered" + (is_trust_armed ? ".armed" : ""),
+          is_trust_armed ? "button.trust_armed" : "button.trust_host_key", () => {
+            if (!is_trust_armed) return arm("trust:" + storage.name);
+            view.armed = null;
+            ask("trust_host_key", { storage: storage.name, fingerprint: changed_key.fingerprint });
+          }, { disabled: is_busy })]
+        : [job_button("danger", "button.clean", clean_job, () => start_clean(storage),
+          { disabled: obsolete === 0 || is_busy }),
+        job_button("danger", "button.empty_trash", purge_job, () => start_purge(storage),
+          { disabled: storage.trash === 0 || is_busy })];
       return row({
         dot: storage_dot(storage),
         title: storage.name,
@@ -766,10 +780,7 @@ function storages_page() {
             view.storage = storage.name;
             draw();
           }),
-          job_button("danger", "button.clean", clean_job, () => start_clean(storage),
-            { disabled: obsolete === 0 || is_busy }),
-          job_button("danger", "button.empty_trash", purge_job, () => start_purge(storage),
-            { disabled: storage.trash === 0 || is_busy }),
+          ...store_actions,
           button("danger" + (is_armed ? ".armed" : ""),
             is_armed ? "button.forget_armed" : "button.forget", () => {
               if (!is_armed) return arm("forget:" + storage.name);
@@ -1042,14 +1053,17 @@ const PROVIDERS = [
   { key: "directory", short: "dir", detail_key: "provider.directory_detail", is_apart: true,
     fields: [["path", "path", false, "/mnt/nas/gluono"]],
     address: (v, blank) => v.path || blank("path") },
-  { key: "sftp", short: "sftp", detail_key: "provider.sftp_detail",
+  { key: "sftp", short: "sftp", detail_key: "provider.sftp_detail", is_signed_in: true,
     fields: [["host", "host", false, "nas.local"], ["user", "user"], ["port", "port", false, "22"],
       ["path", "path", false, "/srv/gluono"]],
-    address: (v, blank) => "sftp://" + (v.user ? v.user + "@" : "")
+    address: (v, blank) => "sftp://" + (v.user || blank("user")) + "@"
       + (v.host ? (v.host.includes(":") ? "[" + v.host + "]" : v.host) : blank("host"))
-      + (v.port ? ":" + v.port : "") + (v.path || blank("path")),
+      + (v.port && v.port !== "22" ? ":" + v.port : "") + (v.path || blank("path")),
     default_name: (v) => sftp_name(v.host) },
 ];
+
+// How an SFTP storage's account signs in.
+const SIGN_INS = ["password", "key"];
 
 // The default name of an SFTP storage, as the service composes it:
 // sftp- and the host in lowercase letters, digits and single hyphens.
@@ -1144,8 +1158,8 @@ function picker(rows, chosen, on_pick, is_disabled) {
 // its own words with the address they make, and the name every repository
 // will use.
 function add_storage_dialog() {
-  const draft = { provider: "r2", values: {}, name: "", is_path_style: true,
-    is_sending: false, answer: null };
+  const draft = { provider: "r2", values: {}, name: "", is_path_style: true, sign_in: "password",
+    trust: null, trusted: null, is_sending: false, answer: null };
   dialog(word("add_storage.title"), "", (close, redraw) => {
     const provider = PROVIDERS.find((item) => item.key === draft.provider);
     const blank = (label) => "<" + word("add_storage." + label) + ">";
@@ -1180,8 +1194,31 @@ function add_storage_dialog() {
             name_input.placeholder = default_name();
             frame_dirty();
           } })));
+    // A field of the sign-in, kept in the draft's values.
+    const sign_in_input = (key, is_secret, attrs) => text_input({ type: is_secret ? "password" : "text",
+      value: draft.values[key] || "", autocomplete: "off",
+      oninput: (event) => { draft.values[key] = event.target.value; frame_dirty(); }, ...attrs });
+    const sign_in_fields = !provider.is_signed_in ? [] : [
+      h(".field", null, h("label", null, word("add_storage.sign_in")),
+        picker(SIGN_INS.map((key) => ({ key, name: word("sftp_sign_in." + key) })), draft.sign_in,
+          (key) => { draft.sign_in = key; redraw(); })),
+      ...(draft.sign_in === "password"
+        ? [h(".field", null, h("label", null, word("add_storage.password")),
+          sign_in_input("password", true))]
+        : [h(".field", null, h("label", null, word("add_storage.key_file")),
+          h(".row", null, sign_in_input("key_file", false, { placeholder: "~/.ssh/id_ed25519" }),
+            button("bordered", "button.choose_file", async () => {
+              const file = await window.gluono_bridge.pick_file();
+              if (!file) return;
+              draft.values.key_file = file;
+              redraw();
+            }))),
+        h(".field", null, h("label", null, word("add_storage.passphrase")),
+          sign_in_input("passphrase", true))]),
+    ];
     async function test_and_add() {
       const values = draft.values;
+      const is_key = provider.is_signed_in && draft.sign_in === "key";
       draft.is_sending = true;
       draft.answer = null;
       redraw();
@@ -1192,17 +1229,44 @@ function add_storage_dialog() {
         is_path_style: Boolean(provider.is_path_style && draft.is_path_style),
         path: values.path || null, host: values.host || null, user: values.user || null,
         port: values.port || null, access_key_id: values.key_id || null,
-        secret: values.secret || null, name: draft.name || null });
+        secret: values.secret || null,
+        sign_in: provider.is_signed_in ? draft.sign_in : null,
+        password: provider.is_signed_in && !is_key ? values.password || null : null,
+        key_file: is_key ? values.key_file || null : null,
+        passphrase: is_key ? values.passphrase || null : null,
+        host_key: provider.is_signed_in ? draft.trusted : null,
+        name: draft.name || null });
       draft.is_sending = false;
       if (!answer) { close(); return; }
-      draft.answer = answer;
+      if (answer.code === "ssh_host_key_unknown") draft.trust = answer.parameters;
+      else draft.answer = answer;
       redraw();
+    }
+    if (draft.trust) {
+      const trust = draft.trust;
+      return {
+        body: [block(word("add_storage.host_key"),
+          facts([["add_storage.host", trust.host], ["add_storage.key_type", trust.key_type],
+            ["add_storage.fingerprint", trust.fingerprint]]))],
+        actions: [
+          button("ghost", "button.cancel", () => { draft.trust = null; redraw(); }),
+          draft.is_sending
+            ? job_button("commit", "button.trust", { kind: "test" })
+            : button("commit", "button.trust", () => {
+              draft.trusted = trust.fingerprint;
+              draft.trust = null;
+              test_and_add();
+            }),
+        ],
+        is_dirty: true,
+      };
     }
     return {
       body: [
         block(word("add_storage.kind"), picker(provider_rows(), draft.provider, (key) => {
           draft.provider = key;
           draft.values = {};
+          draft.trusted = null;
           redraw();
         })),
         h(".block", null,
@@ -1210,6 +1274,7 @@ function add_storage_dialog() {
             provider.console ? button("bordered", "button.open_console",
               () => window.gluono_bridge.open_url(provider.console)) : null),
           ...inputs,
+          ...sign_in_fields,
           provider.is_path_style ? toggle(word("add_storage.path_style"), draft.is_path_style,
             word("add_storage.path_style_note"),
             () => { draft.is_path_style = !draft.is_path_style; redraw(); }) : null,
