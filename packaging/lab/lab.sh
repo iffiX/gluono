@@ -23,8 +23,10 @@
 #   P-m1     a machine (alias `m1`): machine.Dockerfile, user `user`, the
 #   P-m2     client scripts read-only at /lab, and the volume P-repos at
 #            /srv/git, which both machines share as the git remote
-#            (file:///srv/git/<name>.git). Each has an SSH key of its own
-#            with no passphrase, and the sftp host's key in known_hosts.
+#            (file:///srv/git/<name>.git). Each has SSH keys of its own that
+#            the sftp accounts take, ~/.ssh/id_ed25519 with no passphrase and
+#            ~/.ssh/id_passphrase with the passphrase 123, a key they do not
+#            take, ~/.ssh/id_other, and the sftp host's keys in known_hosts.
 #
 # $GLUONO_LAB_CPUSET, when set, is the CPUs every image's build and every
 # container run on, as `--cpuset-cpus` takes them.
@@ -123,9 +125,11 @@ up() {
     local account
     for m in m1 m2; do
         docker exec "$p-$m" sh -c 'mkdir -p -m 700 ~/.ssh && ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519 \
+            && ssh-keygen -q -t ed25519 -N 123 -f ~/.ssh/id_passphrase \
+            && ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_other \
             && ssh-keyscan -T 5 sftp > ~/.ssh/known_hosts 2>/dev/null'
         for account in user jailed limited; do
-            docker exec "$p-$m" cat /home/user/.ssh/id_ed25519.pub |
+            docker exec "$p-$m" cat /home/user/.ssh/id_ed25519.pub /home/user/.ssh/id_passphrase.pub |
                 docker exec -i "$p-sftp" sh -c "cat >> /home/$account/.ssh/authorized_keys"
         done
     done

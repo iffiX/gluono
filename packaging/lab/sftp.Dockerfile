@@ -1,13 +1,18 @@
-# The lab's SFTP storage: OpenSSH's server with key authentication alone.
+# The lab's SFTP storage: OpenSSH's server with password and key
+# authentication.
 #
 #   docker build -f sftp.Dockerfile [--build-arg BASE=ubuntu:22.04] -t <tag> .
 #
-# Three accounts take the same authorized keys, which lab.sh copies in:
+# Three accounts, each with the password 123 and the authorized keys
+# lab.sh copies in:
 #
 #   user     a shell account; its storage is /srv/gluono
 #   jailed   SFTP alone, in a chroot of /srv/jail/jailed; its storage is /data
 #   limited  SFTP alone, with posix-rename@openssh.com, copy-data and
 #            fsync@openssh.com refused; its storage is /srv/limited
+#
+# /srv/readonly, and the chroot's top for jailed, is a directory no account
+# writes in.
 #
 # BASE=debian:trixie-slim has OpenSSH 10 with copy-data. BASE=ubuntu:22.04
 # has OpenSSH 8.9, which offers no copy-data. iproute2 lets a test add delay
@@ -21,17 +26,18 @@ RUN apt-get update \
 RUN useradd -m -u 1000 -s /bin/bash user \
     && useradd -m -u 1001 -s /usr/sbin/nologin jailed \
     && useradd -m -u 1002 -s /usr/sbin/nologin limited \
-    && mkdir -p /srv/gluono /srv/jail/jailed/data /srv/limited /run/sshd \
+    && mkdir -p /srv/gluono /srv/jail/jailed/data /srv/limited /srv/readonly /run/sshd \
     && chown user:user /srv/gluono \
     && chown jailed:jailed /srv/jail/jailed/data \
     && chown limited:limited /srv/limited \
     && for account in user jailed limited; do \
         install -d -m 700 -o "$account" -g "$account" "/home/$account/.ssh"; \
         install -m 600 -o "$account" -g "$account" /dev/null "/home/$account/.ssh/authorized_keys"; \
+        echo "$account:123" | chpasswd; \
     done \
     && sed -i 's/^Subsystem/#Subsystem/' /etc/ssh/sshd_config \
     && printf '%s\n' \
-        'PasswordAuthentication no' \
+        'PasswordAuthentication yes' \
         'KbdInteractiveAuthentication no' \
         'PubkeyAuthentication yes' \
         'Subsystem sftp internal-sftp' \

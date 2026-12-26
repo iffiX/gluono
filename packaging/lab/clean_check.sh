@@ -4,7 +4,7 @@
 # branch never pushed uses the old version, the take-back by a download of a
 # fresh clone C, and the emptying of the trash on B. One repository is on
 # the lab's MinIO, one on a directory both machines mount, and one on the
-# lab's OpenSSH server.
+# lab's OpenSSH server, signed in by a key on A and by a password on B.
 #
 #   clean_check.sh <NNN> <old|new>     build, bring the lab up, run, take it down
 #
@@ -106,7 +106,12 @@ mkdir -p $NAS
 printf '%s\n' "$LAB_KEY_SECRET" | gluono storage add --yes --kind s3 --provider minio \
     --endpoint http://minio:9000 --bucket gluono --access-key-id "$LAB_KEY_ID" --name lab-minio
 gluono storage add --yes --kind directory --path $NAS --name lab-nas
-gluono storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name lab-sftp
+if [ "\$(hostname)" = m1 ]; then
+    gluono storage add --yes --kind sftp --host sftp --user user --path /srv/gluono \
+        --key-file ~/.ssh/id_ed25519 --name lab-sftp
+else
+    printf '123\n' | gluono storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name lab-sftp
+fi
 echo "\$(hostname): git \$(git --version | cut -d' ' -f3), \$(git lfs version | cut -d' ' -f1)"
 SCRIPT
     wait_for_service "$machine"

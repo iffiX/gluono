@@ -51,12 +51,15 @@ lab() {
             "$m1" /tmp/lfs_trash --ignored --nocapture --test-threads=1
     done
     local account path
+    local host_key
+    host_key="$(docker exec "$m1" sh -c 'ssh-keyscan -t ed25519 sftp 2>/dev/null | cut -d" " -f2-3')"
     for account in user:/srv/gluono limited:/srv/limited; do
         path="${account#*:}"
         account="${account%%:*}"
         step "sftp account $account: clean, restore, purge, list, empty"
         docker exec -e GLUONO_TEST_SFTP_HOST=sftp -e GLUONO_TEST_SFTP_USER="$account" \
-            -e GLUONO_TEST_SFTP_PATH="$path" \
+            -e GLUONO_TEST_SFTP_PATH="$path" -e GLUONO_TEST_SFTP_PASSWORD=123 \
+            -e GLUONO_TEST_SFTP_HOST_KEY="$host_key" \
             "$m1" /tmp/lfs_trash --ignored --nocapture --test-threads=1
     done
     docker exec "$m1" rm -f /tmp/lfs_trash

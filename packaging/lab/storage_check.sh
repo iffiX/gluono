@@ -131,42 +131,89 @@ SCRIPT
     docker exec "$m1" rm -rf "$shared" /tmp/backends_s3
     docker inspect "$p-sftp" >/dev/null
     docker cp "$(build backends_sftp)" "$m1:/tmp/backends_sftp"
-    local account path
-    for account in user:/srv/gluono jailed:/data limited:/srv/limited; do
-        path="${account#*:}"
-        account="${account%%:*}"
-        step "sftp account $account at $path: the suite of backends_sftp.rs"
+    local host_key run account path readonly sign_in
+    host_key="$(docker exec "$m1" sh -c 'ssh-keyscan -t ed25519 sftp 2>/dev/null | cut -d" " -f2-3')"
+    # Each run: an account, its directory, a directory it cannot write in, and how it signs in.
+    for run in user:/srv/gluono:/srv/readonly:password jailed:/data:/:password \
+        user:/srv/gluono:/srv/readonly:passphrase limited:/srv/limited:/srv/readonly:key; do
+        IFS=: read -r account path readonly sign_in <<< "$run"
+        local sign_in_environment=(-e GLUONO_TEST_SFTP_PASSWORD= -e GLUONO_TEST_SFTP_KEY_FILE= -e GLUONO_TEST_SFTP_KEY_PASSPHRASE=)
+        case "$sign_in" in
+            password) sign_in_environment=(-e GLUONO_TEST_SFTP_PASSWORD=123 -e GLUONO_TEST_SFTP_KEY_FILE= -e GLUONO_TEST_SFTP_KEY_PASSPHRASE=) ;;
+            passphrase) sign_in_environment=(-e GLUONO_TEST_SFTP_PASSWORD= -e GLUONO_TEST_SFTP_KEY_FILE=/home/user/.ssh/id_passphrase -e GLUONO_TEST_SFTP_KEY_PASSPHRASE=123) ;;
+            key) sign_in_environment=(-e GLUONO_TEST_SFTP_PASSWORD= -e GLUONO_TEST_SFTP_KEY_FILE=/home/user/.ssh/id_ed25519 -e GLUONO_TEST_SFTP_KEY_PASSPHRASE=) ;;
+        esac
+        step "sftp account $account at $path, signed in by $sign_in: the suite of backends_sftp.rs"
         docker exec -e GLUONO_TEST_SFTP_HOST=sftp -e GLUONO_TEST_SFTP_USER="$account" \
-            -e GLUONO_TEST_SFTP_PORT= -e GLUONO_TEST_SFTP_PATH="$path" \
+            -e GLUONO_TEST_SFTP_PORT= -e GLUONO_TEST_SFTP_PATH="$path" -e GLUONO_TEST_SFTP_READONLY_PATH="$readonly" \
+            -e GLUONO_TEST_SFTP_HOST_KEY="$host_key" -e GLUONO_TEST_SFTP_OTHER_KEY_FILE=/home/user/.ssh/id_other \
+            "${sign_in_environment[@]}" \
             -e GLUONO_TEST_SFTP_BIG_BYTES="$SFTP_BIG_BYTES" -e GLUONO_TEST_SFTP_AT_ONCE_BYTES="$SFTP_AT_ONCE_BYTES" \
             "$m1" /tmp/backends_sftp --ignored --nocapture --test-threads=1
     done
-    step "gluono storage add, list and forget of SFTP storages on m1"
+    step "gluono storage add, list, trust, export, import and forget of SFTP storages on m1"
     docker exec -i "$m1" bash -s <<'SCRIPT'
 set -euo pipefail
 export GLUONO_DEV_ROOT=/tmp/glu032-dev LC_ALL=C
-rm -rf "$GLUONO_DEV_ROOT"
+rm -rf "$GLUONO_DEV_ROOT" /tmp/glu032-import
 g=/tmp/gluono
 $g --dev init --yes > /dev/null
-$g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono
-$g --dev storage add --yes --kind sftp --host sftp --user jailed --path /data --name glu032-jailed
-$g --dev storage add --yes --kind sftp --host sftp --user glu032-nobody --path /srv/gluono --name glu032-nobody && exit 1
-$g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/glu032-missing --name glu032-missing && exit 1
-$g --dev storage add --yes --kind sftp --host sftp --user user --path srv/gluono --name glu032-relative && exit 1
+echo "== a password, a key, a key with a passphrase"
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono
+$g --dev storage add --yes --kind sftp --host sftp --user jailed --path /data --key-file ~/.ssh/id_ed25519 --name glu032-key
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user limited --path /srv/limited \
+    --key-file ~/.ssh/id_passphrase --name glu032-passphrase
+echo "== refusals"
+printf 'wrong\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name glu032-wrong && exit 1
+$g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --key-file ~/.ssh/id_other --name glu032-refused && exit 1
+printf 'wrong\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono \
+    --key-file ~/.ssh/id_passphrase --name glu032-passphrase-wrong && exit 1
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/glu032-missing --name glu032-missing && exit 1
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path srv/gluono --name glu032-relative && exit 1
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/readonly --name glu032-readonly && exit 1
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --port 1 --user user --path /srv/gluono --name glu032-closed && exit 1
+printf '123\n' | $g --dev storage add --yes --kind sftp --host glu032-no-such-host.invalid --user user --path /srv/gluono --name glu032-nohost && exit 1
+echo "== an unknown host key: refused with --yes alone, added with --host-key"
 mv ~/.ssh/known_hosts ~/.ssh/known_hosts.glu032
-$g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name glu032-unknown && exit 1
-ssh-keygen -q -t ed25519 -N "" -f /tmp/glu032-other-host-key
-echo "sftp $(cut -d' ' -f1,2 /tmp/glu032-other-host-key.pub)" > ~/.ssh/known_hosts
-$g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name glu032-changed && exit 1
-rm -f /tmp/glu032-other-host-key /tmp/glu032-other-host-key.pub
+fingerprint="$(ssh-keyscan -t ed25519 sftp 2>/dev/null | ssh-keygen -lf - | cut -d' ' -f2)"
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name glu032-unknown 2> /tmp/glu032-unknown.txt && exit 1
+cat /tmp/glu032-unknown.txt
+grep -q "$fingerprint" /tmp/glu032-unknown.txt
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name glu032-unknown \
+    --host-key "SHA256:glu032-wrong" && exit 1
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name glu032-unknown \
+    --host-key "$fingerprint"
 mv ~/.ssh/known_hosts.glu032 ~/.ssh/known_hosts
+echo "== a changed host key: refused, then trusted by its fingerprint"
+other="$(cut -d' ' -f1,2 ~/.ssh/id_other.pub)"
+held="$(grep -o '"host_key": "[^"]*"' "$GLUONO_DEV_ROOT/config.json" | head -n 1 | cut -d'"' -f4)"
+sed -i "s|$held|$other|g" "$GLUONO_DEV_ROOT/config.json"
+$g --dev storage list | tee /tmp/glu032-list.txt
+grep -q "^glu032-key · sftp key · .* · unreachable: .*$fingerprint" /tmp/glu032-list.txt
+$g --dev storage trust glu032-key --yes && exit 1
+$g --dev storage trust glu032-key --host-key "SHA256:glu032-wrong" && exit 1
+for name in sftp-sftp glu032-key glu032-passphrase glu032-unknown; do
+    $g --dev storage trust "$name" --host-key "$fingerprint"
+done
+$g --dev storage trust glu032-key --host-key "$fingerprint"
+$g --dev storage list | tee /tmp/glu032-list.txt
+grep -q "^glu032-key · sftp key · .* · connected$" /tmp/glu032-list.txt
+test "$(grep -c ' · connected$' /tmp/glu032-list.txt)" = 4
+echo "== nothing secret in config.json"
+grep -c '"sign_in"' "$GLUONO_DEV_ROOT/config.json"
+grep -c 'PRIVATE KEY' "$GLUONO_DEV_ROOT/config.json" && exit 1
+grep -c '"password"' "$GLUONO_DEV_ROOT/config.json" && exit 1
+grep -c 'PRIVATE KEY' "$GLUONO_DEV_ROOT/secrets.json"
+echo "== an export on this root, an import on another with no key file and no known_hosts"
+printf 'Glu032-Export-Pass1\n' | $g --dev settings export --output /tmp/glu032-export.age
+mv ~/.ssh ~/.ssh.glu032
+printf 'Glu032-Export-Pass1\n' | GLUONO_DEV_ROOT=/tmp/glu032-import $g --dev settings import /tmp/glu032-export.age --yes
+GLUONO_DEV_ROOT=/tmp/glu032-import $g --dev storage list | tee /tmp/glu032-list.txt
+test "$(grep -c ' · connected$' /tmp/glu032-list.txt)" = 4
+mv ~/.ssh.glu032 ~/.ssh
+for name in sftp-sftp glu032-key glu032-passphrase glu032-unknown; do $g --dev storage forget --yes "$name"; done
 $g --dev storage list
-grep -c '"kind": "sftp"' "$GLUONO_DEV_ROOT/config.json"
-grep -c sftp "$GLUONO_DEV_ROOT/secrets.json" && exit 1
-$g --dev storage forget --yes sftp-sftp
-$g --dev storage forget --yes glu032-jailed
-$g --dev storage list
-rm -rf "$GLUONO_DEV_ROOT"
+rm -rf "$GLUONO_DEV_ROOT" /tmp/glu032-import /tmp/glu032-export.age /tmp/glu032-*.txt
 SCRIPT
     docker exec "$m1" rm -f /tmp/backends_sftp /tmp/gluono
     step "lab: every case passed"
