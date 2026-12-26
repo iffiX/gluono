@@ -358,6 +358,16 @@ button.picker_row:hover, button.picker_row.on { background: var(--color-elevated
 .title_sub { min-width: 0; overflow: hidden; white-space: nowrap;
              text-overflow: ellipsis; color: var(--color-text-muted);
              font-family: var(--font-mono); font-size: 12px; font-weight: 400; }
+/* A site card's header: the title and the account, and git's switch at
+   the right end of the row; the account is cut with an ellipsis first. The
+   sign-in's button, when there is one, takes the line below, at its right. */
+.card_header.site_header { display: grid; grid-template-columns: minmax(0, 1fr) auto;
+                           row-gap: 8px; }
+.site_header h2 { grid-column: 1; grid-row: 1; white-space: nowrap; }
+.site_git { grid-column: 2; grid-row: 1; }
+.site_sign_in { grid-column: 1 / -1; grid-row: 2; justify-self: end; }
+.site_git button.switch { width: auto; gap: 8px; white-space: nowrap; }
+.site_git button.switch > span:first-child { color: var(--color-text-muted); font-size: 12px; }
 /* Read-only facts, as the client's About: one row per fact, the label at the
    left and the value in mono at the right. */
 .about { display: flex; flex-direction: column; }

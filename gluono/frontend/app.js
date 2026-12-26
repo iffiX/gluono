@@ -500,7 +500,14 @@ function site_card(site) {
   let action = null;
   if (is_signed_out) action = h(".row", null, h("span.err", null, word("site.signed_out")), sign_in());
   else if (site.is_workflow_scope_missing) action = sign_in();
-  return card_with_action(site.label, site.account, action,
+  const git_switch = toggle(word("site.git_use"), site.is_used_by_git, null,
+    () => ask("set_site_used_by_git", { host: site.host, is_on: !site.is_used_by_git }));
+  return h(".card", null,
+    h(".card_header.site_header", null,
+      h("h2", null, site.label,
+        h("span.title_sub.cut", { title: site.account }, h("span", null, site.account))),
+      action ? h(".site_sign_in", null, action) : null,
+      h(".site_git", null, git_switch)),
     site.is_workflow_scope_missing
       ? h(".reason.warn", null, word("site.workflow_scope_missing")) : null,
     site.failure ? h(".err", null, failure_word(site.failure)) : null,

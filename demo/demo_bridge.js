@@ -30,6 +30,7 @@ const DEMO_STATE = {
       account: "acme",
       state: "ok",
       is_workflow_scope_missing: false,
+      is_used_by_git: true,
       repositories: [
         { name: "atlas-assets", full_name: "acme/atlas-assets", is_public: false,
           lfs: "storage", storage: "r2-main",
@@ -78,6 +79,7 @@ const DEMO_STATE = {
       host: "cnb.cool",
       account: "acme-lab",
       state: "ok",
+      is_used_by_git: true,
       repositories: [
         { name: "atlas-assets", full_name: "acme-lab/atlas-assets", is_public: false,
           lfs: "storage", storage: "r2-main",
@@ -150,6 +152,7 @@ const DEMO_SIGNED_OUT_SITE = {
   account: "acme",
   state: "sign_in_expired",
   is_workflow_scope_missing: false,
+  is_used_by_git: true,
   repositories: [
     { name: "kiln-textures", full_name: "acme/kiln-textures", is_public: false,
       lfs: "storage", storage: "lab-nas", prefix: "acme/kiln-textures",
@@ -257,6 +260,9 @@ const DEMO_ACTIONS = {
     if (found) found.purge = demo_purge(found);
   },
   init: () => { Object.assign(DEMO_STATE.machine.init, { is_done: true, changes: [] }); },
+  set_site_used_by_git: ({ host, is_on }) => {
+    for (const site of DEMO_STATE.sites) if (site.host === host) site.is_used_by_git = is_on;
+  },
 };
 
 // The plan of an init on an account that is not set up, as the service

@@ -185,7 +185,8 @@ function sample_site(state) {
   const repository = (name, folder) => ({ name, full_name: "fake-account/" + name,
     is_public: false, lfs: "none", folder, patterns: [], job: null, failure: null });
   return { kind: "github", label: "GitHub", host: "github.com", account: "fake-account",
-    state, is_workflow_scope_missing: false, fetched_at: 1800000000, job: null, failure: null,
+    state, is_workflow_scope_missing: false, is_used_by_git: true, fetched_at: 1800000000,
+    job: null, failure: null,
     repositories: [repository("atlas", null), repository("lantern", "/work/lantern"),
       repository("tide-gen", "/work/tide-gen")] };
 }
@@ -196,6 +197,33 @@ function rows_of(card) {
   const buttons = block.descendants().filter((node) => node.tagName === "BUTTON");
   return { block, buttons };
 }
+
+test("git's switch is the last item of a site card's title row and asks to turn it over", async () => {
+  const page = load_page();
+  const asked = [];
+  page.window.gluono_bridge.ask = async (action, parameters) => {
+    asked.push([action, parameters]);
+    return null;
+  };
+  const site = sample_site("ok");
+  const header = page.site_card(site).children[0];
+  assert.ok(header.className.includes("site_header"));
+  const last = header.children[header.children.length - 1];
+  const slider = last.descendants().find((node) => node.tagName === "BUTTON");
+  assert.ok(slider.className.includes("switch") && slider.className.includes("on"));
+  assert.ok(slider.textContent.includes("site.git_use"));
+  await slider.onclick();
+  assert.strictEqual(JSON.stringify(asked),
+    JSON.stringify([["set_site_used_by_git", { host: "github.com", is_on: false }]]));
+  site.is_used_by_git = false;
+  site.is_workflow_scope_missing = true;
+  const off = page.site_card(site).children[0];
+  const parts = off.children.map((node) => node.className);
+  assert.deepStrictEqual(parts.slice(-2), ["site_sign_in", "site_git"]);
+  const switched = off.children[2].descendants().find((node) => node.tagName === "BUTTON");
+  assert.ok(!switched.className.includes(" on") && !switched.className.endsWith(".on"));
+  assert.ok(!switched.classList.contains("on"));
+});
 
 test("a site whose sign-in expired draws its rows as one greyed block that takes no press", () => {
   const page = load_page();
@@ -263,7 +291,8 @@ test("a sign-in without the workflow scope shows Sign in and its line, and its r
   assert.ok(line.classList.contains("reason") && line.classList.contains("warn"));
   assert.strictEqual(line.textContent, "site.workflow_scope_missing");
   const plain = page.site_card(sample_site("ok"));
-  assert.ok(!plain.children[0].descendants().some((node) => node.tagName === "BUTTON"));
+  assert.ok(!plain.children[0].descendants().some((node) => node.tagName === "BUTTON"
+    && node.textContent === "button.sign_in"));
   assert.ok(!plain.descendants().some((node) => node.textContent === "site.workflow_scope_missing"));
 });
 

@@ -291,6 +291,7 @@ document.getElementById("words").textContent = JSON.stringify({
   "button.init": "Initialize",
   "init.title": "Initialize",
   "button.quit": "Quit",
+  "site.git_use": "git uses this sign-in",
   "init.not_set_up": "Git of this account does not use Gluono.",
   "init.question": "Apply the changes below to initialize Gluono?",
   "job.init": "Initializing"
@@ -584,6 +585,7 @@ document.getElementById("words").textContent = JSON.stringify({
   "button.init": "初始化",
   "init.title": "初始化",
   "button.quit": "退出",
+  "site.git_use": "git 使用此登录",
   "init.not_set_up": "此账户的 git 尚未使用 Gluono。",
   "init.question": "同意执行以下变更来初始化 Gluono 吗？",
   "job.init": "正在初始化"

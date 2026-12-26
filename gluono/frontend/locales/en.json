@@ -287,6 +287,7 @@
   "button.init": "Initialize",
   "init.title": "Initialize",
   "button.quit": "Quit",
+  "site.git_use": "git uses this sign-in",
   "init.not_set_up": "Git of this account does not use Gluono.",
   "init.question": "Apply the changes below to initialize Gluono?",
   "job.init": "Initializing"

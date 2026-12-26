@@ -1,7 +1,9 @@
 // A scene from the address: ?page=storages opens a page, and &press=详情
 // presses the first button with that word, so a screenshot shows a dialog.
 // ?signed_out adds a site whose sign-in expired, and ?workflow_missing gives
-// the first site a sign-in without the workflow scope. ?no_identity gives
+// the first site a sign-in without the workflow scope. ?git_off turns git's
+// use of every site's sign-in off, and ?long_account gives the first site an
+// account name of 38 characters. ?no_identity gives
 // every repository with a local folder a git with no identity, and ?push_due
 // a branch with commits to push. ?lfs_settings gives field-notes a tracked
 // pattern with nothing on the site, an lfs.url of its git configuration and
@@ -32,6 +34,14 @@ window.addEventListener("load", () => {
     }
     if (query.has("workflow_missing")) {
       DEMO_STATE.sites[0].is_workflow_scope_missing = true;
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("git_off")) {
+      for (const site of DEMO_STATE.sites) site.is_used_by_git = false;
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("long_account")) {
+      DEMO_STATE.sites[0].account = "acme-visual-effects-and-archive-studio";
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.has("no_identity")) {
