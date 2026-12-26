@@ -3,7 +3,8 @@
 # (machine A), a clean at once, the take-back by m2 (machine B), whose
 # branch never pushed uses the old version, the take-back by a download of a
 # fresh clone C, and the emptying of the trash on B. One repository is on
-# the lab's MinIO and one on a directory both machines mount.
+# the lab's MinIO, one on a directory both machines mount, and one on the
+# lab's OpenSSH server.
 #
 #   clean_check.sh <NNN> <old|new>     build, bring the lab up, run, take it down
 #
@@ -105,6 +106,7 @@ mkdir -p $NAS
 printf '%s\n' "$LAB_KEY_SECRET" | gluono storage add --yes --kind s3 --provider minio \
     --endpoint http://minio:9000 --bucket gluono --access-key-id "$LAB_KEY_ID" --name lab-minio
 gluono storage add --yes --kind directory --path $NAS --name lab-nas
+gluono storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name lab-sftp
 echo "\$(hostname): git \$(git --version | cut -d' ' -f3), \$(git lfs version | cut -d' ' -f1)"
 SCRIPT
     wait_for_service "$machine"
@@ -116,7 +118,7 @@ SCRIPT
 step "push: data.bin at v1, pushed, then at v2, pushed, from A"
 on "$m1" <<SCRIPT
 set -euo pipefail
-for storage in lab-nas lab-minio; do
+for storage in lab-nas lab-minio lab-sftp; do
     repo="t-\$storage"
     rm -rf /srv/git/lab/\$repo.git ~/work/\$repo
     mkdir -p /srv/git/lab ~/work
@@ -151,6 +153,9 @@ where_v1() {
     if [[ "$storage" == lab-nas ]]; then
         docker exec "$m1" test -f "$NAS/$key" && at_key=yes
         docker exec "$m1" test -f "$NAS/$trash" && in_trash=yes
+    elif [[ "$storage" == lab-sftp ]]; then
+        docker exec "$p-sftp" test -f "/srv/gluono/$key" && at_key=yes
+        docker exec "$p-sftp" test -f "/srv/gluono/$trash" && in_trash=yes
     else
         s3 -o /dev/null -I "http://127.0.0.1:9000/gluono/$key" 2>/dev/null && at_key=yes
         s3 -o /dev/null -I "http://127.0.0.1:9000/gluono/$trash" 2>/dev/null && in_trash=yes
@@ -162,7 +167,7 @@ step "branch on B: a clone with a branch at v1's commit, never pushed"
 on "$m2" <<'SCRIPT'
 set -euo pipefail
 mkdir -p ~/work
-for storage in lab-nas lab-minio; do
+for storage in lab-nas lab-minio lab-sftp; do
     repo="t-$storage"
     rm -rf ~/work/$repo
     git clone -q https://github.com/lab/$repo.git ~/work/$repo
@@ -171,25 +176,26 @@ for storage in lab-nas lab-minio; do
     echo "$repo on B: branches $(git -C ~/work/$repo branch --format='%(refname:short)' | tr '\n' ' ')upstream of b-only: $(git -C ~/work/$repo rev-parse --abbrev-ref b-only@{upstream} 2>/dev/null || echo none)"
 done
 config=~/.config/gluono/config.json
-sed -i 's|"repositories": \[\]|"repositories": [{"host": "github.com", "name": "lab/t-lab-nas", "folder": "/home/user/work/t-lab-nas"}, {"host": "github.com", "name": "lab/t-lab-minio", "folder": "/home/user/work/t-lab-minio"}]|' $config
+sed -i 's|"repositories": \[\]|"repositories": [{"host": "github.com", "name": "lab/t-lab-nas", "folder": "/home/user/work/t-lab-nas"}, {"host": "github.com", "name": "lab/t-lab-minio", "folder": "/home/user/work/t-lab-minio"}, {"host": "github.com", "name": "lab/t-lab-sftp", "folder": "/home/user/work/t-lab-sftp"}]|' $config
 echo "local folders recorded on B: $(grep -o '"folder"' $config | wc -l)"
 SCRIPT
 
 step "clean on A: v1 moves at once"
 on "$m1" <<'SCRIPT'
 set -euo pipefail
-for storage in lab-nas lab-minio; do
+for storage in lab-nas lab-minio lab-sftp; do
     cd ~/work/t-$storage
     gluono repo lfs clean --yes | grep -E '^(Moved|Nothing)'
 done
 SCRIPT
 where_v1 lab-nas
 where_v1 lab-minio
+where_v1 lab-sftp
 
 step "plan on B: the dry run and the window's plan move nothing and take nothing back"
 on "$m2" <<'SCRIPT'
 set -euo pipefail
-for storage in lab-nas lab-minio; do
+for storage in lab-nas lab-minio lab-sftp; do
     gluono storage clean $storage --dry-run | grep -E '^(Nothing|Total|lab/)' || true
 done
 SCRIPT
@@ -199,7 +205,7 @@ b_state() {
     docker exec "$m2" curl -fsS -u "gluono:$key" http://127.0.0.1:23245/api/state |
         python3 -I -c "import json,sys;s=[x for x in json.load(sys.stdin)['storages'] if x['name']=='$1'][0];print($2)"
 }
-for storage in lab-nas lab-minio; do
+for storage in lab-nas lab-minio lab-sftp; do
     docker exec "$m2" curl -fsS -u "gluono:$key" -H 'Content-Type: application/json' \
         -d "{\"storage\": \"$storage\"}" http://127.0.0.1:23245/api/actions/plan_clean > /dev/null
     for _ in $(seq 1 120); do
@@ -212,6 +218,7 @@ unset key
 echo "take back lines on B so far: $(docker exec "$m2" grep -c ' take back ' /home/user/.local/state/gluono/service.log || true)"
 where_v1 lab-nas
 where_v1 lab-minio
+where_v1 lab-sftp
 
 step "service on B: it starts again and takes v1 back"
 on "$m2" <<'SCRIPT'
@@ -222,30 +229,32 @@ pkill -TERM -u "$(id -u)" -x gluono || true
 for _ in $(seq 1 80); do pgrep -u "$(id -u)" -x gluono > /dev/null || break; sleep 0.5; done
 setsid gluono serve >> /tmp/serve.out 2>&1 < /dev/null &
 for _ in $(seq 1 120); do
-    [ "$(grep -c ' purge lab-minio ' $log || true)" -gt "$purges" ] && break
+    [ "$(grep -c ' purge lab-sftp ' $log || true)" -gt "$purges" ] && break
     sleep 0.5
 done
 grep -E ' take back | purge lab-' $log | tail -n 4 | cut -d' ' -f2-
 SCRIPT
 where_v1 lab-nas
 where_v1 lab-minio
+where_v1 lab-sftp
 
 step "clean again on A: v1 moves again"
 on "$m1" <<'SCRIPT'
 set -euo pipefail
-for storage in lab-nas lab-minio; do
+for storage in lab-nas lab-minio lab-sftp; do
     cd ~/work/t-$storage
     gluono repo lfs clean --yes | grep -E '^(Moved|Nothing)'
 done
 SCRIPT
 where_v1 lab-nas
 where_v1 lab-minio
+where_v1 lab-sftp
 
 step "download by C: a fresh clone on A checks out v1's commit"
 on "$m1" <<'SCRIPT'
 set -euo pipefail
 mkdir -p ~/c
-for storage in lab-nas lab-minio; do
+for storage in lab-nas lab-minio lab-sftp; do
     repo="t-$storage"
     rm -rf ~/c/$repo
     git clone -q https://github.com/lab/$repo.git ~/c/$repo
@@ -258,31 +267,35 @@ grep ' take back ' ~/.local/state/gluono/service.log | cut -d' ' -f2-
 SCRIPT
 where_v1 lab-nas
 where_v1 lab-minio
+where_v1 lab-sftp
 
 step "emptying on B: A cleans a third time, B empties the trash"
 on "$m1" <<'SCRIPT'
 set -euo pipefail
-for storage in lab-nas lab-minio; do
+for storage in lab-nas lab-minio lab-sftp; do
     cd ~/work/t-$storage
     gluono repo lfs clean --yes | grep -E '^(Moved|Nothing)'
 done
 SCRIPT
 where_v1 lab-nas
 where_v1 lab-minio
+where_v1 lab-sftp
 on "$m2" <<'SCRIPT'
 set -euo pipefail
-for storage in lab-nas lab-minio; do
+for storage in lab-nas lab-minio lab-sftp; do
     gluono storage purge $storage --yes | tail -n 2
 done
 SCRIPT
 where_v1 lab-nas
 where_v1 lab-minio
+where_v1 lab-sftp
 on "$m1" <<SCRIPT
 echo "empty folders of the directory: \$(find $NAS -type d -empty | wc -l)"
 SCRIPT
+echo "empty folders of the sftp storage: $(docker exec "$p-sftp" find /srv/gluono -mindepth 1 -type d -empty | wc -l)"
 
 step "clone: every file of the tip on m2"
-for storage in lab-nas lab-minio; do
+for storage in lab-nas lab-minio lab-sftp; do
     on "$m2" <<SCRIPT
 set -euo pipefail
 /lab/clone_check.sh lab/t-$storage
