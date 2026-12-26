@@ -99,12 +99,16 @@ done
 
 echo "== gluono storage add --kind sftp"
 export GLUONO_DEV_ROOT="$work/dev"
-"$program" --dev storage add --kind sftp --host gluono-ci --path "$root" --name ci-sftp --yes
+# Git Bash turns an argument or a variable that starts with /D: into a path of
+# its own. An SFTP path is the server's, and passes as it is.
+MSYS2_ARG_CONV_EXCL='*' "$program" --dev storage add --kind sftp --host gluono-ci --path "$root" \
+    --name ci-sftp --yes
 "$program" --dev storage list | tee "$work/list.txt"
 grep -q '^ci-sftp · sftp · sftp://gluono-ci.* · connected$' "$work/list.txt"
 
 echo "== the suite of backends_sftp.rs"
-GLUONO_TEST_SFTP_HOST=gluono-ci GLUONO_TEST_SFTP_USER="" GLUONO_TEST_SFTP_PORT="" \
+MSYS2_ENV_CONV_EXCL=GLUONO_TEST_SFTP_PATH \
+    GLUONO_TEST_SFTP_HOST=gluono-ci GLUONO_TEST_SFTP_USER="" GLUONO_TEST_SFTP_PORT="" \
     GLUONO_TEST_SFTP_PATH="$root" GLUONO_TEST_SFTP_BIG_BYTES=268435456 \
     GLUONO_TEST_SFTP_AT_ONCE_BYTES=4194304 \
     cargo test -p gluono --test backends_sftp -- --ignored --test-threads 1 --nocapture
