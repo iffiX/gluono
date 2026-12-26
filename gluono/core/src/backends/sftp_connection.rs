@@ -219,7 +219,12 @@ impl SftpConnection {
         let is_sent = match self.shared.pending.lock() {
             Ok(mut pending) if !pending.is_closed => {
                 pending.waiting.insert(id, sender);
-                self.outgoing.send(build(id)).is_ok()
+                let is_sent = self.outgoing.send(build(id)).is_ok();
+                if !is_sent {
+                    pending.is_closed = true;
+                    pending.waiting.clear();
+                }
+                is_sent
             }
             _ => false,
         };
@@ -380,6 +385,16 @@ impl SharedState {
     }
 }
 
+/// Marks the connection ended when a task of it ends, by its last line or
+/// with the runtime that ran it.
+struct CloseOnExit(Arc<SharedState>);
+
+impl Drop for CloseOnExit {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
 /// The requests waiting for a reply, by id.
 struct Pending {
     waiting: HashMap<u32, oneshot::Sender<SftpReply>>,
@@ -413,6 +428,7 @@ async fn write_requests(
     mut requests: mpsc::UnboundedReceiver<Bytes>,
     shared: Arc<SharedState>,
 ) {
+    let _closed = CloseOnExit(Arc::clone(&shared));
     while let Some(packet) = requests.recv().await {
         if input.write_all(&packet).await.is_err() {
             break;
@@ -427,6 +443,7 @@ async fn write_requests(
 /// Reads each reply and hands it to its request, until the stream ends or
 /// a packet does not read.
 async fn read_replies(mut output: tokio::process::ChildStdout, shared: Arc<SharedState>) {
+    let _closed = CloseOnExit(Arc::clone(&shared));
     while let Ok(Some(packet)) = read_packet(&mut output).await {
         let Some((id, reply)) = parse_reply(packet) else {
             break;

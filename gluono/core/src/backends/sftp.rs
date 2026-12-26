@@ -1700,6 +1700,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_storage_used_by_two_runtimes_one_after_the_other_opens_a_new_connection() {
+        let scratch = tempfile::tempdir().unwrap();
+        let Some(storage) = storage(scratch.path()) else {
+            return;
+        };
+        let runtime = || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+        };
+        runtime().block_on(put(&storage, "a/x", b"x"));
+        let info = runtime().block_on(storage.stat(&key("a/x"))).unwrap();
+        assert_eq!(info.size, 1);
+    }
+
     #[tokio::test]
     async fn a_program_that_is_no_server_fails_with_its_last_line() {
         let storage = SftpBackend::new(
