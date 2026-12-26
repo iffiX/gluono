@@ -238,6 +238,21 @@ impl LfsCommittedFiles {
         patterns
     }
 
+    /// Returns the address of another LFS server that `.lfsconfig` names, its
+    /// push address before its address, or `None` when it names none or the
+    /// service's.
+    ///
+    /// # Arguments
+    ///
+    /// * `named_port` - The port repositories name, 23246 under `--dev`.
+    pub fn other_server_address(&self, named_port: u16) -> Option<String> {
+        if matches!(self.state(named_port), LfsState::Storage { .. }) {
+            return None;
+        }
+        let config = LfsConfig::parse(&text_of(self.lfs_config.as_deref())?);
+        config.push_url.or(config.url)
+    }
+
     /// Returns the state of the files at HEAD, before the site's LFS is
     /// asked.
     fn state(&self, named_port: u16) -> LfsState {
@@ -433,7 +448,6 @@ impl LfsConfigurePlan {
         {
             return Err(Refusal::pattern_invalid(pattern));
         }
-        let lfs_config_text = text_of(committed.lfs_config.as_deref());
         let current_patterns = committed.top_patterns();
         let state = committed.state(named_port);
         let mut files = Vec::new();
@@ -451,8 +465,7 @@ impl LfsConfigurePlan {
             {
                 return Err(Refusal::lfs_setting_outside(&outside.key, &outside.scope));
             }
-            let other = lfs_config_text.as_deref().map(LfsConfig::parse);
-            replaced_address = other.and_then(|config| config.push_url.or(config.url));
+            replaced_address = committed.other_server_address(named_port);
             let prefix = prefix.ok_or_else(Refusal::repository_unknown)?;
             let kept =
                 lfs_config_without_addresses(committed.lfs_config.as_deref().unwrap_or_default());

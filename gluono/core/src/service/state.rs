@@ -178,6 +178,18 @@ fn compose_repository(
             .unwrap_or_default(),
         is_gluono_identity: local.is_some_and(|held| held.is_gluono_identity),
         is_push_due: local.is_some_and(|held| held.is_push_due),
+        lfs_settings: local
+            .map(|held| {
+                held.lfs_settings
+                    .iter()
+                    .map(|(key, value)| ControlLfsSetting {
+                        key: key.clone(),
+                        value: value.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        lfs_server: local.and_then(|held| held.lfs_server.clone()),
         job: held
             .and_then(|held: &RepositoryModel| held.job)
             .map(|(kind, percent)| ControlJob { kind, percent }),
@@ -462,10 +474,26 @@ pub struct ControlRepository {
     /// Whether a push of the local clone's branch has commits to send,
     /// `false` with no local clone.
     pub is_push_due: bool,
+    /// The settings of the local clone's own git configuration that give
+    /// git-lfs an LFS address, which a configure to a storage removes.
+    pub lfs_settings: Vec<ControlLfsSetting>,
+    /// The address of another LFS server that the local clone's
+    /// `.lfsconfig` names, which a configure to a storage replaces.
+    pub lfs_server: Option<String>,
     /// The job running on the repository.
     pub job: Option<ControlJob>,
     /// The failure of the last action on the repository.
     pub failure: Option<ControlFailure>,
+}
+
+/// A setting of a local clone's own git configuration that gives git-lfs an
+/// LFS address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlLfsSetting {
+    /// The setting, as `lfs.url`.
+    pub key: String,
+    /// The address, with its password masked.
+    pub value: String,
 }
 
 /// A repository's bytes in its storage.
@@ -849,6 +877,54 @@ mod tests {
     }
 
     #[test]
+    fn a_local_clone_with_patterns_and_no_lfs_shows_the_addresses_a_storage_replaces() {
+        let document = document();
+        let mut model = model();
+        model.repositories.insert(
+            repository_key("github.com", "sample-account/atlas"),
+            RepositoryModel {
+                lfs_settings: vec![(
+                    "lfs.url".to_owned(),
+                    "https://user:***@lfs.example.com/a".to_owned(),
+                )],
+                lfs_server: Some("https://lfs.example.com/b".to_owned()),
+                ..RepositoryModel::default()
+            },
+        );
+        let local_states = BTreeMap::from([(
+            PathBuf::from("/work/atlas"),
+            Some(LfsState::NoLfs {
+                tracked_patterns: vec![TrackedPattern::top("*.bin")],
+            }),
+        )]);
+        let state = compose_state(&ControlInputs {
+            document: &document,
+            secrets: &secrets(),
+            model: &model,
+            local_states: &local_states,
+            config_dir: Path::new("/config"),
+            port: 23246,
+        });
+        let atlas = &state.sites[0].repositories[0];
+        assert_eq!(atlas.lfs, "none");
+        assert_eq!(atlas.patterns, ["*.bin"]);
+        assert_eq!(
+            atlas.lfs_settings,
+            [ControlLfsSetting {
+                key: "lfs.url".to_owned(),
+                value: "https://user:***@lfs.example.com/a".to_owned(),
+            }]
+        );
+        assert_eq!(
+            atlas.lfs_server.as_deref(),
+            Some("https://lfs.example.com/b")
+        );
+        let lantern = &state.sites[0].repositories[1];
+        assert!(lantern.lfs_settings.is_empty());
+        assert_eq!(lantern.lfs_server, None);
+    }
+
+    #[test]
     fn a_recorded_folder_not_on_disk_takes_the_site_s_state_and_folder_missing() {
         let document = document();
         let mut model = model();
@@ -966,6 +1042,8 @@ mod tests {
                 "suggestions",
                 "is_gluono_identity",
                 "is_push_due",
+                "lfs_settings",
+                "lfs_server",
                 "job",
                 "failure",
             ])

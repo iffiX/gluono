@@ -105,6 +105,13 @@ pub(super) struct RepositoryModel {
     pub(super) is_gluono_identity: bool,
     /// Whether a push of the clone's branch has commits to send.
     pub(super) is_push_due: bool,
+    /// The settings of the clone's own git configuration that give git-lfs
+    /// an LFS address, each as its key and the address with its password
+    /// masked.
+    pub(super) lfs_settings: Vec<(String, String)>,
+    /// The address of another LFS server that `.lfsconfig` names, with its
+    /// password masked.
+    pub(super) lfs_server: Option<String>,
     /// The job running on the repository, with its percentage.
     pub(super) job: Option<(JobKind, Option<u8>)>,
     /// The failure of the last action on the repository.

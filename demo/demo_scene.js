@@ -3,7 +3,9 @@
 // ?signed_out adds a site whose sign-in expired, and ?workflow_missing gives
 // the first site a sign-in without the workflow scope. ?no_identity gives
 // every repository with a local folder a git with no identity, and ?push_due
-// a branch with commits to push. A press looks in
+// a branch with commits to push. ?lfs_settings gives field-notes a tracked
+// pattern with nothing on the site, an lfs.url of its git configuration and
+// another LFS server in its .lfsconfig. A press looks in
 // the top dialog first, a switch is pressed by its name, and a file of a
 // dialog's list by its path. &fill=1:text types into the top dialog's first
 // field, counted from 1. The scene waits for the page's first document, and
@@ -43,6 +45,14 @@ window.addEventListener("load", () => {
           repository.is_push_due = Boolean(repository.folder);
         }
       }
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("lfs_settings")) {
+      const notes = DEMO_STATE.sites[0].repositories
+        .find((repository) => repository.name === "field-notes");
+      notes.patterns = ["*.pdf"];
+      notes.lfs_settings = [{ key: "lfs.url", value: "https://lfs.example.com/acme/field-notes" }];
+      notes.lfs_server = "https://git.example.com/acme/field-notes.git/info/lfs";
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.get("theme")) {

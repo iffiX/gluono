@@ -132,6 +132,8 @@
   "configure.patterns_hint": "符合规则的文件由 LFS 保存",
   "configure.patterns_none": "没有规则",
   "configure.push": "提交后推送",
+  "configure.server": "替换 .lfsconfig 中的 LFS 服务器 {address}",
+  "configure.setting": "从本地仓库的 git 配置中删除 {key} = {value}",
   "configure.storage": "存储",
   "configure.storage_fixed": "已提交，不能更改",
   "configure.storage_hint": "提交后不能更改",

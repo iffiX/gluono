@@ -26,7 +26,7 @@ use crate::git_setup::{GitConfigApplier, credential_helpers_for};
 use crate::lfs::{
     LfsAttributeFiles, LfsConfigureApplier, LfsConfigurePlan, LfsObjectMove, LfsTrash,
     count_pattern_matches, is_gluono_identity, local_clones_of, plan_storage_clean,
-    read_clean_usages, read_folder_storage, read_storage_figures, scan_suggestions,
+    read_clean_usages, read_folder_storage, read_storage_figures, scan_suggestions, shown_address,
 };
 use crate::lfs::{list_clean, list_trash, read_in_use};
 use crate::service::failure_codes::{
@@ -36,7 +36,9 @@ use crate::service::failure_codes::{
 use crate::service::service_log::error_chain;
 use crate::service::start_at_login::read_start_at_login;
 use crate::service::state_model::PurgeModel;
-use crate::service::state_model::{CleanModel, HelperOwner, JobKind, repository_key};
+use crate::service::state_model::{
+    CleanModel, HelperOwner, JobKind, RepositoryModel, repository_key,
+};
 use crate::service::state_store::{ControlEnvironment, ControlStore};
 use crate::service::trash_purge::take_back_line;
 use crate::service::update_check::{is_newer_version, latest_release};
@@ -265,8 +267,8 @@ pub(super) async fn read_local_clones(store: &Arc<ControlStore>, document: &Conf
 }
 
 /// Reads again what each tracked pattern of a local clone matches, its
-/// suggestion, whose identity a configure's commits carry and whether a push
-/// is due.
+/// suggestion, whose identity a configure's commits carry, whether a push is
+/// due, and the LFS addresses a configure to a storage removes or replaces.
 pub(super) async fn read_local_clone(
     store: &Arc<ControlStore>,
     host: &str,
@@ -283,25 +285,43 @@ pub(super) async fn read_local_clone(
         }
         let git = &environment.git;
         let files = LfsAttributeFiles::read(git, &folder).ok()?;
-        let matches = count_pattern_matches(git, &folder, &files).unwrap_or_default();
-        let suggestions = scan_suggestions(git, &folder).unwrap_or_default();
-        let is_gluono = is_gluono_identity(git, &folder).unwrap_or(false);
-        let is_push_due = LfsConfigureApplier::new(git, &folder)
-            .and_then(|applier| applier.is_push_due(Some((&repository.0, &repository.1))))
-            .unwrap_or(false);
-        Some((matches, suggestions, is_gluono, is_push_due))
+        let applier = LfsConfigureApplier::new(git, &folder);
+        let committed = applier
+            .as_ref()
+            .ok()
+            .and_then(|applier| applier.committed_files().ok());
+        Some(RepositoryModel {
+            matches: count_pattern_matches(git, &folder, &files).unwrap_or_default(),
+            suggestions: scan_suggestions(git, &folder).unwrap_or_default(),
+            is_gluono_identity: is_gluono_identity(git, &folder).unwrap_or(false),
+            is_push_due: applier
+                .and_then(|applier| applier.is_push_due(Some((&repository.0, &repository.1))))
+                .unwrap_or(false),
+            lfs_settings: committed
+                .iter()
+                .flat_map(|committed| &committed.address_settings)
+                .filter(|setting| setting.is_local())
+                .map(|setting| (setting.key.clone(), setting.shown_value()))
+                .collect(),
+            lfs_server: committed
+                .and_then(|committed| committed.other_server_address(environment.named_port))
+                .map(|address| shown_address(&address)),
+            ..RepositoryModel::default()
+        })
     })
     .await;
-    if let Ok(Some((matches, suggestions, is_gluono, is_push_due))) = read {
+    if let Ok(Some(read)) = read {
         store.change(|model| {
             let held = model
                 .repositories
                 .entry(repository_key(host, full_name))
                 .or_default();
-            held.matches = matches;
-            held.suggestions = suggestions;
-            held.is_gluono_identity = is_gluono;
-            held.is_push_due = is_push_due;
+            held.matches = read.matches;
+            held.suggestions = read.suggestions;
+            held.is_gluono_identity = read.is_gluono_identity;
+            held.is_push_due = read.is_push_due;
+            held.lfs_settings = read.lfs_settings;
+            held.lfs_server = read.lfs_server;
         });
     }
 }

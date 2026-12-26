@@ -566,6 +566,19 @@ function configure_files(is_new, draft, repository) {
   return files;
 }
 
+// The amber lines of the LFS addresses a storage removes from the clone's
+// git configuration and replaces in .lfsconfig.
+function replaced_lines(is_shown, repository) {
+  if (!is_shown) return [];
+  return [
+    ...(repository.lfs_settings || []).map((setting) =>
+      h(".reason.warn", null, word("configure.setting", setting))),
+    repository.lfs_server
+      ? h(".reason.warn", null, word("configure.server", { address: repository.lfs_server }))
+      : null,
+  ];
+}
+
 // Configure LFS, top to bottom: where the files go, which files, and the
 // one commit that records it. A repository already configured keeps its
 // storage.
@@ -608,7 +621,8 @@ function configure_dialog(site, repository) {
               detail: word("kind." + item.kind) }))],
           draft.storage, (key) => { draft.storage = key; redraw(); }, !is_new),
           h(".reason", null,
-            word(is_new ? "configure.storage_hint" : "configure.storage_fixed"))),
+            word(is_new ? "configure.storage_hint" : "configure.storage_fixed")),
+          ...replaced_lines(is_new && draft.storage !== SITE_LFS, repository)),
         block(word("configure.patterns"),
           h(".reason", null, found.length
             ? word("configure.patterns_found", { count: found.length })

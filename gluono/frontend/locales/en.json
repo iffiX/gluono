@@ -132,6 +132,8 @@
   "configure.patterns_hint": "LFS stores the files the patterns match",
   "configure.patterns_none": "No pattern",
   "configure.push": "Push after commit",
+  "configure.server": "Replaces the LFS server {address} in .lfsconfig",
+  "configure.setting": "Removes {key} = {value} from the clone's git config",
   "configure.storage": "Storage",
   "configure.storage_fixed": "Committed, cannot change",
   "configure.storage_hint": "Cannot change after the commit",
