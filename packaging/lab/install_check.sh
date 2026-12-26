@@ -101,7 +101,7 @@ wait_for_status() {
 }
 
 before="$(home_files)"
-step install --yes
+step init --yes
 wait_for_status '^Service: .* Gluono '
 if [[ "$variant" == systemd ]]; then
     echo
@@ -109,7 +109,7 @@ if [[ "$variant" == systemd ]]; then
     "${run_as_user[@]}" systemctl --user --no-pager status gluono.service | head -4 || true
 fi
 step settings show
-step uninstall --yes
+step deinit --yes
 wait_for_status '^Service: .* not listening$'
 if [[ "$variant" == systemd ]]; then
     echo
@@ -119,5 +119,5 @@ fi
 step settings show
 after="$(home_files)"
 echo
-echo "== /home/user before the install (<) and after the uninstall (>)"
+echo "== /home/user before the init (<) and after the deinit (>)"
 diff <(echo "$before") <(echo "$after") || true
