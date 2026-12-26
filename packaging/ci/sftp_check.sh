@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The SFTP kind on a CI runner, through the runner's own OpenSSH client: an
 # OpenSSH server on the runner's loopback, a key of the job's own, and the
-# alias gluono-ci in the runner's ~/.ssh/config. `gluono storage add --kind
-# sftp` checks and adds the storage under --dev, then the suite of
-# gluono/core/tests/backends_sftp.rs runs against it.
+# alias gluono-ci in the runner's ~/.ssh/config. After `gluono --dev init`,
+# `gluono storage add --kind sftp` checks and adds the storage under --dev,
+# then the suite of gluono/core/tests/backends_sftp.rs runs against it.
 #
 #   sftp_check.sh <gluono program>
 #
@@ -99,6 +99,7 @@ done
 
 echo "== gluono storage add --kind sftp"
 export GLUONO_DEV_ROOT="$work/dev"
+"$program" --dev init --yes > /dev/null
 # Git Bash turns an argument or a variable that starts with /D: into a path of
 # its own. An SFTP path is the server's, and passes as it is.
 MSYS2_ARG_CONV_EXCL='*' "$program" --dev storage add --kind sftp --host gluono-ci --path "$root" \

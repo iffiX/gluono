@@ -2,7 +2,7 @@
 # The storage suite: the S3 kind's tests of gluono/core/tests/backends_s3.rs, a
 # signed GET and PUT used by curl, the SFTP kind's tests of
 # gluono/core/tests/backends_sftp.rs, and `gluono storage add`, `list` and
-# `forget` as a built program.
+# `forget` as a built program, after `gluono --dev init`.
 #
 #   storage_check.sh lab <NNN>   against the MinIO and the sftp host of
 #                                `lab.sh up <NNN> new`, from inside m1, with
@@ -113,6 +113,7 @@ set -euo pipefail
 export GLUONO_DEV_ROOT=/tmp/glu005-dev LC_ALL=C
 rm -rf "$GLUONO_DEV_ROOT" /tmp/glu005-nas && mkdir -p /tmp/glu005-nas
 g=/tmp/gluono
+$g --dev init --yes > /dev/null
 printf '12345678\n' | $g --dev storage add --yes --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name glu005-minio
 printf 'wrong\n' | $g --dev storage add --yes --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name glu005-wrong && exit 1
 $g --dev storage add --yes --kind directory --path /tmp/glu005-nas --name glu005-nas
@@ -146,6 +147,7 @@ set -euo pipefail
 export GLUONO_DEV_ROOT=/tmp/glu032-dev LC_ALL=C
 rm -rf "$GLUONO_DEV_ROOT"
 g=/tmp/gluono
+$g --dev init --yes > /dev/null
 $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono
 $g --dev storage add --yes --kind sftp --host sftp --user jailed --path /data --name glu032-jailed
 $g --dev storage add --yes --kind sftp --host sftp --user glu032-nobody --path /srv/gluono --name glu032-nobody && exit 1
@@ -207,6 +209,7 @@ env_storage() {
     g="$(gluono_program)"
     [[ "$GLUONO_TEST_S3_PATH_STYLE" == true ]] && style_flag=(--path-style)
     export GLUONO_DEV_ROOT="$scratch/dev" LC_ALL=C
+    "$g" --dev init --yes > /dev/null
     printf '%s\n' "$GLUONO_TEST_S3_SECRET_ACCESS_KEY" | "$g" --dev storage add --yes --kind s3 --provider s3 \
         --endpoint "$GLUONO_TEST_S3_ENDPOINT" --region "$GLUONO_TEST_S3_REGION" \
         --bucket "$GLUONO_TEST_S3_BUCKET" "${style_flag[@]}" \
