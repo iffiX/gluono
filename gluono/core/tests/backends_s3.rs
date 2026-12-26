@@ -30,7 +30,7 @@ use gluono::backends::{
     Backend, ObjectBody, ObjectKey, ObjectRange, S3Backend, S3Provider, SignedMethod,
     check_backend, list_every_object, open_backend,
 };
-use gluono::config::{S3Address, Secret, Storage, StorageAddress, StorageKey};
+use gluono::config::{S3Address, S3Key, Secret, Storage, StorageAddress, StorageKey};
 use gluono::errors::StorageRequestError;
 use sha2::{Digest, Sha256};
 use tokio::task::JoinSet;
@@ -53,8 +53,8 @@ fn address() -> S3Address {
     }
 }
 
-fn key_with(secret: &str) -> StorageKey {
-    StorageKey {
+fn key_with(secret: &str) -> S3Key {
+    S3Key {
         name: "glu005-test".to_owned(),
         access_key_id: variable("ACCESS_KEY_ID"),
         secret_access_key: Secret::new(secret.to_owned()),
@@ -66,7 +66,11 @@ fn storage() -> Box<dyn Backend> {
         name: "glu005-test".to_owned(),
         address: StorageAddress::S3(address()),
     };
-    open_backend(&storage, Some(&key_with(&variable("SECRET_ACCESS_KEY")))).unwrap()
+    open_backend(
+        &storage,
+        Some(&StorageKey::S3(key_with(&variable("SECRET_ACCESS_KEY")))),
+    )
+    .unwrap()
 }
 
 /// Returns a new key prefix of the suite, `glu005-<test>-<random>/`.
@@ -268,7 +272,7 @@ async fn a_wrong_key_keeps_the_provider_code_and_no_secret() {
         address: StorageAddress::S3(address()),
     };
     let wrong_secret = "glu005-wrong-secret-value";
-    let wrong = open_backend(&storage, Some(&key_with(wrong_secret))).unwrap();
+    let wrong = open_backend(&storage, Some(&StorageKey::S3(key_with(wrong_secret)))).unwrap();
     let error = wrong
         .put(
             &key("glu005-wrong/a"),
@@ -280,7 +284,7 @@ async fn a_wrong_key_keeps_the_provider_code_and_no_secret() {
     let real_secret = variable("SECRET_ACCESS_KEY");
     let mut wrong_id = key_with(&real_secret);
     wrong_id.access_key_id = "glu005-no-such-key".to_owned();
-    let error = open_backend(&storage, Some(&wrong_id))
+    let error = open_backend(&storage, Some(&StorageKey::S3(wrong_id)))
         .unwrap()
         .probe()
         .await

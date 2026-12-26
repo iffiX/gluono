@@ -20,6 +20,7 @@ hmac.workspace = true
 quick-xml.workspace = true
 reqwest.workspace = true
 rpassword.workspace = true
+russh.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -28,4 +29,4 @@ tokio.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "process", "rt-multi-thread"] }

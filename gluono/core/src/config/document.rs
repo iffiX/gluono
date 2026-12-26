@@ -203,21 +203,34 @@ pub struct DirectoryAddress {
     pub path: PathBuf,
 }
 
-/// The address of an SFTP storage. `ssh` reads the rest of the
-/// connection from the person's own configuration.
+/// The address of an SFTP storage. What signs in is in `secrets.json`,
+/// under the storage's name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SftpAddress {
-    /// The server's host name, address, or an alias of `~/.ssh/config`.
+    /// The server's host name or address.
     pub host: String,
-    /// The account on the server, absent for the one `ssh` picks.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub user: Option<String>,
-    /// The server's port, absent for the one `ssh` picks.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub port: Option<u16>,
+    /// The account on the server.
+    pub user: String,
+    /// The server's port.
+    pub port: u16,
     /// The directory on the server, an absolute path.
     pub path: String,
+    /// How the account signs in.
+    pub sign_in: SftpSignInKind,
+    /// The server's public key the person accepted, as OpenSSH writes it:
+    /// its type and its key in Base64. A connection accepts this key alone.
+    pub host_key: String,
+}
+
+/// How an SFTP storage's account signs in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SftpSignInKind {
+    /// A password.
+    Password,
+    /// A private key, with its passphrase when it has one.
+    Key,
 }
 
 /// A repository of a site with a local folder on this machine.
@@ -289,9 +302,12 @@ mod tests {
                            "endpoint": "https://4f2a.r2.cloudflarestorage.com",
                            "bucket": "gluono-main", "region": "auto", "is_path_style": true } },
             { "name": "lab-nas", "address": { "kind": "directory", "path": "/mnt/nas/gluono" } },
-            { "name": "sftp-nas", "address": { "kind": "sftp", "host": "nas", "path": "/srv" } },
+            { "name": "sftp-nas", "address": { "kind": "sftp", "host": "nas", "user": "backup",
+                                                "port": 22, "path": "/srv", "sign_in": "password",
+                                                "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5" } },
             { "name": "sftp-nas-2", "address": { "kind": "sftp", "host": "nas", "user": "backup",
-                                                  "port": 2222, "path": "/srv" } }
+                                                  "port": 2222, "path": "/srv", "sign_in": "key",
+                                                  "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5" } }
         ]"#;
         let storages: Vec<Storage> = serde_json::from_str(text).unwrap();
         assert_eq!(
@@ -317,8 +333,12 @@ mod tests {
             r#"{ "kind": "directory", "path": "/x", "bucket": "b" }"#,
             r#"{ "kind": "s3", "provider": "r2", "endpoint": "https://e", "bucket": "b",
                  "region": "auto", "is_path_style": true, "secret_access_key": "k" }"#,
-            r#"{ "kind": "sftp", "path": "/x" }"#,
-            r#"{ "kind": "sftp", "host": "nas", "path": "/x", "password": "p" }"#,
+            r#"{ "kind": "sftp", "host": "nas", "user": "u", "port": 22, "path": "/x",
+                 "sign_in": "password" }"#,
+            r#"{ "kind": "sftp", "host": "nas", "user": "u", "port": 22, "path": "/x",
+                 "sign_in": "password", "host_key": "k", "password": "p" }"#,
+            r#"{ "kind": "sftp", "host": "nas", "user": "u", "port": 22, "path": "/x",
+                 "sign_in": "agent", "host_key": "k" }"#,
         ] {
             assert!(
                 serde_json::from_str::<StorageAddress>(text).is_err(),

@@ -10,7 +10,7 @@ use clap::Args;
 
 use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
 use crate::cli::storage::address_text;
-use crate::config::{ConfigExport, ExportPassphrase, Secret, write_owner_only};
+use crate::config::{ConfigExport, ExportPassphrase, Secret, StorageKey, write_owner_only};
 use crate::errors::Refusal;
 use crate::words::Words;
 
@@ -119,10 +119,10 @@ fn describe_export(words: &Words, export: &ConfigExport) -> Vec<String> {
         words.word(key, &[("host", &site.host), ("account", &site.account)])
     });
     let storages = export.storages.iter().map(|storage| {
-        let key = if export.storage_key(&storage.name).is_some() {
-            "export.storage_key"
-        } else {
-            "export.storage"
+        let key = match export.storage_key(&storage.name) {
+            Some(StorageKey::SftpPassword(_)) => "export.storage_password",
+            Some(_) => "export.storage_key",
+            None => "export.storage",
         };
         words.word(
             key,

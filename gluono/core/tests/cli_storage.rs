@@ -220,11 +220,17 @@ fn a_relative_path_or_an_s3_flag_on_a_directory_is_refused() {
 #[test]
 fn an_sftp_storage_s_fields_are_checked_before_any_connection() {
     let scratch = tempfile::tempdir().unwrap();
-    let cases: [(&[&str], &str); 6] = [
-        (&["--path", "/srv/gluono"], "needs host"),
-        (&["--host", "nas"], "needs path"),
+    let not_a_key = scratch.path().join("not_a_key");
+    fs::write(&not_a_key, "not a private key\n").unwrap();
+    let not_a_key = not_a_key.to_str().unwrap();
+    let no_file = scratch.path().join("no_such_key");
+    let no_file = no_file.to_str().unwrap();
+    let cases: [(&[&str], &str); 10] = [
+        (&["--user", "u", "--path", "/srv/gluono"], "needs host"),
+        (&["--host", "nas", "--path", "/srv/gluono"], "needs user"),
+        (&["--host", "nas", "--user", "u"], "needs path"),
         (
-            &["--host=-oProxyCommand=x", "--path", "/srv"],
+            &["--host=-oProxyCommand=x", "--user", "u", "--path", "/srv"],
             "host is not valid",
         ),
         (
@@ -232,12 +238,44 @@ fn an_sftp_storage_s_fields_are_checked_before_any_connection() {
             "user is not valid",
         ),
         (
-            &["--host", "nas", "--path", "srv/gluono"],
+            &["--host", "nas", "--user", "u", "--path", "srv/gluono"],
             "path is not valid",
         ),
         (
-            &["--host", "nas", "--path", "/srv", "--bucket", "b"],
+            &[
+                "--host", "nas", "--user", "u", "--path", "/srv", "--bucket", "b",
+            ],
             "bucket is not valid",
+        ),
+        (
+            &["--host", "nas", "--user", "u", "--path", "/srv"],
+            "needs password",
+        ),
+        (
+            &[
+                "--host",
+                "nas",
+                "--user",
+                "u",
+                "--path",
+                "/srv",
+                "--key-file",
+                not_a_key,
+            ],
+            "holds no private key",
+        ),
+        (
+            &[
+                "--host",
+                "nas",
+                "--user",
+                "u",
+                "--path",
+                "/srv",
+                "--key-file",
+                no_file,
+            ],
+            "holds no private key",
         ),
     ];
     for (arguments, refusal) in cases {

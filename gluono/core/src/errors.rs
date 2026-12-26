@@ -3,7 +3,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::constants::ENV_DEV_ROOT;
+use crate::constants::{ENV_DEV_ROOT, SFTP_STATUS_PERMISSION_DENIED};
 
 /// Declares `RefusalCode` with its word and its list of every code.
 macro_rules! refusal_codes {
@@ -143,28 +143,46 @@ refusal_codes! {
     /// The storage answered in a shape Gluono does not read. Parameter
     /// `name`.
     StorageAnswerInvalid => "storage_answer_invalid",
-    /// `ssh` holds no key of an SFTP storage's host in `known_hosts`.
-    /// Parameters `name` and `host`.
+    /// An SFTP storage's host shows a key that neither the storage nor
+    /// `known_hosts` holds. Parameters `name`, `host`, `key_type` and
+    /// `fingerprint`, its SHA-256 fingerprint as `SHA256:<Base64>`.
     SshHostKeyUnknown => "ssh_host_key_unknown",
-    /// An SFTP storage's host shows a key other than the one `known_hosts`
-    /// holds. Parameters `name` and `host`.
+    /// An SFTP storage's host shows a key other than the one the storage
+    /// holds. Parameters `name`, `host`, `key_type` and `fingerprint`, the
+    /// shown key's.
     SshHostKeyChanged => "ssh_host_key_changed",
-    /// An SFTP storage's server took none of the keys `ssh` offered with no
-    /// prompt. Parameters `name` and `host`.
+    /// An SFTP storage's server refused the password. Parameters `name`
+    /// and `host`.
+    SshPasswordRefused => "ssh_password_refused",
+    /// An SFTP storage's server refused the private key. Parameters `name`
+    /// and `host`.
     SshKeyRefused => "ssh_key_refused",
+    /// An SFTP storage's key file cannot be read, or holds no private key
+    /// Gluono reads. Parameter `name`.
+    SshKeyUnreadable => "ssh_key_unreadable",
+    /// An SFTP storage's private key has a passphrase, and none was given.
+    /// Parameter `name`.
+    SshPassphraseMissing => "ssh_passphrase_missing",
+    /// The passphrase of an SFTP storage's private key is wrong. Parameter
+    /// `name`.
+    SshPassphraseWrong => "ssh_passphrase_wrong",
     /// An SFTP storage's host name has no address. Parameters `name` and
     /// `host`.
     SshHostUnknown => "ssh_host_unknown",
+    /// No connection to an SFTP storage's host and port opens. Parameters
+    /// `name`, `host` and `port`.
+    SshHostUnreachable => "ssh_host_unreachable",
     /// An SFTP storage's server has no SFTP. Parameters `name` and `host`.
     SshSftpMissing => "ssh_sftp_missing",
-    /// No `ssh` program is on the `PATH`. Parameter `name`.
-    SshMissing => "ssh_missing",
-    /// `ssh` to an SFTP storage's host did not connect in time. Parameters
-    /// `name` and `host`.
+    /// The connection to an SFTP storage's host did not open in time.
+    /// Parameters `name` and `host`.
     SshTimedOut => "ssh_timed_out",
-    /// `ssh` to an SFTP storage's host failed for another reason.
-    /// Parameters `name`, `host` and `message`, the last line `ssh` wrote.
+    /// The connection to an SFTP storage's host failed for another reason.
+    /// Parameters `name`, `host` and `message`, the SSH library's error.
     SshFailed => "ssh_failed",
+    /// An SFTP storage's server denies the account its directory.
+    /// Parameter `name`.
+    SftpPermissionDenied => "sftp_permission_denied",
     /// A prefix that is no `<account>/<repository>` of two plain names: in
     /// a request, a `.lfsconfig` address or a repository a person named.
     /// Parameter `prefix`.
@@ -749,31 +767,75 @@ impl Refusal {
         )
     }
 
-    /// Refuses a request to an SFTP storage whose `ssh` failed to connect.
+    /// Refuses a request to an SFTP storage whose connection failed to open.
     ///
     /// # Arguments
     ///
     /// * `host` - The storage's host.
-    /// * `message` - The last line `ssh` wrote to its standard error.
-    pub fn ssh_failed(name: &str, host: &str, failure: SshFailure, message: &str) -> Self {
-        let code = match failure {
-            SshFailure::HostKeyUnknown => RefusalCode::SshHostKeyUnknown,
-            SshFailure::HostKeyChanged => RefusalCode::SshHostKeyChanged,
-            SshFailure::KeyRefused => RefusalCode::SshKeyRefused,
-            SshFailure::HostUnknown => RefusalCode::SshHostUnknown,
-            SshFailure::SubsystemMissing => RefusalCode::SshSftpMissing,
-            SshFailure::ProgramMissing => {
-                return Self::with_parameters(RefusalCode::SshMissing, &[("name", name)]);
-            }
-            SshFailure::TimedOut => RefusalCode::SshTimedOut,
-            SshFailure::Other => {
-                return Self::with_parameters(
-                    RefusalCode::SshFailed,
-                    &[("name", name), ("host", host), ("message", message)],
-                );
-            }
+    /// * `port` - The storage's port.
+    /// * `message` - The SSH library's error, for a failure of no other kind.
+    pub fn ssh_failed(
+        name: &str,
+        host: &str,
+        port: u16,
+        failure: &SshFailure,
+        message: &str,
+    ) -> Self {
+        let named = |code| Self::with_parameters(code, &[("name", name), ("host", host)]);
+        let shown_key = |code, key_type: &str, fingerprint: &str| {
+            Self::with_parameters(
+                code,
+                &[
+                    ("name", name),
+                    ("host", host),
+                    ("key_type", key_type),
+                    ("fingerprint", fingerprint),
+                ],
+            )
         };
-        Self::with_parameters(code, &[("name", name), ("host", host)])
+        match failure {
+            SshFailure::HostKeyUnknown(shown) => shown_key(
+                RefusalCode::SshHostKeyUnknown,
+                &shown.key_type,
+                &shown.fingerprint,
+            ),
+            SshFailure::HostKeyChanged(shown) => shown_key(
+                RefusalCode::SshHostKeyChanged,
+                &shown.key_type,
+                &shown.fingerprint,
+            ),
+            SshFailure::PasswordRefused => named(RefusalCode::SshPasswordRefused),
+            SshFailure::KeyRefused => named(RefusalCode::SshKeyRefused),
+            SshFailure::KeyUnreadable => Self::ssh_key_unreadable(name),
+            SshFailure::PassphraseMissing => {
+                Self::with_parameters(RefusalCode::SshPassphraseMissing, &[("name", name)])
+            }
+            SshFailure::PassphraseWrong => {
+                Self::with_parameters(RefusalCode::SshPassphraseWrong, &[("name", name)])
+            }
+            SshFailure::HostUnknown => named(RefusalCode::SshHostUnknown),
+            SshFailure::HostUnreachable => Self::with_parameters(
+                RefusalCode::SshHostUnreachable,
+                &[("name", name), ("host", host), ("port", &port.to_string())],
+            ),
+            SshFailure::SubsystemMissing => named(RefusalCode::SshSftpMissing),
+            SshFailure::TimedOut => named(RefusalCode::SshTimedOut),
+            SshFailure::Other => Self::with_parameters(
+                RefusalCode::SshFailed,
+                &[("name", name), ("host", host), ("message", message)],
+            ),
+        }
+    }
+
+    /// Refuses an SFTP storage's key file that cannot be read or holds no
+    /// private key.
+    pub fn ssh_key_unreadable(name: &str) -> Self {
+        Self::with_parameters(RefusalCode::SshKeyUnreadable, &[("name", name)])
+    }
+
+    /// Refuses a request an SFTP storage's server denied the account.
+    pub fn sftp_permission_denied(name: &str) -> Self {
+        Self::with_parameters(RefusalCode::SftpPermissionDenied, &[("name", name)])
     }
 
     /// Refuses a transfer the storage answered in an unknown shape.
@@ -1288,13 +1350,15 @@ pub enum StorageRequestError {
     #[error(transparent)]
     Refused(#[from] Refusal),
     /// The connection to an SFTP storage failed to open.
-    #[error("ssh to {host} failed: {message}")]
+    #[error("the SSH connection to {host}:{port} failed: {failure:?} {message}")]
     SshFailed {
         /// The storage's host.
         host: String,
+        /// The storage's port.
+        port: u16,
         /// What failed.
         failure: SshFailure,
-        /// The last line `ssh` wrote to its standard error.
+        /// The SSH library's error, empty when `failure` says it all.
         message: String,
     },
     /// An SFTP server returned a failure status.
@@ -1309,25 +1373,43 @@ pub enum StorageRequestError {
     },
 }
 
-/// What failed when `ssh` opened an SFTP storage's connection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What failed when an SFTP storage's connection opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SshFailure {
-    /// `known_hosts` holds no key of the host.
-    HostKeyUnknown,
-    /// The host shows a key other than the one `known_hosts` holds.
-    HostKeyChanged,
-    /// The server took none of the keys offered with no prompt.
+    /// The host shows a key that neither the storage nor `known_hosts`
+    /// holds.
+    HostKeyUnknown(Box<ShownHostKey>),
+    /// The host shows a key other than the one the storage holds.
+    HostKeyChanged(Box<ShownHostKey>),
+    /// The server refused the password.
+    PasswordRefused,
+    /// The server refused the private key.
     KeyRefused,
+    /// The key file holds no private key Gluono reads.
+    KeyUnreadable,
+    /// The private key has a passphrase, and none was given.
+    PassphraseMissing,
+    /// The private key's passphrase is wrong.
+    PassphraseWrong,
     /// The host's name has no address.
     HostUnknown,
+    /// No connection to the host's port opens.
+    HostUnreachable,
     /// The server has no SFTP subsystem.
     SubsystemMissing,
-    /// No `ssh` program is on the `PATH`.
-    ProgramMissing,
     /// The connection did not open in time.
     TimedOut,
-    /// Another failure, named by the last line `ssh` wrote.
+    /// Another failure, named by the SSH library's error.
     Other,
+}
+
+/// The key an SFTP storage's host shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownHostKey {
+    /// The key's type, as `ssh-ed25519`.
+    pub key_type: String,
+    /// The key's SHA-256 fingerprint, as `SHA256:<Base64>`.
+    pub fingerprint: String,
 }
 
 /// A failed request of git-lfs to the service: the refusal git-lfs prints,
@@ -1364,9 +1446,15 @@ impl GitLfsRequestError {
             StorageRequestError::Refused(refusal) => refusal.clone(),
             StorageRequestError::SshFailed {
                 host,
+                port,
                 failure,
                 message,
-            } => Refusal::ssh_failed(name, host, *failure, message),
+            } => Refusal::ssh_failed(name, host, *port, failure, message),
+            StorageRequestError::SftpStatus { code, .. }
+                if *code == SFTP_STATUS_PERMISSION_DENIED =>
+            {
+                Refusal::sftp_permission_denied(name)
+            }
             StorageRequestError::SftpStatus {
                 code, name: status, ..
             } => Refusal::storage_refused(name, u16::try_from(*code).unwrap_or(u16::MAX), status),

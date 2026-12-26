@@ -136,6 +136,7 @@ impl<'a> ConfigWriter<'a> {
 mod tests {
     use super::*;
     use crate::backends::S3Provider;
+    use crate::config::S3Key;
     use crate::config::{
         Appearance, ConfigReader, DirectoryAddress, LanguageSetting, Repository, S3Address, Secret,
         Site, SiteKind, SiteToken, Storage, StorageAddress, StorageKey, Theme,
@@ -202,11 +203,11 @@ mod tests {
             refresh_token: Some(Secret::new("site-refresh-sample-value".to_owned())),
             expires_at: Some(1_798_000_000),
         });
-        secrets.storages.push(StorageKey {
+        secrets.storages.push(StorageKey::S3(S3Key {
             name: "r2-main".to_owned(),
             access_key_id: "sample-key-id".to_owned(),
             secret_access_key: Secret::new("storage-key-sample-value".to_owned()),
-        });
+        }));
         secrets
     }
 

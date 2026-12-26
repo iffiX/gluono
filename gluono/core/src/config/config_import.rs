@@ -87,7 +87,7 @@ impl ConfigImport {
             }
         }
         for storage in self.written_storages() {
-            secrets.storages.retain(|key| key.name != storage.name);
+            secrets.storages.retain(|key| key.name() != storage.name);
             secrets
                 .storages
                 .extend(export.storage_key(&storage.name).cloned());

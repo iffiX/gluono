@@ -820,11 +820,11 @@ mod tests {
                 refresh_token: Some(Secret::new(REFRESH_TOKEN.to_owned())),
                 expires_at: Some(1_800_000_000),
             }],
-            storages: vec![StorageKey {
+            storages: vec![StorageKey::S3(crate::config::S3Key {
                 name: "r2-main".to_owned(),
                 access_key_id: KEY_ID.to_owned(),
                 secret_access_key: Secret::new(SECRET.to_owned()),
-            }],
+            })],
         }
     }
 

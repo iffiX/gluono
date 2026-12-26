@@ -581,6 +581,7 @@ mod tests {
             dev_root: Some(dev_root.to_path_buf()),
             git_global_files: Vec::new(),
             site_addresses: None,
+            known_hosts: None,
         }
     }
 

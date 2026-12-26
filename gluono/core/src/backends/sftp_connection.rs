@@ -1,4 +1,4 @@
-//! One SFTP connection: the program that carries it, the requests in flight
+//! One SFTP connection: the channel that carries it, the requests in flight
 //! by id, and the tasks that write the requests and read the replies.
 
 use std::collections::HashMap;
@@ -10,8 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
 use bytes::{Bytes, BytesMut};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::process::Child;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::Sleep;
@@ -19,116 +18,54 @@ use tokio::time::Sleep;
 use crate::backends::sftp_packet::{
     SftpReply, SftpRequest, init_packet, parse_reply, parse_u64_fields, parse_version,
 };
+use crate::backends::ssh_session::SftpTransport;
 use crate::constants::{
     SFTP_CHUNK_BYTES_DEFAULT, SFTP_CHUNK_BYTES_MAX, SFTP_EXTENSION_COPY_DATA, SFTP_EXTENSION_FSYNC,
     SFTP_EXTENSION_LIMITS, SFTP_EXTENSION_POSIX_RENAME, SFTP_OPEN_TIMEOUT, SFTP_PACKET_EXTENDED,
-    SFTP_PACKET_LENGTH_MAX, SFTP_REPLY_TIMEOUT, SFTP_SSH_ERROR_BYTES_MAX,
-    SFTP_SSH_HOST_KEY_CHANGED_LINES, SFTP_SSH_HOST_KEY_UNKNOWN_LINES, SFTP_SSH_HOST_UNKNOWN_LINES,
-    SFTP_SSH_KEY_REFUSED_LINES, SFTP_SSH_SUBSYSTEM_MISSING_LINES, SFTP_VERSION,
+    SFTP_PACKET_LENGTH_MAX, SFTP_REPLY_TIMEOUT, SFTP_VERSION,
 };
-use crate::errors::{ProgramRunError, SshFailure, StorageRequestError};
-use crate::system::{SftpChannel, SftpCommand};
-
-/// Returns the failure `ssh`'s standard error names, and its last line.
-pub(super) fn ssh_failure_of(errors: &str) -> (SshFailure, String) {
-    let tables: [(&[&str], SshFailure); 5] = [
-        (&SFTP_SSH_HOST_KEY_CHANGED_LINES, SshFailure::HostKeyChanged),
-        (&SFTP_SSH_HOST_KEY_UNKNOWN_LINES, SshFailure::HostKeyUnknown),
-        (&SFTP_SSH_KEY_REFUSED_LINES, SshFailure::KeyRefused),
-        (&SFTP_SSH_HOST_UNKNOWN_LINES, SshFailure::HostUnknown),
-        (
-            &SFTP_SSH_SUBSYSTEM_MISSING_LINES,
-            SshFailure::SubsystemMissing,
-        ),
-    ];
-    let failure = tables
-        .iter()
-        .find(|(lines, _)| lines.iter().any(|line| errors.contains(line)))
-        .map_or(SshFailure::Other, |(_, failure)| *failure);
-    let last = errors
-        .lines()
-        .map(str::trim)
-        .rfind(|line| !line.is_empty())
-        .unwrap_or_default()
-        .to_owned();
-    (failure, last)
-}
+use crate::errors::StorageRequestError;
 
 /// One open connection to an SFTP server.
 pub(super) struct SftpConnection {
     outgoing: mpsc::UnboundedSender<Bytes>,
     shared: Arc<SharedState>,
     features: SftpFeatures,
-    tasks: [JoinHandle<()>; 3],
-    _child: Child,
+    tasks: [JoinHandle<()>; 2],
+    _session: Mutex<Box<dyn std::any::Any + Send>>,
 }
 
 impl SftpConnection {
-    /// Starts the program, exchanges the versions and reads the server's
+    /// Exchanges the versions over an open channel and reads the server's
     /// limits.
-    ///
-    /// # Arguments
-    ///
-    /// * `host` - The host the program connects to, named in its failure.
     ///
     /// # Errors
     ///
-    /// * [`StorageRequestError::SshFailed`] when the program could not start,
-    ///   or ended before the server's version.
+    /// * [`StorageRequestError::Io`] when the channel ended or stalled
+    ///   before the server's version.
     /// * [`StorageRequestError::AnswerInvalid`] for a server of another
     ///   protocol.
-    pub(super) async fn open(
-        command: &SftpCommand,
-        host: &str,
-    ) -> Result<Self, StorageRequestError> {
-        let channel = command.start().map_err(|error| match error {
-            ProgramRunError::NotInstalled { program } => StorageRequestError::SshFailed {
-                host: host.to_owned(),
-                failure: SshFailure::ProgramMissing,
-                message: program,
-            },
-            other => StorageRequestError::Io(io::Error::other(other)),
-        })?;
-        let SftpChannel {
-            mut child,
-            mut input,
-            mut output,
-            errors,
-        } = channel;
-        let error_text = Arc::new(Mutex::new(Vec::new()));
-        let mut stderr_task = Some(tokio::spawn(keep_error_text(
-            errors,
-            Arc::clone(&error_text),
-        )));
+    pub(super) async fn open(transport: SftpTransport) -> Result<Self, StorageRequestError> {
+        let SftpTransport {
+            mut reader,
+            mut writer,
+            session,
+        } = transport;
         let opened = tokio::time::timeout(SFTP_OPEN_TIMEOUT, async {
-            input.write_all(&init_packet(SFTP_VERSION)).await?;
-            input.flush().await?;
-            read_packet(&mut output).await
+            writer.write_all(&init_packet(SFTP_VERSION)).await?;
+            writer.flush().await?;
+            read_packet(&mut reader).await
         })
         .await;
         let version = match opened {
             Ok(Ok(Some(packet))) => packet,
-            Ok(Ok(None) | Err(_)) | Err(_) => {
-                // The program ended or stalled before SFTP: its standard error names why.
-                let _ = child.start_kill();
-                let _ = tokio::time::timeout(SFTP_REPLY_TIMEOUT, child.wait()).await;
-                if let Some(task) = stderr_task.take() {
-                    let _ = tokio::time::timeout(SFTP_REPLY_TIMEOUT, task).await;
-                }
-                let text = error_text
-                    .lock()
-                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                    .unwrap_or_default();
-                let (failure, message) = ssh_failure_of(&text);
-                let failure = match (failure, opened) {
-                    (SshFailure::Other, Err(_)) => SshFailure::TimedOut,
-                    (failure, _) => failure,
-                };
-                return Err(StorageRequestError::SshFailed {
-                    host: host.to_owned(),
-                    failure,
-                    message,
-                });
+            Ok(Ok(None)) => return Err(connection_ended().into()),
+            Ok(Err(error)) => return Err(error.into()),
+            Err(_) => {
+                return Err(StorageRequestError::Io(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "the SFTP server sent no version in time",
+                )));
             }
         };
         let (_, extensions) = parse_version(&version).ok_or(StorageRequestError::AnswerInvalid)?;
@@ -147,18 +84,16 @@ impl SftpConnection {
             }),
             next_id: AtomicU32::new(1),
             users: AtomicUsize::new(0),
-            error_text,
         });
         let (outgoing, requests) = mpsc::unbounded_channel();
-        let writer = tokio::spawn(write_requests(input, requests, Arc::clone(&shared)));
-        let reader = tokio::spawn(read_replies(output, Arc::clone(&shared)));
-        let stderr_task = stderr_task.unwrap_or_else(|| tokio::spawn(async {}));
+        let writer = tokio::spawn(write_requests(writer, requests, Arc::clone(&shared)));
+        let reader = tokio::spawn(read_replies(reader, Arc::clone(&shared)));
         let mut connection = Self {
             outgoing,
             shared,
             features,
-            tasks: [writer, reader, stderr_task],
-            _child: child,
+            tasks: [writer, reader],
+            _session: session,
         };
         if has(SFTP_EXTENSION_LIMITS) {
             let reply = connection
@@ -355,7 +290,6 @@ struct SharedState {
     pending: Mutex<Pending>,
     next_id: AtomicU32,
     users: AtomicUsize,
-    error_text: Arc<Mutex<Vec<u8>>>,
 }
 
 impl SharedState {
@@ -367,22 +301,18 @@ impl SharedState {
         }
     }
 
-    /// Returns the error of a request on an ended connection, with the last
-    /// line the program wrote to its standard error.
+    /// Returns the error of a request on an ended connection.
     fn lost(&self) -> StorageRequestError {
-        let text = self
-            .error_text
-            .lock()
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .unwrap_or_default();
-        let (_, last) = ssh_failure_of(&text);
-        let message = if last.is_empty() {
-            "the SFTP connection ended".to_owned()
-        } else {
-            format!("the SFTP connection ended: {last}")
-        };
-        StorageRequestError::Io(io::Error::new(io::ErrorKind::ConnectionAborted, message))
+        connection_ended().into()
     }
+}
+
+/// Returns the error of a connection that ended.
+fn connection_ended() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::ConnectionAborted,
+        "the SFTP connection ended",
+    )
 }
 
 /// Marks the connection ended when a task of it ends, by its last line or
@@ -421,10 +351,10 @@ async fn read_packet(output: &mut (impl AsyncRead + Unpin)) -> io::Result<Option
     Ok(Some(packet.freeze()))
 }
 
-/// Writes each request to the program's standard input until the
-/// connection is dropped or the pipe fails.
+/// Writes each request to the channel until the connection is dropped or
+/// the channel fails.
 async fn write_requests(
-    mut input: tokio::process::ChildStdin,
+    mut input: Box<dyn AsyncWrite + Send + Unpin>,
     mut requests: mpsc::UnboundedReceiver<Bytes>,
     shared: Arc<SharedState>,
 ) {
@@ -442,7 +372,7 @@ async fn write_requests(
 
 /// Reads each reply and hands it to its request, until the stream ends or
 /// a packet does not read.
-async fn read_replies(mut output: tokio::process::ChildStdout, shared: Arc<SharedState>) {
+async fn read_replies(mut output: Box<dyn AsyncRead + Send + Unpin>, shared: Arc<SharedState>) {
     let _closed = CloseOnExit(Arc::clone(&shared));
     while let Ok(Some(packet)) = read_packet(&mut output).await {
         let Some((id, reply)) = parse_reply(packet) else {
@@ -458,70 +388,4 @@ async fn read_replies(mut output: tokio::process::ChildStdout, shared: Arc<Share
         }
     }
     shared.close();
-}
-
-/// Keeps the last bytes of the program's standard error.
-async fn keep_error_text(mut errors: tokio::process::ChildStderr, text: Arc<Mutex<Vec<u8>>>) {
-    let mut buffer = [0_u8; 4096];
-    while let Ok(read) = errors.read(&mut buffer).await {
-        let Some(bytes) = buffer.get(..read).filter(|bytes| !bytes.is_empty()) else {
-            break;
-        };
-        if let Ok(mut text) = text.lock() {
-            text.extend_from_slice(bytes);
-            let excess = text.len().saturating_sub(SFTP_SSH_ERROR_BYTES_MAX);
-            text.drain(..excess);
-        }
-    }
-}
-
-#[cfg(test)]
-// A test fails by panicking.
-#[allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::todo,
-    clippy::unimplemented,
-    clippy::indexing_slicing
-)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ssh_s_error_text_names_its_failure() {
-        let cases = [
-            (
-                "@@@@\nWARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed.\n",
-                SshFailure::HostKeyChanged,
-            ),
-            (
-                "No ED25519 host key is known for nas and you have requested strict checking.\nHost key verification failed.\r\n",
-                SshFailure::HostKeyUnknown,
-            ),
-            (
-                "user@nas: Permission denied (publickey).\n",
-                SshFailure::KeyRefused,
-            ),
-            (
-                "ssh: Could not resolve hostname nas: Name or service not known\n",
-                SshFailure::HostUnknown,
-            ),
-            (
-                "subsystem request failed on channel 0\n",
-                SshFailure::SubsystemMissing,
-            ),
-            (
-                "ssh: connect to host nas port 22: Connection refused\n",
-                SshFailure::Other,
-            ),
-        ];
-        for (text, failure) in cases {
-            assert_eq!(ssh_failure_of(text).0, failure, "{text}");
-        }
-        assert_eq!(
-            ssh_failure_of("ssh: connect to host nas port 22: Connection refused\n\n").1,
-            "ssh: connect to host nas port 22: Connection refused"
-        );
-    }
 }

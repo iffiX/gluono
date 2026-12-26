@@ -1,12 +1,17 @@
-//! Drives the SFTP kind through the public API against a real server,
-//! through the system's `ssh`. Every test is ignored in a plain run:
-//! `packaging/lab/storage_check.sh` runs them against the lab's OpenSSH
-//! server, and `packaging/ci/sftp_check.sh` against a server of the runner.
+//! Drives the SFTP kind through the public API against a real server.
+//! Every test is ignored in a plain run: `packaging/lab/storage_check.sh`
+//! runs them against the lab's OpenSSH server, and
+//! `packaging/ci/sftp_check.sh` against a server of the runner.
 //!
-//! The storage is read from `GLUONO_TEST_SFTP_HOST`, `_USER`, `_PORT` and
-//! `_PATH`; `_USER` and `_PORT` may be empty. `_BIG_BYTES` is the size of
-//! the one large object, and `_AT_ONCE_BYTES` the size of each of 16
-//! objects sent at once.
+//! The storage is read from `GLUONO_TEST_SFTP_HOST`, `_USER`, `_PORT`
+//! (empty for 22), `_PATH` and `_HOST_KEY`, the server's public key as
+//! OpenSSH writes it. The account signs in with `_PASSWORD`, or with the
+//! private key `_KEY_FILE` and its passphrase `_KEY_PASSPHRASE` (empty for
+//! none). `_OTHER_KEY_FILE` is a private key the server does not take, and
+//! `_READONLY_PATH` a directory the account cannot write in, or empty for
+//! an account that writes everywhere. `_BIG_BYTES`
+//! is the size of the one large object, and `_AT_ONCE_BYTES` the size of
+//! each of 16 objects sent at once.
 
 // A test fails by panicking.
 #![allow(
@@ -27,9 +32,13 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use futures_core::Stream;
 use gluono::backends::{
-    Backend, ObjectBody, ObjectKey, ObjectRange, check_backend, list_every_object, open_backend,
+    Backend, ObjectBody, ObjectKey, ObjectRange, SftpSignInFields, check_backend,
+    list_every_object, open_backend, sftp_host_key, sftp_storage_key,
 };
-use gluono::config::{SftpAddress, Storage, StorageAddress};
+use gluono::config::{
+    Secret, SftpAddress, SftpPassword, SftpSignInKind, Storage, StorageAddress, StorageKey,
+};
+use gluono::errors::RefusalCode;
 use gluono::errors::{SshFailure, StorageRequestError};
 use sha2::{Digest, Sha256};
 use tokio::task::JoinSet;
@@ -47,22 +56,57 @@ fn variable(name: &str) -> Option<String> {
 fn address() -> SftpAddress {
     SftpAddress {
         host: variable("HOST").unwrap(),
-        user: variable("USER"),
-        port: variable("PORT").map(|port| port.parse().unwrap()),
+        user: variable("USER").unwrap(),
+        port: variable("PORT").map_or(22, |port| port.parse().unwrap()),
         path: variable("PATH").unwrap(),
+        sign_in: if variable("PASSWORD").is_some() {
+            SftpSignInKind::Password
+        } else {
+            SftpSignInKind::Key
+        },
+        host_key: variable("HOST_KEY").unwrap(),
     }
 }
 
-fn storage_of(address: SftpAddress) -> Box<dyn Backend> {
+/// Returns what signs in, as `secrets.json` keeps it, from the suite's
+/// password or key file.
+fn sign_in_key() -> StorageKey {
+    let fields = match variable("PASSWORD") {
+        Some(password) => SftpSignInFields {
+            password: Some(Secret::new(password)),
+            ..SftpSignInFields::default()
+        },
+        None => SftpSignInFields {
+            key_file: Some(variable("KEY_FILE").unwrap().into()),
+            passphrase: variable("KEY_PASSPHRASE").map(Secret::new),
+            ..SftpSignInFields::default()
+        },
+    };
+    sftp_storage_key("glu032-test", address().sign_in, fields).unwrap()
+}
+
+fn storage_with(address: SftpAddress, key: &StorageKey) -> Box<dyn Backend> {
     let storage = Storage {
         name: "glu032-test".to_owned(),
         address: StorageAddress::Sftp(address),
     };
-    open_backend(&storage, None).unwrap()
+    open_backend(&storage, Some(key)).unwrap()
+}
+
+fn storage_of(address: SftpAddress) -> Box<dyn Backend> {
+    storage_with(address, &sign_in_key())
 }
 
 fn storage() -> Box<dyn Backend> {
     storage_of(address())
+}
+
+/// Returns the failure of an SSH connection, or panics on another error.
+fn ssh_failure_of(error: &StorageRequestError) -> SshFailure {
+    match error {
+        StorageRequestError::SshFailed { failure, .. } => failure.clone(),
+        other => panic!("{other:?}"),
+    }
 }
 
 /// Returns a new key prefix of the suite, `glu032-<test>-<random>/`.
@@ -295,40 +339,184 @@ async fn a_put_creates_its_folder_again_when_a_delete_on_another_connection_remo
 
 #[tokio::test]
 #[ignore = "needs a real SFTP server; run by packaging/lab/storage_check.sh"]
-async fn a_refused_account_and_an_unknown_host_are_named() {
-    let mut refused = address();
-    refused.user = Some("glu032-nobody".to_owned());
-    let error = storage_of(refused).probe().await.unwrap_err();
-    assert!(
-        matches!(
-            error,
-            StorageRequestError::SshFailed {
-                failure: SshFailure::KeyRefused,
-                ..
-            }
-        ),
-        "{error:?}"
+async fn each_fault_of_a_connection_is_named() {
+    let scratch = tempfile::tempdir().unwrap();
+    let mut wrong = Vec::new();
+    let expect = |wrong: &mut Vec<String>, case: &str, found: SshFailure, expected: SshFailure| {
+        if found != expected {
+            wrong.push(format!("{case}: {found:?}, not {expected:?}"));
+        }
+    };
+
+    // The host key: known_hosts holds it, holds none, or the storage holds another.
+    let known_hosts = scratch.path().join("known_hosts");
+    let entry_host = match address().port {
+        22 => address().host,
+        port => format!("[{}]:{port}", address().host),
+    };
+    std::fs::write(
+        &known_hosts,
+        format!("{entry_host} {}\n", address().host_key),
+    )
+    .unwrap();
+    let accepted = sftp_host_key(&address(), Some(&known_hosts), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        accepted.split(' ').nth(1),
+        address().host_key.split(' ').nth(1)
     );
-    let mut unknown = address();
-    unknown.host = "glu032-no-such-host.invalid".to_owned();
-    let error = storage_of(unknown).probe().await.unwrap_err();
-    assert!(
-        matches!(
-            error,
-            StorageRequestError::SshFailed {
-                failure: SshFailure::HostUnknown,
-                ..
-            }
-        ),
-        "{error:?}"
+    let empty = scratch.path().join("empty_known_hosts");
+    std::fs::write(&empty, "").unwrap();
+    let unknown = sftp_host_key(&address(), Some(&empty), None)
+        .await
+        .unwrap_err();
+    let fingerprint = match ssh_failure_of(&unknown) {
+        SshFailure::HostKeyUnknown(shown) => shown.fingerprint,
+        other => panic!("{other:?}"),
+    };
+    assert!(fingerprint.starts_with("SHA256:"), "{fingerprint}");
+    let trusted = sftp_host_key(&address(), Some(&empty), Some(&fingerprint))
+        .await
+        .unwrap();
+    assert_eq!(trusted, accepted);
+    let mut changed = address();
+    changed.host_key = other_public_key();
+    let found = ssh_failure_of(&storage_of(changed).probe().await.unwrap_err());
+    if !matches!(found, SshFailure::HostKeyChanged(ref shown) if shown.fingerprint == fingerprint) {
+        wrong.push(format!("changed host key: {found:?}"));
+    }
+
+    // The sign-in.
+    let password = StorageKey::SftpPassword(SftpPassword {
+        name: "glu032-test".to_owned(),
+        password: Secret::new("glu032-wrong-password".to_owned()),
+    });
+    let mut by_password = address();
+    by_password.sign_in = SftpSignInKind::Password;
+    let found = ssh_failure_of(
+        &storage_with(by_password, &password)
+            .probe()
+            .await
+            .unwrap_err(),
     );
-    let mut missing = address();
-    missing.path = format!("{}/glu032-not-there", missing.path.trim_end_matches('/'));
-    let error = storage_of(missing).probe().await.unwrap_err();
+    expect(
+        &mut wrong,
+        "wrong password",
+        found,
+        SshFailure::PasswordRefused,
+    );
+    let other_file = variable("OTHER_KEY_FILE").unwrap();
+    let other = sftp_storage_key(
+        "glu032-test",
+        SftpSignInKind::Key,
+        SftpSignInFields {
+            key_file: Some(other_file.into()),
+            ..SftpSignInFields::default()
+        },
+    )
+    .unwrap();
+    let mut by_key = address();
+    by_key.sign_in = SftpSignInKind::Key;
+    let found = ssh_failure_of(&storage_with(by_key, &other).probe().await.unwrap_err());
+    expect(&mut wrong, "refused key", found, SshFailure::KeyRefused);
+    let garbage = scratch.path().join("not_a_key");
+    std::fs::write(&garbage, "not a private key\n").unwrap();
+    let missing = scratch.path().join("no_such_key");
+    for file in [&garbage, &missing] {
+        let refusal = sftp_storage_key(
+            "glu032-test",
+            SftpSignInKind::Key,
+            SftpSignInFields {
+                key_file: Some(file.clone()),
+                ..SftpSignInFields::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(refusal.code(), RefusalCode::SshKeyUnreadable, "{file:?}");
+    }
+    if let (Some(file), Some(_)) = (variable("KEY_FILE"), variable("KEY_PASSPHRASE")) {
+        for (passphrase, code) in [
+            (None, RefusalCode::SshPassphraseMissing),
+            (
+                Some("glu032-wrong-passphrase"),
+                RefusalCode::SshPassphraseWrong,
+            ),
+        ] {
+            let refusal = sftp_storage_key(
+                "glu032-test",
+                SftpSignInKind::Key,
+                SftpSignInFields {
+                    key_file: Some(file.clone().into()),
+                    passphrase: passphrase.map(|text: &str| Secret::new(text.to_owned())),
+                    ..SftpSignInFields::default()
+                },
+            )
+            .unwrap_err();
+            assert_eq!(refusal.code(), code, "{passphrase:?}");
+        }
+    }
+
+    // The host and the port.
+    let mut unknown_host = address();
+    unknown_host.host = "glu032-no-such-host.invalid".to_owned();
+    let found = ssh_failure_of(&storage_of(unknown_host).probe().await.unwrap_err());
+    expect(&mut wrong, "unknown host", found, SshFailure::HostUnknown);
+    let mut closed_port = address();
+    closed_port.port = 1;
+    let found = ssh_failure_of(&storage_of(closed_port).probe().await.unwrap_err());
+    expect(
+        &mut wrong,
+        "closed port",
+        found,
+        SshFailure::HostUnreachable,
+    );
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut silent_server = address();
+    silent_server.host = "127.0.0.1".to_owned();
+    silent_server.port = silent.local_addr().unwrap().port();
+    let started = Instant::now();
+    let found = ssh_failure_of(&storage_of(silent_server).probe().await.unwrap_err());
+    expect(&mut wrong, "silent server", found, SshFailure::TimedOut);
+    println!("silent server: timed out after {:?}", started.elapsed());
+    drop(silent);
+
+    // The directory.
+    let mut missing_path = address();
+    missing_path.path = format!(
+        "{}/glu032-not-there",
+        missing_path.path.trim_end_matches('/')
+    );
+    let error = storage_of(missing_path).probe().await.unwrap_err();
     assert!(
         matches!(error, StorageRequestError::RootMissing { .. }),
         "{error:?}"
     );
+    if let Some(path) = variable("READONLY_PATH") {
+        let mut readonly = address();
+        readonly.path = path;
+        let error = check_backend(storage_of(readonly).as_ref())
+            .await
+            .unwrap_err()
+            .source;
+        assert!(
+            matches!(error, StorageRequestError::SftpStatus { code: 3, .. }),
+            "{error:?}"
+        );
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Returns the public key of the key the server does not take, as OpenSSH
+/// writes it, from the file `ssh-keygen` wrote beside the private key.
+fn other_public_key() -> String {
+    let file = variable("OTHER_KEY_FILE").unwrap();
+    std::fs::read_to_string(format!("{file}.pub"))
+        .unwrap()
+        .split(' ')
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

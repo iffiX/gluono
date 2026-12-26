@@ -17,7 +17,8 @@ pub struct SecretsDocument {
     pub machine_key: Secret,
     /// Each site's token, keyed by host and account as in `config.json`.
     pub sites: Vec<SiteToken>,
-    /// Each S3-kind storage's key, keyed by storage name.
+    /// Each storage's key, keyed by storage name: an S3-kind storage's key,
+    /// or an SFTP storage's password or private key.
     pub storages: Vec<StorageKey>,
 }
 
@@ -46,7 +47,7 @@ impl SecretsDocument {
 
     /// Returns the key of a storage.
     pub fn storage_key(&self, name: &str) -> Option<&StorageKey> {
-        self.storages.iter().find(|key| key.name == name)
+        self.storages.iter().find(|key| key.name() == name)
     }
 }
 
@@ -69,16 +70,64 @@ pub struct SiteToken {
     pub expires_at: Option<u64>,
 }
 
+/// A storage's key, keyed by the storage's name: an S3-kind storage's key,
+/// or what signs in to an SFTP storage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum StorageKey {
+    /// An S3-kind storage's key.
+    S3(S3Key),
+    /// An SFTP storage's password.
+    SftpPassword(SftpPassword),
+    /// An SFTP storage's private key.
+    SftpPrivateKey(SftpPrivateKey),
+}
+
+impl StorageKey {
+    /// Returns the storage's name.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::S3(key) => &key.name,
+            Self::SftpPassword(password) => &password.name,
+            Self::SftpPrivateKey(key) => &key.name,
+        }
+    }
+}
+
 /// An S3-kind storage's key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct StorageKey {
+pub struct S3Key {
     /// The storage's name.
     pub name: String,
     /// The key's id, as the provider's console names it.
     pub access_key_id: String,
     /// The key's secret.
     pub secret_access_key: Secret,
+}
+
+/// The password of an SFTP storage's account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SftpPassword {
+    /// The storage's name.
+    pub name: String,
+    /// The password.
+    pub password: Secret,
+}
+
+/// The private key of an SFTP storage's account: the key file's text as
+/// the person gave it, and its passphrase when the key has one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SftpPrivateKey {
+    /// The storage's name.
+    pub name: String,
+    /// The key file's text.
+    pub private_key: Secret,
+    /// The key's passphrase, absent for a key without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passphrase: Option<Secret>,
 }
 
 /// A key or a token. Its `Debug` prints a mask, and it has no `Display`.
@@ -138,11 +187,24 @@ mod tests {
             refresh_token: Some(Secret::new("site-refresh-sample-value".to_owned())),
             expires_at: Some(1_798_000_000),
         });
-        secrets.storages.push(StorageKey {
+        secrets.storages.push(StorageKey::S3(S3Key {
             name: "r2-main".to_owned(),
             access_key_id: "sample-key-id".to_owned(),
             secret_access_key: Secret::new("storage-key-sample-value".to_owned()),
-        });
+        }));
+        secrets
+            .storages
+            .push(StorageKey::SftpPassword(SftpPassword {
+                name: "sftp-nas".to_owned(),
+                password: Secret::new("sftp-password-sample-value".to_owned()),
+            }));
+        secrets
+            .storages
+            .push(StorageKey::SftpPrivateKey(SftpPrivateKey {
+                name: "sftp-key".to_owned(),
+                private_key: Secret::new("sftp-private-key-sample-value".to_owned()),
+                passphrase: Some(Secret::new("sftp-passphrase-sample-value".to_owned())),
+            }));
         let texts = [
             format!("{secrets:?}"),
             format!("{secrets:#?}"),
@@ -156,10 +218,36 @@ mod tests {
                 "site-token-sample-value",
                 "site-refresh-sample-value",
                 "storage-key-sample-value",
+                "sftp-password-sample-value",
+                "sftp-private-key-sample-value",
+                "sftp-passphrase-sample-value",
             ] {
                 assert!(!text.contains(value), "{value} in {text}");
             }
         }
         assert!(texts[0].contains("sample-key-id"));
+    }
+
+    #[test]
+    fn each_storage_key_reads_back_as_its_own_kind() {
+        let text = r#"[
+            { "name": "r2-main", "access_key_id": "id", "secret_access_key": "s" },
+            { "name": "sftp-nas", "password": "p" },
+            { "name": "sftp-key", "private_key": "k" },
+            { "name": "sftp-key-2", "private_key": "k", "passphrase": "q" }
+        ]"#;
+        let keys: Vec<StorageKey> = serde_json::from_str(text).unwrap();
+        assert!(matches!(keys[0], StorageKey::S3(_)));
+        assert!(matches!(keys[1], StorageKey::SftpPassword(_)));
+        assert!(matches!(&keys[2], StorageKey::SftpPrivateKey(key) if key.passphrase.is_none()));
+        assert!(matches!(&keys[3], StorageKey::SftpPrivateKey(key) if key.passphrase.is_some()));
+        assert_eq!(
+            serde_json::to_value(&keys).unwrap(),
+            serde_json::from_str::<serde_json::Value>(text).unwrap()
+        );
+        assert!(
+            serde_json::from_str::<StorageKey>(r#"{ "name": "x", "password": "p", "user": "u" }"#)
+                .is_err()
+        );
     }
 }

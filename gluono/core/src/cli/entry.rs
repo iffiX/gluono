@@ -20,6 +20,7 @@ use crate::constants::{
     ENV_GIT_CONFIG_GLOBAL, ENV_HOME, ENV_LOCALAPPDATA, ENV_USERDOMAIN, ENV_USERNAME,
     ENV_USERPROFILE, ENV_XDG_CACHE_HOME, ENV_XDG_CONFIG_HOME, ENV_XDG_STATE_HOME,
     GIT_SETUP_FILE_NAME, GLUONO_COMMAND, GLUONO_VERSION, SERVICE_DEV_PORT, SERVICE_PORT,
+    SFTP_KNOWN_HOSTS_PATH,
 };
 use crate::constants::{
     ENV_DEV_GITHUB_API_ADDRESS, ENV_DEV_GITHUB_WEB_ADDRESS, GITHUB_API_ADDRESS, GITHUB_WEB_ADDRESS,
@@ -318,6 +319,17 @@ fn read_git_global_files() -> Vec<PathBuf> {
     )
 }
 
+/// Returns the person's `known_hosts` under the home folder: `HOME`, or
+/// `USERPROFILE` on Windows.
+fn read_known_hosts() -> Option<PathBuf> {
+    let home = read_path(ENV_HOME).or_else(|| read_path(ENV_USERPROFILE))?;
+    Some(
+        SFTP_KNOWN_HOSTS_PATH
+            .iter()
+            .fold(home, |path, part| path.join(part)),
+    )
+}
+
 /// Returns an environment variable as a path, or `None` when it is unset or
 /// empty.
 fn read_path(name: &str) -> Option<PathBuf> {
@@ -392,6 +404,8 @@ pub(super) struct Invocation {
     pub(super) git_global_files: Vec<PathBuf>,
     /// The base addresses of a test's fake site, read under `--dev` alone.
     pub(super) site_addresses: Option<SiteAddresses>,
+    /// The person's `known_hosts`, read when an SFTP storage is added.
+    pub(super) known_hosts: Option<PathBuf>,
 }
 
 impl Invocation {
@@ -412,6 +426,7 @@ impl Invocation {
                 dev_root: Some(dev_root),
                 git_global_files: Vec::new(),
                 site_addresses: read_dev_site_addresses(),
+                known_hosts: read_known_hosts(),
             })
         } else {
             Ok(Self {
@@ -423,6 +438,7 @@ impl Invocation {
                 dev_root: None,
                 git_global_files: read_git_global_files(),
                 site_addresses: None,
+                known_hosts: read_known_hosts(),
             })
         }
     }

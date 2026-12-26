@@ -30,7 +30,10 @@ use gluono::backends::{
     Backend, ObjectBody, ObjectKey, Oid, RepositoryPrefix, S3Backend, S3Provider,
     list_every_object, object_key, objects_list_prefix, open_backend, trash_list_prefix,
 };
-use gluono::config::{S3Address, Secret, SftpAddress, Storage, StorageAddress, StorageKey};
+use gluono::config::{
+    S3Address, S3Key, Secret, SftpAddress, SftpPassword, SftpSignInKind, Storage, StorageAddress,
+    StorageKey,
+};
 use gluono::lfs::{
     LfsCleanupInput, LfsCleanupPlan, LfsInUse, LfsObjectMove, LfsTrash, LfsUsage, list_clean,
     list_trash,
@@ -53,7 +56,7 @@ fn s3_backend() -> S3Backend {
         region: variable("REGION"),
         is_path_style: variable("PATH_STYLE") == "true",
     };
-    let key = StorageKey {
+    let key = S3Key {
         name: "glu010-test".to_owned(),
         access_key_id: variable("ACCESS_KEY_ID"),
         secret_access_key: Secret::new(variable("SECRET_ACCESS_KEY")),
@@ -62,24 +65,33 @@ fn s3_backend() -> S3Backend {
 }
 
 /// Returns the storage the environment names: an SFTP storage when
-/// `GLUONO_TEST_SFTP_HOST` is set, else the S3 storage.
+/// `GLUONO_TEST_SFTP_HOST` is set, with `_USER`, `_PASSWORD`, `_PATH` and
+/// `_HOST_KEY`, else the S3 storage.
 fn storage() -> Box<dyn Backend> {
     let Ok(host) = std::env::var("GLUONO_TEST_SFTP_HOST") else {
         return Box::new(s3_backend());
     };
+    let sftp = |name: &str| {
+        std::env::var(format!("GLUONO_TEST_SFTP_{name}"))
+            .unwrap_or_else(|_| panic!("GLUONO_TEST_SFTP_{name} is not set"))
+    };
     let address = SftpAddress {
         host,
-        user: std::env::var("GLUONO_TEST_SFTP_USER")
-            .ok()
-            .filter(|user| !user.is_empty()),
-        port: None,
-        path: std::env::var("GLUONO_TEST_SFTP_PATH").unwrap(),
+        user: sftp("USER"),
+        port: 22,
+        path: sftp("PATH"),
+        sign_in: SftpSignInKind::Password,
+        host_key: sftp("HOST_KEY"),
     };
+    let key = StorageKey::SftpPassword(SftpPassword {
+        name: "glu032-test".to_owned(),
+        password: Secret::new(sftp("PASSWORD")),
+    });
     let storage = Storage {
         name: "glu032-test".to_owned(),
         address: StorageAddress::Sftp(address),
     };
-    open_backend(&storage, None).unwrap()
+    open_backend(&storage, Some(&key)).unwrap()
 }
 
 /// Returns every key and size under the prefix and its trash, in key order.

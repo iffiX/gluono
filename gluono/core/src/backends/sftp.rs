@@ -1,5 +1,5 @@
 //! The SFTP kind: each object a file under a directory of an SFTP server,
-//! at the path its key names, reached through the system's `ssh`. A write
+//! at the path its key names, reached over SSH. A write
 //! appears whole through a rename. A delete, and a write that fails,
 //! removes each folder it leaves empty, up to the root.
 
@@ -18,13 +18,14 @@ use tokio::sync::Mutex;
 
 use crate::backends::sftp_connection::{ConnectionUse, PendingReply, SftpConnection};
 use crate::backends::sftp_packet::{SftpAttributes, SftpReply, SftpRequest};
+use crate::backends::ssh_session::{SftpTransport, SshTarget, open_sftp_channel};
 use crate::backends::{
     Backend, BackendFuture, ListPosition, ObjectBody, ObjectInfo, ObjectKey, ObjectListPage,
     ObjectRange, SignedMethod,
 };
 use crate::config::SftpAddress;
 use crate::constants::{
-    SFTP_CONNECTION_SHARED_USES, SFTP_CONNECTIONS_MAX, SFTP_EXTENSION_COPY_DATA,
+    SFTP_CONNECTION_SHARED_USES, SFTP_CONNECTIONS_MAX, SFTP_DEFAULT_PORT, SFTP_EXTENSION_COPY_DATA,
     SFTP_EXTENSION_FSYNC, SFTP_EXTENSION_POSIX_RENAME, SFTP_LIST_DIRECTORIES_AT_ONCE,
     SFTP_OPEN_CREATE, SFTP_OPEN_EXCLUSIVE, SFTP_OPEN_READ, SFTP_OPEN_WRITE, SFTP_PACKET_CLOSE,
     SFTP_PACKET_EXTENDED, SFTP_PACKET_FSTAT, SFTP_PACKET_LSTAT, SFTP_PACKET_MKDIR,
@@ -36,32 +37,46 @@ use crate::constants::{
     STORAGE_LIST_PAGE_SIZE, STORAGE_PARTIAL_FILE_SUFFIX,
 };
 use crate::errors::{SshFailure, StorageRequestError};
-use crate::system::SftpCommand;
 
 /// Returns an SFTP storage's address as the window shows it:
-/// `sftp://[<user>@]<host>[:<port>]<path>`.
+/// `sftp://<user>@<host>[:<port>]<path>`, with no port for port 22.
 pub fn sftp_location(address: &SftpAddress) -> String {
-    let user = address
-        .user
-        .as_deref()
-        .map(|user| format!("{user}@"))
-        .unwrap_or_default();
     let host = if address.host.contains(':') {
         format!("[{}]", address.host)
     } else {
         address.host.clone()
     };
-    let port = address
-        .port
-        .map(|port| format!(":{port}"))
-        .unwrap_or_default();
-    format!("sftp://{user}{host}{port}{}", address.path)
+    let port = if address.port == SFTP_DEFAULT_PORT {
+        String::new()
+    } else {
+        format!(":{}", address.port)
+    };
+    format!("sftp://{}@{host}{port}{}", address.user, address.path)
+}
+
+/// What opens a connection of an SFTP storage.
+pub(super) enum SftpEndpoint {
+    /// An SSH connection to the storage's server.
+    Ssh(Box<SshTarget>),
+    /// A test's own channel.
+    #[cfg(test)]
+    Test(Arc<dyn Fn() -> Result<SftpTransport, StorageRequestError> + Send + Sync>),
+}
+
+impl SftpEndpoint {
+    /// Opens a channel to the server.
+    async fn open(&self) -> Result<SftpTransport, StorageRequestError> {
+        match self {
+            Self::Ssh(target) => open_sftp_channel(target).await,
+            #[cfg(test)]
+            Self::Test(open) => open(),
+        }
+    }
 }
 
 /// An SFTP storage.
 pub struct SftpBackend {
-    command: SftpCommand,
-    host: String,
+    endpoint: SftpEndpoint,
     root: String,
     connections: Mutex<Vec<Arc<SftpConnection>>>,
     orphans: Arc<std::sync::Mutex<Vec<String>>>,
@@ -73,14 +88,12 @@ impl SftpBackend {
     ///
     /// # Arguments
     ///
-    /// * `command` - The program that opens a connection.
-    /// * `host` - The server's host, named in a failure to connect.
+    /// * `endpoint` - What opens a connection.
     /// * `root` - The directory, an absolute path on the server. It is
     ///   never created.
-    pub fn new(command: SftpCommand, host: &str, root: &str) -> Self {
+    pub(super) fn new(endpoint: SftpEndpoint, root: &str) -> Self {
         Self {
-            command,
-            host: host.to_owned(),
+            endpoint,
             root: root.trim_end_matches('/').to_owned(),
             connections: Mutex::new(Vec::new()),
             orphans: Arc::new(std::sync::Mutex::new(Vec::new())),
@@ -104,7 +117,7 @@ impl SftpBackend {
                 connection
             }
             _ => {
-                let connection = Arc::new(SftpConnection::open(&self.command, &self.host).await?);
+                let connection = Arc::new(SftpConnection::open(self.endpoint.open().await?).await?);
                 connections.push(Arc::clone(&connection));
                 connection
             }
@@ -1317,13 +1330,34 @@ mod tests {
         let mut arguments = Vec::new();
         if !denied.is_empty() {
             arguments.push("-P".into());
-            arguments.push(denied.join(",").into());
+            arguments.push(denied.join(","));
         }
         Some(SftpBackend::new(
-            SftpCommand::server(program, arguments),
-            "localhost",
+            server_endpoint(program, arguments),
             &root.to_string_lossy().replace('\\', "/"),
         ))
+    }
+
+    /// Returns an endpoint that starts `sftp-server` for each connection and
+    /// speaks over its standard input and output.
+    fn server_endpoint(program: PathBuf, arguments: Vec<String>) -> SftpEndpoint {
+        SftpEndpoint::Test(Arc::new(move || {
+            let mut child = tokio::process::Command::new(&program)
+                .args(&arguments)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .kill_on_drop(true)
+                .spawn()?;
+            let (Some(writer), Some(reader)) = (child.stdin.take(), child.stdout.take()) else {
+                return Err(io::Error::other("no pipes").into());
+            };
+            Ok(SftpTransport {
+                reader: Box::new(reader),
+                writer: Box::new(writer),
+                session: std::sync::Mutex::new(Box::new(child)),
+            })
+        }))
     }
 
     fn storage(root: &Path) -> Option<SftpBackend> {
@@ -1753,28 +1787,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_program_that_is_no_server_fails_with_its_last_line() {
+    async fn no_signed_address_exists() {
         let storage = SftpBackend::new(
-            SftpCommand::server(PathBuf::from("gluono-test-no-such-program"), Vec::new()),
-            "nas",
+            server_endpoint(PathBuf::from("gluono-test-no-such-program"), Vec::new()),
             "/srv",
         );
-        let error = storage.probe().await.unwrap_err();
-        assert!(
-            matches!(
-                error,
-                StorageRequestError::SshFailed {
-                    failure: SshFailure::ProgramMissing,
-                    ..
-                }
-            ),
-            "{error:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn no_signed_address_exists() {
-        let storage = SftpBackend::new(SftpCommand::ssh("nas", None, None), "nas", "/srv");
         let error = storage
             .signed_address(SignedMethod::Get, &key("a"), Duration::from_secs(60))
             .unwrap_err();

@@ -17,13 +17,16 @@ pub use config_import::ConfigImport;
 pub use config_lock::ConfigLock;
 pub use document::{
     Appearance, ConfigDocument, DirectoryAddress, LanguageSetting, Repository, S3Address,
-    ServicePorts, SftpAddress, Site, SiteKind, Storage, StorageAddress, Theme, is_storage_name,
+    ServicePorts, SftpAddress, SftpSignInKind, Site, SiteKind, Storage, StorageAddress, Theme,
+    is_storage_name,
 };
 pub use export_passphrase::{
     ExportPassphrase, PassphraseGrade, PassphraseShortfall, PassphraseStrength, passphrase_strength,
 };
 pub use machine_config::MachineConfig;
 pub use reader::ConfigReader;
-pub use secrets::{Secret, SecretsDocument, SiteToken, StorageKey};
+pub use secrets::{
+    S3Key, Secret, SecretsDocument, SftpPassword, SftpPrivateKey, SiteToken, StorageKey,
+};
 pub(crate) use writer::replace_file;
 pub use writer::{ConfigWriter, write_owner_only};

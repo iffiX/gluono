@@ -47,6 +47,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
         // A setup that cannot be made is printed, and the service runs
         // without one.
         account_setup: account_setup(invocation, &words).ok(),
+        known_hosts: invocation.known_hosts.clone(),
     };
     runtime.block_on(async {
         let stop = match StopSignal::install() {

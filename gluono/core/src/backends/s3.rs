@@ -21,7 +21,7 @@ use crate::backends::{
     Backend, BackendFuture, ListPosition, ObjectBody, ObjectInfo, ObjectKey, ObjectListPage,
     ObjectRange, SignedMethod,
 };
-use crate::config::{S3Address, StorageKey};
+use crate::config::{S3Address, S3Key};
 use crate::constants::{
     S3_CONNECT_TIMEOUT, S3_EMPTY_PAYLOAD_SHA256, S3_PART_COUNT_MAX, S3_PART_SIZE_MIN,
     S3_PUT_SIZE_MAX, S3_READ_TIMEOUT, S3_REQUEST_ATTEMPTS, S3_REQUEST_TIMEOUT, S3_RETRY_PAUSE,
@@ -60,7 +60,7 @@ impl S3Backend {
     ///   `storage_field_invalid` when the endpoint is no address.
     /// * [`StorageRequestError::Transport`] when the HTTP client cannot
     ///   start.
-    pub fn new(address: &S3Address, key: &StorageKey) -> Result<Self, StorageRequestError> {
+    pub fn new(address: &S3Address, key: &S3Key) -> Result<Self, StorageRequestError> {
         let endpoint = Url::parse(&address.endpoint)
             .map_err(|_| Refusal::storage_field_invalid("endpoint"))?;
         let endpoint_host = endpoint
@@ -650,7 +650,7 @@ mod tests {
                 region: "us-east-1".to_owned(),
                 is_path_style,
             },
-            &StorageKey {
+            &S3Key {
                 name: "lab".to_owned(),
                 access_key_id: "gluono".to_owned(),
                 secret_access_key: Secret::new("storage-key-sample-value".to_owned()),

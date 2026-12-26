@@ -10,19 +10,21 @@ use std::time::{Duration, SystemTime};
 
 use bytes::{Bytes, BytesMut};
 
+use crate::backends::sftp::SftpEndpoint;
+use crate::backends::ssh_session::{SshSignIn, SshTarget, parse_host_key};
 use crate::backends::{
     DirectoryBackend, ObjectBody, S3Backend, S3Fields, S3Provider, SftpBackend, check_key,
 };
 use crate::config::{
-    DirectoryAddress, SftpAddress, Storage, StorageAddress, StorageKey, is_storage_name,
+    DirectoryAddress, SftpAddress, SftpSignInKind, Storage, StorageAddress, StorageKey,
+    is_storage_name,
 };
 use crate::constants::{
-    SFTP_DEFAULT_NAME_PREFIX, STORAGE_CHECK_CONTENTS, STORAGE_DIRECTORY_DEFAULT_NAME,
-    STORAGE_KEY_FORBIDDEN_CHARACTERS, STORAGE_KEY_LENGTH_MAX, STORAGE_KEY_RESERVED_NAMES,
-    STORAGE_NAME_LENGTH_MAX,
+    SFTP_DEFAULT_NAME_PREFIX, SFTP_DEFAULT_PORT, STORAGE_CHECK_CONTENTS,
+    STORAGE_DIRECTORY_DEFAULT_NAME, STORAGE_KEY_FORBIDDEN_CHARACTERS, STORAGE_KEY_LENGTH_MAX,
+    STORAGE_KEY_RESERVED_NAMES, STORAGE_NAME_LENGTH_MAX,
 };
-use crate::errors::{Refusal, StorageCheckError, StorageRequestError};
-use crate::system::SftpCommand;
+use crate::errors::{Refusal, ShownHostKey, SshFailure, StorageCheckError, StorageRequestError};
 
 /// Returns the address of a directory storage, and its default name.
 ///
@@ -44,26 +46,29 @@ pub fn directory_address(path: Option<&Path>) -> Result<(StorageAddress, String)
 }
 
 /// Returns the address of an SFTP storage, and its default name,
-/// `sftp-<host>` in the letters a storage name takes.
+/// `sftp-<host>` in the letters a storage name takes. Its host key is
+/// empty until [`crate::backends::sftp_host_key`] decides it.
 ///
 /// # Arguments
 ///
-/// * `host` - A host name, an address, or an alias of `~/.ssh/config`.
-/// * `user` - The account, or `None` for the one `ssh` picks.
-/// * `port` - The port, or `None` for the one `ssh` picks.
+/// * `host` - A host name or an address.
+/// * `user` - The account.
+/// * `port` - The port, or `None` for port 22.
 /// * `path` - The directory on the server, an absolute path.
+/// * `sign_in` - How the account signs in.
 ///
 /// # Errors
 ///
 /// Returns a [`Refusal`] with the code `storage_field_missing` without a
-/// host or a path, or `storage_field_invalid` for a host or a user that
-/// `ssh` would read as an option or that holds a space, a port of 0, or a
-/// path that is not absolute or steps out of a directory.
+/// host, a user or a path, or `storage_field_invalid` for a host or a user
+/// that starts with `-` or holds a space, a port of 0, or a path that is
+/// not absolute or steps out of a directory.
 pub fn sftp_address(
     host: Option<&str>,
     user: Option<&str>,
     port: Option<u16>,
     path: Option<&str>,
+    sign_in: SftpSignInKind,
 ) -> Result<(StorageAddress, String), Refusal> {
     let is_plain = |text: &str, forbidden: &[char]| {
         !text.starts_with('-')
@@ -77,8 +82,10 @@ pub fn sftp_address(
     if !is_plain(host, &['@', '/']) {
         return Err(Refusal::storage_field_invalid("host"));
     }
-    let user = user.filter(|user| !user.is_empty());
-    if user.is_some_and(|user| !is_plain(user, &['@', ':', '/'])) {
+    let user = user
+        .filter(|user| !user.is_empty())
+        .ok_or_else(|| Refusal::storage_field_missing("user"))?;
+    if !is_plain(user, &['@', ':', '/']) {
         return Err(Refusal::storage_field_invalid("user"));
     }
     if port == Some(0) {
@@ -97,9 +104,11 @@ pub fn sftp_address(
     let path = if trimmed.is_empty() { "/" } else { trimmed };
     let address = StorageAddress::Sftp(SftpAddress {
         host: host.to_owned(),
-        user: user.map(str::to_owned),
-        port,
+        user: user.to_owned(),
+        port: port.unwrap_or(SFTP_DEFAULT_PORT),
         path: path.to_owned(),
+        sign_in,
+        host_key: String::new(),
     });
     let mut name = SFTP_DEFAULT_NAME_PREFIX.to_owned();
     for c in host.to_lowercase().chars() {
@@ -156,15 +165,38 @@ pub fn open_backend(
 ) -> Result<Box<dyn Backend>, StorageRequestError> {
     match &storage.address {
         StorageAddress::S3(address) => {
-            let key = key.ok_or_else(|| Refusal::storage_key_missing(&storage.name))?;
+            let Some(StorageKey::S3(key)) = key else {
+                return Err(Refusal::storage_key_missing(&storage.name).into());
+            };
             Ok(Box::new(S3Backend::new(address, key)?))
         }
         StorageAddress::Directory(address) => Ok(Box::new(DirectoryBackend::new(&address.path))),
-        StorageAddress::Sftp(address) => Ok(Box::new(SftpBackend::new(
-            SftpCommand::ssh(&address.host, address.user.as_deref(), address.port),
-            &address.host,
-            &address.path,
-        ))),
+        StorageAddress::Sftp(address) => {
+            let sign_in = SshSignIn::of_key(key)
+                .ok_or_else(|| Refusal::storage_key_missing(&storage.name))?;
+            let host_key = parse_host_key(&address.host_key).ok_or_else(|| {
+                StorageRequestError::SshFailed {
+                    host: address.host.clone(),
+                    port: address.port,
+                    failure: SshFailure::HostKeyUnknown(Box::new(ShownHostKey {
+                        key_type: String::new(),
+                        fingerprint: String::new(),
+                    })),
+                    message: String::new(),
+                }
+            })?;
+            let target = SshTarget {
+                host: address.host.clone(),
+                port: address.port,
+                user: address.user.clone(),
+                sign_in,
+                host_key,
+            };
+            Ok(Box::new(SftpBackend::new(
+                SftpEndpoint::Ssh(Box::new(target)),
+                &address.path,
+            )))
+        }
     }
 }
 
@@ -475,48 +507,67 @@ mod tests {
             Some("backup"),
             Some(2222),
             Some("/volume1/gluono/"),
+            SftpSignInKind::Key,
         )
         .unwrap();
         assert_eq!(
             address,
             StorageAddress::Sftp(SftpAddress {
                 host: "NAS.local".to_owned(),
-                user: Some("backup".to_owned()),
-                port: Some(2222),
+                user: "backup".to_owned(),
+                port: 2222,
                 path: "/volume1/gluono".to_owned(),
+                sign_in: SftpSignInKind::Key,
+                host_key: String::new(),
             })
         );
         assert_eq!(name, "sftp-nas-local");
-        let (address, name) = sftp_address(Some("nas"), Some(""), None, Some("/")).unwrap();
+        let (address, name) = sftp_address(
+            Some("nas"),
+            Some("u"),
+            None,
+            Some("/"),
+            SftpSignInKind::Password,
+        )
+        .unwrap();
         let StorageAddress::Sftp(address) = address else {
             panic!("{address:?}");
         };
-        assert_eq!(
-            (address.user, address.port, address.path.as_str()),
-            (None, None, "/")
-        );
+        assert_eq!((address.port, address.path.as_str()), (22, "/"));
         assert_eq!(name, "sftp-nas");
         assert_eq!(
-            sftp_address(Some("::1"), None, None, Some("/x")).unwrap().1,
+            sftp_address(
+                Some("::1"),
+                Some("u"),
+                None,
+                Some("/x"),
+                SftpSignInKind::Password
+            )
+            .unwrap()
+            .1,
             "sftp-1"
         );
     }
 
     #[test]
-    fn an_sftp_field_ssh_would_misread_is_refused() {
+    fn an_sftp_field_that_is_missing_or_misread_is_refused() {
+        let user = Some("u");
         for (host, user, port, path, field) in [
-            (None, None, None, Some("/x"), "host"),
-            (Some("-oProxyCommand=x"), None, None, Some("/x"), "host"),
-            (Some("nas host"), None, None, Some("/x"), "host"),
-            (Some("user@nas"), None, None, Some("/x"), "host"),
+            (None, user, None, Some("/x"), "host"),
+            (Some("-oProxyCommand=x"), user, None, Some("/x"), "host"),
+            (Some("nas host"), user, None, Some("/x"), "host"),
+            (Some("user@nas"), user, None, Some("/x"), "host"),
+            (Some("nas"), None, None, Some("/x"), "user"),
+            (Some("nas"), Some(""), None, Some("/x"), "user"),
             (Some("nas"), Some("-l"), None, Some("/x"), "user"),
             (Some("nas"), Some("a:b"), None, Some("/x"), "user"),
-            (Some("nas"), None, Some(0), Some("/x"), "port"),
-            (Some("nas"), None, None, None, "path"),
-            (Some("nas"), None, None, Some("x/y"), "path"),
-            (Some("nas"), None, None, Some("/x/../y"), "path"),
+            (Some("nas"), user, Some(0), Some("/x"), "port"),
+            (Some("nas"), user, None, None, "path"),
+            (Some("nas"), user, None, Some("x/y"), "path"),
+            (Some("nas"), user, None, Some("/x/../y"), "path"),
         ] {
-            let refusal = sftp_address(host, user, port, path).unwrap_err();
+            let refusal =
+                sftp_address(host, user, port, path, SftpSignInKind::Password).unwrap_err();
             assert_eq!(
                 refusal.parameters(),
                 [("field", field.to_owned())],

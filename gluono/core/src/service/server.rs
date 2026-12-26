@@ -89,6 +89,8 @@ pub struct ControlServerOptions {
     /// and what the page's init applies. `None` when the service writes
     /// neither.
     pub account_setup: Option<AccountSetup>,
+    /// The person's `known_hosts`, read when an SFTP storage is added.
+    pub known_hosts: Option<PathBuf>,
 }
 
 /// The service's HTTP server, bound to its port.
@@ -169,6 +171,7 @@ impl ControlServer {
             site_addresses: options.site_addresses,
             is_dev: options.is_dev,
             account_setup: options.account_setup,
+            known_hosts: options.known_hosts,
         };
         let store = ControlStore::start(environment, log.clone()).await;
         let rewriting = Arc::clone(&store);
@@ -858,6 +861,7 @@ mod tests {
             purge_interval: Duration::from_secs(3600),
             is_log_on_stderr: false,
             account_setup: None,
+            known_hosts: None,
         }
     }
 

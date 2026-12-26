@@ -2,7 +2,7 @@
 
 use crate::config::{
     Appearance, ConfigDocument, ConfigExport, ConfigImport, ConfigLock, ConfigReader, ConfigWriter,
-    SecretsDocument, Storage, StorageKey, is_storage_name,
+    SecretsDocument, Storage, StorageAddress, StorageKey, is_storage_name,
 };
 use crate::constants::CONFIG_LOCK_FILE_NAME;
 use crate::errors::{ConfigFileError, Refusal};
@@ -119,7 +119,9 @@ impl MachineConfig {
         let lock = lock_of(reader)?;
         *self = Self::open_in_lock(reader, writer, &lock)?;
         self.check_new_storage_name(&storage.name)?;
-        self.secrets.storages.retain(|old| old.name != storage.name);
+        self.secrets
+            .storages
+            .retain(|old| old.name() != storage.name);
         self.secrets.storages.extend(key);
         writer.write_secrets(&self.secrets)?;
         self.document.storages.push(storage);
@@ -280,8 +282,48 @@ impl MachineConfig {
             .storages
             .retain(|storage| storage.name != name);
         writer.write_document(&self.document)?;
-        self.secrets.storages.retain(|key| key.name != name);
+        self.secrets.storages.retain(|key| key.name() != name);
         writer.write_secrets(&self.secrets)
+    }
+
+    /// Sets the host key an SFTP storage accepts. Inside the configuration
+    /// lock, it reads both files again into `self`, then writes the
+    /// document.
+    ///
+    /// # Arguments
+    ///
+    /// * `host_key` - The key as OpenSSH writes it: its type and its key in
+    ///   Base64.
+    ///
+    /// # Errors
+    ///
+    /// * [`ConfigFileError::Refused`] with the code `storage_unknown` for a
+    ///   name of no SFTP storage. Nothing is written then.
+    /// * [`ConfigFileError::Refused`] or [`ConfigFileError::Read`] when a file
+    ///   cannot be read again.
+    /// * [`ConfigFileError::Write`] when the lock cannot be taken or the
+    ///   document cannot be written.
+    pub fn set_sftp_host_key(
+        &mut self,
+        name: &str,
+        host_key: String,
+        reader: &ConfigReader,
+        writer: &ConfigWriter<'_>,
+    ) -> Result<(), ConfigFileError> {
+        let lock = lock_of(reader)?;
+        *self = Self::open_in_lock(reader, writer, &lock)?;
+        let address = self
+            .document
+            .storages
+            .iter_mut()
+            .find(|storage| storage.name == name)
+            .and_then(|storage| match &mut storage.address {
+                StorageAddress::Sftp(address) => Some(address),
+                _ => None,
+            })
+            .ok_or_else(|| Refusal::storage_unknown(name))?;
+        address.host_key = host_key;
+        writer.write_document(&self.document)
     }
 }
 
@@ -301,6 +343,7 @@ mod tests {
 
     use super::*;
     use crate::backends::S3Provider;
+    use crate::config::S3Key;
     use crate::config::{DirectoryAddress, Repository, S3Address, Secret, StorageAddress};
     use crate::constants::SERVICE_DEV_PORT;
     use crate::errors::RefusalCode;
@@ -325,11 +368,11 @@ mod tests {
                 is_path_style: true,
             }),
         };
-        let key = StorageKey {
+        let key = StorageKey::S3(S3Key {
             name: name.to_owned(),
             access_key_id: format!("{name}-key-id"),
             secret_access_key: Secret::new("storage-key-sample-value".to_owned()),
-        };
+        });
         (storage, key)
     }
 

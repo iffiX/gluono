@@ -16,7 +16,8 @@ use crate::cli::storage_forget::{self, StorageForgetArguments};
 use crate::cli::storage_list;
 use crate::cli::storage_purge::{self, StoragePurgeArguments};
 use crate::cli::storage_show::{self, StorageShowArguments};
-use crate::config::StorageAddress;
+use crate::cli::storage_trust::{self, StorageTrustArguments};
+use crate::config::{SftpSignInKind, StorageAddress};
 use crate::errors::{ConfigFileError, SshFailure, StorageRequestError};
 use crate::lfs::LfsPrefixFigures;
 use crate::words::{Words, size_text};
@@ -30,6 +31,7 @@ pub(super) fn run(invocation: &Invocation, command: &StorageCommand) -> ExitCode
         StorageCommand::Forget(arguments) => storage_forget::run(invocation, arguments),
         StorageCommand::Clean(arguments) => storage_clean::run(invocation, arguments),
         StorageCommand::Purge(arguments) => storage_purge::run(invocation, arguments),
+        StorageCommand::Trust(arguments) => storage_trust::run(invocation, arguments),
     }
 }
 
@@ -98,20 +100,42 @@ pub(super) fn describe_request_error(words: &Words, error: &StorageRequestError)
         StorageRequestError::Refused(refusal) => words.refusal(refusal),
         StorageRequestError::SshFailed {
             host,
+            port,
             failure,
             message,
         } => {
-            let key = match failure {
-                SshFailure::HostKeyUnknown => "storage_error.ssh_host_key_unknown",
-                SshFailure::HostKeyChanged => "storage_error.ssh_host_key_changed",
-                SshFailure::KeyRefused => "storage_error.ssh_key_refused",
-                SshFailure::HostUnknown => "storage_error.ssh_host_unknown",
-                SshFailure::SubsystemMissing => "storage_error.ssh_sftp_missing",
-                SshFailure::ProgramMissing => "storage_error.ssh_missing",
-                SshFailure::TimedOut => "storage_error.ssh_timed_out",
-                SshFailure::Other => "storage_error.ssh_failed",
+            let (key, key_type, fingerprint) = match failure {
+                SshFailure::HostKeyUnknown(shown) => (
+                    "storage_error.ssh_host_key_unknown",
+                    shown.key_type.as_str(),
+                    shown.fingerprint.as_str(),
+                ),
+                SshFailure::HostKeyChanged(shown) => (
+                    "storage_error.ssh_host_key_changed",
+                    shown.key_type.as_str(),
+                    shown.fingerprint.as_str(),
+                ),
+                SshFailure::PasswordRefused => ("storage_error.ssh_password_refused", "", ""),
+                SshFailure::KeyRefused => ("storage_error.ssh_key_refused", "", ""),
+                SshFailure::KeyUnreadable => ("storage_error.ssh_key_unreadable", "", ""),
+                SshFailure::PassphraseMissing => ("storage_error.ssh_passphrase_missing", "", ""),
+                SshFailure::PassphraseWrong => ("storage_error.ssh_passphrase_wrong", "", ""),
+                SshFailure::HostUnknown => ("storage_error.ssh_host_unknown", "", ""),
+                SshFailure::HostUnreachable => ("storage_error.ssh_host_unreachable", "", ""),
+                SshFailure::SubsystemMissing => ("storage_error.ssh_sftp_missing", "", ""),
+                SshFailure::TimedOut => ("storage_error.ssh_timed_out", "", ""),
+                SshFailure::Other => ("storage_error.ssh_failed", "", ""),
             };
-            words.word(key, &[("host", host), ("message", message)])
+            words.word(
+                key,
+                &[
+                    ("host", host),
+                    ("port", &port.to_string()),
+                    ("key_type", key_type),
+                    ("fingerprint", fingerprint),
+                    ("message", message),
+                ],
+            )
         }
         StorageRequestError::SftpStatus { name, message, .. } => {
             let key = if message.is_empty() {
@@ -135,12 +159,15 @@ pub(super) fn address_text(address: &StorageAddress) -> String {
 }
 
 /// Returns a storage's kind as the command line prints it: `directory`,
-/// `sftp`, or `s3` and the provider's name.
+/// `sftp` and how it signs in, or `s3` and the provider's name.
 pub(super) fn kind_text(address: &StorageAddress) -> String {
     match address {
         StorageAddress::S3(address) => format!("s3 {}", address.provider.facts().name),
         StorageAddress::Directory(_) => "directory".to_owned(),
-        StorageAddress::Sftp(_) => "sftp".to_owned(),
+        StorageAddress::Sftp(address) => match address.sign_in {
+            SftpSignInKind::Password => "sftp password".to_owned(),
+            SftpSignInKind::Key => "sftp key".to_owned(),
+        },
     }
 }
 
@@ -169,7 +196,7 @@ pub(super) enum StorageCommand {
     List,
     /// Print a storage's state and objects, and what each repository in it holds in use, obsolete and in the trash.
     Show(StorageShowArguments),
-    /// Test a storage and add it to this machine. The secret key is read from standard input, or asked for with no echo.
+    /// Test a storage and add it to this machine. The secret key, an SFTP password or a key's passphrase is read from standard input, or asked for with no echo.
     Add(Box<StorageAddArguments>),
     /// Move the obsolete objects of the storage's repositories with a local folder here to its trash.
     Clean(StorageCleanArguments),
@@ -177,4 +204,6 @@ pub(super) enum StorageCommand {
     Purge(StoragePurgeArguments),
     /// Remove a storage and its key from this machine. Its objects stay in the storage.
     Forget(StorageForgetArguments),
+    /// Trust the new host key of an SFTP storage whose server shows another key.
+    Trust(StorageTrustArguments),
 }

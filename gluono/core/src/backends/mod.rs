@@ -1,5 +1,6 @@
 //! The storage kinds behind one interface: the S3 kind with its SigV4
-//! signer and its providers, the directory kind, and the object layout.
+//! signer and its providers, the directory kind, the SFTP kind over SSH,
+//! and the object layout.
 
 mod backend;
 mod directory;
@@ -13,6 +14,8 @@ mod s3_xml;
 mod sftp;
 mod sftp_connection;
 mod sftp_packet;
+mod sftp_setup;
+mod ssh_session;
 
 pub use backend::list_every_object;
 pub use backend::{
@@ -35,3 +38,4 @@ pub use s3_provider::{
 };
 pub use s3_signature::{S3HeaderSignature, S3SignedParts, S3Signer, sha256_hex, uri_encode};
 pub use sftp::{SftpBackend, sftp_location};
+pub use sftp_setup::{SftpSignInFields, sftp_host_key, sftp_storage_key, trusted_sftp_host_key};

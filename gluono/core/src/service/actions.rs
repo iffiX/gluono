@@ -13,12 +13,12 @@ use serde_json::json;
 use tokio::task::JoinSet;
 
 use crate::backends::{
-    RepositoryPrefix, S3Fields, S3Provider, check_backend, directory_address, open_backend,
-    s3_address, sftp_address,
+    RepositoryPrefix, S3Fields, S3Provider, SftpSignInFields, check_backend, directory_address,
+    open_backend, s3_address, sftp_address, sftp_host_key, sftp_storage_key, trusted_sftp_host_key,
 };
 use crate::config::{
     ConfigExport, ConfigImport, ConfigReader, ConfigWriter, ExportPassphrase, LanguageSetting,
-    MachineConfig, Secret, Storage, StorageAddress, StorageKey, Theme,
+    MachineConfig, S3Key, Secret, SftpSignInKind, Storage, StorageAddress, StorageKey, Theme,
 };
 use crate::errors::{Refusal, SiteTokenError};
 use crate::lfs::{LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice};
@@ -132,6 +132,7 @@ async fn run_document_action(
         }
         "forget_storage" => forget(store, parse(action, body)?).await,
         "add_storage" => add(store, parse(action, body)?).await,
+        "trust_host_key" => trust_host_key(store, parse(action, body)?).await,
         "set_language" => {
             let LanguageParameters { language } = parse(action, body)?;
             change_appearance(store, move |appearance| appearance.language = language).await
@@ -413,11 +414,17 @@ async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Res
                         .map_err(|_| Refusal::storage_field_invalid("port"))?,
                 ),
             };
+            let sign_in = match parameters.sign_in.as_deref() {
+                Some("key") => SftpSignInKind::Key,
+                Some("password") | None => SftpSignInKind::Password,
+                Some(_) => return Err(Refusal::storage_field_invalid("sign_in")),
+            };
             sftp_address(
                 given(&parameters.host).as_deref(),
                 given(&parameters.user).as_deref(),
                 port,
                 path.as_deref(),
+                sign_in,
             )?
         }
         key => {
@@ -444,7 +451,16 @@ async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Res
     let mut machine = read_machine(store).await?;
     machine.check_new_storage_name(&name)?;
     let key = match &address {
-        StorageAddress::Directory(_) | StorageAddress::Sftp(_) => None,
+        StorageAddress::Directory(_) => None,
+        StorageAddress::Sftp(address) => Some(sftp_storage_key(
+            &name,
+            address.sign_in,
+            SftpSignInFields {
+                password: parameters.password.clone(),
+                key_file: parameters.key_file.clone(),
+                passphrase: parameters.passphrase.clone(),
+            },
+        )?),
         StorageAddress::S3(_) => {
             let access_key_id = parameters
                 .access_key_id
@@ -455,17 +471,23 @@ async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Res
                 .secret
                 .filter(|secret| !secret.expose().is_empty())
                 .ok_or_else(|| Refusal::storage_field_missing("secret"))?;
-            Some(StorageKey {
+            Some(StorageKey::S3(S3Key {
                 name: name.clone(),
                 access_key_id,
                 secret_access_key: secret,
-            })
+            }))
         }
     };
-    let storage = Storage {
+    let mut storage = Storage {
         name: name.clone(),
         address,
     };
+    if let StorageAddress::Sftp(address) = &mut storage.address {
+        let known_hosts = store.environment.known_hosts.as_deref();
+        address.host_key = sftp_host_key(address, known_hosts, parameters.host_key.as_deref())
+            .await
+            .map_err(|error| storage_refusal(&name, error))?;
+    }
     let backend =
         open_backend(&storage, key.as_ref()).map_err(|error| storage_refusal(&name, error))?;
     check_backend(backend.as_ref())
@@ -484,6 +506,45 @@ async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Res
     .map_err(|_| Refusal::storage_unknown(&name))??;
     store.change(|model| {
         model.storages.entry(name.clone()).or_default().is_reachable = Some(true);
+    });
+    start_refresh_storage(store, &name).await;
+    Ok(())
+}
+
+/// Trusts the new host key of an SFTP storage whose host shows another key,
+/// when the key's fingerprint is the one the person was shown.
+async fn trust_host_key(
+    store: &Arc<ControlStore>,
+    parameters: TrustHostKeyParameters,
+) -> Result<(), Refusal> {
+    let TrustHostKeyParameters {
+        storage: name,
+        fingerprint,
+    } = parameters;
+    let (_, storage) = storage_of(store, &name).await?;
+    let StorageAddress::Sftp(address) = &storage.address else {
+        return Err(Refusal::storage_field_invalid("kind"));
+    };
+    let host_key = trusted_sftp_host_key(address, &fingerprint)
+        .await
+        .map_err(|error| storage_refusal(&name, error))?;
+    let trusting = Arc::clone(store);
+    let trusted_name = name.clone();
+    tokio::task::spawn_blocking(move || {
+        let environment = &trusting.environment;
+        let reader = ConfigReader::new(&environment.config_root);
+        let writer = ConfigWriter::new(&environment.config_root, environment.platform.as_ref());
+        let mut machine =
+            MachineConfig::open(&reader, &writer).map_err(|error| config_refusal(&error))?;
+        machine
+            .set_sftp_host_key(&trusted_name, host_key, &reader, &writer)
+            .map_err(|error| config_refusal(&error))
+    })
+    .await
+    .map_err(|_| Refusal::storage_unknown(&name))??;
+    store.change(|model| {
+        let storage = model.storages.entry(name.clone()).or_default();
+        storage.failure = None;
     });
     start_refresh_storage(store, &name).await;
     Ok(())
@@ -747,6 +808,16 @@ struct StorageParameters {
     storage: String,
 }
 
+/// The parameters of a trusted host key.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TrustHostKeyParameters {
+    /// The storage's name.
+    storage: String,
+    /// The fingerprint of the key the person was shown, as `SHA256:<Base64>`.
+    fingerprint: String,
+}
+
 /// The parameters of an added storage, as the dialog's fields hold them.
 /// It holds the storage's key, so it derives no `Debug` that shows it:
 /// [`Secret`] prints a mask.
@@ -783,6 +854,21 @@ struct AddStorageParameters {
     /// The port of an SFTP server, as the field holds it.
     #[serde(default)]
     port: Option<String>,
+    /// How an SFTP storage's account signs in: `password` or `key`.
+    #[serde(default)]
+    sign_in: Option<String>,
+    /// The password of an SFTP storage's account.
+    #[serde(default)]
+    password: Option<Secret>,
+    /// The private key file of an SFTP storage's account.
+    #[serde(default)]
+    key_file: Option<PathBuf>,
+    /// The private key's passphrase.
+    #[serde(default)]
+    passphrase: Option<Secret>,
+    /// The fingerprint of the SFTP server's host key the person trusted.
+    #[serde(default)]
+    host_key: Option<String>,
     /// The key's ID.
     #[serde(default)]
     access_key_id: Option<String>,

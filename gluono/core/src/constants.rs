@@ -915,26 +915,22 @@ pub const S3_MONTH_NAMES: [&str; 12] = [
 
 // --- sftp ---
 
-/// The program that opens an SFTP storage's connection: the system's
-/// OpenSSH client.
-pub const SYSTEM_SSH_PROGRAM: &str = "ssh";
-
 /// The SSH subsystem an SFTP server answers on.
 pub const SFTP_SUBSYSTEM: &str = "sftp";
 
-/// The options `ssh` runs with for an SFTP storage: no prompt, no
-/// terminal, no forwarding, and a dead connection noticed within 60 s.
-pub const SFTP_SSH_OPTIONS: [&str; 9] = [
-    "BatchMode=yes",
-    "ConnectTimeout=10",
-    "ServerAliveInterval=15",
-    "ServerAliveCountMax=4",
-    "ClearAllForwardings=yes",
-    "ForwardAgent=no",
-    "ForwardX11=no",
-    "RequestTTY=no",
-    "PermitLocalCommand=no",
-];
+/// The port of an SFTP storage when the person names none.
+pub const SFTP_DEFAULT_PORT: u16 = 22;
+
+/// The time without a packet from the server after which the connection
+/// sends a keepalive.
+pub const SFTP_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
+
+/// The keepalives sent without an answer before the connection is closed.
+pub const SFTP_KEEPALIVE_MAX: usize = 4;
+
+/// The file under the home folder that names the hosts the person's own
+/// `ssh` trusts, read when an SFTP storage is added.
+pub const SFTP_KNOWN_HOSTS_PATH: [&str; 2] = [".ssh", "known_hosts"];
 
 /// The default name of an SFTP storage: `sftp-<host>`.
 pub const SFTP_DEFAULT_NAME_PREFIX: &str = "sftp-";
@@ -942,8 +938,8 @@ pub const SFTP_DEFAULT_NAME_PREFIX: &str = "sftp-";
 /// The protocol version Gluono speaks.
 pub const SFTP_VERSION: u32 = 3;
 
-/// How long opening a connection takes, from the start of `ssh` to the
-/// server's version, before it fails.
+/// How long opening a connection takes, from the start of the TCP
+/// connection to the server's SFTP version, before it fails.
 pub const SFTP_OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long a reply takes before its request fails and the connection is
@@ -979,26 +975,6 @@ pub const SFTP_TRANSFER_WINDOW_BYTES: u64 = 2 * 1024 * 1024;
 
 /// The directories a list reads at once.
 pub const SFTP_LIST_DIRECTORIES_AT_ONCE: usize = 32;
-
-/// The last bytes of `ssh`'s standard error kept to name a failure.
-pub const SFTP_SSH_ERROR_BYTES_MAX: usize = 16 * 1024;
-
-/// The text of `ssh`'s standard error when the host's key differs from
-/// the one `known_hosts` holds.
-pub const SFTP_SSH_HOST_KEY_CHANGED_LINES: [&str; 1] = ["REMOTE HOST IDENTIFICATION HAS CHANGED"];
-
-/// The text of `ssh`'s standard error when `known_hosts` holds no key of
-/// the host.
-pub const SFTP_SSH_HOST_KEY_UNKNOWN_LINES: [&str; 1] = ["Host key verification failed"];
-
-/// The text of `ssh`'s standard error when the server refused every key.
-pub const SFTP_SSH_KEY_REFUSED_LINES: [&str; 1] = ["Permission denied"];
-
-/// The text of `ssh`'s standard error when the host's name has no address.
-pub const SFTP_SSH_HOST_UNKNOWN_LINES: [&str; 1] = ["Could not resolve hostname"];
-
-/// The text of `ssh`'s standard error when the server has no SFTP.
-pub const SFTP_SSH_SUBSYSTEM_MISSING_LINES: [&str; 1] = ["subsystem request failed"];
 
 /// `SSH_FXP_INIT`.
 pub const SFTP_PACKET_INIT: u8 = 1;

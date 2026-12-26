@@ -62,6 +62,8 @@ pub(super) struct ControlEnvironment {
     /// What an init sets up for this account, and what writes Gluono's git
     /// configuration file again after a site is added.
     pub(super) account_setup: Option<AccountSetup>,
+    /// The person's `known_hosts`, read when an SFTP storage is added.
+    pub(super) known_hosts: Option<PathBuf>,
 }
 
 /// The state document's holder.

@@ -59,7 +59,7 @@ impl ConfigExport {
             storage_keys: secrets
                 .storages
                 .iter()
-                .filter(|key| document.storage(&key.name).is_some())
+                .filter(|key| document.storage(key.name()).is_some())
                 .cloned()
                 .collect(),
         }
@@ -79,7 +79,7 @@ impl ConfigExport {
 
     /// Returns the key of a storage, or `None` for a directory.
     pub fn storage_key(&self, name: &str) -> Option<&StorageKey> {
-        self.storage_keys.iter().find(|key| key.name == name)
+        self.storage_keys.iter().find(|key| key.name() == name)
     }
 
     /// Encrypts the export with a passphrase into age's armored text.
@@ -203,6 +203,7 @@ mod tests {
 
     use super::*;
     use crate::backends::S3Provider;
+    use crate::config::S3Key;
     use crate::config::{
         ConfigDocument, DirectoryAddress, Repository, S3Address, SecretsDocument, SiteKind,
         StorageAddress,
@@ -262,11 +263,11 @@ mod tests {
             refresh_token: Some(Secret::new("planted-refresh-token".to_owned())),
             expires_at: Some(1_798_000_000),
         });
-        secrets.storages.push(StorageKey {
+        secrets.storages.push(StorageKey::S3(S3Key {
             name: "r2-main".to_owned(),
             access_key_id: "planted-key-id".to_owned(),
             secret_access_key: Secret::new("planted-secret-key".to_owned()),
-        });
+        }));
         MachineConfig { document, secrets }
     }
 

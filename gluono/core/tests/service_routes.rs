@@ -125,6 +125,7 @@ impl Service {
                 },
                 program: None,
             }),
+            known_hosts: None,
         })
         .await
         .unwrap();

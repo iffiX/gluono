@@ -23,8 +23,8 @@ use bytes::Bytes;
 use fakes::FakeS3;
 use gluono::backends::{S3Provider, sha256_hex};
 use gluono::config::{
-    ConfigDocument, DirectoryAddress, LanguageSetting, S3Address, Secret, SecretsDocument, Storage,
-    StorageAddress, StorageKey,
+    ConfigDocument, DirectoryAddress, LanguageSetting, S3Address, S3Key, Secret, SecretsDocument,
+    Storage, StorageAddress, StorageKey,
 };
 use gluono::platforms::PlatformEnvironment;
 use gluono::service::{ControlServer, ControlServerOptions};
@@ -79,6 +79,7 @@ impl Service {
             purge_interval: Duration::from_secs(24 * 3600),
             is_log_on_stderr: false,
             account_setup: None,
+            known_hosts: None,
         })
         .await
         .unwrap();
@@ -202,10 +203,12 @@ fn write_config(config_root: &Path, storages: Vec<Storage>, language: LanguageSe
     let keys = storages
         .iter()
         .filter(|storage| matches!(storage.address, StorageAddress::S3(_)))
-        .map(|storage| StorageKey {
-            name: storage.name.clone(),
-            access_key_id: "lab-id".to_owned(),
-            secret_access_key: Secret::new(S3_SECRET.to_owned()),
+        .map(|storage| {
+            StorageKey::S3(S3Key {
+                name: storage.name.clone(),
+                access_key_id: "lab-id".to_owned(),
+                secret_access_key: Secret::new(S3_SECRET.to_owned()),
+            })
         })
         .collect();
     let mut document = ConfigDocument {
