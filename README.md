@@ -239,7 +239,7 @@ It stays there. When its site's own LFS holds its objects, the window shows it a
 
 GitHub rejects a push that adds or changes a file under `.github/workflows/` when the token lacks the `workflow` scope. A sign-in made with Gluono 0.1.0 holds the `repo` scope alone, so such a push fails with GitHub's line `refusing to allow an OAuth App to create or update workflow`. A sign-in made with 0.1.1 or later holds both scopes.
 
-After the upgrade, sign in to GitHub once more: select **Sign in** on the GitHub card of **Repositories**, or run `gluono repo site add github`. The new token replaces the old one. Until you sign in again, the card shows **Workflow files need a new sign-in**, `gluono repo site list` prints the same, and pushes of other files work.
+After the upgrade, sign in to GitHub once more: select **Sign in** on the **Add a site** card of **Repositories**, or run `gluono repo site add github`. The new token replaces the old one. Until you sign in again, the GitHub card shows **Workflow files need a new sign-in**, `gluono repo site list` prints the same, and pushes of other files work.
 
 </details>
 

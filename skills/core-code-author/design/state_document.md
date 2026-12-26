@@ -103,7 +103,7 @@ unknown parameter is refused.
 | `choose_local_folder` | `host`, `repository`, `folder` | records a local clone of a repository ([sites.md](sites.md), "The local folder") | `folder_missing`, `folder_not_repository`, `folder_remote_mismatch`, on the row as well |
 | `clone_repository` | `host`, `repository`, `parent` | starts a clone into `parent` ([configure.md](configure.md), "Cloning") | `site_unknown`, `sign_in_expired`; its job ends in `folder_exists` and the clone's codes |
 | `configure_lfs` | `host`, `repository`, `storage` or `null`, `is_site_lfs`, `patterns` (every tracked pattern after, labelled), `is_convert`, `is_push`, `message` or `null` | plans the configure, then starts its commits, its conversion and its push | `repository_unknown`, `folder_missing`, `sign_in_expired` with `is_push`, and the plan's codes; its job ends in the commit's, conversion's and push's codes |
-| `sign_in` | `kind` | starts a sign-in on the kind's host | `site_kind_unknown`; its job ends in `sign_in_denied`, `sign_in_code_expired`, `site_unreachable` |
+| `sign_in` | `kind` | starts a sign-in on the kind's host; one to a host already listed replaces that site's token and scopes, and adds no second site | `site_kind_unknown`; its job ends in `sign_in_denied`, `sign_in_code_expired`, `site_unreachable` |
 | `cancel_sign_in` | none | stops the sign-in | none |
 | `plan_clean` | `storage` | starts the plan of a clean | `storage_unknown` |
 | `clean_storage` | `storage` | starts moving the plan's objects to the trash | `storage_unknown`; its job ends in `clean_incomplete` |

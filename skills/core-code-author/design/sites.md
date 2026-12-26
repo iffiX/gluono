@@ -123,7 +123,7 @@ keeps its token and stays `ok`, and its failure is `site_unreachable`.
 
 | Rule | Reason |
 | --- | --- |
-| A site whose sign-in ended gets no request until `gluono repo site add` or the window's **登录** signs in again. Its list is the one the machine last read. | The site refused the token, and every request with it fails the same way. |
+| A site whose sign-in ended gets no request until `gluono repo site add` or the window's **添加托管平台** signs in again. Its list is the one the machine last read. | The site refused the token, and every request with it fails the same way. |
 | A clone of its repository, and a configure that pushes in its local folder, are refused with `sign_in_expired` before anything changes. | Each needs the site, and a refusal at the start leaves no half-made folder or commit. |
 | On the command line, every command of its repositories is refused with `sign_in_expired` before anything is read or written: `gluono repo clone`, `gluono repo folder`, and each of `gluono repo lfs show`, `set`, `clean`, `versions` and `restore`, with or without `--push` or `--dry-run`. A command run in a folder takes the site of the folder's recorded repository, else of its first remote on a site's host. | The window greys the site's rows and leaves nothing of them to press, and the command line matches it. |
 | `gluono repo list`, `gluono repo site list`, `add` and `remove`, and every command under `gluono storage` and `gluono settings` still run. A folder whose remotes name no site of this machine is no signed-out site's. | They name no repository of the site, and `gluono repo site add` is the way back in. |
@@ -159,9 +159,9 @@ one function that tells is `is_workflow_scope_missing` of
 | Rule | Reason |
 | --- | --- |
 | The site's state stays `ok`. Its repositories, its clones and every push of other files work as before. | The token works for everything but a workflow file. A token of 0.1.0 does not expire. |
-| The window's card shows **登录** on its title line and the amber line **推送工作流文件要重新登录** under it. `gluono repo site list` and `gluono repo list` print the site's line ending `workflow files need a new sign-in`. | The person sees the remedy on the site's card and on the site's line. |
+| The window's card shows the amber line **推送工作流文件要重新登录** under its title row, and the person signs in again with the window's **添加托管平台**. `gluono repo site list` and `gluono repo list` print the site's line ending `workflow files need a new sign-in`. | The person sees the cause on the site's card and on the site's line. |
 | A site whose sign-in ended shows its expired sign-in alone. | One reason per site, said once. |
-| A second sign-in, the card's **登录** or `gluono repo site add`, replaces the token and the scopes. | A machine has one site per host. |
+| A second sign-in, the window's **添加托管平台** or `gluono repo site add`, replaces the token and the scopes, and adds no second site. | A machine has one site per host. |
 | GitHub rejects a push of a workflow file with its line `refusing to allow an OAuth App to create or update workflow`. A configure's push it rejects so ends in `workflow_scope_missing` with the host, the kind and the file, and the commits stay. | The person reads the cause and the remedy in place of git's last line. |
 | A push the person runs in a terminal prints git's own line. | Gluono runs no part of that push. |
 

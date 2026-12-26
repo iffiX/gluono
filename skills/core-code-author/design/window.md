@@ -149,26 +149,30 @@ While a configure runs, **配置 LFS** names its step, as **正在推送**, and 
 step that moves objects puts its measure on the reason line:
 **44% · 4040/8984 个对象 · 1.1 GB · 3 MB/s**.
 
-A site whose sign-in expired, `state` `sign_in_expired`, shows
-**登录已失效** and **登录** on its card's title line (iffi, 2026-12-24):
+No site card has a **登录** button. A site that needs a new sign-in shows
+its line, and the person signs in again with the last card, **添加托管平台**
+(iffi, 2026-12-26: "你这里难看， sign in 应该是这个 panel置灰然后跑下面的github的button那里sign in， 显示黄字即可").
+
+A site whose sign-in expired, `state` `sign_in_expired`, shows the red line
+**登录已失效** under its card's title row (iffi, 2026-12-24):
 
 | Rule | Reason |
 | --- | --- |
-| The card's rows are one greyed block, the look of a block with nothing to act on, and none of their buttons takes a press. The title line is the block's reason, and no row has a reason line. | One reason for every row of the site, said once where **登录** is. |
+| The card's rows are one greyed block, the look of a block with nothing to act on, and none of their buttons takes a press. The line is the block's reason, and no row has a reason line. | One reason for every row of the site, said once. |
 | The rows are the list the machine last read. A refresh leaves them as they are and sends no request for the site. The filter still narrows them. | The site refuses the token, and the last list still shows what the site holds. |
 | A new sign-in brings the rows back and starts a refresh. | The end of a sign-in starts the refresh of every site ([state_document.md](state_document.md), "Jobs"). |
 | A details page or a dialog of such a repository that is open when the sign-in ends stays open. The details page has no button, and the dialog's committing press is refused with `sign_in_expired` when it pushes. | A dialog interrupts the person until they choose ("Dialogs"), and a press that needs the site is refused with its code. |
 
 A signed-in site whose sign-in lacks the workflow scope has
-`is_workflow_scope_missing`. Its card shows **登录** on the title line and
-the amber line **推送工作流文件要重新登录** under it (iffi, 2026-12-25:
+`is_workflow_scope_missing`. Its card shows the amber line
+**推送工作流文件要重新登录** under the title row (iffi, 2026-12-25:
 "0.1.1新增workflow权限"):
 
 | Rule | Reason |
 | --- | --- |
 | The rows stay live, and their buttons act as on any signed-in site. | The token works for every repository, and a push of a workflow file alone needs the new sign-in ([sites.md](sites.md), "A sign-in without the workflow scope"). |
-| The line is a line of the card, and no row has a reason line for it. | One reason for the site, said once where **登录** is. |
-| A sign-in that ends with the scope removes the line and **登录**. | The service composes the field from `config.json` after the sign-in. |
+| The line is a line of the card, nothing is greyed, and no row has a reason line for it. | One reason for the site, said once, and everything but a push of a workflow file still works. |
+| A sign-in that ends with the scope removes the line. | The service composes the field from `config.json` after the sign-in. |
 
 Every site card has git's switch at the right end of its title row, on
 the line of the site's name and the account (iffi, 2026-12-26: "你那个开关做成那个slider button放github那个标题行的右边吧"):
@@ -177,13 +181,14 @@ the page's slider, with its name **git 使用此登录** left of it in the muted
 
 | Rule | Reason |
 | --- | --- |
-| The slider is the title row's last item. **登录**, with **登录已失效** before it when the sign-in ended, takes the line under the title row, at its right. | The title row keeps the switch in one place on every card, and the site's name, the account and the slider with its name leave no room for **登录** at 440 px. |
+| The title row is the site's name, the account and the slider, on one line; the slider is its last item. | The title row keeps the switch in one place on every card. |
 | The account is cut with an ellipsis first; the site's name, the slider and its name are never cut. | The account is the longest part, and its whole text is the title of its line. |
 | A press asks `set_site_used_by_git` with the site's host and the switch turned over. The slider follows the document. | The switch is the service's, as every setting ([state_document.md](state_document.md)). |
 
 The last card is **添加托管平台**: a **类型** picker of site kinds, each with
 its host as the detail, and **登录** at the card's bottom right, which opens
-the sign-in dialog.
+the sign-in dialog. A sign-in to a host already listed replaces that site's
+token and scopes, and adds no second card.
 
 ### Repository details
 
