@@ -3,10 +3,11 @@
 //! storage's trash, the lock one running service holds, and the probe that
 //! finds it from another process. The
 //! window's page, its API, the state document it draws, the actions and
-//! the jobs, and the update check.
+//! the jobs with a configure's progress, and the update check.
 
 mod actions;
 mod basic_auth;
+mod configure_progress;
 mod failure_codes;
 mod jobs;
 mod lfs_routes;

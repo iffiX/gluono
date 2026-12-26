@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
@@ -969,9 +969,11 @@ fn decode_component(text: &str) -> String {
 
 /// A fake S3 bucket `gluono`, addressed by path. A HEAD of an object it
 /// holds returns the object's size, and of any other 404. Every request
-/// returns 403 from a refusing fake.
+/// returns 403 from a refusing fake. An accepting fake stores the size of
+/// each PUT after a delay, one request at a time.
 pub struct FakeS3 {
     address: String,
+    sizes: Arc<Mutex<BTreeMap<String, u64>>>,
     is_stopping: Arc<AtomicBool>,
     acceptor: Option<JoinHandle<()>>,
 }
@@ -983,27 +985,39 @@ impl FakeS3 {
     ///
     /// * `objects` - The keys it holds, with their sizes.
     pub fn start(objects: &[(&str, u64)], is_refusing: bool) -> Self {
+        Self::start_with(objects, is_refusing, None)
+    }
+
+    /// Starts a fake that holds nothing and takes each PUT after a delay.
+    pub fn start_accepting(put_delay: Duration) -> Self {
+        Self::start_with(&[], false, Some(put_delay))
+    }
+
+    fn start_with(objects: &[(&str, u64)], is_refusing: bool, put_delay: Option<Duration>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let sizes: BTreeMap<String, u64> = objects
             .iter()
             .map(|(key, size)| (format!("/gluono/{key}"), *size))
             .collect();
+        let sizes = Arc::new(Mutex::new(sizes));
         let is_stopping = Arc::new(AtomicBool::new(false));
         let acceptor = {
             let is_stopping = Arc::clone(&is_stopping);
+            let sizes = Arc::clone(&sizes);
             thread::spawn(move || {
                 for stream in listener.incoming() {
                     if is_stopping.load(Ordering::SeqCst) {
                         return;
                     }
                     let Ok(stream) = stream else { continue };
-                    serve_s3(stream, &sizes, is_refusing);
+                    serve_s3(stream, &sizes, is_refusing, put_delay);
                 }
             })
         };
         Self {
             address,
+            sizes,
             is_stopping,
             acceptor: Some(acceptor),
         }
@@ -1012,6 +1026,11 @@ impl FakeS3 {
     /// Returns the fake's endpoint.
     pub fn address(&self) -> &str {
         &self.address
+    }
+
+    /// Returns how many objects the fake holds.
+    pub fn object_count(&self) -> usize {
+        self.sizes.lock().unwrap().len()
     }
 }
 
@@ -1025,8 +1044,14 @@ impl Drop for FakeS3 {
     }
 }
 
-/// Answers one request of the fake S3 and closes the connection.
-fn serve_s3(stream: TcpStream, sizes: &BTreeMap<String, u64>, is_refusing: bool) {
+/// Answers one request of the fake S3 and closes the connection. A PUT is
+/// taken only with a delay, and its body's length is stored.
+fn serve_s3(
+    stream: TcpStream,
+    sizes: &Mutex<BTreeMap<String, u64>>,
+    is_refusing: bool,
+    put_delay: Option<Duration>,
+) {
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
@@ -1035,21 +1060,37 @@ fn serve_s3(stream: TcpStream, sizes: &BTreeMap<String, u64>, is_refusing: bool)
     if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
         return;
     }
+    let mut length = 0_u64;
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim_end().is_empty() {
             break;
         }
+        if let Some((name, value)) = line.split_once(':')
+            && name.eq_ignore_ascii_case("content-length")
+        {
+            length = value.trim().parse().unwrap_or(0);
+        }
     }
-    let target = request_line.split_whitespace().nth(1).unwrap_or_default();
-    let path = target.split('?').next().unwrap_or_default();
-    let head = match (is_refusing, sizes.get(path)) {
-        (true, _) => "HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n".to_owned(),
-        (false, Some(size)) => format!(
-            "HTTP/1.1 200 OK\r\ncontent-length: {size}\r\n\
-             last-modified: Wed, 23 Dec 2026 12:00:00 GMT\r\n"
-        ),
-        (false, None) => "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n".to_owned(),
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or_default();
+    let target = parts.next().unwrap_or_default();
+    let path = target.split('?').next().unwrap_or_default().to_owned();
+    let head = match (is_refusing, method, put_delay) {
+        (true, _, _) => "HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n".to_owned(),
+        (false, "PUT", Some(delay)) => {
+            let read = io::copy(&mut (&mut reader).take(length), &mut io::sink()).unwrap_or(0);
+            thread::sleep(delay);
+            sizes.lock().unwrap().insert(path, read);
+            "HTTP/1.1 200 OK\r\netag: \"fake\"\r\ncontent-length: 0\r\n".to_owned()
+        }
+        (false, _, _) => match sizes.lock().unwrap().get(&path) {
+            Some(size) => format!(
+                "HTTP/1.1 200 OK\r\ncontent-length: {size}\r\n\
+                 last-modified: Wed, 23 Dec 2026 12:00:00 GMT\r\n"
+            ),
+            None => "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n".to_owned(),
+        },
     };
     let mut stream = reader.into_inner();
     let _ = stream.write_all(format!("{head}connection: close\r\n\r\n").as_bytes());

@@ -29,6 +29,7 @@ use crate::lfs::{
     read_clean_usages, read_folder_storage, read_storage_figures, scan_suggestions, shown_address,
 };
 use crate::lfs::{list_clean, list_trash, read_in_use};
+use crate::service::configure_progress::ConfigureProgress;
 use crate::service::failure_codes::{
     clone_refusal, config_refusal, lfs_refusal, setup_refusal, site_request_refusal,
     site_token_refusal, storage_refusal, usage_refusal,
@@ -822,8 +823,9 @@ pub(super) async fn start_configure(
             let git = &running.environment.git;
             let applier = LfsConfigureApplier::new(git, &applying)?;
             let repository = Some((applied_host.as_str(), applied_name.as_str()));
+            let mut progress = ConfigureProgress::new(&running, &applied_host, &applied_name);
             let outcome = applier
-                .apply(&plan, repository, &mut |_| {})
+                .apply(&plan, repository, &mut |event| progress.record(event))
                 .map_err(LfsConfigureError::into_cause)?;
             Ok(outcome.missing_objects)
         })
@@ -833,6 +835,7 @@ pub(super) async fn start_configure(
         configuring.change(|model| {
             let held = model.repositories.entry(key).or_default();
             held.job = None;
+            held.configure_step = None;
             held.failure = match applied {
                 Ok(missing) if missing.is_empty() => None,
                 Ok(missing) => Some(logged(&configuring, Refusal::lfs_objects_missing(&missing))),

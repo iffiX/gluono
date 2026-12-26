@@ -1862,6 +1862,173 @@ async fn a_clone_of_an_empty_repository_with_no_identity_is_configured_as_gluono
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_configure_s_push_shows_its_step_and_rising_numbers_and_ends_with_no_job() {
+    if !has_git_lfs() {
+        return;
+    }
+    const OBJECTS: usize = 60;
+    let fake = FakeGithub::start();
+    let s3 = FakeS3::start_accepting(Duration::from_millis(50));
+    let token = fake.state().grant();
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().to_path_buf();
+    let remotes = root.join("remotes");
+    let remotes_text = fakes::slash_path(&remotes);
+    let address = if remotes_text.starts_with('/') {
+        format!("file://{remotes_text}/")
+    } else {
+        format!("file:///{remotes_text}/")
+    };
+    fs::write(
+        root.join("gitconfig"),
+        format!(
+            "[user]\n\tname = Lab\n\temail = lab@lab.invalid\n[init]\n\tdefaultBranch = main\n\
+             [url \"{address}\"]\n\tinsteadOf = https://github.com/\n[protocol \"file\"]\n\tallow = always\n\
+             [filter \"lfs\"]\n\trequired = true\n\tclean = git-lfs clean -- %f\n\
+             \tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n"
+        ),
+    )
+    .unwrap();
+    let work = root.join("work");
+    fs::create_dir_all(&work).unwrap();
+    run_git(&root, &work, &["init", "-q"]);
+    for index in 0..OBJECTS {
+        fs::write(
+            work.join(format!("model-{index}.bin")),
+            format!("model {index}\0").repeat(500),
+        )
+        .unwrap();
+    }
+    run_git(&root, &work, &["add", "-A"]);
+    run_git(&root, &work, &["commit", "-q", "-m", "Start."]);
+    fs::create_dir_all(remotes.join(FAKE_ACCOUNT)).unwrap();
+    let remote = remotes.join(FAKE_ACCOUNT).join("atlas.git");
+    run_git(
+        &root,
+        &root,
+        &["clone", "-q", "--bare", "work", &fakes::slash_path(&remote)],
+    );
+    let parent = root.join("clones");
+    fs::create_dir_all(&parent).unwrap();
+    let machine = Machine {
+        token: Some(token),
+        storages: vec![json!({
+            "name": "lab-minio",
+            "address": {
+                "kind": "s3", "provider": "minio", "endpoint": s3.address(),
+                "bucket": "gluono", "region": "us-east-1", "is_path_style": true,
+            },
+        })],
+        keys: vec![json!({
+            "name": "lab-minio",
+            "access_key_id": S3_KEY_ID,
+            "secret_access_key": S3_SECRET,
+        })],
+        ..Machine::default()
+    };
+    let service = Service::start_in(scratch, &fake, machine).await;
+    let mut gitconfig = fs::read_to_string(root.join("gitconfig")).unwrap();
+    gitconfig.push_str(&format!(
+        "[credential \"http://127.0.0.1:{}\"]\n\thelper = \"!f() {{ echo username=gluono; echo password={MACHINE_KEY}; }}; f\"\n",
+        service.port
+    ));
+    fs::write(root.join("gitconfig"), gitconfig).unwrap();
+    service
+        .wait_for(|document| row(document, "fake-account/atlas").is_object())
+        .await;
+    let clone =
+        json!({ "host": "github.com", "repository": "fake-account/atlas", "parent": parent });
+    service.ask_ok("clone_repository", clone).await;
+    service
+        .wait_for(|document| {
+            let atlas = row(document, "fake-account/atlas");
+            atlas["job"].is_null() && atlas["folder"].is_string()
+        })
+        .await;
+
+    let mut events = service.events().await;
+    let answer = service
+        .ask_ok(
+            "configure_lfs",
+            json!({
+                "host": "github.com", "repository": "fake-account/atlas", "storage": "lab-minio",
+                "is_site_lfs": false, "patterns": ["*.bin"], "is_convert": true,
+                "is_push": true, "message": null,
+            }),
+        )
+        .await;
+    assert_eq!(
+        row(&answer, "fake-account/atlas")["job"]["kind"],
+        "configure"
+    );
+    let deadline = Instant::now() + WAIT;
+    let mut steps: Vec<String> = Vec::new();
+    let mut pushed: Vec<(u64, u64, u64)> = Vec::new();
+    let last = loop {
+        let document = events.next(deadline).await;
+        let job = &row(&document, "fake-account/atlas")["job"];
+        if job.is_null() {
+            if steps.is_empty() {
+                continue;
+            }
+            break document;
+        }
+        if let Some(step) = job["step"].as_str() {
+            if steps.last().map(String::as_str) != Some(step) {
+                steps.push(step.to_owned());
+            }
+            let transfer = &job["transfer"];
+            if step == "push" && transfer.is_object() {
+                assert_eq!(
+                    job["percent"],
+                    Value::from(
+                        transfer["objects"].as_u64().unwrap() * 100
+                            / transfer["objects_total"].as_u64().unwrap(),
+                    )
+                );
+                pushed.push((
+                    transfer["objects"].as_u64().unwrap(),
+                    transfer["objects_total"].as_u64().unwrap(),
+                    transfer["bytes"].as_u64().unwrap(),
+                ));
+            } else {
+                assert!(transfer.is_null(), "{job}");
+                assert!(job["percent"].is_null(), "{job}");
+            }
+        }
+    };
+    let atlas = row(&last, "fake-account/atlas");
+    assert_eq!(atlas["failure"], Value::Null);
+    assert_eq!(steps, ["commit", "convert", "push"]);
+    assert!(pushed.len() >= 2, "{pushed:?}");
+    assert!(
+        pushed
+            .windows(2)
+            .all(|pair| pair[0].0 <= pair[1].0 && pair[0].2 <= pair[1].2),
+        "{pushed:?}"
+    );
+    assert!(
+        pushed.first().unwrap().0 < pushed.last().unwrap().0,
+        "{pushed:?}"
+    );
+    assert_eq!(pushed.last().unwrap().0, OBJECTS as u64, "{pushed:?}");
+    assert_eq!(atlas["lfs"], "storage");
+    assert_eq!(s3.object_count(), OBJECTS);
+    let log = service.stop().await;
+    for line in [
+        "configure fake-account/atlas commit start",
+        "configure fake-account/atlas commit end",
+        "configure fake-account/atlas convert start",
+        &format!("configure fake-account/atlas convert end files {OBJECTS}"),
+        "configure fake-account/atlas push start",
+        &format!("configure fake-account/atlas push end objects {OBJECTS} bytes "),
+    ] {
+        assert!(log.contains(line), "{line}\n{log}");
+    }
+    assert!(!log.contains("X-Amz-"), "{log}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_update_check_writes_the_latest_release() {
     let fake = FakeGithub::start();
     let service = Service::start(&fake, Machine::default()).await;

@@ -7,9 +7,12 @@ use std::collections::BTreeMap;
 use crate::config::SiteKind;
 use crate::errors::Refusal;
 use crate::git_setup::InitPlan;
-use crate::lfs::{LfsCleanupPlan, LfsPatternMatch, LfsStorageFigures, LfsSuggestion};
+use crate::lfs::{
+    LfsCleanupPlan, LfsConfigureStep, LfsPatternMatch, LfsStorageFigures, LfsSuggestion,
+};
 use crate::lfs::{LfsTrashListing, LfsVersionList};
 use crate::sites::CachedRepository;
+use crate::system::GitLfsProgress;
 
 /// Returns the key of a repository of a host: the host and `owner/name`,
 /// the name in lowercase.
@@ -122,6 +125,8 @@ pub(super) struct RepositoryModel {
     pub(super) lfs_server: Option<String>,
     /// The job running on the repository, with its percentage.
     pub(super) job: Option<(JobKind, Option<u8>)>,
+    /// The step of a running configure, with the progress of its transfer.
+    pub(super) configure_step: Option<(LfsConfigureStep, Option<GitLfsProgress>)>,
     /// The failure of the last action on the repository.
     pub(super) failure: Option<Refusal>,
 }

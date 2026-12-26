@@ -16,7 +16,7 @@ use crate::config::{
 use crate::constants::{GLUONO_VERSION, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME};
 use crate::errors::Refusal;
 use crate::git_setup::PlanChange;
-use crate::lfs::LfsVersionList;
+use crate::lfs::{LfsConfigureStep, LfsVersionList};
 use crate::lfs::{LfsPatternMatch, LfsPrefixFigures, LfsState, LfsSuggestion, TrackedPattern};
 use crate::service::state_model::{
     ControlModel, HelperOwner, JobKind, RepositoryModel, SignInModel, StorageModel, repository_key,
@@ -25,7 +25,7 @@ use crate::sites::{
     SiteState, is_workflow_scope_missing, local_folder_of, site_kind_host, site_kind_label,
     site_kind_name, site_state,
 };
-use crate::system::GitProgram;
+use crate::system::{GitLfsProgress, GitProgram};
 
 /// Returns the document of the configuration and of what the service
 /// holds.
@@ -206,9 +206,7 @@ fn compose_repository(
             })
             .unwrap_or_default(),
         lfs_server: local.and_then(|held| held.lfs_server.clone()),
-        job: held
-            .and_then(|held: &RepositoryModel| held.job)
-            .map(|(kind, percent)| ControlJob { kind, percent }),
+        job: held.and_then(repository_job),
         failure: match missing {
             Some(folder) => Some(ControlFailure::of(&Refusal::folder_missing(folder))),
             None => held
@@ -216,6 +214,19 @@ fn compose_repository(
                 .map(ControlFailure::of),
         },
     }
+}
+
+/// Returns the job running on a repository, with the step and the transfer
+/// of a configure.
+fn repository_job(held: &RepositoryModel) -> Option<ControlJob> {
+    let (kind, percent) = held.job?;
+    let (step, transfer) = held.configure_step.unzip();
+    Some(ControlJob {
+        kind,
+        percent,
+        step,
+        transfer: transfer.flatten().map(ControlTransfer::of),
+    })
 }
 
 /// Returns a repository's usage from the figures of its storage, or `None`
@@ -671,6 +682,10 @@ pub struct ControlJob {
     pub kind: JobKind,
     /// How far the job is, from 0 to 100, for a job that tells.
     pub percent: Option<u8>,
+    /// The step a configure is in.
+    pub step: Option<LfsConfigureStep>,
+    /// How far the transfer of a configure's step is, as git-lfs prints it.
+    pub transfer: Option<ControlTransfer>,
 }
 
 impl ControlJob {
@@ -679,6 +694,32 @@ impl ControlJob {
         Self {
             kind,
             percent: None,
+            step: None,
+            transfer: None,
+        }
+    }
+}
+
+/// How far a transfer of LFS objects is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ControlTransfer {
+    /// The objects done.
+    pub objects: u64,
+    /// The objects counted so far.
+    pub objects_total: u64,
+    /// The bytes done.
+    pub bytes: u64,
+    /// The bytes a second, or `None` before one was measured.
+    pub rate: Option<u64>,
+}
+
+impl ControlTransfer {
+    fn of(progress: GitLfsProgress) -> Self {
+        Self {
+            objects: progress.objects,
+            objects_total: progress.objects_total,
+            bytes: progress.bytes,
+            rate: progress.rate,
         }
     }
 }
