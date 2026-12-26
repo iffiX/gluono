@@ -65,13 +65,18 @@ impl MacosPlatform {
     }
 
     /// Returns the account's GUI domain, or refuses when launchd has none,
-    /// as for an account reached by ssh alone.
+    /// as for an account reached by ssh alone, or when `launchctl` or `id`
+    /// is not on the `PATH`, as Linux counts a missing `systemctl`.
     fn gui_domain(&self) -> Result<String, ServiceRegistrationError> {
-        let domain = self.launchctl.gui_domain()?;
-        if self.launchctl.has(&domain)? {
-            Ok(domain)
-        } else {
-            Err(Refusal::service_manager_missing(SERVICE_MANAGER_LAUNCHD).into())
+        let missing = || Refusal::service_manager_missing(SERVICE_MANAGER_LAUNCHD).into();
+        let found = self
+            .launchctl
+            .gui_domain()
+            .and_then(|domain| Ok((self.launchctl.has(&domain)?, domain)));
+        match found {
+            Ok((true, domain)) => Ok(domain),
+            Ok((false, _)) | Err(ProgramRunError::NotInstalled { .. }) => Err(missing()),
+            Err(error) => Err(error.into()),
         }
     }
 }

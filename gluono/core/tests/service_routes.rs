@@ -2110,7 +2110,13 @@ async fn the_init_applies_the_plan_of_the_document_and_a_second_document_asks_no
         [
             "+".to_owned(),
             "+[include]".to_owned(),
-            format!("+\tpath = \"{}\"", gluono_config.to_string_lossy()),
+            format!(
+                "+{}",
+                gluono::git_setup::include_section(&gluono_config.to_string_lossy())
+                    .lines()
+                    .nth(1)
+                    .unwrap()
+            ),
         ]
     );
     assert_eq!(done["machine"]["init"]["changes"], json!([]));

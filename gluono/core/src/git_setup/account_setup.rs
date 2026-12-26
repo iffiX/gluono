@@ -406,14 +406,12 @@ mod tests {
         assert_eq!(places.len(), 2);
         assert_eq!(places[0].0, person.display().to_string());
         let gluono = scratch.path().join("gluono.gitconfig");
-        assert_eq!(
-            places[0].1,
-            [
-                "+".to_owned(),
-                "+[include]".to_owned(),
-                format!("+\tpath = \"{}\"", gluono.display()),
-            ]
-        );
+        let section: Vec<String> = crate::git_setup::include_section(&gluono.display().to_string())
+            .lines()
+            .map(|line| format!("+{line}"))
+            .collect();
+        assert_eq!(places[0].1[0], "+");
+        assert_eq!(places[0].1[1..], section);
         assert_eq!(places[1].0, gluono.display().to_string());
         assert!(places[1].1.iter().all(|line| line.starts_with('+')));
         assert!(

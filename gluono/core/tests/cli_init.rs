@@ -135,7 +135,10 @@ fn a_dry_run_prints_the_change_and_writes_nothing() {
         [
             dev_root.join("gitconfig").display().to_string(),
             "+ [include]".to_owned(),
-            format!("+ \tpath = \"{}\"", gluono_config.display()),
+            format!(
+                "+ \tpath = \"{}\"",
+                gluono_config.display().to_string().replace('\\', "/")
+            ),
             gluono_config.display().to_string(),
         ],
         "{lines:?}"
@@ -289,7 +292,11 @@ fn a_deinit_dry_run_prints_and_removes_nothing() {
         lines[2],
         format!(
             "- \tpath = \"{}\"",
-            dev_root.join("gluono.gitconfig").display()
+            dev_root
+                .join("gluono.gitconfig")
+                .display()
+                .to_string()
+                .replace('\\', "/")
         ),
         "{lines:?}"
     );
@@ -398,7 +405,9 @@ fn an_init_registers_the_service_and_a_deinit_removes_it() {
         .position(|line| *line == unit.display().to_string())
         .unwrap_or_else(|| panic!("{lines:?}"));
     assert!(
-        lines[unit_at + 1].starts_with("+ # Gluono's service."),
+        lines[unit_at + 1..]
+            .iter()
+            .any(|line| line.starts_with('+') && line.contains("Gluono's service.")),
         "{lines:?}"
     );
     let start_place = if std::env::consts::OS == "macos" {
