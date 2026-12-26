@@ -65,7 +65,7 @@ The trash keeps an object for 30 days before it is deleted, and `gluono repo lfs
 - **Export and import**: **Export** encrypts your sites and storages, with their tokens and keys, into one text under a passphrase. **Import** adds them on another machine.
 - **Several accounts on one machine**: each account runs its own service, with its own sites, storages and keys.
 - **Machines with no desktop**: `gluono` alone is the service and the whole command line. The sign-in prints a code, and you enter it in a browser on any device.
-- **Site LFS**: a repository without `.lfsconfig` keeps its site's own LFS. Gluono shows its state and changes nothing in it.
+- **Site LFS**: a repository whose objects are already in its site's own LFS keeps it. Gluono shows its state and changes nothing in it.
 - **A plan before a change**: a command that changes the machine or a storage prints its plan and reads a `y` before it acts. `--dry-run` prints the plan alone.
 
 ## Comparison
@@ -230,7 +230,7 @@ The large files themselves are in your storage, under `<account>/<repository>` o
 <details>
 <summary><b>A repository already on its site's LFS</b></summary>
 
-It stays there. A repository without `.lfsconfig` uses its site's own LFS, the window shows it as **Site LFS**, and Gluono changes nothing in it.
+It stays there. When its site's own LFS holds its objects, the window shows it as **Site LFS**, and Gluono changes nothing in it. Tracked patterns whose objects never reached the site's LFS show as **No LFS**, and such a repository takes a storage.
 
 </details>
 

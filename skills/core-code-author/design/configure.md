@@ -54,7 +54,7 @@ check.
 
 | Repository at HEAD | Choice | Files written |
 | --- | --- | --- |
-| No LFS | a storage | `.lfsconfig`, and `.gitattributes` when there are patterns |
+| No LFS | a storage | `.lfsconfig`, and `.gitattributes` when patterns change |
 | No LFS | site LFS | `.gitattributes` alone |
 | No LFS | neither, with patterns | none: refused with `storage_not_chosen` |
 | A storage | that storage, or none | each attributes file whose patterns changed |
@@ -73,12 +73,15 @@ check.
 | A pattern set through a macro loses its line, and the macro's definition in the top file or in `.git/info/attributes` stays. | git applies the filter of a sub-folder's line through the top file's macros ([sites.md](sites.md)), so the line is what tracks the pattern. |
 | A sub-folder's line that unsets a parent's pattern is no tracked pattern and stays when the parent's pattern goes. `git check-attr filter` then says `unset` under that folder and `unspecified` elsewhere, as git 2.34 showed. | Neither line then gives a path the LFS filter, and the person's line keeps its meaning. |
 | A removal that leaves a file with no line writes it empty. The top file, a sub-folder's file and `.git/info/attributes` alike. | One rule for every attributes file, and the file stays where the person put it. |
-| A pattern of another attributes file counts toward the repository's state. With no `.lfsconfig` of Gluono's it makes site LFS, and a storage is then refused with `site_lfs_fixed`. | Its files are already in the site's LFS. |
+| A pattern of another attributes file counts toward the repository's state. With no `.lfsconfig` of Gluono's and a site's LFS that holds an object, it makes site LFS, and a storage is then refused with `site_lfs_fixed`. | Its files are already in the site's LFS. |
+| A storage for tracked patterns with no `.lfsconfig` of Gluono's checks the site's LFS after a fetch ([sites.md](sites.md), "Whether the site's LFS holds the objects"). A held object refuses it with `site_lfs_fixed`. None held gives the storage, and a failed fetch or request refuses it with `site_unreachable`. `site_objects_of_plan` of `sites/site_lfs.rs` checks for `gluono repo lfs set` and `configure_lfs` alike. | The plan stays a pure function of what it is given, and a guess is never the base of a storage. |
 | `.lfsconfig` names the storage as `[lfs]`, then `url = http://127.0.0.1:<port>/s/<storage>/<account>/<repository>`. | The address shape is settled in [product.md](product.md). The port is 23246 under `--dev`. |
 | The prefix is the owner and the name of the repository on its site. It comes from the folder recorded in `config.json`, else from the first remote that names a repository on a site's host. | A repository's prefix is fixed by its site ([storage.md](storage.md)). A clone the person never pointed at still has its remote. |
 | A storage is refused with `repository_unknown` when there is no prefix. Site LFS is chosen with or without one. | Only `.lfsconfig` holds the prefix. |
 | Site LFS chosen for a repository with no LFS writes `.gitattributes` alone. | A repository with no `.lfsconfig` uses its site's LFS ([product.md](product.md)). This case is open for iffi in row U1 of the work file `tmp-docs/0.1.0.md`. |
-| An existing `.lfsconfig` with no `lfs.url` and no `lfs.pushurl` keeps its bytes, and the `[lfs]` section is appended in its line ending. One with either is refused with `lfs_server_other`. | The person's other settings stay. A `pushurl` of another server wins over the appended `url` for every push. |
+| An existing `.lfsconfig` keeps its bytes but the `url` and `pushurl` lines of its `[lfs]` section, and the `[lfs]` section is appended in its line ending. The address of another server it held is named by the plan as the one it replaces. | The person's other settings stay. A `pushurl` of another server wins over a `url` for every push. |
+| `lfs.url`, `lfs.pushurl`, `remote.<name>.lfsurl` and `remote.<name>.lfspushurl` of the clone's own git configuration are named by a plan that chooses a storage, with their values and a password masked as `***`. They are removed with `git config --local --unset-all` after the first commit. | git-lfs reads them before `.lfsconfig`, so a dead one sends every push nowhere. After the run, `git lfs env` names Gluono's address. |
+| Any of those settings in the global or system git configuration refuses a storage with `lfs_setting_outside`, its key and its scope as parameters. | It is the person's for every repository, and Gluono writes the clone's configuration alone. |
 | A storage this machine does not have is refused with `storage_unknown`. | The first push to it fails. |
 | A pattern that is empty, holds a line end, starts with `#` or `!`, or ends with `/` is refused with `pattern_invalid`. | git reads such a line as a comment, rejects it, or matches no file with it. |
 | The first message is `LFS: track <patterns> in <storage>`, `LFS: untrack <patterns>` with each removed pattern as it is labelled when patterns only go, or `LFS: store large files in <storage>`. The storage is the one the repository has after. The person's message replaces it. The second message is `LFS: convert the committed files of <patterns>`. | The window starts the message as `LFS: track <patterns> in <storage>` ([window.md](window.md)). |
@@ -174,6 +177,8 @@ the command line and the service alike.
 | A run with nothing to commit and nothing to push changes nothing and says so. With commits to push, `gluono repo lfs set` asks and pushes, and `configure_lfs` pushes. The window's **提交** takes that press when the document's `is_push_due` is true ([window.md](window.md), "Configure LFS"). | The person who reran after a failed push gets the push. |
 | A failed push returns git's output, and the commits stay. Gluono never pulls, merges, rebases or forces. A remote ahead of the branch is refused by git, and nothing is fetched. | What the site decides is git's to say, and the person's history is the person's. |
 | A push GitHub rejects for a workflow file returns `workflow_scope_missing` in place of git's output ([sites.md](sites.md), "A sign-in without the workflow scope"). | The remedy is a new sign-in, which git's line does not name. |
+| Before the push, a storage given to patterns with nothing on the site's LFS uploads every object of the site's branches that the clone holds. It runs `git lfs push --object-id <remote>`, 100 objects per run. Without the push, nothing is uploaded. | git-lfs's pre-push hook uploads the objects of the commits it pushes alone, and the site's branches are already on the site. |
+| The run still succeeds when the clone lacks objects of the site's branches. `lfs_objects_missing` names them after the run, with their count and the first three ids, and the window shows it on the row's failure line. | No place holds them, so no run can upload them, and the rest of the configure is done. |
 
 ## What a failure leaves
 
@@ -185,6 +190,7 @@ Each row was settled by iffi on 2026-12-24: "你能不能保证commit一定成�
 | Writing a file, `git add`, or the first commit with its hooks | Nothing changed: each file the plan wrote and each index entry of its committed files put back. | Plans from HEAD again, with any choice, and commits. |
 | Putting a file or an entry back | The failure of the run, then the one of putting back. What could not be put back is as the failed step left it. | Finds a leftover of the same choice and commits it. Another choice is refused with `lfs_file_uncommitted` until the person discards the leftover. |
 | The system stops the run between its writes and its commit | The plan's files written, and the index entries the run had added. | The same as after a failure of putting back. |
+| Removing a setting of the clone's git configuration | The first commit made, and the setting still there. | Plans no first commit. The person removes the setting with `git config --local --unset-all`, as the error says. |
 | The second commit with its hooks | The first commit made. HEAD's other files, the index and the working tree as after it. The temporary index removed. | Plans no first commit, and converts. |
 | The push | Both commits made, and nothing pushed. | Pushes them with any choice, as the branch holds commits its remote branch lacks. |
 

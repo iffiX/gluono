@@ -4,8 +4,10 @@ A site is one account on one git hosting service, signed in through the
 browser with a one-time code. This page gives the interface of a site kind,
 the sign-in, the life of the token it returns with the lock around a
 refresh, a sign-in that ended and a sign-in without the scope of workflow
-files. It then gives where a repository's LFS state is read, the check of
-a local folder, and the cache of what a site answered. The files that store
+files. It then gives where a repository's LFS state is read, and the
+request that checks whether the site's LFS holds a repository's objects.
+The check of a local folder and the cache of what a site answered come
+last. The files that store
 a site and its token are in [files.md](files.md).
 
 ## The interface
@@ -22,8 +24,9 @@ A site kind is one file of `gluono/core/src/sites/` that implements the trait
 | `refresh` | A new token for a refresh token. |
 | `account` | The account's name, and the scopes the site names for the token. |
 | `repositories` | The account's repositories, each with its name and whether it is public. |
-| `tree` | The files of a repository's default branch, every folder's, each with its blob's id, and whether the site cut the listing short. |
+| `tree` | The files of a repository's default branch, every folder's, each with its blob's id and size, and whether the site cut the listing short. |
 | `blob` | The text of one blob of a repository, by its id. |
+| `lfs_holds_any` | Whether the site's LFS holds at least one of a list of LFS objects of a repository. |
 
 | Rule | Reason |
 | --- | --- |
@@ -151,10 +154,10 @@ format and `git_attributes.rs` the lines of one attributes file.
 
 | State | When |
 | --- | --- |
-| no LFS | No tracked pattern, and no `.lfsconfig` address of Gluono's service on `127.0.0.1`. An address of any other LFS server counts as none. |
-| site LFS | Tracked patterns, and no `.lfsconfig` address of Gluono's service. |
+| no LFS | No `.lfsconfig` address of Gluono's service on `127.0.0.1`, and either no tracked pattern or a site's LFS that holds no object of the site's branches. An address of any other LFS server counts as none. |
+| site LFS | Tracked patterns, no `.lfsconfig` address of Gluono's service, and a site's LFS that holds at least one object a branch of the site uses. |
 | a storage | `lfs.pushurl`, else `lfs.url`, is `http://127.0.0.1:23245/s/<storage>/<prefix>`. The storage's name and the prefix come from it. |
-| unknown | The site's files could not be read whole, and no local folder gives the state. |
+| unknown | The site's files could not be read whole, and no local folder gives the state. A local folder gives it while it has tracked patterns and branches of the site, and no stored answer of the site's LFS applies. |
 
 | Rule | Reason |
 | --- | --- |
@@ -170,17 +173,41 @@ format and `git_attributes.rs` the lines of one attributes file.
 | `lfs/attribute_files.rs` is the one reader of a clone's tracked patterns. The state, the window's patterns, `gluono repo lfs show`, `gluono repo lfs set`, the plan and the figures all take them from it. | One reader keeps the window and the command line in agreement. |
 | The port in the address is the port repositories name, 23245, and 23246 under `--dev`. The account's own port, when its service moved, makes no address Gluono's. An installed Gluono reads a repository configured from a checkout as site LFS or no LFS. | Every repository names 23245 under every account, and Gluono's git file rewrites it to the account's port ([git_setup.md](git_setup.md)). A repository configured from a checkout names the checkout's port, and is a draft. |
 
+### Whether the site's LFS holds the objects
+
+Tracked patterns with no address of Gluono's service say only that git-lfs
+sends the objects to the site's LFS. They are site LFS once that LFS holds an object
+the site's branches use. A repository whose patterns were never pushed, or
+were pushed while a dead `lfs.url` sent the objects nowhere, has no LFS,
+keeps its patterns, and takes a storage. `sites/site_lfs.rs` holds the one
+reading, and the window, `gluono repo list`, `gluono repo lfs show` and the
+plan all call it.
+
+| Rule | Reason |
+| --- | --- |
+| The site's branches of a local clone are the remote-tracking branches of each remote whose address names the repository. A clone with none has no LFS, with no request. | A clone with no branch of the site has put nothing in the site's LFS. |
+| The question is git-lfs's batch request, a `download` of the objects to `https://github.com/<owner>/<name>.git/info/lfs/objects/batch`, with the token as the password of the user `x-access-token`. An object the answer gives an action and no error is held. | It is the request git-lfs itself sends before a download. |
+| A request names at most 100 objects, `SITES_LFS_OBJECTS_PER_REQUEST`, and the requests stop at the first object held. The answer's addresses are read for their presence alone, and never printed, logged or stored. | One held object settles the state. An action's address is signed and lets anyone download the object. |
+| A refresh sends one request per local clone, about the first 100 objects of its branch tips, when no stored answer applies. Tips whose trees hold no LFS pointer store that the site holds none, with no request. `site_lfs.json` of the cache root stores the answer with the tips. | A refresh has a bound per repository, and the tips are what a clone checks out. |
+| A stored answer that the site holds an object applies at any tips of that folder and repository. One that it holds none applies at its own tips alone. | Site LFS stays fixed once its objects are there, and a push can add the first object. |
+| The listing of the state sends no request. Without a stored answer that applies, the state is unknown, and `gluono repo lfs show` prints `LFS state unknown`. | The window draws the state many times a refresh, and `gluono repo lfs show` stays offline. |
+| A plan that gives such a repository a storage checks exactly: it fetches each remote of the site, then sends every object the site's branches reach. A fetch or a request that fails refuses the plan with `site_unreachable` and the host, before anything is written ([configure.md](configure.md), "The plan"). | A storage chosen on a guess leaves the site's objects behind for good. |
+| A repository with no local folder and tracked patterns reads one file of its default branch. It is the first of 126 to 145 bytes, the sizes of an LFS pointer, that is no attributes file and no `.lfsconfig`. No such file gives no LFS. A file that is no pointer, or a request that fails, gives site LFS, and a pointer is checked with one request. | A pointer in the tree is the one sign of an upload that one request checks. Reading every pointer of a tree has no bound. |
+
 ### What a refresh costs
 
 On GitHub, a refresh of a site costs one request per 100 repositories for
 the listing. A repository with no local folder that changed since the last
 read costs one request for its tree and one per `.gitattributes`. A top
-`.lfsconfig` costs one more. GitHub answers a cut listing when
-the tree passes 100,000 entries or 7 MB.
+`.lfsconfig` costs one more, and a tree with tracked patterns and a file of
+a pointer's size costs two more. A local clone costs one request while its
+stored answer is that the site holds none and its tips moved, and none
+otherwise. GitHub answers a cut listing when the tree passes 100,000
+entries or 7 MB.
 
-| Refresh of 100 repositories, each with a top `.gitattributes`, 10 with `.lfsconfig` | Requests |
+| 100 repositories with no folder, each with a top `.gitattributes`, 10 with `.lfsconfig`, 90 with a pointer-sized file | Requests |
 | --- | --- |
-| The first refresh | 211 |
+| The first refresh | 391 |
 | A refresh with no repository changed | 1 |
 
 GitHub allows a signed-in account 5,000 requests an hour, and 900 points a
@@ -220,4 +247,5 @@ and no token.
 | A fetch that fails prints its error and the cached list with its age, or a line that nothing is cached. `gluono repo list` then exits 1. | A start with no network still shows the last list, and a script still sees the failure. |
 | A local folder's state is read again on every listing, cache or not. | It costs one git process and the attributes files, and no request. |
 | A repository's revision is the moment of its last push and its default branch, both from the listing. A revision equal to the one its cached state was read at keeps that state, unknown among them, at no request. A repository read from its local folder has no revision in the cache. | A push to any branch moves the moment, so an equal pair means the default branch did not change. |
-| The cache's shape is `SITES_CACHE_FORMAT_VERSION`, and a file of another shape is fetched again. | A cache from an older Gluono holds no revision. |
+| The cache's shape is `SITES_CACHE_FORMAT_VERSION`, and a file of another shape is fetched again. | A cache from an older Gluono holds no revision, or a state read with no request to the site's LFS. |
+| The answers of the sites' LFS are `site_lfs.json` of the cache root, one per local folder with its host, repository and tips. Its shape is `SITES_LFS_CACHE_FORMAT_VERSION`, and a file of another shape holds no answer. | A lost answer costs one request at the next refresh. |

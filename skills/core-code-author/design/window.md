@@ -259,7 +259,7 @@ site.
 
 | Block | Shows |
 | --- | --- |
-| **存储** | a picker of **平台 LFS** and each storage, its kind as the detail. For an unconfigured repository the person picks one, under the hint **提交后不能更改**. A configured repository's picker is disabled on its storage, under **已提交，不能更改**. |
+| **存储** | a picker of **平台 LFS** and each storage, its kind as the detail. For an unconfigured repository the person picks one, under the hint **提交后不能更改**. A configured repository's picker is disabled on its storage, under **已提交，不能更改**. While an unconfigured repository has a storage picked, amber lines follow the hint. Each of the document's `lfs_settings` gives **从本地仓库的 git 配置中删除 `{key}` = `{value}`**, and its `lfs_server` gives **替换 .lfsconfig 中的 LFS 服务器 `{address}`**. |
 | **跟踪规则** | **大于 10 MB 的文件有 `{count}` 种扩展名，已加入** when the scan found any, else **符合规则的文件由 LFS 保存**. Each pattern is a chip with ×, a suggested one with its count and size; **没有规则** while there is none. A field, `*.psd 或 assets/**`, and **添加** add one. |
 | **提交** | **文件**, the files the plan writes; **提交说明**, filled with a message the person can edit; the switch **转换已有文件**, on; the switch **提交后推送**, off. When the repository's `is_gluono_identity` is true, the line **git 未设置姓名和邮箱，本次提交使用 Gluono <gluono@noreply.invalid>** follows in amber, its name and email from `machine.commit_name` and `machine.commit_email`. iffi, 2026-12-24: "提醒一下就好". |
 
@@ -272,6 +272,7 @@ block:
 | A pattern of another attributes file than the top folder's `.gitattributes` is labelled with its folder, as `*.psd (design/)`, or with `.git/info/attributes`. Its chip has its ×, as every chip has. | The label tells where the line is, and a removal edits that file ([configure.md](configure.md), "The plan"). |
 | A repository with LFS gets the suggestion a repository without one gets, with the same line above the chips. | The window and `gluono repo lfs set` suggest the same patterns for one folder ([configure.md](configure.md), "The suggestion"). |
 | A suggested pattern removed with its × writes nothing. | A suggestion is tracked only once it is committed. |
+| A repository whose tracked patterns have nothing on the site's LFS is **未使用 LFS**. Its chips start with those patterns, and its **存储** picker takes any choice. | It has no LFS until a storage or the site's LFS holds its objects ([sites.md](sites.md), "The LFS state"). |
 
 An unconfigured repository commits `.lfsconfig` and `.gitattributes`. A
 configured one writes `.gitattributes` when a pattern was added or one of
