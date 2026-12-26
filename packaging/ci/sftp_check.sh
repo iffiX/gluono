@@ -76,8 +76,19 @@ printf '%s\n' \
     "    UserKnownHostsFile $(native ~/.ssh/gluono_ci_known_hosts)" >> ~/.ssh/config
 
 echo "== ssh $(ssh -V 2>&1), the storage at $root"
+# Opens the SFTP subsystem once. Windows' ssh does not end at the end of
+# /dev/null, so there a connection that lasts 20 s counts as made.
+connect_once() {
+    case "$(uname -s)" in
+        MINGW* | MSYS* | CYGWIN*)
+            timeout 20 ssh -o BatchMode=yes gluono-ci -s sftp </dev/null >/dev/null 2>"$work/ssh.err" ||
+                [[ $? -eq 124 ]]
+            ;;
+        *) ssh -o BatchMode=yes gluono-ci -s sftp </dev/null >/dev/null 2>"$work/ssh.err" ;;
+    esac
+}
 deadline=$((SECONDS + 60))
-until ssh -o BatchMode=yes gluono-ci -s sftp </dev/null >/dev/null 2>"$work/ssh.err"; do
+until connect_once; do
     if ((SECONDS >= deadline)); then
         cat "$work/ssh.err" >&2
         [[ -f "$work/sshd.log" ]] && cat "$work/sshd.log" >&2
