@@ -127,7 +127,7 @@ done
 as user <<<"git --version; git lfs version"
 
 if [[ -n "$base" ]]; then
-    step "the base program's install and uninstall as user"
+    step "the base program's init and deinit as user"
     docker cp "$base" "$container:/usr/local/bin/gluono"
     as user <<<'gluono init --yes > /dev/null'
     wait_for_log user " start 127.0.0.1:23245 "

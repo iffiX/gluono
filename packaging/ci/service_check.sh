@@ -26,7 +26,7 @@ wait_for_line() {
     done
 }
 
-echo "== install, its output read through a pipe to its end"
+echo "== init, its output read through a pipe to its end"
 "$program" init --yes | cat &
 reader=$!
 deadline=$((SECONDS + 60))
@@ -42,7 +42,7 @@ wait "$reader"
 wait_for_line '^Registration: .* starts at login$'
 wait_for_line '^Service: .* Gluono '
 
-echo "== uninstall"
+echo "== deinit"
 "$program" deinit --yes
 "$program" settings show
 wait_for_line '^Registration: none$'
