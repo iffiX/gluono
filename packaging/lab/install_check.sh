@@ -110,12 +110,20 @@ if [[ "$variant" == systemd ]]; then
 fi
 step settings show
 step deinit --yes
-wait_for_status '^Service: .* not listening$'
+deadline=$((SECONDS + SERVICE_WAIT))
+until ! "${run_as_user[@]}" bash -c '(exec 3<>/dev/tcp/127.0.0.1/23245) 2>/dev/null'; do
+    if ((SECONDS >= deadline)); then
+        echo "the service still listens after ${SERVICE_WAIT}s" >&2
+        exit 1
+    fi
+    sleep 2
+done
 if [[ "$variant" == systemd ]]; then
     echo
     echo "== systemctl --user list-unit-files gluono.service"
     "${run_as_user[@]}" systemctl --user --no-pager list-unit-files gluono.service || true
 fi
+# A command on the account the deinit left is refused.
 step settings show
 after="$(home_files)"
 echo

@@ -2,7 +2,7 @@
 # The service's registration on a CI runner, for real: `gluono init`
 # registers the service, turns its start at login on and starts it, and the
 # reader of its output sees the output's end while the service runs, and
-# `gluono deinit` stops it and removes it.
+# `gluono deinit` stops it and removes it, after which a command is refused.
 #
 #   service_check.sh <gluono program>
 #
@@ -42,9 +42,20 @@ wait "$reader"
 wait_for_line '^Registration: .* starts at login$'
 wait_for_line '^Service: .* Gluono '
 
+port="$("$program" settings show | sed -n -E 's/^Service: 127\.0\.0\.1:([0-9]+) .*/\1/p')"
+
 echo "== deinit"
 "$program" deinit --yes
-"$program" settings show
-wait_for_line '^Registration: none$'
-wait_for_line '^Service: .* not listening$'
+refusal="$("$program" settings show 2>&1 < /dev/null)" && { echo "settings show ran on an account that is not set up" >&2; exit 1; }
+[[ "$refusal" == "Git of this account does not use Gluono. Run gluono init." ]] \
+    || { echo "settings show printed: $refusal" >&2; exit 1; }
+"$program" init --dry-run | grep -Fx 'Git of this account does not use Gluono.'
+deadline=$((SECONDS + 30))
+while (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; do
+    if ((SECONDS >= deadline)); then
+        echo "the service still listens on $port after 30 s" >&2
+        exit 1
+    fi
+    sleep 2
+done
 echo "== the service was registered, started, stopped and removed"

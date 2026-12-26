@@ -550,14 +550,19 @@ mod tests {
     use crate::constants::DEV_GIT_CONFIG_FILE_NAME;
     use crate::platforms::{self, PlatformEnvironment, Roots};
 
-    /// A `--dev` invocation on a scratch root.
+    /// A `--dev` invocation on a scratch root, with the account's name that
+    /// Windows restricts `secrets.json` to.
     fn dev_invocation(dev_root: &Path) -> Invocation {
         Invocation {
             roots: Roots::dev(dev_root),
             named_port: 23246,
             spare_ports: Vec::new(),
             git_global_config: Some(dev_root.join(DEV_GIT_CONFIG_FILE_NAME)),
-            platform: Arc::from(platforms::current(PlatformEnvironment::default())),
+            platform: Arc::from(platforms::current(PlatformEnvironment {
+                user_name: std::env::var("USERNAME").ok(),
+                user_domain: std::env::var("USERDOMAIN").ok(),
+                ..PlatformEnvironment::default()
+            })),
             dev_root: Some(dev_root.to_path_buf()),
             git_global_files: Vec::new(),
             site_addresses: None,
