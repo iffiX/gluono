@@ -241,7 +241,24 @@ function button(look, key, onclick, attrs) {
 function job_button(look, key, job, onclick, attrs) {
   if (!job) return button(look, key, onclick, attrs);
   return h("button" + (look ? "." + look : ""), { type: "button", disabled: true },
-    h("span.spin"), word("job." + job.kind, { percent: job.percent || 0 }));
+    h("span.spin"), job_word(job));
+}
+
+// The in-progress word of a job: a configure's names its step.
+function job_word(job) {
+  if (job.kind === "configure" && job.step) return word("job." + job.kind + "_" + job.step);
+  return word("job." + job.kind, { percent: job.percent || 0 });
+}
+
+// The line of a running transfer: the percentage, the objects, the bytes
+// and the rate when git-lfs measured one. A size keeps its number and its
+// unit on one line.
+function transfer_line(job) {
+  const transfer = job.transfer;
+  const unbroken = (bytes) => size(bytes).replace(" ", "\u00a0");
+  return word(transfer.rate ? "transfer.progress" : "transfer.progress_no_rate", {
+    percent: job.percent || 0, objects: transfer.objects, total: transfer.objects_total,
+    size: unbroken(transfer.bytes), rate: unbroken(transfer.rate) });
 }
 
 // A card: its header, the title in the card-title style with what it is
@@ -502,6 +519,7 @@ function repository_row(site, repository, is_busy) {
     badges: [{ text: word("visibility." + (repository.is_public ? "public" : "private")) }],
     note: lfs_word(repository),
     sub: repository.folder || word("folder.none"),
+    reason: job && job.transfer ? transfer_line(job) : null,
     error: repository.failure ? failure_word(repository.failure) : null,
     actions: repository.folder
       ? [button("bordered", "button.details", () => {

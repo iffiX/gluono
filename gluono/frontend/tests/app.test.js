@@ -14,6 +14,7 @@ const ERRORS = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "errors.
 const HOST_ERRORS = fs.readFileSync(path.join(ROOT, "gluono", "gui", "src", "errors.rs"), "utf8");
 const STATE_MODEL = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "service", "state_model.rs"), "utf8");
 const WORDS = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "words.rs"), "utf8");
+const APPLIER = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "lfs", "configure_applier.rs"), "utf8");
 
 // Every match of a pattern's first group in a text.
 function matches(text, pattern) {
@@ -56,6 +57,8 @@ test("each key the code builds from a document's value is in en.json", () => {
     group: ["pattern", "file"],
     job: [...matches(STATE_MODEL.slice(STATE_MODEL.indexOf("pub enum JobKind")),
       /^    ([A-Z][A-Za-z]+),$/gm).map(snake), "test"],
+    "job.configure": matches(APPLIER.slice(APPLIER.indexOf("pub enum LfsConfigureStep"),
+      APPLIER.indexOf("impl LfsConfigureStep")), /^    ([A-Z][A-Za-z]+),$/gm).map(snake),
     "settings.helper": matches(STATE_MODEL.slice(STATE_MODEL.indexOf("pub enum HelperOwner"),
       STATE_MODEL.indexOf("pub enum HelperOwner") + 400), /^    ([A-Z][A-Za-z]+),$/gm).map(snake),
     provider: matches(providers, /\{ key: "([a-z0-9]+)", short:/g),
@@ -63,6 +66,8 @@ test("each key the code builds from a document's value is in en.json", () => {
   };
   assert.ok(families.job.includes("plan_clean"), families.job.join(" "));
   assert.deepStrictEqual(families["settings.helper"], ["gluono", "other", "unset"]);
+  assert.deepStrictEqual(families["job.configure"],
+    ["commit", "remove_settings", "convert", "upload", "push"]);
   assert.strictEqual(families.provider.length, 8);
   for (const [family, values] of Object.entries(families)) {
     const join = family.includes(".") ? "_" : ".";
@@ -217,6 +222,28 @@ test("a signed-in site draws its rows live", () => {
   assert.strictEqual(buttons.length, 6);
   for (const node of buttons) assert.ok(!node.hasAttribute("disabled"), node.textContent);
   assert.ok(!card.children[0].textContent.includes("site.signed_out"));
+});
+
+test("a running configure names its step on its button and its transfer on the reason line", () => {
+  const page = load_page();
+  const site = sample_site("ok");
+  const transfer = { objects: 4040, objects_total: 8984, bytes: 1200000000, rate: 3100000 };
+  site.repositories[1].job = { kind: "configure", percent: 44, step: "push", transfer };
+  site.repositories[2].job = { kind: "configure", percent: null, step: "convert", transfer: null };
+  const rows = rows_of(page.site_card(site)).block.children;
+  const configure = (row) => row.descendants().filter((node) => node.tagName === "BUTTON")[1];
+  const reasons = (row) => row.descendants().filter((node) => node.classList.contains("reason"))
+    .map(text_of);
+  assert.strictEqual(text_of(configure(rows[1])), "job.configure_push");
+  assert.ok(configure(rows[1]).hasAttribute("disabled"));
+  assert.deepStrictEqual(reasons(rows[1]), ["transfer.progress"]);
+  assert.strictEqual(text_of(configure(rows[2])), "job.configure_convert");
+  assert.deepStrictEqual(reasons(rows[2]), []);
+  site.repositories[1].job = { kind: "configure", percent: 0, step: null,
+    transfer: { ...transfer, rate: null } };
+  const no_rate = rows_of(page.site_card(site)).block.children[1];
+  assert.strictEqual(text_of(configure(no_rate)), "job.configure");
+  assert.deepStrictEqual(reasons(no_rate), ["transfer.progress_no_rate"]);
 });
 
 test("a sign-in without the workflow scope shows Sign in and its line, and its rows stay live", () => {
