@@ -12,15 +12,15 @@ use tokio::task::JoinSet;
 use crate::config::{Repository, Secret, Site as SiteEntry};
 use crate::constants::{
     LFS_CONFIG_FILE_NAME, SITES_ATTRIBUTE_FILES_MAX, SITES_CACHE_FORMAT_VERSION,
-    SITES_REQUEST_CONCURRENCY,
+    SITES_POINTER_SIZE_MAX, SITES_POINTER_SIZE_MIN, SITES_REQUEST_CONCURRENCY,
 };
 use crate::errors::{RefusalCode, SiteRequestError, SiteTokenError};
-use crate::lfs::{LfsAttributeFiles, LfsState, is_attributes_path};
+use crate::lfs::{LfsAttributeFiles, LfsPointer, LfsState, is_attributes_path};
 use crate::platforms::Platform;
 use crate::sites::site_token::unix_now;
 use crate::sites::{
     CachedRepository, CachedSite, Site, SiteCache, SiteRevision, SiteState, SiteTreeFile,
-    site_token_after_rejection, usable_site_token,
+    read_folder_lfs_state, refresh_site_objects, site_token_after_rejection, usable_site_token,
 };
 use crate::system::GitOperator;
 
@@ -40,17 +40,20 @@ pub fn local_folder_of<'a>(
 /// local folder. A repository whose revision equals the one the cache read
 /// its state at keeps the cached state and costs no request. A token the
 /// site rejects is renewed once, at the list or at a file read, and a
-/// rejected read is sent again.
+/// rejected read is sent again. The site's LFS is then asked about each
+/// local folder whose state depends on it and has no stored answer of its
+/// current branches, and a failed question leaves the state unknown.
 ///
 /// # Arguments
 ///
+/// * `git` - Reads each local folder.
 /// * `cache_root` - The cache root, whose answer of the site's account is
 ///   read.
 /// * `platform` - Creates the secrets file owner-only.
 /// * `site` - The site, as `config.json` records it.
 /// * `implementation` - The site's kind.
-/// * `local_repositories` - The repositories whose state is read from their
-///   local folder, as `owner/name`.
+/// * `local_folders` - The repositories whose state is read from their
+///   local folder, each as `owner/name` with its folder.
 /// * `named_port` - The port repositories name, 23246 under `--dev`.
 ///
 /// # Errors
@@ -59,13 +62,15 @@ pub fn local_folder_of<'a>(
 ///   site has no usable token, or `site_rate_limited`.
 /// * [`SiteTokenError::Request`] when a request failed.
 /// * The other errors of [`usable_site_token`].
+#[allow(clippy::too_many_arguments)]
 pub async fn fetch_site(
+    git: &GitOperator,
     config_root: &Path,
     cache_root: &Path,
     platform: &dyn Platform,
     site: &SiteEntry,
     implementation: Arc<dyn Site>,
-    local_repositories: &[String],
+    local_folders: &[(String, PathBuf)],
     named_port: u16,
 ) -> Result<CachedSite, SiteTokenError> {
     let mut token = usable_site_token(config_root, platform, site, implementation.as_ref()).await?;
@@ -95,9 +100,9 @@ pub async fn fetch_site(
     let mut waiting: VecDeque<(usize, String)> = VecDeque::new();
     for repository in repositories {
         listed_revisions.push(repository.revision.clone());
-        let is_local = local_repositories
+        let is_local = local_folders
             .iter()
-            .any(|local| local.eq_ignore_ascii_case(&repository.name));
+            .any(|(local, _)| local.eq_ignore_ascii_case(&repository.name));
         let unchanged = previous.iter().find(|known| {
             known.name == repository.name && known.revision.as_ref() == Some(&repository.revision)
         });
@@ -161,6 +166,20 @@ pub async fn fetch_site(
             repository.revision = listed_revisions.get(index).cloned();
         }
     }
+    for (name, folder) in local_folders {
+        // A failed question leaves the stored answers, and the state unknown
+        // without one.
+        let _ = refresh_site_objects(
+            git,
+            cache_root,
+            folder,
+            (&site.host, name),
+            named_port,
+            implementation.as_ref(),
+            &token,
+        )
+        .await;
+    }
     Ok(CachedSite {
         version: SITES_CACHE_FORMAT_VERSION,
         host: site.host.clone(),
@@ -220,9 +239,22 @@ pub fn list_repositories(
             let local_state = folder
                 .as_deref()
                 .filter(|folder| folder.is_dir())
-                .and_then(|folder| LfsState::read_folder(git, folder, named_port).ok());
+                .map(|folder| {
+                    read_folder_lfs_state(
+                        git,
+                        cache_root,
+                        folder,
+                        Some((&site.host, &repository.name)),
+                        named_port,
+                    )
+                    .ok()
+                    .flatten()
+                });
             ListedRepository {
-                lfs_state: local_state.or(repository.lfs_state),
+                lfs_state: match local_state {
+                    Some(state) => state,
+                    None => repository.lfs_state,
+                },
                 name: repository.name,
                 is_public: repository.is_public,
                 folder,
@@ -242,6 +274,11 @@ pub fn list_repositories(
 /// site: `.lfsconfig` of the top folder and every `.gitattributes` of the
 /// tree. It is `None` when the site cut the tree's listing short, or when
 /// the tree holds more than `SITES_ATTRIBUTE_FILES_MAX` attributes files.
+/// Tracked patterns with no address of the service then read the first
+/// file of the tree of a pointer file's size and ask the site's LFS about
+/// it: site LFS when it holds the object, no LFS when the tree has no file
+/// of that size or the site holds none, and site LFS when the file is no
+/// pointer or the site's LFS cannot be asked.
 async fn read_site_lfs_state(
     implementation: &dyn Site,
     token: &Secret,
@@ -271,11 +308,33 @@ async fn read_site_lfs_state(
         None => None,
     };
     let tracked_patterns = LfsAttributeFiles::new(texts, None).tracked_patterns();
-    Ok(Some(LfsState::new(
-        lfs_config.as_deref(),
-        tracked_patterns,
-        named_port,
-    )))
+    let state = LfsState::new(lfs_config.as_deref(), tracked_patterns, named_port);
+    if !state.is_site_lfs_read() {
+        return Ok(Some(state));
+    }
+    let candidate = tree.files.iter().find(|file| {
+        file.size
+            .is_some_and(|size| (SITES_POINTER_SIZE_MIN..=SITES_POINTER_SIZE_MAX).contains(&size))
+            && !is_attributes_path(&file.path)
+            && file.path != LFS_CONFIG_FILE_NAME
+    });
+    let Some(candidate) = candidate else {
+        return Ok(state.with_site_objects(Some(false)));
+    };
+    let text = implementation
+        .blob(token, repository, &candidate.id)
+        .await?;
+    let Some(pointer) = LfsPointer::parse(text.as_bytes()) else {
+        return Ok(Some(state));
+    };
+    match implementation
+        .lfs_holds_any(token, repository, std::slice::from_ref(&pointer))
+        .await
+    {
+        Ok(is_held) => Ok(state.with_site_objects(Some(is_held))),
+        Err(SiteRequestError::TokenRejected) => Err(SiteRequestError::TokenRejected),
+        Err(_) => Ok(Some(state)),
+    }
 }
 
 /// A site's repositories, each with its LFS state and its local folder.

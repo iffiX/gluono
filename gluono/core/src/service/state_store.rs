@@ -21,7 +21,7 @@ use crate::platforms::Platform;
 use crate::service::service_log::ServiceLog;
 use crate::service::state::{ControlInputs, ControlState, compose_state};
 use crate::service::state_model::ControlModel;
-use crate::sites::{SiteAddresses, SiteCache};
+use crate::sites::{SiteAddresses, SiteCache, read_folder_lfs_state};
 use crate::system::{GitLfsOperator, GitOperator};
 
 /// Returns a lock's guard, the guard of a poisoned lock among them. No code
@@ -146,9 +146,15 @@ impl ControlStore {
             .iter()
             .filter(|record| record.folder.is_dir())
             .map(|record| {
-                let state =
-                    LfsState::read_folder(&environment.git, &record.folder, environment.named_port)
-                        .ok();
+                let state = read_folder_lfs_state(
+                    &environment.git,
+                    &environment.cache_root,
+                    &record.folder,
+                    Some((&record.host, &record.name)),
+                    environment.named_port,
+                )
+                .ok()
+                .flatten();
                 (record.folder.clone(), state)
             })
             .collect();

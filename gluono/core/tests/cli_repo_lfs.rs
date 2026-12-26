@@ -24,8 +24,8 @@ use std::process::{Command, Output};
 use std::time::Duration;
 
 use fakes::{
-    E8_IN_USE, FAKE_ACCOUNT, LfsScratch, build_e8, build_two_files, git, gluono, local_command,
-    write_signed_in,
+    E8_IN_USE, FAKE_ACCOUNT, FakeGithub, LfsScratch, build_e8, build_two_files, git, gluono_at,
+    local_command, write_signed_in,
 };
 
 /// The identity of the scratch global file.
@@ -38,9 +38,11 @@ const GLUONO_IDENTITY: &str = "Gluono <gluono@noreply.invalid>|Gluono <gluono@no
 const BIG_SIZE: usize = 64 * 1024;
 
 /// A scratch machine: a `--dev` root signed in to the fake's account, with
-/// Gluono's git lines installed and the directory storage `lab-nas`.
+/// Gluono's git lines installed and the directory storage `lab-nas`. The
+/// fake GitHub answers the site's API and its LFS.
 struct Lab {
     directory: tempfile::TempDir,
+    fake: FakeGithub,
 }
 
 impl Lab {
@@ -64,7 +66,12 @@ impl Lab {
         }
         let lab = Self {
             directory: tempfile::tempdir().unwrap(),
+            fake: FakeGithub::start(),
         };
+        lab.fake
+            .state()
+            .access_tokens
+            .insert("fake-access-token".to_owned());
         let dev = lab.path().join("dev");
         write_signed_in(&dev, "fake-access-token", None, None);
         let remotes = lab.path().join("remotes");
@@ -75,14 +82,14 @@ impl Lab {
             file_address(&remotes)
         );
         fs::write(dev.join("gitconfig"), global).unwrap();
-        let installed = gluono(lab.path())
+        let installed = gluono_at(lab.path(), lab.fake.address())
             .args(["--dev", "install", "--yes"])
             .output()
             .unwrap();
         assert!(installed.status.success(), "{installed:?}");
         let nas = lab.path().join("nas");
         fs::create_dir_all(&nas).unwrap();
-        let added = gluono(lab.path())
+        let added = gluono_at(lab.path(), lab.fake.address())
             .args([
                 "--dev",
                 "storage",
@@ -127,7 +134,7 @@ impl Lab {
 
     /// Runs `gluono --dev` in a folder.
     fn gluono(&self, folder: &Path, arguments: &[&str]) -> Output {
-        gluono(self.path())
+        gluono_at(self.path(), self.fake.address())
             .current_dir(folder)
             .arg("--dev")
             .args(arguments)
@@ -437,10 +444,8 @@ fn a_committed_gitattributes_keeps_its_lines_and_is_committed_with_lfsconfig() {
         ],
     );
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-    assert!(
-        stderr_of(&refused).contains("its site's LFS"),
-        "{refused:?}"
-    );
+    assert_eq!(stderr_of(&refused), "github.com cannot be reached.\n");
+    assert!(!repository.join(".lfsconfig").exists());
 }
 
 #[test]
@@ -1124,7 +1129,7 @@ fn a_sub_folder_s_pattern_is_removed_from_its_file_in_the_configure_s_commit() {
     );
     let output = lab.gluono(&repository, &["repo", "lfs", "show"]);
     let stdout = stdout_of(&output);
-    assert!(stdout.contains("LFS: site LFS\n"), "{stdout}");
+    assert!(stdout.contains("LFS: no LFS\n"), "{stdout}");
     assert!(stdout.contains("  *.bin (assets/)  1 file  "), "{stdout}");
     assert_eq!(filter_of(&lab, &repository, "assets/tex.bin"), "lfs");
     let before = lab.head(&repository);
@@ -1243,7 +1248,7 @@ fn a_pattern_of_info_attributes_is_written_and_no_commit_holds_it() {
     .unwrap();
     let output = lab.gluono(&repository, &["repo", "lfs", "show"]);
     let stdout = stdout_of(&output);
-    assert!(stdout.contains("LFS: site LFS\n"), "{stdout}");
+    assert!(stdout.contains("LFS: no LFS\n"), "{stdout}");
     assert!(
         stdout.contains("  *.dat (.git/info/attributes)  "),
         "{stdout}"
@@ -1397,7 +1402,7 @@ fn git_s_variables_of_another_repository_leave_the_folder_s_answer() {
         );
         assert!(set.status.success(), "{set:?}");
     }
-    let output = gluono(lab.path())
+    let output = gluono_at(lab.path(), lab.fake.address())
         .current_dir(&own)
         .env("GIT_DIR", other.join(".git"))
         .env("GIT_WORK_TREE", &other)
@@ -1517,24 +1522,24 @@ fn a_folder_that_is_not_the_top_or_no_choice_is_refused() {
 }
 
 #[test]
-fn set_refuses_site_lfs_to_a_storage_a_bad_pattern_and_another_lfs_server() {
+fn set_refuses_site_lfs_to_a_storage_and_a_bad_pattern_and_replaces_another_lfs_server() {
     let Some(lab) = Lab::new() else {
         return;
     };
+    lab.remote("site");
     let site = lab.repository("site");
-    let set = lab.gluono(
-        &site,
-        &[
-            "repo",
-            "lfs",
-            "set",
-            "--site-lfs",
-            "--track",
-            "*.bin",
-            "--yes",
-        ],
-    );
+    let set = lab.gluono(&site, SET_SITE_PUSH);
     assert!(set.status.success(), "{set:?}");
+    let pointer = lab.git(&site, &["show", "HEAD:big.bin"]);
+    let oid = pointer
+        .lines()
+        .find_map(|line| line.strip_prefix("oid sha256:"))
+        .unwrap()
+        .to_owned();
+    lab.fake
+        .state()
+        .lfs_held
+        .insert((format!("{FAKE_ACCOUNT}/site"), oid));
     let output = lab.gluono(
         &site,
         &["repo", "lfs", "set", "--storage", "lab-nas", "--yes"],
@@ -1558,15 +1563,17 @@ fn set_refuses_site_lfs_to_a_storage_a_bad_pattern_and_another_lfs_server() {
     .unwrap();
     lab.git(&other, &["add", ".lfsconfig"]);
     lab.git(&other, &["commit", "-q", "-m", "Other LFS."]);
-    let head = lab.head(&other);
     let output = lab.gluono(&other, SET_ON_NAS);
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    assert_eq!(
-        stderr_of(&output),
-        ".lfsconfig names the LFS server https://lfs.example.com/other. Remove that address to \
-         use a storage.\n"
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        stdout_of(&output)
+            .contains("Replaces the LFS server https://lfs.example.com/other in .lfsconfig.\n"),
+        "{output:?}"
     );
-    assert_eq!(lab.head(&other), head);
+    assert_eq!(
+        lab.git(&other, &["show", "HEAD:.lfsconfig"]),
+        format!("[lfs]\n\turl = http://127.0.0.1:23246/s/lab-nas/{FAKE_ACCOUNT}/other\n")
+    );
 }
 
 #[test]
@@ -1576,7 +1583,7 @@ fn set_answered_no_commits_nothing() {
     };
     let repository = lab.repository("asked");
     let head = lab.head(&repository);
-    let output = gluono(lab.path())
+    let output = gluono_at(lab.path(), lab.fake.address())
         .current_dir(&repository)
         .args([
             "--dev",
@@ -1995,7 +2002,7 @@ fn show_prints_what_the_repository_holds_in_its_storage() {
     let site_lfs = scratch.gluono(&tide, &["repo", "lfs", "show"], "");
     assert!(site_lfs.status.success(), "{site_lfs:?}");
     let stdout = stdout_of(&site_lfs);
-    assert!(stdout.contains("LFS: site LFS\n"), "{stdout}");
+    assert!(stdout.contains("LFS: LFS state unknown\n"), "{stdout}");
     assert!(
         !stdout.contains("In use") && !stdout.contains("Total"),
         "{stdout}"

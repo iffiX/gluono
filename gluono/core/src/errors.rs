@@ -181,9 +181,14 @@ refusal_codes! {
     StorageNotChosen => "storage_not_chosen",
     /// The folder is no clone of a repository of this machine's sites.
     RepositoryUnknown => "repository_unknown",
-    /// `.lfsconfig` names an LFS server other than Gluono's service.
-    /// Parameter `address`.
-    LfsServerOther => "lfs_server_other",
+    /// A setting of git's configuration outside the clone's own gives an
+    /// LFS address before `.lfsconfig`, and a storage was chosen.
+    /// Parameters `key` and `scope`.
+    LfsSettingOutside => "lfs_setting_outside",
+    /// A configure pushed, and objects the site's branches use are on no
+    /// LFS server and missing from the clone. Parameters `count` and
+    /// `objects`, the first oids.
+    LfsObjectsMissing => "lfs_objects_missing",
     /// A tracked pattern that `.gitattributes` cannot hold. Parameter
     /// `pattern`.
     PatternInvalid => "pattern_invalid",
@@ -611,14 +616,36 @@ impl Refusal {
         Self::with_parameters(RefusalCode::RepositoryUnknown, &[])
     }
 
-    /// Refuses a storage for a repository whose `.lfsconfig` names another
-    /// LFS server.
+    /// Refuses a storage while a setting outside the clone's own
+    /// configuration gives an LFS address.
     ///
     /// # Arguments
     ///
-    /// * `address` - The address `.lfsconfig` names.
-    pub fn lfs_server_other(address: &str) -> Self {
-        Self::with_parameters(RefusalCode::LfsServerOther, &[("address", address)])
+    /// * `key` - The setting's key, as `lfs.url`.
+    /// * `scope` - The scope git reads it from, as `global`.
+    pub fn lfs_setting_outside(key: &str, scope: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::LfsSettingOutside,
+            &[("key", key), ("scope", scope)],
+        )
+    }
+
+    /// Reports objects the site's branches use that are on no LFS server
+    /// and missing from the clone, after a configure's push.
+    ///
+    /// # Arguments
+    ///
+    /// * `oids` - The missing objects' oids. The parameter `objects` names
+    ///   the first three.
+    pub fn lfs_objects_missing(oids: &[String]) -> Self {
+        let first: Vec<&str> = oids.iter().take(3).map(String::as_str).collect();
+        Self::with_parameters(
+            RefusalCode::LfsObjectsMissing,
+            &[
+                ("count", &oids.len().to_string()),
+                ("objects", &first.join(", ")),
+            ],
+        )
     }
 
     /// Refuses a tracked pattern that `.gitattributes` cannot hold.
@@ -1380,6 +1407,16 @@ pub enum LfsConfigureError {
     /// index entries are as before the run.
     #[error("the commit of the files failed")]
     Commit(#[source] RepositoryLfsError),
+    /// A setting of the clone's own configuration could not be removed.
+    /// The first commit stays when it was made.
+    #[error("the removal of an LFS setting failed")]
+    Settings {
+        /// Whether the first commit was made.
+        is_committed: bool,
+        /// The cause.
+        #[source]
+        error: RepositoryLfsError,
+    },
     /// The conversion failed. The first commit stays when it was made.
     #[error("the conversion failed")]
     Convert {
@@ -1398,14 +1435,20 @@ impl LfsConfigureError {
     /// Returns the failure that stopped the run.
     pub fn cause(&self) -> &RepositoryLfsError {
         match self {
-            Self::Commit(error) | Self::Convert { error, .. } | Self::Push(error) => error,
+            Self::Commit(error)
+            | Self::Settings { error, .. }
+            | Self::Convert { error, .. }
+            | Self::Push(error) => error,
         }
     }
 
     /// Returns the failure that stopped the run, taken out of the step.
     pub fn into_cause(self) -> RepositoryLfsError {
         match self {
-            Self::Commit(error) | Self::Convert { error, .. } | Self::Push(error) => error,
+            Self::Commit(error)
+            | Self::Settings { error, .. }
+            | Self::Convert { error, .. }
+            | Self::Push(error) => error,
         }
     }
 }

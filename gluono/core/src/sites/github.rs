@@ -5,19 +5,21 @@
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use reqwest::header::{ACCEPT, HeaderMap, LINK, RETRY_AFTER};
+use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, LINK, RETRY_AFTER};
 use reqwest::{Client, Response, StatusCode};
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 
 use crate::config::Secret;
 use crate::constants::{
     GITHUB_API_VERSION, GITHUB_CLIENT_ID, GITHUB_DEVICE_GRANT_TYPE, GITHUB_HOST, GITHUB_KIND_NAME,
-    GITHUB_LINK_MODE, GITHUB_REPOSITORIES_PER_PAGE, GITHUB_SCOPE, GITHUB_TREE_REF,
-    GITHUB_WORKFLOW_REFUSAL_END, GITHUB_WORKFLOW_REFUSAL_START, GLUONO_COMMAND, GLUONO_VERSION,
-    SITES_REQUEST_TIMEOUT, SITES_SLOW_DOWN_STEP,
+    GITHUB_LFS_BATCH_PATH, GITHUB_LFS_USER, GITHUB_LINK_MODE, GITHUB_REPOSITORIES_PER_PAGE,
+    GITHUB_SCOPE, GITHUB_TREE_REF, GITHUB_WORKFLOW_REFUSAL_END, GITHUB_WORKFLOW_REFUSAL_START,
+    GLUONO_COMMAND, GLUONO_VERSION, LFS_MEDIA_TYPE, LFS_TRANSFER_BASIC,
+    SITES_LFS_OBJECTS_PER_REQUEST, SITES_REQUEST_TIMEOUT, SITES_SLOW_DOWN_STEP,
 };
 use crate::errors::{Refusal, SiteRequestError};
+use crate::lfs::LfsPointer;
 use crate::sites::{
     Site, SiteAccount, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteRevision,
     SiteTokenGrant, SiteTree, SiteTreeFile,
@@ -383,6 +385,7 @@ impl GithubSite {
                         .map(|entry| SiteTreeFile {
                             path: entry.path,
                             id: entry.sha,
+                            size: entry.size,
                         })
                         .collect(),
                     is_truncated: answer.truncated,
@@ -392,6 +395,73 @@ impl GithubSite {
                 status: status.as_u16(),
             }),
         }
+    }
+
+    /// Asks the repository's LFS Batch API for a download of objects, and
+    /// returns whether it holds any of them. An action's address is never
+    /// read into a value.
+    async fn ask_lfs(
+        &self,
+        token: &Secret,
+        repository: &str,
+        objects: &[LfsPointer],
+    ) -> Result<bool, SiteRequestError> {
+        let address = format!("{}/{repository}{GITHUB_LFS_BATCH_PATH}", self.web);
+        for chunk in objects.chunks(SITES_LFS_OBJECTS_PER_REQUEST) {
+            let body = serde_json::json!({
+                "operation": "download",
+                "transfers": [LFS_TRANSFER_BASIC],
+                "objects": chunk
+                    .iter()
+                    .map(|pointer| serde_json::json!({
+                        "oid": pointer.oid.as_str(),
+                        "size": pointer.size,
+                    }))
+                    .collect::<Vec<_>>(),
+            });
+            let response = self
+                .client
+                .post(&address)
+                .basic_auth(GITHUB_LFS_USER, Some(token.expose()))
+                .header(ACCEPT, LFS_MEDIA_TYPE)
+                .header(CONTENT_TYPE, LFS_MEDIA_TYPE)
+                .body(body.to_string())
+                .send()
+                .await?;
+            let status = response.status();
+            if status == StatusCode::UNAUTHORIZED {
+                return Err(SiteRequestError::TokenRejected);
+            }
+            if !status.is_success() {
+                let headers = response.headers();
+                let minutes = rate_limit_minutes(
+                    header_text(headers, "x-ratelimit-remaining"),
+                    header_text(headers, "x-ratelimit-reset"),
+                    header_text(headers, RETRY_AFTER.as_str()),
+                    unix_now(),
+                );
+                return Err(match minutes {
+                    Some(minutes)
+                        if status == StatusCode::FORBIDDEN
+                            || status == StatusCode::TOO_MANY_REQUESTS =>
+                    {
+                        Refusal::site_rate_limited(GITHUB_HOST, minutes).into()
+                    }
+                    _ => SiteRequestError::UnexpectedAnswer {
+                        status: status.as_u16(),
+                    },
+                });
+            }
+            let answer: LfsBatchAnswer = read_json(response).await?;
+            if answer
+                .objects
+                .iter()
+                .any(|object| object.actions.is_some() && object.error.is_none())
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     async fn fetch_blob(
@@ -467,6 +537,15 @@ impl Site for GithubSite {
         Box::pin(self.fetch_tree(token, repository))
     }
 
+    fn lfs_holds_any<'a>(
+        &'a self,
+        token: &'a Secret,
+        repository: &'a str,
+        objects: &'a [LfsPointer],
+    ) -> SiteFuture<'a, Result<bool, SiteRequestError>> {
+        Box::pin(self.ask_lfs(token, repository, objects))
+    }
+
     fn blob<'a>(
         &'a self,
         token: &'a Secret,
@@ -475,6 +554,23 @@ impl Site for GithubSite {
     ) -> SiteFuture<'a, Result<String, SiteRequestError>> {
         Box::pin(self.fetch_blob(token, repository, id))
     }
+}
+
+/// The fields of an LFS Batch API answer Gluono reads.
+#[derive(Deserialize)]
+struct LfsBatchAnswer {
+    #[serde(default)]
+    objects: Vec<LfsBatchObjectAnswer>,
+}
+
+/// The fields of an object of an LFS Batch API answer Gluono reads. The
+/// actions and the error are skipped unread.
+#[derive(Deserialize)]
+struct LfsBatchObjectAnswer {
+    #[serde(default)]
+    actions: Option<IgnoredAny>,
+    #[serde(default)]
+    error: Option<IgnoredAny>,
 }
 
 /// An answer of GitHub's OAuth endpoints: a device code, a token, or an
@@ -525,6 +621,8 @@ struct TreeEntryAnswer {
     #[serde(rename = "type")]
     kind: String,
     sha: String,
+    #[serde(default)]
+    size: Option<u64>,
 }
 
 #[cfg(test)]

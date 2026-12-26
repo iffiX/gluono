@@ -176,6 +176,13 @@ pub const GITHUB_WORKFLOW_REFUSAL_START: &str = "to create or update workflow `"
 /// The part of GitHub's push refusal after the workflow file's path.
 pub const GITHUB_WORKFLOW_REFUSAL_END: &str = "` without `workflow` scope";
 
+/// The path after `<owner>/<name>` of a repository's LFS Batch API on
+/// GitHub's web address.
+pub const GITHUB_LFS_BATCH_PATH: &str = ".git/info/lfs/objects/batch";
+
+/// The user name of a request to GitHub's LFS with a token as the password.
+pub const GITHUB_LFS_USER: &str = "x-access-token";
+
 /// The REST API version every request names.
 pub const GITHUB_API_VERSION: &str = "2022-11-28";
 
@@ -206,6 +213,24 @@ pub const SITES_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// The repositories whose LFS state is read from a site at once.
 pub const SITES_REQUEST_CONCURRENCY: usize = 8;
 
+/// The objects asked of a site's LFS in one request.
+pub const SITES_LFS_OBJECTS_PER_REQUEST: usize = 100;
+
+/// The file of the answers of the sites' LFS about local clones, inside the
+/// cache root.
+pub const SITES_LFS_CACHE_FILE_NAME: &str = "site_lfs.json";
+
+/// The shape of the file of the sites' LFS answers this Gluono reads and
+/// writes. A file of another shape is ignored.
+pub const SITES_LFS_CACHE_FORMAT_VERSION: u32 = 1;
+
+/// The smallest size of a pointer file: its version line, its oid line and
+/// a size line of one digit.
+pub const SITES_POINTER_SIZE_MIN: u64 = 126;
+
+/// The largest size of a pointer file: a size line of 20 digits.
+pub const SITES_POINTER_SIZE_MAX: u64 = 145;
+
 /// The most `.gitattributes` files of one repository read from a site. A
 /// repository with more has the LFS state unknown.
 pub const SITES_ATTRIBUTE_FILES_MAX: usize = 20;
@@ -215,7 +240,7 @@ pub const SITES_CACHE_DIR_NAME: &str = "sites";
 
 /// The shape of a site cache file this Gluono reads and writes. A file of
 /// another shape is ignored.
-pub const SITES_CACHE_FORMAT_VERSION: u32 = 2;
+pub const SITES_CACHE_FORMAT_VERSION: u32 = 3;
 
 /// The age from which a cached list's age is counted in hours. A younger
 /// list's age is counted in minutes.
@@ -295,6 +320,20 @@ pub const LFS_TRACKED_ATTRIBUTES: &str = "filter=lfs diff=lfs merge=lfs -text";
 /// The size a file of the working tree the suggestion lists exceeds, in
 /// bytes: 10 MB in the page's units of 1024.
 pub const LFS_SUGGESTION_SIZE_MIN: u64 = 10 * 1024 * 1024;
+
+/// The keys of git's configuration that give git-lfs an LFS address before
+/// `.lfsconfig`, as a regular expression of `git config --get-regexp`.
+pub const LFS_ADDRESS_SETTINGS_PATTERN: &str =
+    r"^(lfs\.(url|pushurl)|remote\..*\.(lfsurl|lfspushurl))$";
+
+/// The objects one `git lfs push --object-id` uploads at most.
+pub const LFS_PUSH_OBJECTS_PER_RUN: usize = 100;
+
+/// The folder of a clone's git directory where git-lfs keeps its objects.
+pub const LFS_LOCAL_OBJECTS_DIR: &str = "lfs/objects";
+
+/// The scope git names a clone's own configuration with.
+pub const LFS_LOCAL_SCOPE: &str = "local";
 
 /// The words of a commit message's default that name site LFS.
 pub const LFS_SITE_LFS_WORDS: &str = "site LFS";

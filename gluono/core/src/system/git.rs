@@ -20,8 +20,8 @@ use crate::constants::{
     SYSTEM_GIT_CLONE_PHASES,
 };
 use crate::constants::{
-    LFS_ATTRIBUTES_PATHSPEC, LFS_POINTER_SIZE_MAX, SYSTEM_GIT_FETCH_TIMEOUT,
-    SYSTEM_GIT_HISTORY_TIMEOUT, SYSTEM_GIT_LOCAL_TIME_FORMAT,
+    LFS_ATTRIBUTES_PATHSPEC, LFS_POINTER_SIZE_MAX, LFS_PUSH_OBJECTS_PER_RUN,
+    SYSTEM_GIT_FETCH_TIMEOUT, SYSTEM_GIT_HISTORY_TIMEOUT, SYSTEM_GIT_LOCAL_TIME_FORMAT,
 };
 use crate::errors::{GitCommandError, ProgramRunError};
 use crate::system::program::{ProgramBytesOutput, run_program_streamed, run_program_with_input};
@@ -566,6 +566,49 @@ impl GitOperator {
         Ok(())
     }
 
+    /// Fetches one remote of a local clone, as `git fetch <remote>`.
+    ///
+    /// # Errors
+    ///
+    /// * [`ProgramRunError::NotInstalled`] when git is not on the `PATH`.
+    /// * [`ProgramRunError::Failed`] when the remote could not be fetched.
+    /// * Any other [`ProgramRunError`] when git failed to run.
+    pub fn fetch_remote(&self, folder: &Path, remote: &str) -> Result<(), ProgramRunError> {
+        self.run_long_in(
+            folder,
+            &["fetch", "--quiet", "--", remote],
+            SYSTEM_GIT_FETCH_TIMEOUT,
+        )?
+        .into_success(SYSTEM_GIT_PROGRAM)?;
+        Ok(())
+    }
+
+    /// Returns each ref of a local clone under a prefix with the object it
+    /// names, as `<object> <ref>` lines in ref order.
+    ///
+    /// # Arguments
+    ///
+    /// * `prefix` - The refs' common start, as `refs/remotes/origin/`.
+    ///
+    /// # Errors
+    ///
+    /// * [`ProgramRunError::NotInstalled`] when git is not on the `PATH`.
+    /// * Any other [`ProgramRunError`] when git failed to run.
+    pub fn ref_tips(&self, folder: &Path, prefix: &str) -> Result<Vec<String>, ProgramRunError> {
+        let output = self
+            .run_in(
+                folder,
+                &["for-each-ref", "--format=%(objectname) %(refname)", prefix],
+            )?
+            .into_success(SYSTEM_GIT_PROGRAM)?;
+        Ok(output
+            .stdout
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
+
     /// Returns whether a local clone is shallow.
     ///
     /// # Errors
@@ -672,6 +715,65 @@ impl GitOperator {
                 None => (entry.to_owned(), None),
             })
             .collect())
+    }
+
+    /// Returns the settings a local clone reads, in every scope, whose keys
+    /// match a regular expression, in git's order. Each is its scope as git
+    /// names it, as `local` or `global`, its key and its value.
+    ///
+    /// # Arguments
+    ///
+    /// * `pattern` - The regular expression, as `^lfs\.url$`.
+    ///
+    /// # Errors
+    ///
+    /// * [`ProgramRunError::NotInstalled`] when git is not on the `PATH`.
+    /// * Any other [`ProgramRunError`] when git failed to run.
+    pub fn scoped_config_entries(
+        &self,
+        folder: &Path,
+        pattern: &str,
+    ) -> Result<Vec<GitScopedEntry>, ProgramRunError> {
+        let output = self.run_in(
+            folder,
+            &["config", "--show-scope", "--null", "--get-regexp", pattern],
+        )?;
+        if output.status.code() == Some(SYSTEM_GIT_CONFIG_ABSENT_CODE) {
+            return Ok(Vec::new());
+        }
+        let output = output.into_success(SYSTEM_GIT_PROGRAM)?;
+        let mut fields = output.stdout.split('\0');
+        let mut entries = Vec::new();
+        while let (Some(scope), Some(entry)) = (fields.next(), fields.next()) {
+            if scope.is_empty() {
+                break;
+            }
+            let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
+            entries.push(GitScopedEntry {
+                scope: scope.to_owned(),
+                key: key.to_owned(),
+                value: value.to_owned(),
+            });
+        }
+        Ok(entries)
+    }
+
+    /// Removes every value of a key from a local clone's own configuration,
+    /// as `git config --local --unset-all`.
+    ///
+    /// # Errors
+    ///
+    /// * [`GitCommandError::Failed`] when git refused it.
+    /// * [`GitCommandError::Run`] when git failed to run.
+    pub fn unset_local_config(&self, folder: &Path, key: &str) -> Result<(), GitCommandError> {
+        let output = self.run_in_with_input(
+            folder,
+            &["config", "--local", "--unset-all", key],
+            &[],
+            &[],
+            None,
+        )?;
+        succeeded("config", output).map(|_| ())
     }
 
     /// Returns the commit each worktree of a local clone has checked out. A
@@ -1518,6 +1620,34 @@ impl GitOperator {
         }
     }
 
+    /// Uploads LFS objects of a local clone to the LFS address of a remote,
+    /// as `git lfs push --object-id <remote> <oids>`, at most
+    /// `LFS_PUSH_OBJECTS_PER_RUN` objects a run. An object the LFS server
+    /// holds already is skipped by its batch answer.
+    ///
+    /// # Arguments
+    ///
+    /// * `remote` - The remote, as `origin`.
+    /// * `oids` - The objects' oids. Each is in the clone's LFS storage.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] with git-lfs's output when it failed.
+    pub fn lfs_push_objects(
+        &self,
+        folder: &Path,
+        remote: &str,
+        oids: &[String],
+    ) -> Result<(), GitCommandError> {
+        for chunk in oids.chunks(LFS_PUSH_OBJECTS_PER_RUN) {
+            let mut arguments = vec!["lfs", "push", "--object-id", remote];
+            arguments.extend(chunk.iter().map(String::as_str));
+            let output = self.run_in_with_input(folder, &arguments, &[], &[], None)?;
+            succeeded("lfs push", output)?;
+        }
+        Ok(())
+    }
+
     /// Clones a repository into a folder that does not exist, and passes the
     /// overall percentage done to a callback each time it grows. It returns
     /// `false` when `cancel` stopped git.
@@ -1670,6 +1800,18 @@ pub struct GitRemote {
     pub name: String,
     /// The remote's address, as `https://github.com/acme/atlas.git`.
     pub address: String,
+}
+
+/// A setting of git's configuration and the scope it is read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitScopedEntry {
+    /// The scope, as git names it: `local`, `worktree`, `global`, `system`
+    /// or `command`.
+    pub scope: String,
+    /// The key, with git's lowercase section and name.
+    pub key: String,
+    /// The value.
+    pub value: String,
 }
 
 /// A branch's upstream.

@@ -46,7 +46,7 @@ fn clone_with(scratch: &LfsScratch, name: &str, files: &[(&str, &str)]) -> PathB
 fn state_of(git: &GitOperator, folder: &Path) -> (&'static str, Vec<String>) {
     let state = LfsState::read_folder(git, folder, 23246).unwrap();
     let word = match &state {
-        LfsState::NoLfs => "none",
+        LfsState::NoLfs { .. } => "none",
         LfsState::SiteLfs { .. } => "site",
         LfsState::Storage { .. } => "storage",
     };

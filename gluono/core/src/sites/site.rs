@@ -14,6 +14,7 @@ use crate::constants::{
     GITHUB_WORKFLOW_SCOPE,
 };
 use crate::errors::{Refusal, SiteRequestError};
+use crate::lfs::LfsPointer;
 use crate::sites::GithubSite;
 use crate::sites::github::refused_workflow_file;
 
@@ -190,6 +191,29 @@ pub trait Site: Send + Sync {
         repository: &'a str,
     ) -> SiteFuture<'a, Result<SiteTree, SiteRequestError>>;
 
+    /// Returns whether the site's own LFS holds any of a repository's
+    /// objects. It asks about `SITES_LFS_OBJECTS_PER_REQUEST` objects a
+    /// request at most, and stops at the first object held. A kind with no
+    /// LFS of its own holds none.
+    ///
+    /// # Arguments
+    ///
+    /// * `repository` - The repository, as `owner/name`.
+    /// * `objects` - The pointers of the objects asked about.
+    ///
+    /// # Errors
+    ///
+    /// * [`SiteRequestError::TokenRejected`] when the site rejected the token.
+    /// * [`SiteRequestError::Refused`] with the code `site_rate_limited` when
+    ///   the site's rate limit is reached.
+    /// * Any other [`SiteRequestError`] when a request failed.
+    fn lfs_holds_any<'a>(
+        &'a self,
+        token: &'a Secret,
+        repository: &'a str,
+        objects: &'a [LfsPointer],
+    ) -> SiteFuture<'a, Result<bool, SiteRequestError>>;
+
     /// Returns the text of a blob of a repository, by its id.
     ///
     /// # Arguments
@@ -302,6 +326,8 @@ pub struct SiteTreeFile {
     pub path: String,
     /// The blob's id.
     pub id: String,
+    /// The blob's size in bytes, or `None` when the site names none.
+    pub size: Option<u64>,
 }
 
 #[cfg(test)]

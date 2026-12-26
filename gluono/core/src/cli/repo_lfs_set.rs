@@ -19,13 +19,15 @@ use crate::cli::repo_lfs::{check_folder_signed_in, command_folder, print_lfs_err
 use crate::constants::{
     LFS_ATTRIBUTES_FILE_NAME, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME, LFS_CONFIG_FILE_NAME,
 };
-use crate::errors::{LfsConfigureError, RepositoryLfsError};
+use crate::errors::{LfsConfigureError, Refusal, RepositoryLfsError};
 use crate::lfs::{
-    LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsConfigureStep, LfsPlannedFile,
-    LfsStorageChoice, LfsSuggestion, TrackedPattern, is_gluono_identity, scan_suggestions,
-    tracking_line,
+    LfsAddressSetting, LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsConfigureStep,
+    LfsPlannedFile, LfsStorageChoice, LfsSuggestion, TrackedPattern, is_gluono_identity,
+    scan_suggestions, shown_address, tracking_line,
 };
-use crate::sites::{FolderRepository, choose_local_folder};
+use crate::sites::{
+    FolderRepository, SiteObjectsRequest, choose_local_folder, site_objects_of_plan,
+};
 use crate::system::GitOperator;
 use crate::words::{Words, size_text};
 
@@ -88,12 +90,48 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
         .iter()
         .map(|storage| storage.name.clone())
         .collect();
+    let site_repository = repository
+        .as_ref()
+        .map(|repository| (repository.host.as_str(), repository.name.as_str()));
+    let is_site_holding =
+        if LfsConfigurePlan::needs_site_objects(&committed, &choice, invocation.named_port) {
+            let request = SiteObjectsRequest {
+                git: &git,
+                config_root: &invocation.roots.config_root,
+                cache_root: &invocation.roots.cache_root,
+                platform: invocation.platform.as_ref(),
+                sites: &machine.document.sites,
+                site_addresses: invocation.site_addresses.as_ref(),
+                folder: applier.folder(),
+                repository: site_repository,
+                named_port: invocation.named_port,
+            };
+            let asked = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| words.word("failure.runtime", &[("error", &error.to_string())]))
+                .and_then(|runtime| {
+                    runtime
+                        .block_on(site_objects_of_plan(&request, &committed, &choice))
+                        .map_err(|refusal: Refusal| words.refusal(&refusal))
+                });
+            match asked {
+                Ok(is_held) => is_held,
+                Err(line) => {
+                    print_error(&line);
+                    return ExitCode::FAILURE;
+                }
+            }
+        } else {
+            None
+        };
     let plan = match LfsConfigurePlan::new(
         &committed,
         &choice,
         prefix.as_ref(),
         &storages,
         invocation.named_port,
+        is_site_holding,
     ) {
         Ok(plan) => plan,
         Err(refusal) => {
@@ -116,9 +154,6 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
     if arguments.is_dry_run {
         return ExitCode::SUCCESS;
     }
-    let site_repository = repository
-        .as_ref()
-        .map(|repository| (repository.host.as_str(), repository.name.as_str()));
     if plan.files.is_empty() && !plan.is_convert {
         let is_push_due = plan.is_push
             && match applier.is_push_due(site_repository) {
@@ -154,6 +189,9 @@ fn apply(
             "lfs.committed",
             &[("files", &file_names(plan)), ("message", &plan.message)],
         )]),
+        LfsConfigureStep::SettingsRemoved(settings) => {
+            print_lines(&[words.word("lfs.settings_removed", &[("keys", &setting_keys(settings))])])
+        }
         LfsConfigureStep::Converted(converted) => print_lines(&[words.word(
             "lfs.converted",
             &[
@@ -175,6 +213,10 @@ fn apply(
             let key = match &error {
                 LfsConfigureError::Commit(RepositoryLfsError::Git(_)) => Some("lfs.commit_failed"),
                 LfsConfigureError::Commit(_) => None,
+                LfsConfigureError::Settings {
+                    is_committed: true, ..
+                } => Some("lfs.settings_failed"),
+                LfsConfigureError::Settings { .. } => Some("lfs.settings_failed_alone"),
                 LfsConfigureError::Convert {
                     is_committed: true, ..
                 } => Some("lfs.convert_failed"),
@@ -189,6 +231,9 @@ fn apply(
     };
     if outcome.is_pushed {
         print_lines(&[words.word("lfs.pushed", &[])]);
+    }
+    if !outcome.missing_objects.is_empty() {
+        print_error(&words.refusal(&Refusal::lfs_objects_missing(&outcome.missing_objects)));
     }
     let is_changed = outcome.is_committed || !outcome.converted.is_empty() || outcome.is_pushed;
     if !is_changed && plan.files.is_empty() {
@@ -292,6 +337,9 @@ fn describe_plan(
         patterns.join(", ")
     };
     lines.push(words.word("lfs.patterns", &[("patterns", &patterns)]));
+    if let Some(address) = &plan.replaced_address {
+        lines.push(words.word("lfs.plan_replace", &[("address", &shown_address(address))]));
+    }
     for file in &plan.files {
         lines.push(words.word("lfs.plan_write", &[("file", &file.name)]));
         if file.name == LFS_CONFIG_FILE_NAME {
@@ -317,13 +365,33 @@ fn describe_plan(
             &[("files", &file_names(plan)), ("message", &plan.message)],
         ));
     }
+    for setting in &plan.removed_settings {
+        lines.push(words.word(
+            "lfs.plan_setting",
+            &[("key", &setting.key), ("value", &setting.shown_value())],
+        ));
+    }
     if plan.is_convert {
         lines.push(words.word("lfs.plan_convert", &[("message", &plan.convert_message)]));
     }
     if plan.is_push {
         lines.push(words.word("lfs.plan_push", &[]));
+        if plan.is_upload_site_objects {
+            lines.push(words.word("lfs.plan_upload", &[]));
+        }
     }
     lines
+}
+
+/// Returns the keys of settings, each once, as `lfs.url, remote.origin.lfsurl`.
+fn setting_keys(settings: &[LfsAddressSetting]) -> String {
+    let mut keys: Vec<&str> = Vec::new();
+    for setting in settings {
+        if !keys.contains(&setting.key.as_str()) {
+            keys.push(&setting.key);
+        }
+    }
+    keys.join(", ")
 }
 
 /// Returns the names of the files a plan's first commit holds, as

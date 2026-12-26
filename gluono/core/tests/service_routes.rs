@@ -965,6 +965,7 @@ async fn a_recorded_folder_gone_from_disk_shows_the_site_s_state_and_refuses_a_c
         "assets/.gitattributes",
         "*.psd filter=lfs\n",
     );
+    fake.add_pointer("fake-account/press-kit", "assets/cover.psd", "cover", true);
     let token = fake.state().grant();
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path().to_path_buf();

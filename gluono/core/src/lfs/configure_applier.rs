@@ -10,12 +10,14 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::constants::{
-    LFS_ATTRIBUTES_FILE_NAME, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME, LFS_CONFIG_FILE_NAME,
-    LFS_CONVERT_INDEX_FILE_NAME, LFS_INFO_ATTRIBUTES_LABEL, LFS_INFO_ATTRIBUTES_NAME,
+    LFS_ADDRESS_SETTINGS_PATTERN, LFS_ATTRIBUTES_FILE_NAME, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME,
+    LFS_CONFIG_FILE_NAME, LFS_CONVERT_INDEX_FILE_NAME, LFS_INFO_ATTRIBUTES_LABEL,
+    LFS_INFO_ATTRIBUTES_NAME, LFS_LOCAL_OBJECTS_DIR,
 };
 use crate::errors::{GitCommandError, LfsConfigureError, Refusal, RepositoryLfsError};
 use crate::lfs::{
-    LfsAttributeFiles, LfsAttributesBytes, LfsCommittedFiles, LfsConfigurePlan, LfsPlannedFile,
+    LfsAddressSetting, LfsAttributeFiles, LfsAttributesBytes, LfsCommittedFiles, LfsConfigurePlan,
+    LfsPlannedFile, read_listed_pointers,
 };
 use crate::sites::{is_remote_of, push_scope_refusal};
 use crate::system::{GitIdentity, GitIndexEntry, GitOperator};
@@ -175,9 +177,21 @@ impl<'a> LfsConfigureApplier<'a> {
                 bytes,
             });
         }
+        let address_settings = self
+            .git
+            .scoped_config_entries(&self.folder, LFS_ADDRESS_SETTINGS_PATTERN)
+            .map_err(GitCommandError::from)?
+            .into_iter()
+            .map(|entry| LfsAddressSetting {
+                scope: entry.scope,
+                key: entry.key,
+                value: entry.value,
+            })
+            .collect();
         Ok(LfsCommittedFiles {
             other_files,
             other_patterns,
+            address_settings,
             lfs_config: self
                 .git
                 .committed_file(&self.folder, LFS_CONFIG_FILE_NAME)?,
@@ -187,10 +201,12 @@ impl<'a> LfsConfigureApplier<'a> {
         })
     }
 
-    /// Runs a plan: the first commit, the conversion when the plan asks for
-    /// it, and the push when the plan asks for it and the branch holds
-    /// commits its remote branch lacks. It passes each finished step to a
-    /// callback, and returns what it made.
+    /// Runs a plan: the first commit, the removal of the clone's LFS
+    /// settings the plan names, the conversion when the plan asks for it,
+    /// and the push when the plan asks for it and the branch holds commits
+    /// its remote branch lacks. Before the push, a plan that uploads the
+    /// site's objects uploads those the clone has. It passes each finished
+    /// step to a callback, and returns what it made.
     ///
     /// # Arguments
     ///
@@ -205,6 +221,8 @@ impl<'a> LfsConfigureApplier<'a> {
     /// * [`LfsConfigureError::Commit`] when the first commit was refused or
     ///   failed. The plan's files and their index entries are then as before
     ///   the run, and the refusal `lfs_file_uncommitted` changes nothing.
+    /// * [`LfsConfigureError::Settings`] when a setting could not be
+    ///   removed. The first commit stays.
     /// * [`LfsConfigureError::Convert`] when the conversion failed.
     /// * [`LfsConfigureError::Push`] when the push failed, with git's
     ///   output, or with the refusal `workflow_scope_missing` when the site
@@ -222,6 +240,14 @@ impl<'a> LfsConfigureApplier<'a> {
         if is_committed {
             on_step(LfsConfigureStep::Committed);
         }
+        if !plan.removed_settings.is_empty() {
+            self.remove_settings(&plan.removed_settings)
+                .map_err(|error| LfsConfigureError::Settings {
+                    is_committed,
+                    error,
+                })?;
+            on_step(LfsConfigureStep::SettingsRemoved(&plan.removed_settings));
+        }
         let mut converted = Vec::new();
         if plan.is_convert {
             converted =
@@ -233,6 +259,12 @@ impl<'a> LfsConfigureApplier<'a> {
             if !converted.is_empty() {
                 on_step(LfsConfigureStep::Converted(&converted));
             }
+        }
+        let mut missing_objects = Vec::new();
+        if plan.is_push && plan.is_upload_site_objects {
+            missing_objects = self
+                .upload_site_objects(repository)
+                .map_err(LfsConfigureError::Push)?;
         }
         let push = if plan.is_push {
             self.push_due(repository).map_err(LfsConfigureError::Push)?
@@ -255,7 +287,65 @@ impl<'a> LfsConfigureApplier<'a> {
             is_committed,
             converted,
             is_pushed,
+            missing_objects,
         })
+    }
+
+    /// Removes each setting from the clone's own configuration, every value
+    /// of its key.
+    fn remove_settings(&self, settings: &[LfsAddressSetting]) -> Result<(), RepositoryLfsError> {
+        let mut removed: Vec<&str> = Vec::new();
+        for setting in settings {
+            if removed.contains(&setting.key.as_str()) {
+                continue;
+            }
+            self.git.unset_local_config(&self.folder, &setting.key)?;
+            removed.push(&setting.key);
+        }
+        Ok(())
+    }
+
+    /// Uploads the LFS objects the site's branches reach and the clone has,
+    /// through the first remote that names the repository, and returns the
+    /// oids of those the clone lacks. A clone with no such remote uploads
+    /// nothing.
+    fn upload_site_objects(
+        &self,
+        repository: Option<(&str, &str)>,
+    ) -> Result<Vec<String>, RepositoryLfsError> {
+        let Some((host, name)) = repository else {
+            return Ok(Vec::new());
+        };
+        let remote = self
+            .git
+            .remotes(&self.folder)
+            .map_err(GitCommandError::from)?
+            .into_iter()
+            .find(|remote| is_remote_of(&remote.address, host, name));
+        let Some(remote) = remote else {
+            return Ok(Vec::new());
+        };
+        let revision = format!("--remotes={}", remote.name);
+        let pointers = read_listed_pointers(self.git, &self.folder, &[revision.as_str()])
+            .map_err(GitCommandError::from)?;
+        let objects = self
+            .git
+            .git_path(&self.folder, LFS_LOCAL_OBJECTS_DIR)
+            .map_err(GitCommandError::from)?;
+        let (present, missing): (Vec<String>, Vec<String>) = pointers
+            .into_iter()
+            .map(|pointer| pointer.oid.as_str().to_owned())
+            .partition(|oid| {
+                let (Some(first), Some(second)) = (oid.get(0..2), oid.get(2..4)) else {
+                    return false;
+                };
+                objects.join(first).join(second).join(oid).is_file()
+            });
+        if !present.is_empty() {
+            self.git
+                .lfs_push_objects(&self.folder, &remote.name, &present)?;
+        }
+        Ok(missing)
     }
 
     /// Returns whether a push of the current branch has commits to send:
@@ -614,6 +704,9 @@ pub struct LfsConfigureOutcome {
     pub converted: Vec<String>,
     /// Whether the current branch was pushed.
     pub is_pushed: bool,
+    /// The oids of the objects the site's branches reach that the clone
+    /// lacks, so the push uploaded none of them.
+    pub missing_objects: Vec<String>,
 }
 
 /// A step of a configure run, passed to the caller as it finishes.
@@ -621,6 +714,8 @@ pub struct LfsConfigureOutcome {
 pub enum LfsConfigureStep<'a> {
     /// The first commit was made.
     Committed,
+    /// These settings were removed from the clone's own configuration.
+    SettingsRemoved(&'a [LfsAddressSetting]),
     /// The second commit converted these files.
     Converted(&'a [String]),
     /// A piece of git's progress of the push.

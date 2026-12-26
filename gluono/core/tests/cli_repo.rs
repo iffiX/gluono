@@ -112,6 +112,12 @@ fn add_site_files(fake: &FakeGithub) {
     fake.add_file("fake-account/atlas", ".lfsconfig", STORAGE_R2);
     fake.add_file("fake-account/atlas", ".gitattributes", TRACKED);
     fake.add_file("fake-account/press-kit", ".gitattributes", TRACKED);
+    fake.add_pointer(
+        "fake-account/press-kit",
+        "cover.psd",
+        "press-kit cover",
+        true,
+    );
 }
 
 #[test]
@@ -119,6 +125,14 @@ fn each_repository_is_listed_with_its_lfs_state_from_the_site() {
     let scratch = tempfile::tempdir().unwrap();
     let fake = FakeGithub::start();
     add_site_files(&fake);
+    fake.add_file("fake-account/field-notes", ".gitattributes", TRACKED);
+    fake.add_pointer(
+        "fake-account/field-notes",
+        "notes.psd",
+        "never on the site",
+        false,
+    );
+    fake.add_file("fake-account/lantern", ".gitattributes", TRACKED);
     sign_in(scratch.path(), &fake, 8 * 3600);
     let output = run(scratch.path(), fake.address(), &["repo", "list"]);
     assert!(output.status.success(), "{output:?}");
@@ -141,7 +155,16 @@ fn each_repository_is_listed_with_its_lfs_state_from_the_site() {
         row_of(&output, "fake-account/lantern"),
         words("fake-account/lantern public no LFS no local folder")
     );
-    assert_eq!(fake.state().count_of("GET /repos/"), 8);
+    assert_eq!(fake.state().count_of("GET /repos/"), 12);
+    assert_eq!(
+        fake.state().count_of("POST /fake-account/press-kit.git/"),
+        1
+    );
+    assert_eq!(
+        fake.state().count_of("POST /fake-account/field-notes.git/"),
+        1
+    );
+    assert_eq!(fake.state().count_of("POST /"), 2);
     assert!(
         scratch
             .path()
@@ -159,6 +182,13 @@ fn every_attributes_file_of_the_tree_counts_and_an_unchanged_repository_is_read_
         "assets/.gitattributes",
         "*.bin filter=lfs\n",
     );
+    fake.add_pointer(
+        "fake-account/atlas",
+        "assets/model.bin",
+        "atlas model",
+        true,
+    );
+    fake.add_pointer("fake-account/press-kit", "a/art.psd", "press-kit art", true);
     fake.add_file(
         "fake-account/press-kit",
         "a/.gitattributes",
@@ -199,16 +229,18 @@ fn every_attributes_file_of_the_tree_counts_and_an_unchanged_repository_is_read_
     }
     {
         let state = fake.state();
-        assert_eq!(state.count_of("GET /repos/fake-account/atlas/"), 2);
-        assert_eq!(state.count_of("GET /repos/fake-account/press-kit/"), 3);
+        assert_eq!(state.count_of("GET /repos/fake-account/atlas/"), 3);
+        assert_eq!(state.count_of("GET /repos/fake-account/press-kit/"), 4);
         assert_eq!(state.count_of("GET /repos/fake-account/field-notes/"), 1);
         assert_eq!(state.count_of("GET /repos/fake-account/lantern/"), 1);
         assert_eq!(state.count_of("GET /repos/fake-account/tide-gen/"), 1);
-        assert_eq!(state.count_of("GET /repos/"), 8);
+        assert_eq!(state.count_of("GET /repos/"), 10);
+        assert_eq!(state.count_of("POST /"), 2);
     }
     let again = run(scratch.path(), fake.address(), &["repo", "list"]);
     assert_eq!(stdout_of(&again), stdout_of(&output));
-    assert_eq!(fake.state().count_of("GET /repos/"), 8);
+    assert_eq!(fake.state().count_of("GET /repos/"), 10);
+    assert_eq!(fake.state().count_of("POST /"), 2);
     fake.add_file("fake-account/atlas", ".lfsconfig", STORAGE_R2);
     let changed = run(scratch.path(), fake.address(), &["repo", "list"]);
     assert_eq!(
@@ -216,8 +248,8 @@ fn every_attributes_file_of_the_tree_counts_and_an_unchanged_repository_is_read_
         words("fake-account/atlas private storage r2-main no local folder")
     );
     let state = fake.state();
-    assert_eq!(state.count_of("GET /repos/fake-account/atlas/"), 5);
-    assert_eq!(state.count_of("GET /repos/"), 11);
+    assert_eq!(state.count_of("GET /repos/fake-account/atlas/"), 6);
+    assert_eq!(state.count_of("GET /repos/"), 13);
     assert_eq!(state.count_of("GET /user/repos"), 6);
 }
 
@@ -319,7 +351,7 @@ fn a_repository_with_a_local_folder_is_read_from_the_folder() {
     );
     assert_eq!(
         row_of(&output, "fake-account/press-kit"),
-        expected("fake-account/press-kit", "public site LFS", &site)
+        expected("fake-account/press-kit", "public no LFS", &site)
     );
     assert_eq!(
         row_of(&output, "fake-account/field-notes"),
@@ -331,7 +363,7 @@ fn a_repository_with_a_local_folder_is_read_from_the_folder() {
     );
     assert_eq!(
         row_of(&output, "fake-account/tide-gen"),
-        expected("fake-account/tide-gen", "private site LFS", &sub_folder)
+        expected("fake-account/tide-gen", "private no LFS", &sub_folder)
     );
     let state = fake.state();
     assert_eq!(state.count_of("GET /repos/fake-account/atlas/"), 0);

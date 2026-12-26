@@ -1,6 +1,6 @@
 //! The LFS state of a repository: no LFS, the site's own LFS, or a storage.
-//! It follows from the repository's `.lfsconfig` and the tracked patterns of
-//! its attributes files.
+//! It follows from the repository's `.lfsconfig`, the tracked patterns of
+//! its attributes files and whether the site's LFS holds its objects.
 
 use std::fs;
 use std::io;
@@ -46,11 +46,16 @@ pub fn read_folder_storage(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "lfs", deny_unknown_fields)]
 pub enum LfsState {
-    /// No tracked pattern, and no storage.
+    /// No storage, and either no tracked pattern or a site's LFS that holds
+    /// none of the repository's objects.
     #[serde(rename = "none")]
-    NoLfs,
-    /// The site's own LFS: tracked patterns, and no `.lfsconfig` address of
-    /// the service.
+    NoLfs {
+        /// The tracked patterns, in git's order of the attributes files.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tracked_patterns: Vec<TrackedPattern>,
+    },
+    /// The site's own LFS: tracked patterns, no `.lfsconfig` address of the
+    /// service, and a site's LFS that holds an object of the repository.
     #[serde(rename = "site")]
     SiteLfs {
         /// The tracked patterns, in git's order of the attributes files.
@@ -70,7 +75,8 @@ pub enum LfsState {
 
 impl LfsState {
     /// Returns the state of a repository's `.lfsconfig` and tracked
-    /// patterns.
+    /// patterns, before the site's LFS is asked: tracked patterns with no
+    /// address of the service give site LFS.
     ///
     /// # Arguments
     ///
@@ -90,8 +96,33 @@ impl LfsState {
                 prefix: address.prefix,
                 tracked_patterns,
             },
-            None if tracked_patterns.is_empty() => Self::NoLfs,
+            None if tracked_patterns.is_empty() => Self::NoLfs {
+                tracked_patterns: Vec::new(),
+            },
             None => Self::SiteLfs { tracked_patterns },
+        }
+    }
+
+    /// Returns whether the state depends on the site's LFS: tracked
+    /// patterns with no address of the service.
+    pub fn is_site_lfs_read(&self) -> bool {
+        matches!(self, Self::SiteLfs { .. })
+    }
+
+    /// Returns the state once the site's LFS is known, or `None` for the
+    /// state unknown. A state that does not depend on the site's LFS stays.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_held` - Whether the site's LFS holds an object of the
+    ///   repository, or `None` when that is not known.
+    pub fn with_site_objects(self, is_held: Option<bool>) -> Option<Self> {
+        match (self, is_held) {
+            (Self::SiteLfs { tracked_patterns }, Some(false)) => {
+                Some(Self::NoLfs { tracked_patterns })
+            }
+            (Self::SiteLfs { .. }, None) => None,
+            (state, _) => Some(state),
         }
     }
 
@@ -123,11 +154,11 @@ impl LfsState {
         ))
     }
 
-    /// Returns the tracked patterns, none for no LFS.
+    /// Returns the tracked patterns.
     pub fn tracked_patterns(&self) -> &[TrackedPattern] {
         match self {
-            Self::NoLfs => &[],
-            Self::SiteLfs { tracked_patterns }
+            Self::NoLfs { tracked_patterns }
+            | Self::SiteLfs { tracked_patterns }
             | Self::Storage {
                 tracked_patterns, ..
             } => tracked_patterns,
@@ -154,9 +185,43 @@ mod tests {
         vec![TrackedPattern::top("*.blend")]
     }
 
+    fn none() -> LfsState {
+        LfsState::NoLfs {
+            tracked_patterns: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn patterns_with_nothing_on_the_site_are_no_lfs_and_keep_their_patterns() {
+        let read = LfsState::new(None, blend(), 23245);
+        assert!(read.is_site_lfs_read());
+        assert_eq!(
+            read.clone().with_site_objects(Some(true)),
+            Some(read.clone())
+        );
+        let none_held = read.clone().with_site_objects(Some(false)).unwrap();
+        assert_eq!(
+            none_held,
+            LfsState::NoLfs {
+                tracked_patterns: blend()
+            }
+        );
+        assert_eq!(none_held.tracked_patterns(), blend());
+        assert_eq!(read.with_site_objects(None), None);
+        let stored = LfsState::new(Some(LFS_CONFIG), blend(), 23245);
+        assert!(!stored.is_site_lfs_read());
+        assert_eq!(stored.clone().with_site_objects(None), Some(stored));
+        assert_eq!(none().with_site_objects(None), Some(none()));
+        let json = serde_json::to_value(&none_held).unwrap();
+        assert_eq!(json["lfs"], "none");
+        assert_eq!(json["tracked_patterns"][0]["pattern"], "*.blend");
+        let read_back: LfsState = serde_json::from_str(r#"{"lfs":"none"}"#).unwrap();
+        assert_eq!(read_back, none());
+    }
+
     #[test]
     fn the_three_states_follow_from_the_lfs_config_and_the_patterns() {
-        assert_eq!(LfsState::new(None, Vec::new(), 23245), LfsState::NoLfs);
+        assert_eq!(LfsState::new(None, Vec::new(), 23245), none());
         assert_eq!(
             LfsState::new(None, blend(), 23245),
             LfsState::SiteLfs {
@@ -173,7 +238,7 @@ mod tests {
             }
         );
         assert_eq!(state.tracked_patterns(), blend());
-        assert!(LfsState::NoLfs.tracked_patterns().is_empty());
+        assert!(none().tracked_patterns().is_empty());
     }
 
     #[test]
@@ -185,10 +250,7 @@ mod tests {
                 tracked_patterns: blend()
             }
         );
-        assert_eq!(
-            LfsState::new(Some(LFS_CONFIG), Vec::new(), 23246),
-            LfsState::NoLfs
-        );
+        assert_eq!(LfsState::new(Some(LFS_CONFIG), Vec::new(), 23246), none());
     }
 
     #[test]
@@ -213,9 +275,6 @@ mod tests {
         assert_eq!(json["storage"], "r2-main");
         assert_eq!(json["prefix"], "acme/atlas");
         assert_eq!(json["tracked_patterns"][0]["file"], ".gitattributes");
-        assert_eq!(
-            serde_json::to_value(LfsState::NoLfs).unwrap()["lfs"],
-            "none"
-        );
+        assert_eq!(serde_json::to_value(none()).unwrap()["lfs"], "none");
     }
 }

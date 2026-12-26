@@ -18,6 +18,7 @@ use crate::errors::{Refusal, StorageRequestError};
 use crate::lfs::{
     LfsAttributeFiles, LfsState, count_pattern_matches, read_storage_figures, top_folder,
 };
+use crate::sites::read_folder_lfs_state;
 use crate::system::GitOperator;
 use crate::words::{Words, size_text};
 
@@ -44,7 +45,17 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsShowArguments) -> 
         Ok(repository) => repository,
         Err(code) => return code,
     };
-    let shown = LfsState::read_folder(&git, &top, invocation.named_port).and_then(|state| {
+    let site_repository = repository
+        .as_ref()
+        .map(|repository| (repository.host.as_str(), repository.name.as_str()));
+    let shown = read_folder_lfs_state(
+        &git,
+        &invocation.roots.cache_root,
+        &top,
+        site_repository,
+        invocation.named_port,
+    )
+    .and_then(|state| {
         let files = LfsAttributeFiles::read(&git, &top)?;
         let matches = count_pattern_matches(&git, &top, &files)?;
         Ok((state, matches))
@@ -65,14 +76,17 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsShowArguments) -> 
     }];
     lines.push(words.word("lfs.folder", &[("folder", &folder.display().to_string())]));
     let lfs = match &state {
-        LfsState::NoLfs => words.word("repo.lfs_none", &[]),
-        LfsState::SiteLfs { .. } => words.word("repo.lfs_site", &[]),
-        LfsState::Storage { storage, .. } => words.word("repo.lfs_storage", &[("name", storage)]),
+        Some(LfsState::NoLfs { .. }) => words.word("repo.lfs_none", &[]),
+        Some(LfsState::SiteLfs { .. }) => words.word("repo.lfs_site", &[]),
+        Some(LfsState::Storage { storage, .. }) => {
+            words.word("repo.lfs_storage", &[("name", storage)])
+        }
+        None => words.word("repo.lfs_unknown", &[]),
     };
     lines.push(words.word("lfs.lfs", &[("lfs", &lfs)]));
-    if let LfsState::Storage {
+    if let Some(LfsState::Storage {
         storage, prefix, ..
-    } = &state
+    }) = &state
     {
         lines.extend(describe_storage_usage(
             invocation, &machine, &git, &words, storage, prefix,

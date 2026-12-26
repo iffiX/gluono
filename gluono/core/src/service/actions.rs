@@ -35,7 +35,10 @@ use crate::service::service_log::error_chain;
 use crate::service::start_at_login::apply_start_at_login;
 use crate::service::state_model::repository_key;
 use crate::service::state_store::ControlStore;
-use crate::sites::{check_signed_in, choose_local_folder, local_folder_of, site_kind_of};
+use crate::sites::{
+    SiteObjectsRequest, check_signed_in, choose_local_folder, local_folder_of, site_kind_of,
+    site_objects_of_plan,
+};
 
 /// What an action answers.
 pub(super) enum ActionAnswer {
@@ -292,13 +295,14 @@ async fn configure(
             .clone()
             .filter(|message| !message.trim().is_empty()),
     };
-    let planning = Arc::clone(store);
-    let (planned_folder, repository) = (folder.clone(), parameters.repository.clone());
-    let plan = tokio::task::spawn_blocking(move || {
-        plan_configure(&planning, &machine, &planned_folder, &repository, &choice)
-    })
-    .await
-    .map_err(|_| Refusal::repository_unknown())??;
+    let plan = plan_configure(
+        store,
+        &machine,
+        &folder,
+        (&parameters.host, &parameters.repository),
+        &choice,
+    )
+    .await?;
     start_configure(
         store,
         &parameters.host,
@@ -310,20 +314,37 @@ async fn configure(
     Ok(())
 }
 
-/// Returns the plan of a configure in a local clone.
-fn plan_configure(
-    store: &ControlStore,
+/// Returns the plan of a configure in a local clone. A storage chosen for
+/// a repository whose state depends on the site's LFS asks the site first.
+async fn plan_configure(
+    store: &Arc<ControlStore>,
     machine: &MachineConfig,
     folder: &Path,
-    repository: &str,
+    repository: (&str, &str),
     choice: &LfsConfigureChoice,
 ) -> Result<LfsConfigurePlan, Refusal> {
     let environment = &store.environment;
-    let applier =
-        LfsConfigureApplier::new(&environment.git, folder).map_err(|error| lfs_refusal(&error))?;
-    let committed = applier
-        .committed_files()
-        .map_err(|error| lfs_refusal(&error))?;
+    let reading = Arc::clone(store);
+    let read_folder = folder.to_path_buf();
+    let committed = tokio::task::spawn_blocking(move || {
+        LfsConfigureApplier::new(&reading.environment.git, &read_folder)
+            .and_then(|applier| applier.committed_files())
+            .map_err(|error| lfs_refusal(&error))
+    })
+    .await
+    .map_err(|_| Refusal::repository_unknown())??;
+    let request = SiteObjectsRequest {
+        git: &environment.git,
+        config_root: &environment.config_root,
+        cache_root: &environment.cache_root,
+        platform: environment.platform.as_ref(),
+        sites: &machine.document.sites,
+        site_addresses: environment.site_addresses.as_ref(),
+        folder,
+        repository: Some(repository),
+        named_port: environment.named_port,
+    };
+    let is_site_holding = site_objects_of_plan(&request, &committed, choice).await?;
     let storages: Vec<String> = machine
         .document
         .storages
@@ -333,9 +354,10 @@ fn plan_configure(
     LfsConfigurePlan::new(
         &committed,
         choice,
-        RepositoryPrefix::parse(repository).as_ref(),
+        RepositoryPrefix::parse(repository.1).as_ref(),
         &storages,
         environment.named_port,
+        is_site_holding,
     )
 }
 

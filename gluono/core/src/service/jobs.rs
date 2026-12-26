@@ -185,21 +185,22 @@ pub(super) async fn start_refresh_repositories(store: &Arc<ControlStore>, machin
 async fn refresh_sites(store: &Arc<ControlStore>, document: &ConfigDocument, sites: &[SiteEntry]) {
     let environment = &store.environment;
     for site in sites {
-        let local_repositories: Vec<String> = document
+        let local_folders: Vec<(String, PathBuf)> = document
             .repositories
             .iter()
             .filter(|record| record.host == site.host && record.folder.is_dir())
-            .map(|record| record.name.clone())
+            .map(|record| (record.name.clone(), record.folder.clone()))
             .collect();
         let fetched = match site_of(site.kind, environment.site_addresses.as_ref()) {
             Ok(implementation) => {
                 fetch_site(
+                    &environment.git,
                     &environment.config_root,
                     &environment.cache_root,
                     environment.platform.as_ref(),
                     site,
                     implementation,
-                    &local_repositories,
+                    &local_folders,
                     environment.named_port,
                 )
                 .await
@@ -674,23 +675,27 @@ pub(super) async fn start_configure(
             let git = &running.environment.git;
             let applier = LfsConfigureApplier::new(git, &applying)?;
             let repository = Some((applied_host.as_str(), applied_name.as_str()));
-            applier
+            let outcome = applier
                 .apply(&plan, repository, &mut |_| {})
                 .map_err(LfsConfigureError::into_cause)?;
-            Ok(())
+            Ok(outcome.missing_objects)
         })
         .await
-        .unwrap_or(Ok(()));
+        .unwrap_or(Ok(Vec::new()));
         read_local_clone(&configuring, &host, &full_name, &folder).await;
         configuring.change(|model| {
             let held = model.repositories.entry(key).or_default();
             held.job = None;
-            held.failure = applied.err().map(|error: RepositoryLfsError| {
-                if let RepositoryLfsError::NotRestored { restore, .. } = &error {
-                    logged(&configuring, lfs_refusal(restore));
+            held.failure = match applied {
+                Ok(missing) if missing.is_empty() => None,
+                Ok(missing) => Some(logged(&configuring, Refusal::lfs_objects_missing(&missing))),
+                Err(error) => {
+                    if let RepositoryLfsError::NotRestored { restore, .. } = &error {
+                        logged(&configuring, lfs_refusal(restore));
+                    }
+                    Some(logged(&configuring, lfs_refusal(&error)))
                 }
-                logged(&configuring, lfs_refusal(&error))
-            });
+            };
         });
         configuring.publish().await;
         refresh_storage_of_folder(&configuring, &folder).await;

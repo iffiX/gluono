@@ -207,6 +207,10 @@ pub struct FakeState {
     pub granted_scope: Option<String>,
     /// The `X-OAuth-Scopes` of an API answer, or `None` for no header.
     pub header_scopes: Option<String>,
+    /// The oids the site's own LFS holds, by repository as `owner/name`.
+    pub lfs_held: BTreeSet<(String, String)>,
+    /// Whether a request to the site's LFS answers 500.
+    pub is_lfs_failing: bool,
     counter: usize,
     pushes: usize,
 }
@@ -290,6 +294,8 @@ impl FakeGithub {
             asked_scope: None,
             granted_scope: Some("repo,workflow".to_owned()),
             header_scopes: Some("repo, workflow".to_owned()),
+            lfs_held: BTreeSet::new(),
+            is_lfs_failing: false,
             counter: 0,
             pushes: 0,
         }));
@@ -330,6 +336,26 @@ impl FakeGithub {
     /// Returns the fake's script and records.
     pub fn state(&self) -> MutexGuard<'_, FakeState> {
         self.state.lock().unwrap()
+    }
+
+    /// Adds the pointer file of an object's contents to a repository's
+    /// default branch, and makes the site's LFS hold the object when
+    /// `is_held` is true. Returns the oid.
+    pub fn add_pointer(
+        &self,
+        repository: &str,
+        path: &str,
+        contents: &str,
+        is_held: bool,
+    ) -> String {
+        let oid = lfs_oid(contents);
+        self.add_file(repository, path, &lfs_pointer(contents));
+        if is_held {
+            self.state()
+                .lfs_held
+                .insert((repository.to_owned(), oid.clone()));
+        }
+        oid
     }
 
     /// Adds a file at a repository's default branch, as a push does: the
@@ -579,12 +605,102 @@ fn route(
             )
         }
         ("POST", "/login/oauth/access_token") => token_answer(&form, state),
+        ("POST", _) if path.ends_with(".git/info/lfs/objects/batch") => {
+            lfs_batch_answer(path, headers, body, state)
+        }
         ("GET", _) => api_answer(path, query, headers, state, address),
         _ => Answer::json(
             "404 Not Found",
             serde_json::json!({ "message": "Not Found" }),
         ),
     }
+}
+
+/// Returns the bytes of a base64 text, or `None` for another text.
+fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut bits = 0_u32;
+    let mut count = 0;
+    let mut bytes = Vec::new();
+    for byte in text.trim_end_matches('=').bytes() {
+        let value = ALPHABET.iter().position(|letter| *letter == byte)? as u32;
+        bits = (bits << 6) | value;
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            bytes.push((bits >> count) as u8);
+            bits &= (1 << count) - 1;
+        }
+    }
+    Some(bytes)
+}
+
+/// Answers the site's LFS Batch API: an object it holds with a download
+/// action, any other with error 404.
+fn lfs_batch_answer(
+    path: &str,
+    headers: &BTreeMap<String, String>,
+    body: &[u8],
+    state: &Mutex<FakeState>,
+) -> Answer {
+    let state = state.lock().unwrap();
+    if state.is_lfs_failing {
+        return Answer::json(
+            "500 Internal Server Error",
+            serde_json::json!({ "message": "down" }),
+        );
+    }
+    let password = headers
+        .get("authorization")
+        .and_then(|value| value.strip_prefix("Basic "))
+        .and_then(decode_base64)
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(|pair| {
+            pair.split_once(':')
+                .map(|(_, password)| password.to_owned())
+        })
+        .unwrap_or_default();
+    if !state.access_tokens.contains(&password) {
+        return Answer::json(
+            "401 Unauthorized",
+            serde_json::json!({ "message": "Credentials needed" }),
+        );
+    }
+    let repository = path
+        .trim_start_matches('/')
+        .trim_end_matches(".git/info/lfs/objects/batch")
+        .to_owned();
+    let request: serde_json::Value = serde_json::from_slice(body).unwrap();
+    assert_eq!(request["operation"], "download");
+    let objects: Vec<serde_json::Value> = request["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|object| {
+            let oid = object["oid"].as_str().unwrap().to_owned();
+            if state.lfs_held.contains(&(repository.clone(), oid.clone())) {
+                serde_json::json!({
+                    "oid": oid,
+                    "size": object["size"],
+                    "actions": { "download": { "href": "https://lfs.invalid/signed-address" } },
+                })
+            } else {
+                serde_json::json!({
+                    "oid": oid,
+                    "size": object["size"],
+                    "error": { "code": 404, "message": "Object does not exist on the server" },
+                })
+            }
+        })
+        .collect();
+    assert!(
+        objects.len() <= 100,
+        "{} objects in one request",
+        objects.len()
+    );
+    let mut answer = Answer::json("200 OK", serde_json::json!({ "objects": objects }));
+    answer.content_type = "application/vnd.git-lfs+json";
+    answer
 }
 
 fn token_answer(form: &BTreeMap<String, String>, state: &Mutex<FakeState>) -> Answer {

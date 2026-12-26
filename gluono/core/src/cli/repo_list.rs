@@ -3,6 +3,7 @@
 //! reached is listed from the cache, and so is a site whose sign-in expired,
 //! with no request.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -44,11 +45,11 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
     let git = GitOperator::new(invocation.git_global_config.clone());
     let mut is_failed = false;
     for site in &document.sites {
-        let local_repositories: Vec<String> = document
+        let local_folders: Vec<(String, PathBuf)> = document
             .repositories
             .iter()
             .filter(|record| record.host == site.host && record.folder.is_dir())
-            .map(|record| record.name.clone())
+            .map(|record| (record.name.clone(), record.folder.clone()))
             .collect();
         let is_signed_out = site_state(&machine.secrets, site) == SiteState::SignInExpired;
         let fetched = match site_of(site.kind, invocation.site_addresses.as_ref()) {
@@ -56,12 +57,13 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
                 Err(Refusal::sign_in_expired(&site.host, site_kind_name(site.kind)).into())
             }
             Ok(implementation) => runtime.block_on(fetch_site(
+                &git,
                 &invocation.roots.config_root,
                 &invocation.roots.cache_root,
                 invocation.platform.as_ref(),
                 site,
                 implementation,
-                &local_repositories,
+                &local_folders,
                 invocation.named_port,
             )),
             Err(error) => Err(SiteTokenError::from(SiteRequestError::from(error))),
@@ -142,7 +144,7 @@ fn describe_repository(words: &Words, repository: &ListedRepository) -> [String;
         words.word("repo.private", &[])
     };
     let lfs = match &repository.lfs_state {
-        Some(LfsState::NoLfs) => words.word("repo.lfs_none", &[]),
+        Some(LfsState::NoLfs { .. }) => words.word("repo.lfs_none", &[]),
         Some(LfsState::SiteLfs { .. }) => words.word("repo.lfs_site", &[]),
         Some(LfsState::Storage { storage, .. }) => {
             words.word("repo.lfs_storage", &[("name", storage)])

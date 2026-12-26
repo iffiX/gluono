@@ -144,6 +144,32 @@ fn read_pointers<'a>(
         .collect())
 }
 
+/// Returns the pointer of each LFS object the objects of revisions reach,
+/// each object once, in the order git lists them.
+///
+/// # Arguments
+///
+/// * `revisions` - The revisions and their options, as `--remotes=origin`.
+///
+/// # Errors
+///
+/// Returns the [`ProgramRunError`] of a git that failed to run.
+pub fn read_listed_pointers(
+    git: &GitOperator,
+    folder: &Path,
+    revisions: &[&str],
+) -> Result<Vec<LfsPointer>, ProgramRunError> {
+    let listed = git.listed_objects(folder, revisions)?;
+    let pointers = read_pointers(git, folder, listed.iter())?;
+    let mut seen = BTreeSet::new();
+    Ok(listed
+        .iter()
+        .filter_map(|object| pointers.get(&object.oid))
+        .filter(|pointer| seen.insert(pointer.oid.clone()))
+        .cloned()
+        .collect())
+}
+
 /// Adds an object's pointer and the path it was listed at to a set.
 fn add_object(set: &mut BTreeMap<Oid, LfsObjectUse>, pointer: &LfsPointer, path: Option<&str>) {
     let object = set.entry(pointer.oid.clone()).or_default();

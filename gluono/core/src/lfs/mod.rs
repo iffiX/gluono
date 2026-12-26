@@ -33,8 +33,8 @@ pub use configure_applier::{
     LfsConfigureApplier, LfsConfigureOutcome, LfsConfigureStep, is_gluono_identity, top_folder,
 };
 pub use configure_plan::{
-    LfsAttributesBytes, LfsCommittedFiles, LfsConfigureChoice, LfsConfigurePlan, LfsPlannedFile,
-    LfsStorageChoice,
+    LfsAddressSetting, LfsAttributesBytes, LfsCommittedFiles, LfsConfigureChoice, LfsConfigurePlan,
+    LfsPlannedFile, LfsStorageChoice, shown_address,
 };
 pub use file_versions::{LfsFileVersion, read_file_versions};
 pub use git_attributes::parse_tracked_patterns;
@@ -56,7 +56,9 @@ pub use storage_figures::{
 };
 pub use trash::LfsInUse;
 pub use trash::{LfsObjectMove, LfsPurgeReport, LfsTrash, LfsTrashEntry, LfsTrashListing};
-pub use usage::{LfsCleanFacts, LfsObjectUse, LfsRemoteFacts, LfsUsage, clean_refusal};
+pub use usage::{
+    LfsCleanFacts, LfsObjectUse, LfsRemoteFacts, LfsUsage, clean_refusal, read_listed_pointers,
+};
 pub use version_list::{
     LfsListedFile, LfsListedRepository, LfsListedVersion, LfsVersionList, list_clean, list_trash,
 };

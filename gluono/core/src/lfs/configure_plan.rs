@@ -4,8 +4,8 @@
 
 use crate::backends::RepositoryPrefix;
 use crate::constants::{
-    LFS_ATTRIBUTES_FILE_NAME, LFS_CONFIG_FILE_NAME, LFS_INFO_ATTRIBUTES_LABEL, LFS_SITE_LFS_WORDS,
-    LFS_STORAGE_PATH_PREFIX, SERVICE_HOST,
+    LFS_ATTRIBUTES_FILE_NAME, LFS_CONFIG_FILE_NAME, LFS_INFO_ATTRIBUTES_LABEL, LFS_LOCAL_SCOPE,
+    LFS_SITE_LFS_WORDS, LFS_STORAGE_PATH_PREFIX, SERVICE_HOST,
 };
 use crate::errors::Refusal;
 use crate::lfs::git_attributes::remove_tracked_patterns;
@@ -21,7 +21,8 @@ fn text_of(bytes: Option<&[u8]>) -> Option<String> {
 }
 
 /// Returns `.lfsconfig` with a section that names a storage through the
-/// service appended, in the text's line ending.
+/// service appended, in the text's line ending. A text whose last line is
+/// an empty `[lfs]` header gets the address under it.
 fn lfs_config_with_storage(
     text: &[u8],
     named_port: u16,
@@ -37,8 +38,15 @@ fn lfs_config_with_storage(
     if bytes.last().is_some_and(|last| *last != b'\n') {
         bytes.extend_from_slice(line_end);
     }
-    bytes.extend_from_slice(b"[lfs]");
-    bytes.extend_from_slice(line_end);
+    let last_line = String::from_utf8_lossy(&bytes)
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| line.trim().to_ascii_lowercase());
+    if last_line.as_deref() != Some("[lfs]") {
+        bytes.extend_from_slice(b"[lfs]");
+        bytes.extend_from_slice(line_end);
+    }
     let address = format!(
         "\turl = http://{SERVICE_HOST}:{named_port}{LFS_STORAGE_PATH_PREFIX}{storage}/{}",
         prefix.as_str()
@@ -46,6 +54,45 @@ fn lfs_config_with_storage(
     bytes.extend_from_slice(address.as_bytes());
     bytes.extend_from_slice(line_end);
     bytes
+}
+
+/// Returns `.lfsconfig` without its `url` and `pushurl` lines of the
+/// `[lfs]` section. A value continued with `\` loses its continued lines
+/// too, and every other byte stays.
+fn lfs_config_without_addresses(text: &[u8]) -> Vec<u8> {
+    let mut kept = Vec::with_capacity(text.len());
+    let mut section = String::new();
+    let mut is_continued_drop = false;
+    for line in text.split_inclusive(|byte| *byte == b'\n') {
+        let trimmed = String::from_utf8_lossy(line);
+        let content = trimmed.trim_end_matches(['\r', '\n']);
+        let is_continued = content.ends_with('\\');
+        if is_continued_drop {
+            is_continued_drop = is_continued;
+            continue;
+        }
+        let start = content.trim_start();
+        if let Some(header) = start.strip_prefix('[') {
+            section = header
+                .split(']')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
+        } else if section == "lfs" {
+            let key: String = start
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+                .collect::<String>()
+                .to_ascii_lowercase();
+            if key == "url" || key == "pushurl" {
+                is_continued_drop = is_continued;
+                continue;
+            }
+        }
+        kept.extend_from_slice(line);
+    }
+    kept
 }
 
 /// Returns the patterns of a list, each once, in their first place.
@@ -66,6 +113,48 @@ pub enum LfsStorageChoice {
     SiteLfs,
     /// A storage of this machine, by name.
     Storage(String),
+}
+
+/// A setting of git's configuration that gives git-lfs an LFS address
+/// before `.lfsconfig`: `lfs.url`, `lfs.pushurl`, or a remote's `lfsurl`
+/// or `lfspushurl`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LfsAddressSetting {
+    /// The scope git reads it from, as `local` or `global`.
+    pub scope: String,
+    /// The key, as `lfs.url`.
+    pub key: String,
+    /// The address.
+    pub value: String,
+}
+
+impl LfsAddressSetting {
+    /// Returns whether the clone's own configuration holds it.
+    pub fn is_local(&self) -> bool {
+        self.scope == LFS_LOCAL_SCOPE
+    }
+
+    /// Returns the address with the password of its user part masked, as
+    /// `https://user:***@host/path`.
+    pub fn shown_value(&self) -> String {
+        shown_address(&self.value)
+    }
+}
+
+/// Returns an address with the password of its user part masked.
+pub fn shown_address(address: &str) -> String {
+    let Some((scheme, rest)) = address.split_once("://") else {
+        return address.to_owned();
+    };
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    let (authority, path) = rest.split_at(authority_end);
+    match authority.rsplit_once('@') {
+        Some((user, host)) if user.contains(':') => {
+            let name = user.split(':').next().unwrap_or_default();
+            format!("{scheme}://{name}:***@{host}{path}")
+        }
+        _ => address.to_owned(),
+    }
 }
 
 /// What the person chose for a repository's LFS.
@@ -100,6 +189,9 @@ pub struct LfsCommittedFiles {
     /// The tracked patterns of every attributes file but the top folder's
     /// `.gitattributes` in the working tree, in git's order.
     pub other_patterns: Vec<TrackedPattern>,
+    /// The settings of git's configuration that give git-lfs an LFS address
+    /// before `.lfsconfig`, in every scope, in git's order.
+    pub address_settings: Vec<LfsAddressSetting>,
 }
 
 impl LfsCommittedFiles {
@@ -144,6 +236,22 @@ impl LfsCommittedFiles {
             }
         }
         patterns
+    }
+
+    /// Returns the state of the files at HEAD, before the site's LFS is
+    /// asked.
+    fn state(&self, named_port: u16) -> LfsState {
+        let every_pattern = self
+            .top_patterns()
+            .iter()
+            .map(|pattern| TrackedPattern::top(pattern))
+            .chain(self.other_patterns.iter().cloned())
+            .collect();
+        LfsState::new(
+            text_of(self.lfs_config.as_deref()).as_deref(),
+            every_pattern,
+            named_port,
+        )
     }
 
     /// Returns the tracked patterns of the top folder's `.gitattributes` at
@@ -241,9 +349,35 @@ pub struct LfsConfigurePlan {
     pub convert_message: String,
     /// Whether the current branch is pushed after the commits.
     pub is_push: bool,
+    /// The settings of the clone's own configuration the run removes, in
+    /// git's order.
+    pub removed_settings: Vec<LfsAddressSetting>,
+    /// The address of another LFS server that `.lfsconfig` names and the
+    /// plan replaces, or `None`.
+    pub replaced_address: Option<String>,
+    /// Whether the push also uploads the objects the site's branches use,
+    /// those the clone has. A repository whose patterns had nothing on the
+    /// site's LFS gets a storage with it.
+    pub is_upload_site_objects: bool,
 }
 
 impl LfsConfigurePlan {
+    /// Returns whether a plan of a choice needs to know whether the site's
+    /// LFS holds the repository's objects: a storage chosen for a repository
+    /// with tracked patterns and no address of the service.
+    ///
+    /// # Arguments
+    ///
+    /// * `named_port` - The port repositories name, 23246 under `--dev`.
+    pub fn needs_site_objects(
+        committed: &LfsCommittedFiles,
+        choice: &LfsConfigureChoice,
+        named_port: u16,
+    ) -> bool {
+        matches!(choice.storage, Some(LfsStorageChoice::Storage(_)))
+            && committed.state(named_port).is_site_lfs_read()
+    }
+
     /// Returns the plan for a repository's committed files and the
     /// person's choice.
     ///
@@ -256,6 +390,9 @@ impl LfsConfigurePlan {
     ///   site, or `None` when the folder is no clone of a site's repository.
     /// * `storages` - The names of this machine's storages.
     /// * `named_port` - The port repositories name, 23246 under `--dev`.
+    /// * `is_site_holding` - Whether the site's LFS holds an object of the
+    ///   repository, as [`LfsConfigurePlan::needs_site_objects`] asks for,
+    ///   or `None` when it was not asked.
     ///
     /// # Errors
     ///
@@ -265,11 +402,13 @@ impl LfsConfigurePlan {
     /// * `storage_fixed` when the repository uses a storage and another one
     ///   or site LFS was chosen.
     /// * `site_lfs_fixed` when the repository uses site LFS and a storage was
-    ///   chosen.
+    ///   chosen: tracked patterns with no address of the service, and a
+    ///   site's LFS that holds an object or was not asked.
+    /// * `lfs_setting_outside` when a storage was chosen and a setting
+    ///   outside the clone's own configuration gives an LFS address.
     /// * `storage_not_chosen` when a repository with no LFS gets tracked
     ///   patterns and neither a storage nor site LFS.
     /// * `storage_unknown` for a storage this machine does not have.
-    /// * `lfs_server_other` when `.lfsconfig` names another LFS server.
     /// * `repository_unknown` when a storage needs a prefix and there is none.
     pub fn new(
         committed: &LfsCommittedFiles,
@@ -277,6 +416,7 @@ impl LfsConfigurePlan {
         prefix: Option<&RepositoryPrefix>,
         storages: &[String],
         named_port: u16,
+        is_site_holding: Option<bool>,
     ) -> Result<Self, Refusal> {
         let chosen = unique(&choice.tracked_patterns);
         let others = committed.other_tracked_patterns();
@@ -295,13 +435,34 @@ impl LfsConfigurePlan {
         }
         let lfs_config_text = text_of(committed.lfs_config.as_deref());
         let current_patterns = committed.top_patterns();
-        let every_pattern = current_patterns
-            .iter()
-            .map(|pattern| TrackedPattern::top(pattern))
-            .chain(committed.other_patterns.iter().cloned())
-            .collect();
-        let state = LfsState::new(lfs_config_text.as_deref(), every_pattern, named_port);
+        let state = committed.state(named_port);
         let mut files = Vec::new();
+        let mut removed_settings = Vec::new();
+        let mut replaced_address = None;
+        let mut is_upload_site_objects = false;
+        let mut choose_storage = |name: &String, files: &mut Vec<LfsPlannedFile>| {
+            if !storages.contains(name) {
+                return Err(Refusal::storage_unknown(name));
+            }
+            if let Some(outside) = committed
+                .address_settings
+                .iter()
+                .find(|setting| !setting.is_local())
+            {
+                return Err(Refusal::lfs_setting_outside(&outside.key, &outside.scope));
+            }
+            let other = lfs_config_text.as_deref().map(LfsConfig::parse);
+            replaced_address = other.and_then(|config| config.push_url.or(config.url));
+            let prefix = prefix.ok_or_else(Refusal::repository_unknown)?;
+            let kept =
+                lfs_config_without_addresses(committed.lfs_config.as_deref().unwrap_or_default());
+            files.push(LfsPlannedFile {
+                name: LFS_CONFIG_FILE_NAME.to_owned(),
+                bytes: lfs_config_with_storage(&kept, named_port, name, prefix),
+            });
+            removed_settings = committed.address_settings.clone();
+            Ok(Some(LfsStorageChoice::Storage(name.clone())))
+        };
         let storage = match (&state, &choice.storage) {
             (LfsState::Storage { storage, .. }, None) => {
                 Some(LfsStorageChoice::Storage(storage.clone()))
@@ -315,31 +476,22 @@ impl LfsConfigurePlan {
             (LfsState::SiteLfs { .. }, None | Some(LfsStorageChoice::SiteLfs)) => {
                 Some(LfsStorageChoice::SiteLfs)
             }
+            (LfsState::SiteLfs { .. }, Some(LfsStorageChoice::Storage(name)))
+                if is_site_holding == Some(false) =>
+            {
+                is_upload_site_objects = true;
+                choose_storage(name, &mut files)?
+            }
             (LfsState::SiteLfs { .. }, Some(LfsStorageChoice::Storage(_))) => {
                 return Err(Refusal::site_lfs_fixed());
             }
-            (LfsState::NoLfs, None) if tracked_patterns.is_empty() => None,
-            (LfsState::NoLfs, None) => return Err(Refusal::storage_not_chosen()),
-            (LfsState::NoLfs, Some(LfsStorageChoice::SiteLfs)) => Some(LfsStorageChoice::SiteLfs),
-            (LfsState::NoLfs, Some(LfsStorageChoice::Storage(name))) => {
-                if !storages.contains(name) {
-                    return Err(Refusal::storage_unknown(name));
-                }
-                let other = lfs_config_text.as_deref().map(LfsConfig::parse);
-                if let Some(address) = other.and_then(|config| config.push_url.or(config.url)) {
-                    return Err(Refusal::lfs_server_other(&address));
-                }
-                let prefix = prefix.ok_or_else(Refusal::repository_unknown)?;
-                files.push(LfsPlannedFile {
-                    name: LFS_CONFIG_FILE_NAME.to_owned(),
-                    bytes: lfs_config_with_storage(
-                        committed.lfs_config.as_deref().unwrap_or_default(),
-                        named_port,
-                        name,
-                        prefix,
-                    ),
-                });
-                Some(LfsStorageChoice::Storage(name.clone()))
+            (LfsState::NoLfs { .. }, None) if tracked_patterns.is_empty() => None,
+            (LfsState::NoLfs { .. }, None) => return Err(Refusal::storage_not_chosen()),
+            (LfsState::NoLfs { .. }, Some(LfsStorageChoice::SiteLfs)) => {
+                Some(LfsStorageChoice::SiteLfs)
+            }
+            (LfsState::NoLfs { .. }, Some(LfsStorageChoice::Storage(name))) => {
+                choose_storage(name, &mut files)?
             }
         };
         let attributes = committed.git_attributes.as_deref().unwrap_or_default();
@@ -416,6 +568,9 @@ impl LfsConfigurePlan {
             is_convert: choice.is_convert,
             convert_message,
             is_push: choice.is_push,
+            removed_settings,
+            replaced_address,
+            is_upload_site_objects,
         })
     }
 
@@ -448,7 +603,33 @@ mod tests {
             git_attributes: git_attributes.map(|text| text.as_bytes().to_vec()),
             other_files: Vec::new(),
             other_patterns: Vec::new(),
+            address_settings: Vec::new(),
         }
+    }
+
+    fn setting(scope: &str, key: &str, value: &str) -> LfsAddressSetting {
+        LfsAddressSetting {
+            scope: scope.to_owned(),
+            key: key.to_owned(),
+            value: value.to_owned(),
+        }
+    }
+
+    fn plan_held(
+        committed: &LfsCommittedFiles,
+        choice: &LfsConfigureChoice,
+        is_site_holding: Option<bool>,
+    ) -> Result<LfsConfigurePlan, Refusal> {
+        let prefix = RepositoryPrefix::new("acme", "atlas").unwrap();
+        let storages = ["r2-main".to_owned(), "lab-nas".to_owned()];
+        LfsConfigurePlan::new(
+            committed,
+            choice,
+            Some(&prefix),
+            &storages,
+            PORT,
+            is_site_holding,
+        )
     }
 
     fn choice(storage: Option<LfsStorageChoice>, patterns: &[&str]) -> LfsConfigureChoice {
@@ -471,7 +652,7 @@ mod tests {
     ) -> Result<LfsConfigurePlan, Refusal> {
         let prefix = RepositoryPrefix::new("acme", "atlas").unwrap();
         let storages = ["r2-main".to_owned(), "lab-nas".to_owned()];
-        LfsConfigurePlan::new(committed, choice, Some(&prefix), &storages, PORT)
+        LfsConfigurePlan::new(committed, choice, Some(&prefix), &storages, PORT, None)
     }
 
     fn names(plan: &LfsConfigurePlan) -> Vec<&str> {
@@ -720,6 +901,7 @@ mod tests {
             None,
             &["r2-main".to_owned()],
             PORT,
+            None,
         )
         .unwrap_err();
         assert_eq!(refusal.code(), RefusalCode::RepositoryUnknown);
@@ -729,33 +911,124 @@ mod tests {
             None,
             &[],
             PORT,
+            None,
         )
         .unwrap();
         assert_eq!(names(&plan), [".gitattributes"]);
     }
 
     #[test]
-    fn an_lfsconfig_of_another_server_is_refused_and_other_settings_are_kept() {
-        let other = "[lfs]\n\turl = https://lfs.example.com/acme/atlas\n";
-        let refusal = plan(
-            &committed(Some(other), None),
-            &choice(storage("r2-main"), &["*.bin"]),
-        )
-        .unwrap_err();
-        assert_eq!(refusal.code(), RefusalCode::LfsServerOther);
-        assert_eq!(
-            refusal.parameters(),
-            [("address", "https://lfs.example.com/acme/atlas".to_owned())]
-        );
-        let settings = "[lfs]\r\n\tfetchexclude = docs/**";
+    fn an_lfsconfig_of_another_server_is_replaced_and_other_settings_are_kept() {
+        let other = "[lfs]\n\turl = https://lfs.example.com/acme/atlas\n\tpushurl = https://user:secret@lfs.example.com/p\n\tfetchexclude = docs/**\n";
         let plan = plan(
+            &committed(Some(other), None),
+            &choice(storage("r2-main"), &[]),
+        )
+        .unwrap();
+        assert_eq!(
+            plan.replaced_address.as_deref(),
+            Some("https://user:secret@lfs.example.com/p")
+        );
+        assert_eq!(
+            shown_address(plan.replaced_address.as_deref().unwrap()),
+            "https://user:***@lfs.example.com/p"
+        );
+        assert_eq!(
+            text(&plan, ".lfsconfig"),
+            "[lfs]\n\tfetchexclude = docs/**\n[lfs]\n\turl = http://127.0.0.1:23245/s/r2-main/acme/atlas\n"
+        );
+        let alone = self::plan(
+            &committed(Some("[lfs]\n\turl = https://lfs.example.com/a\n"), None),
+            &choice(storage("r2-main"), &[]),
+        )
+        .unwrap();
+        assert_eq!(text(&alone, ".lfsconfig"), LFS_CONFIG);
+        let settings = "[lfs]\r\n\tfetchexclude = docs/**";
+        let kept = self::plan(
             &committed(Some(settings), None),
             &choice(storage("r2-main"), &["*.bin"]),
         )
         .unwrap();
+        assert_eq!(kept.replaced_address, None);
         assert_eq!(
-            text(&plan, ".lfsconfig"),
+            text(&kept, ".lfsconfig"),
             "[lfs]\r\n\tfetchexclude = docs/**\r\n[lfs]\r\n\turl = http://127.0.0.1:23245/s/r2-main/acme/atlas\r\n"
+        );
+    }
+
+    #[test]
+    fn patterns_with_nothing_on_the_site_take_a_storage_and_upload_the_site_s_objects() {
+        let files = committed(None, Some("*.bin filter=lfs diff=lfs merge=lfs -text\n"));
+        let chosen = choice(storage("lab-nas"), &["*.bin"]);
+        assert!(LfsConfigurePlan::needs_site_objects(&files, &chosen, PORT));
+        assert!(!LfsConfigurePlan::needs_site_objects(
+            &files,
+            &choice(Some(LfsStorageChoice::SiteLfs), &["*.bin"]),
+            PORT
+        ));
+        assert!(!LfsConfigurePlan::needs_site_objects(
+            &committed(None, None),
+            &chosen,
+            PORT
+        ));
+        let plan = plan_held(&files, &chosen, Some(false)).unwrap();
+        assert_eq!(plan.storage, storage("lab-nas"));
+        assert_eq!(names(&plan), [".lfsconfig"]);
+        assert!(plan.is_upload_site_objects);
+        for asked in [Some(true), None] {
+            let refusal = plan_held(&files, &chosen, asked).unwrap_err();
+            assert_eq!(refusal.code(), RefusalCode::SiteLfsFixed);
+        }
+        let kept = plan_held(&files, &choice(None, &["*.bin", "*.png"]), Some(false)).unwrap();
+        assert_eq!(kept.storage, Some(LfsStorageChoice::SiteLfs));
+        assert!(!kept.is_upload_site_objects);
+    }
+
+    #[test]
+    fn the_clone_s_own_lfs_settings_are_removed_and_others_refuse_a_storage() {
+        let mut files = committed(None, None);
+        files.address_settings = vec![
+            setting(
+                "local",
+                "lfs.url",
+                "http://127.0.0.1:9/no-lfs-storage-until-gluono",
+            ),
+            setting(
+                "local",
+                "remote.origin.lfspushurl",
+                "https://lfs.example.com/p",
+            ),
+        ];
+        let plan = plan(&files, &choice(storage("lab-nas"), &["*.bin"])).unwrap();
+        assert_eq!(plan.removed_settings, files.address_settings);
+        assert!(!plan.is_upload_site_objects);
+        let site = plan_held(
+            &files,
+            &choice(Some(LfsStorageChoice::SiteLfs), &["*.bin"]),
+            None,
+        )
+        .unwrap();
+        assert!(site.removed_settings.is_empty());
+        files
+            .address_settings
+            .push(setting("global", "lfs.url", "https://lfs.example.com/all"));
+        let refusal = self::plan(&files, &choice(storage("lab-nas"), &["*.bin"])).unwrap_err();
+        assert_eq!(refusal.code(), RefusalCode::LfsSettingOutside);
+        assert_eq!(
+            refusal.parameters(),
+            [
+                ("key", "lfs.url".to_owned()),
+                ("scope", "global".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn an_lfsconfig_loses_its_addresses_and_their_continued_lines_alone() {
+        let text = b"# note\n[lfs]\n\tURL = https://a/b \\\n\t  c\n\tconcurrenttransfers = 3\n[lfs \"https://x\"]\n\turl = keep\n";
+        assert_eq!(
+            String::from_utf8(lfs_config_without_addresses(text)).unwrap(),
+            "# note\n[lfs]\n\tconcurrenttransfers = 3\n[lfs \"https://x\"]\n\turl = keep\n"
         );
     }
 
@@ -768,6 +1041,7 @@ mod tests {
             Some(&prefix),
             &["lab-nas".to_owned()],
             23246,
+            None,
         )
         .unwrap();
         assert_eq!(

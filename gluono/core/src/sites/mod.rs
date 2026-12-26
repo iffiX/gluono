@@ -8,6 +8,7 @@ mod repository_clone;
 mod repository_listing;
 mod site;
 mod site_cache;
+mod site_lfs;
 mod site_registry;
 mod site_token;
 
@@ -25,6 +26,10 @@ pub use site::{
     site_kind_name, site_kind_of, site_kind_workflow_scope, site_of,
 };
 pub use site_cache::{CachedRepository, CachedSite, SiteCache};
+pub use site_lfs::{
+    SiteLfsCache, SiteObjectsRequest, read_folder_lfs_state, refresh_site_objects,
+    site_objects_of_plan,
+};
 pub use site_registry::{
     SiteState, add_site, check_signed_in, is_workflow_scope_missing, remove_site,
     site_of_repository, site_of_sign_in, site_state,

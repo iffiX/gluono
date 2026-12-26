@@ -83,7 +83,7 @@ pub(super) fn compose_state(inputs: &ControlInputs<'_>) -> ControlState {
 /// `storage`, and `unknown` without a state.
 fn lfs_word(state: Option<&LfsState>) -> &'static str {
     match state {
-        Some(LfsState::NoLfs) => "none",
+        Some(LfsState::NoLfs { .. }) => "none",
         Some(LfsState::SiteLfs { .. }) => "site",
         Some(LfsState::Storage { .. }) => "storage",
         None => "unknown",
@@ -150,7 +150,7 @@ fn compose_repository(
         Some(LfsState::Storage {
             storage, prefix, ..
         }) => (Some(storage.clone()), Some(prefix.clone())),
-        Some(LfsState::SiteLfs { .. } | LfsState::NoLfs) | None => (None, None),
+        Some(LfsState::SiteLfs { .. } | LfsState::NoLfs { .. }) | None => (None, None),
     };
     let tracked = state.map(LfsState::tracked_patterns).unwrap_or_default();
     let usage = match (&storage, &prefix, local_state) {
