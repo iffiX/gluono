@@ -1,19 +1,21 @@
 //! `gluono deinit`: removes the include of Gluono's git configuration
 //! from the person's global git configuration, deletes Gluono's file, and
 //! stops and removes the service's registration, or stops the service that
-//! runs with none. It prints what it changes and asks once first.
+//! runs with none. It prints each place with the lines it removes and asks
+//! once first.
 
 use std::net::SocketAddrV4;
 use std::process::ExitCode;
 
-use crate::cli::entry::{Invocation, confirm, print_error, print_lines};
-use crate::cli::settings::{describe_git_config_error, describe_registration_error, place_text};
+use crate::cli::entry::{Invocation, confirm, is_color_shown, print_error, print_lines};
+use crate::cli::init::{account_setup, plan_lines};
+use crate::cli::settings::{
+    describe_git_config_error, describe_registration_error, describe_setup_error,
+};
 use crate::constants::SERVICE_HOST;
 use crate::errors::ServiceRegistrationError;
-use crate::git_setup::IncludeState;
-use crate::platforms::ServiceUnitPlace;
+use crate::platforms::ServiceRegistration;
 use crate::service::is_service_running;
-use crate::system::GitOperator;
 use crate::words::Words;
 
 /// Prints what a deinit removes and, on the person's yes, removes it.
@@ -25,23 +27,12 @@ use crate::words::Words;
 /// * `is_dry_run` - Whether nothing is removed.
 pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> ExitCode {
     let words = Words::new();
-    let git = GitOperator::new(invocation.git_global_config.clone());
-    let applier = match invocation.git_config_applier(&git) {
-        Ok(applier) => applier,
-        Err(refusal) => {
-            print_error(&words.refusal(&refusal));
-            return ExitCode::FAILURE;
-        }
+    let setup = match account_setup(invocation, &words) {
+        Ok(setup) => setup,
+        Err(code) => return code,
     };
-    let state = match applier.include_state() {
-        Ok(state) => state,
-        Err(error) => {
-            print_error(&describe_git_config_error(&words, &error));
-            return ExitCode::FAILURE;
-        }
-    };
-    let (service, is_service_left) = match registered_place(invocation) {
-        Ok(service) => (service, false),
+    let (registration, is_service_left) = match registration_of(invocation) {
+        Ok(registration) => (registration, false),
         Err(ServiceRegistrationError::Refused(refusal)) => {
             print_lines(&[words.refusal(&refusal)]);
             (None, true)
@@ -51,41 +42,26 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
             return ExitCode::FAILURE;
         }
     };
+    let is_registered = registration.is_some_and(|found| found.is_registered);
     let is_service_unregistered =
-        service.is_none() && !is_service_left && invocation.dev_root.is_none();
+        !is_registered && !is_service_left && invocation.dev_root.is_none();
     let is_service_running =
         is_service_unregistered && is_service_running(&invocation.roots.state_root);
     let service_port = invocation.read_service_ports().own;
-    let has_gluono_config = applier.has_gluono_config();
-    if state == IncludeState::Missing
-        && !has_gluono_config
-        && service.is_none()
-        && !is_service_running
-    {
+    let plan = match setup.read_deinit_plan(invocation.platform.as_ref(), registration) {
+        Ok(plan) => plan,
+        Err(error) => {
+            print_error(&describe_setup_error(&words, &error));
+            return ExitCode::FAILURE;
+        }
+    };
+    if plan.changes.is_empty() && !is_registered && !is_service_running {
         print_lines(&[words.word("deinit.nothing", &[])]);
         return ExitCode::SUCCESS;
     }
-    let mut lines = Vec::new();
-    if state != IncludeState::Missing {
-        lines.push(words.word(
-            "deinit.remove_include",
-            &[("path", &applier.person_config().display().to_string())],
-        ));
-        lines.extend(
-            applier
-                .include_section()
-                .lines()
-                .map(|line| format!("    {line}")),
-        );
-    }
-    if has_gluono_config {
-        lines.push(words.word(
-            "deinit.delete_file",
-            &[("path", &applier.gluono_config().display().to_string())],
-        ));
-    }
-    if let Some(place) = &service {
-        lines.push(words.word("deinit.remove_service", &[("place", &place_text(place))]));
+    let mut lines = plan_lines(&plan.changes, is_color_shown());
+    if is_registered {
+        lines.push(words.word("deinit.remove_service", &[]));
     }
     if is_service_running {
         let address = SocketAddrV4::new(SERVICE_HOST, service_port).to_string();
@@ -98,12 +74,12 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
     if let Err(code) = confirm(&words, &words.word("deinit.question", &[]), is_yes) {
         return code;
     }
-    if let Err(error) = applier.deinit() {
+    if let Err(error) = setup.rewriter.applier.deinit() {
         print_error(&describe_git_config_error(&words, &error));
         return ExitCode::FAILURE;
     }
     print_lines(&[words.word("deinit.done", &[])]);
-    if service.is_some() {
+    if is_registered {
         if let Err(error) = invocation.platform.unregister_service(service_port) {
             print_error(&describe_registration_error(&words, &error));
             return ExitCode::FAILURE;
@@ -127,23 +103,18 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
     }
 }
 
-/// Returns the place of the service's registration, or `None` when it is
-/// not registered or under `--dev`.
+/// Returns the service's registration as the service manager reads it, or
+/// `None` under `--dev`.
 ///
 /// # Errors
 ///
 /// Returns the [`ServiceRegistrationError`] of a registration that cannot be
 /// read.
-fn registered_place(
+fn registration_of(
     invocation: &Invocation,
-) -> Result<Option<ServiceUnitPlace>, ServiceRegistrationError> {
+) -> Result<Option<ServiceRegistration>, ServiceRegistrationError> {
     if invocation.dev_root.is_some() {
         return Ok(None);
     }
-    let platform = &invocation.platform;
-    let place = platform.service_unit_place()?;
-    Ok(platform
-        .service_registration()?
-        .is_registered
-        .then_some(place))
+    Ok(Some(invocation.platform.service_registration()?))
 }

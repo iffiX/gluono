@@ -116,6 +116,14 @@ impl Platform for MacosPlatform {
         Ok(ServiceUnitRenderer::Launchd { program }.render())
     }
 
+    fn service_unit_text(&self) -> Result<Option<String>, ServiceRegistrationError> {
+        unix::read_unit(&self.plist_path()?)
+    }
+
+    fn start_at_login_place(&self) -> Result<String, ServiceRegistrationError> {
+        Ok(service_target(&self.launchctl.gui_domain()?))
+    }
+
     fn service_registration(&self) -> Result<ServiceRegistration, ServiceRegistrationError> {
         if !self.plist_path()?.is_file() {
             return Ok(ServiceRegistration::absent());

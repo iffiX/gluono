@@ -537,9 +537,10 @@ async fn sign_in(store: &Arc<ControlStore>, kind: SiteKind) -> Result<(), Refusa
 /// logged, and the change of the sites stands.
 pub(super) fn rewrite_git_setup(store: &ControlStore) {
     let environment = &store.environment;
-    let Some(rewriter) = &environment.git_config_rewriter else {
+    let Some(setup) = &environment.account_setup else {
         return;
     };
+    let rewriter = &setup.rewriter;
     let rewritten = ConfigReader::new(&environment.config_root)
         .read_document()
         .map_err(|error| error_chain(&error))

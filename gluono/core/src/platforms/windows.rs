@@ -237,6 +237,20 @@ impl Platform for WindowsPlatform {
         ))
     }
 
+    fn console_program(&self, program: &Path) -> PathBuf {
+        program.with_file_name(format!("{GLUONO_COMMAND}{}", std::env::consts::EXE_SUFFIX))
+    }
+
+    fn service_unit_text(&self) -> Result<Option<String>, ServiceRegistrationError> {
+        Ok(self.reg.query(SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME)?)
+    }
+
+    fn start_at_login_place(&self) -> Result<String, ServiceRegistrationError> {
+        Ok(format!(
+            "{SERVICE_STARTUP_APPROVED_KEY}\\{SERVICE_RUN_VALUE_NAME}"
+        ))
+    }
+
     fn service_registration(&self) -> Result<ServiceRegistration, ServiceRegistrationError> {
         if self
             .reg

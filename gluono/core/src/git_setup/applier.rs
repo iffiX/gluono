@@ -154,6 +154,17 @@ pub fn add_include(bytes: Option<&[u8]>, section: &str) -> Vec<u8> {
     }
 }
 
+/// Returns the bytes an init writes into the person's file: the include
+/// moved to the end or appended, or `None` when it is the last section
+/// already and the file stays as it is.
+pub fn init_bytes(bytes: Option<&[u8]>, section: &str) -> Option<Vec<u8>> {
+    if include_state(bytes, section) == IncludeState::Last {
+        return None;
+    }
+    let kept = bytes.and_then(|bytes| remove_include(bytes, section));
+    Some(add_include(kept.as_deref(), section))
+}
+
 /// Returns a file's bytes with every include section removed, together with
 /// the newline [`add_include`] put before it. Returns `None` when the file
 /// held the section alone from its first byte, which `add_include` creates.
@@ -410,6 +421,26 @@ impl GitConfigApplier {
         Ok(include_state(bytes.as_deref(), &self.section))
     }
 
+    /// Returns the bytes of the person's file, or `None` when it does not
+    /// exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GitConfigFileError::Read`] when the file cannot be read.
+    pub fn read_person_config(&self) -> Result<Option<Vec<u8>>, GitConfigFileError> {
+        read_optional(&self.person_config)
+    }
+
+    /// Returns the bytes of Gluono's own file, or `None` when it does not
+    /// exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GitConfigFileError::Read`] when the file cannot be read.
+    pub fn read_gluono_config(&self) -> Result<Option<Vec<u8>>, GitConfigFileError> {
+        read_optional(&self.gluono_config)
+    }
+
     /// Returns whether Gluono's own file exists.
     pub fn has_gluono_config(&self) -> bool {
         self.gluono_config.is_file()
@@ -435,12 +466,10 @@ impl GitConfigApplier {
             }
         })?;
         let bytes = read_optional(&self.person_config)?;
-        if include_state(bytes.as_deref(), &self.section) == IncludeState::Last {
+        let Some(written) = init_bytes(bytes.as_deref(), &self.section) else {
             return Ok(());
-        }
-        let kept = bytes.and_then(|bytes| remove_include(&bytes, &self.section));
-        let added = add_include(kept.as_deref(), &self.section);
-        replace_file(&self.person_config, &added).map_err(|source| GitConfigFileError::Write {
+        };
+        replace_file(&self.person_config, &written).map_err(|source| GitConfigFileError::Write {
             path: self.person_config.clone(),
             source,
         })

@@ -1,29 +1,35 @@
-//! `gluono init`: installs git and git-lfs when one is missing, writes
-//! Gluono's git configuration file, includes it from the person's global
-//! git configuration, and registers the service with the system's service
-//! manager. It prints what it changes and asks once before it changes it.
+//! `gluono init`: installs git and git-lfs when one is missing, then sets
+//! this account up: Gluono's git configuration file, its include in the
+//! person's global git configuration, and the service's registration with
+//! its start at login. It prints the plan, each place with the lines it
+//! removes and adds, asks once, applies it and starts the service.
 
 use std::ffi::OsStr;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::cli::entry::{Invocation, confirm, print_error, print_lines, print_refusal};
+use crate::cli::entry::{
+    Invocation, confirm, is_color_shown, print_error, print_lines, print_refusal,
+};
 use crate::cli::settings::{
-    describe_config_error, describe_git_config_error, describe_registration_error, place_text,
+    describe_config_error, describe_git_config_error, describe_registration_error,
+    describe_setup_error,
 };
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig, Site};
-use crate::constants::SERVICE_SUBCOMMAND;
-use crate::errors::{ProgramRunError, Refusal, RefusalCode, ServiceRegistrationError};
-use crate::git_setup::{GitConfigRenderer, GitConfigRewriter, IncludeState, helper_command};
-use crate::platforms::ServiceUnitPlace;
+use crate::constants::{
+    SERVICE_SUBCOMMAND, WORDS_COLOR_ADDED, WORDS_COLOR_REMOVED, WORDS_COLOR_RESET,
+};
+use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
+use crate::git_setup::{AccountSetup, GitConfigRewriter, PlanChange, PlanLineKind, helper_command};
 use crate::service::is_service_running;
 use crate::system::{
     GitLfsOperator, GitOperator, GitProgram, PackageManagerOperator, command_text,
 };
 use crate::words::Words;
 
-/// Prints what an init changes, asks, then installs what is missing and
-/// sets git up. Under `--dry-run` it prints and stops.
+/// Prints the plan of an init, asks, then installs what is missing, applies
+/// the plan and starts the service. Under `--dry-run` it prints and stops.
+/// A plan with nothing to change asks nothing.
 ///
 /// # Arguments
 ///
@@ -58,80 +64,37 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
             }
         }
     }
-    let program = match std::env::current_exe() {
-        Ok(program) => program,
-        Err(error) => {
-            print_error(&words.word("failure.program_path", &[("error", &error.to_string())]));
-            return ExitCode::FAILURE;
-        }
+    let setup = match account_setup(invocation, &words) {
+        Ok(setup) => setup,
+        Err(code) => return code,
     };
-    let (applier, helper) = match invocation
-        .git_config_applier(&git)
-        .and_then(|applier| Ok((applier, helper_command_of(invocation, &program)?)))
-    {
-        Ok(found) => found,
-        Err(refusal) => {
-            print_error(&words.refusal(&refusal));
-            return ExitCode::FAILURE;
-        }
-    };
-    let rendered = GitConfigRenderer::new(
+    let platform = invocation.platform.as_ref();
+    let plan = match setup.read_init_plan(
+        platform,
         &document.sites,
-        helper,
         document.service_ports(invocation.named_port),
-    )
-    .render();
-    let state = match applier.include_state() {
-        Ok(state) => state,
+        document.is_start_at_login,
+    ) {
+        Ok(plan) => plan,
         Err(error) => {
-            print_error(&describe_git_config_error(&words, &error));
+            print_error(&describe_setup_error(&words, &error));
             return ExitCode::FAILURE;
         }
     };
-    let mut lines = vec![words.word(
-        "init.write_file",
-        &[("path", &applier.gluono_config().display().to_string())],
-    )];
-    lines.extend(rendered.lines().map(|line| format!("    {line}")));
-    let person_path = applier.person_config().display().to_string();
-    let include_key = match state {
-        IncludeState::Missing => "init.add_include",
-        IncludeState::NotLast => "init.move_include",
-        IncludeState::Last => "init.include_in_place",
-    };
-    lines.push(words.word(include_key, &[("path", &person_path)]));
-    if state != IncludeState::Last {
-        lines.extend(
-            applier
-                .include_section()
-                .lines()
-                .map(|line| format!("    {line}")),
-        );
+    let mut lines = plan_lines(&plan.changes, is_color_shown());
+    if plan.changes.is_empty() {
+        lines.push(words.word("init.nothing", &[]));
     }
-    let service = if invocation.dev_root.is_some() {
+    if invocation.dev_root.is_some() {
         lines.push(words.word("init.dev_service", &[]));
-        None
-    } else {
-        match service_plan(invocation, &program) {
-            Ok(service) => {
-                lines.extend(describe_service_plan(
-                    &words,
-                    &service,
-                    document.is_start_at_login,
-                ));
-                Some(service)
-            }
-            Err(refusal) => {
-                print_error(&words.refusal(&refusal));
-                return ExitCode::FAILURE;
-            }
-        }
-    };
+    }
     print_lines(&lines);
     if is_dry_run {
         return ExitCode::SUCCESS;
     }
-    if let Err(code) = confirm(&words, &words.word("init.question", &[]), is_yes) {
+    if (!plan.changes.is_empty() || manager.is_some())
+        && let Err(code) = confirm(&words, &words.word("init.question", &[]), is_yes)
+    {
         return code;
     }
     if let Some(manager) = &manager
@@ -139,106 +102,70 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
     {
         return code;
     }
-    let writer = ConfigWriter::new(config_root, invocation.platform.as_ref());
+    let writer = ConfigWriter::new(config_root, platform);
     if let Err(error) = MachineConfig::open(&reader, &writer) {
         print_error(&describe_config_error(&words, &error));
         return ExitCode::FAILURE;
     }
-    if let Err(error) = applier.init(&rendered) {
-        print_error(&describe_git_config_error(&words, &error));
+    if let Err(error) = setup.apply_init(platform, &plan) {
+        print_error(&describe_setup_error(&words, &error));
         return ExitCode::FAILURE;
     }
     print_lines(&[words.word("init.done", &[])]);
-    match service {
-        Some(service) => register_service(
-            invocation,
-            &words,
-            &service,
-            &program,
-            document.is_start_at_login,
-        ),
+    match &setup.program {
+        Some(program) => start_service(invocation, &words, program, plan.no_manager.as_ref()),
         None => ExitCode::SUCCESS,
     }
 }
 
-/// The service's registration an init writes: where it goes and its
-/// text.
-struct ServicePlan {
-    place: ServiceUnitPlace,
-    unit: String,
-}
-
-/// Returns where the service's registration goes and its text.
+/// Returns the lines of a plan as the command line prints them: each place,
+/// then each of its lines after `-` or `+`, in red or green on a terminal.
 ///
 /// # Arguments
 ///
-/// * `program` - The absolute path of this program, which the service runs.
-///
-/// # Errors
-///
-/// Returns the [`Refusal`] of a place or a text the platform cannot make.
-fn service_plan(invocation: &Invocation, program: &Path) -> Result<ServicePlan, Refusal> {
-    let platform = &invocation.platform;
-    Ok(ServicePlan {
-        place: platform.service_unit_place()?,
-        unit: platform.render_service_unit(program)?,
-    })
-}
-
-/// Describes what an init changes in the service's registration.
-fn describe_service_plan(
-    words: &Words,
-    service: &ServicePlan,
-    is_start_at_login: bool,
-) -> Vec<String> {
-    let place = place_text(&service.place);
-    let key = match service.place {
-        ServiceUnitPlace::File(_) => "init.service_file",
-        ServiceUnitPlace::RunValue(_) => "init.service_run_value",
-    };
-    let mut lines = vec![words.word(key, &[("place", &place)])];
-    lines.extend(service.unit.lines().map(|line| format!("    {line}")));
-    let start_key = if is_start_at_login {
-        "init.service_start_at_login_on"
-    } else {
-        "init.service_start_at_login_off"
-    };
-    lines.push(words.word(start_key, &[]));
+/// * `is_colored` - Whether the lines are coloured for a terminal.
+pub(super) fn plan_lines(changes: &[PlanChange], is_colored: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    for change in changes {
+        lines.push(change.place.clone());
+        for line in &change.lines {
+            let (sign, color) = match line.kind {
+                PlanLineKind::Removed => ('-', WORDS_COLOR_REMOVED),
+                PlanLineKind::Added => ('+', WORDS_COLOR_ADDED),
+            };
+            let text = if line.text.is_empty() {
+                sign.to_string()
+            } else {
+                format!("{sign} {}", line.text)
+            };
+            lines.push(if is_colored {
+                format!("{color}{text}{WORDS_COLOR_RESET}")
+            } else {
+                text
+            });
+        }
+    }
     lines
 }
 
-/// Registers the service, sets its start at log in as `config.json` says,
-/// and starts it unless this account's service holds its lock already. On a
-/// system with no session of its service manager nothing is registered, and
-/// the service is started as a process that outlives the init.
-fn register_service(
+/// Starts the service unless this account's service holds its lock: through
+/// the service manager when it is registered, else as a process that
+/// outlives the init. An account with no session of its service manager
+/// gets the process, and its line names the refusal.
+///
+/// # Arguments
+///
+/// * `program` - The absolute path of the program `gluono`.
+/// * `no_manager` - The refusal of an account with no session of its
+///   service manager, or `None`.
+fn start_service(
     invocation: &Invocation,
     words: &Words,
-    service: &ServicePlan,
     program: &Path,
-    is_start_at_login: bool,
+    no_manager: Option<&Refusal>,
 ) -> ExitCode {
     let platform = &invocation.platform;
-    let registered = platform
-        .register_service(&service.unit)
-        .and_then(|()| platform.set_service_start_at_login(is_start_at_login));
-    let no_manager = match registered {
-        Ok(()) => None,
-        Err(ServiceRegistrationError::Refused(refusal))
-            if refusal.code() == RefusalCode::ServiceManagerMissing =>
-        {
-            Some(refusal)
-        }
-        Err(ServiceRegistrationError::Refused(refusal)) => {
-            print_lines(&[words.refusal(&refusal)]);
-            return ExitCode::SUCCESS;
-        }
-        Err(error) => {
-            print_error(&describe_registration_error(words, &error));
-            return ExitCode::FAILURE;
-        }
-    };
-    let done_line = |key: &str| match &no_manager {
+    let done_line = |key: &str| match no_manager {
         Some(refusal) => words.word(
             "init.service_runs_no_login",
             &[("reason", &words.refusal(refusal))],
@@ -372,17 +299,21 @@ fn helper_command_of(invocation: &Invocation, program: &Path) -> Result<String, 
     Ok(helper_command(&program_text, dev_root_text.as_deref()))
 }
 
-/// Returns what writes Gluono's git configuration file again: the applier
-/// and the helper's command an init writes. A failure is printed and
-/// returned as the exit code.
-pub(super) fn git_config_rewriter(
+/// Returns what an init sets up for this account: the applier, the
+/// helper's command and, unless under `--dev`, the program the service's
+/// registration starts. The program is this program's console form, the
+/// one git runs as its helper. A failure is printed and returned as the
+/// exit code.
+pub(super) fn account_setup(
     invocation: &Invocation,
     words: &Words,
-) -> Result<GitConfigRewriter, ExitCode> {
-    let program = std::env::current_exe().map_err(|error| {
-        print_error(&words.word("failure.program_path", &[("error", &error.to_string())]));
-        ExitCode::FAILURE
-    })?;
+) -> Result<AccountSetup, ExitCode> {
+    let program = std::env::current_exe()
+        .map(|program| invocation.platform.console_program(&program))
+        .map_err(|error| {
+            print_error(&words.word("failure.program_path", &[("error", &error.to_string())]));
+            ExitCode::FAILURE
+        })?;
     let refused = |refusal: Refusal| {
         print_error(&words.refusal(&refusal));
         ExitCode::FAILURE
@@ -390,9 +321,12 @@ pub(super) fn git_config_rewriter(
     let git = GitOperator::new(invocation.git_global_config.clone());
     let applier = invocation.git_config_applier(&git).map_err(refused)?;
     let helper_command = helper_command_of(invocation, &program).map_err(refused)?;
-    Ok(GitConfigRewriter {
-        applier,
-        helper_command,
+    Ok(AccountSetup {
+        rewriter: GitConfigRewriter {
+            applier,
+            helper_command,
+        },
+        program: invocation.dev_root.is_none().then_some(program),
     })
 }
 
@@ -404,8 +338,9 @@ pub(super) fn rewrite_git_setup(
     words: &Words,
     sites: &[Site],
 ) -> Result<bool, ExitCode> {
-    let rewriter = git_config_rewriter(invocation, words)?;
-    rewriter
+    let setup = account_setup(invocation, words)?;
+    setup
+        .rewriter
         .rewrite(sites, invocation.read_service_ports())
         .map_err(|error| {
             print_error(&describe_git_config_error(words, &error));

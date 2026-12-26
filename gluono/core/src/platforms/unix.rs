@@ -58,6 +58,23 @@ pub(super) fn write_unit(path: &Path, text: &str) -> Result<(), ServiceRegistrat
     })
 }
 
+/// Returns the text of a registration's file, or `None` when it does not
+/// exist. Bytes that are no UTF-8 are replaced.
+///
+/// # Errors
+///
+/// Returns [`ServiceRegistrationError::File`] when it could not be read.
+pub(super) fn read_unit(path: &Path) -> Result<Option<String>, ServiceRegistrationError> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(ServiceRegistrationError::File {
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
+}
+
 /// Removes a registration's file. A missing file is no failure.
 ///
 /// # Errors

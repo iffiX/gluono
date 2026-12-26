@@ -129,25 +129,25 @@ fn a_dry_run_prints_the_change_and_writes_nothing() {
     assert!(output.status.success(), "{output:?}");
     let lines = stdout_lines(&output);
     let dev_root = scratch.path().join("dev");
-    assert!(
-        lines.contains(&format!(
-            "Writes {}:",
-            dev_root.join("gluono.gitconfig").display()
-        )),
+    let gluono_config = dev_root.join("gluono.gitconfig");
+    assert_eq!(
+        lines[..4],
+        [
+            dev_root.join("gitconfig").display().to_string(),
+            "+ [include]".to_owned(),
+            format!("+ \tpath = \"{}\"", gluono_config.display()),
+            gluono_config.display().to_string(),
+        ],
         "{lines:?}"
     );
     assert!(
-        lines.contains(&"    [filter \"lfs\"]".to_owned()),
+        lines.contains(&"+ [filter \"lfs\"]".to_owned()),
         "{lines:?}"
     );
-    assert!(
-        lines.contains(&format!(
-            "Adds to the end of {}:",
-            dev_root.join("gitconfig").display()
-        )),
-        "{lines:?}"
+    assert_eq!(
+        lines.last().unwrap(),
+        "--dev registers no service. Start it with gluono --dev serve."
     );
-    assert!(lines.contains(&"    [include]".to_owned()), "{lines:?}");
     assert!(!dev_root.exists());
 }
 
@@ -169,10 +169,9 @@ fn a_second_init_leaves_the_person_s_file_as_it_is() {
         .output()
         .unwrap();
     assert!(second.status.success(), "{second:?}");
-    assert!(
-        stdout_lines(&second)
-            .iter()
-            .any(|line| line.starts_with("Leaves ")),
+    assert_eq!(
+        stdout_lines(&second)[0],
+        "This account is set up, and nothing changes.",
         "{second:?}"
     );
     assert_eq!(fs::read(&global_config).unwrap(), after_init);
@@ -283,8 +282,23 @@ fn a_deinit_dry_run_prints_and_removes_nothing() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let lines = stdout_lines(&output);
+    let dev_root = scratch.path().join("dev");
+    assert_eq!(lines[0], global_config.display().to_string(), "{lines:?}");
+    assert_eq!(lines[1], "- [include]", "{lines:?}");
+    assert_eq!(
+        lines[2],
+        format!(
+            "- \tpath = \"{}\"",
+            dev_root.join("gluono.gitconfig").display()
+        ),
+        "{lines:?}"
+    );
+    assert_eq!(
+        lines[3],
+        dev_root.join("gluono.gitconfig").display().to_string()
+    );
     assert!(
-        lines.contains(&format!("Removes from {}:", global_config.display())),
+        lines[4..].iter().all(|line| line.starts_with('-')),
         "{lines:?}"
     );
     assert!(
@@ -379,13 +393,42 @@ fn an_init_registers_the_service_and_a_deinit_removes_it() {
     assert!(dry_run.status.success(), "{dry_run:?}");
     let lines = stdout_lines(&dry_run);
     let unit = unit_path(scratch.path());
+    let unit_at = lines
+        .iter()
+        .position(|line| *line == unit.display().to_string())
+        .unwrap_or_else(|| panic!("{lines:?}"));
     assert!(
-        lines.contains(&format!("Registers the service in {}:", unit.display())),
+        lines[unit_at + 1].starts_with("+ # Gluono's service."),
         "{lines:?}"
     );
-    assert!(lines.contains(&"Turns the service's start at login on.".to_owned()));
+    let start_place = if std::env::consts::OS == "macos" {
+        "com.gluono.service".to_owned()
+    } else {
+        unit.parent()
+            .unwrap()
+            .join("default.target.wants/gluono.service")
+            .display()
+            .to_string()
+    };
+    assert!(lines[lines.len() - 2].ends_with(&start_place), "{lines:?}");
+    assert_eq!(lines.last().unwrap(), "+ enabled", "{lines:?}");
     assert!(!unit.exists());
-    assert!(!fake.join("calls").exists());
+    let calls = fs::read_to_string(fake.join("calls")).unwrap_or_default();
+    for verb in [
+        "enable",
+        "disable",
+        "start",
+        "daemon-reload",
+        "bootstrap",
+        "bootout",
+    ] {
+        assert!(
+            !calls
+                .lines()
+                .any(|call| call.split(' ').any(|word| word == verb)),
+            "{calls}"
+        );
+    }
     let init = gluono(scratch.path())
         .env("PATH", &path)
         .args(["init", "--yes"])
@@ -430,8 +473,9 @@ fn an_init_registers_the_service_and_a_deinit_removes_it() {
         .unwrap();
     assert!(deinit.status.success(), "{deinit:?}");
     let lines = stdout_lines(&deinit);
+    assert!(lines.contains(&unit.display().to_string()), "{lines:?}");
     assert!(
-        lines.contains(&format!("Stops the service and removes {}", unit.display())),
+        lines.contains(&"Stops the service and removes its registration.".to_owned()),
         "{lines:?}"
     );
     assert!(lines.contains(&"Gluono's service is stopped and removed.".to_owned()));

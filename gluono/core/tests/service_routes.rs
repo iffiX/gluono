@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use fakes::{DeviceAnswer, FAKE_ACCOUNT, FAKE_USER_CODE, FakeGithub, FakeS3};
 use gluono::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
-use gluono::git_setup::{GitConfigApplier, GitConfigRewriter};
+use gluono::git_setup::{AccountSetup, GitConfigApplier, GitConfigRewriter};
 use gluono::platforms::{
     Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
 };
@@ -118,9 +118,12 @@ impl Service {
             stop_grace: Duration::from_secs(10),
             purge_interval: Duration::from_secs(24 * 3600),
             is_log_on_stderr: false,
-            git_config_rewriter: Some(GitConfigRewriter {
-                applier,
-                helper_command: "gluono-test credential".to_owned(),
+            account_setup: Some(AccountSetup {
+                rewriter: GitConfigRewriter {
+                    applier,
+                    helper_command: "gluono-test credential".to_owned(),
+                },
+                program: None,
             }),
         })
         .await
@@ -248,6 +251,7 @@ fn system_platform() -> Box<dyn Platform> {
 struct FakeManagerPlatform {
     system: Box<dyn Platform>,
     registration: Mutex<ServiceRegistration>,
+    unit: Mutex<Option<String>>,
     is_failing: bool,
 }
 
@@ -284,14 +288,24 @@ impl Platform for FakeManagerPlatform {
         Ok(*self.registration.lock().unwrap())
     }
 
-    fn register_service(&self, _unit: &str) -> Result<(), ServiceRegistrationError> {
+    fn register_service(&self, unit: &str) -> Result<(), ServiceRegistrationError> {
         self.registration.lock().unwrap().is_registered = true;
+        *self.unit.lock().unwrap() = Some(unit.to_owned());
         Ok(())
     }
 
     fn unregister_service(&self, _service_port: u16) -> Result<(), ServiceRegistrationError> {
         *self.registration.lock().unwrap() = ServiceRegistration::absent();
+        *self.unit.lock().unwrap() = None;
         Ok(())
+    }
+
+    fn service_unit_text(&self) -> Result<Option<String>, ServiceRegistrationError> {
+        Ok(self.unit.lock().unwrap().clone())
+    }
+
+    fn start_at_login_place(&self) -> Result<String, ServiceRegistrationError> {
+        Ok("fake-manager/gluono.service".to_owned())
     }
 
     fn set_service_start_at_login(
@@ -1892,6 +1906,7 @@ async fn start_at_login_is_written_applied_and_read_back() {
             is_registered: true,
             is_start_at_login: false,
         }),
+        unit: Mutex::new(Some(String::new())),
         is_failing: false,
     });
     let scratch = tempfile::tempdir().unwrap();
@@ -1922,6 +1937,7 @@ async fn start_at_login_is_refused_without_a_registration_or_a_manager() {
     let absent = Arc::new(FakeManagerPlatform {
         system: system_platform(),
         registration: Mutex::new(ServiceRegistration::absent()),
+        unit: Mutex::new(None),
         is_failing: false,
     });
     let service = Service::start_with(
@@ -1949,6 +1965,7 @@ async fn start_at_login_is_refused_without_a_registration_or_a_manager() {
             is_registered: true,
             is_start_at_login: false,
         }),
+        unit: Mutex::new(Some(String::new())),
         is_failing: true,
     });
     let service = Service::start_with(

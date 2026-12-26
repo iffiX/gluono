@@ -1062,6 +1062,23 @@ pub enum ServiceRegistrationError {
     },
 }
 
+/// A failure to read or apply the plan of `gluono init` or `gluono deinit`
+/// for this account.
+#[derive(Debug, thiserror::Error)]
+pub enum AccountSetupError {
+    /// A refusal the person acts on: a place or a text the platform cannot
+    /// name.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// The person's git configuration or Gluono's own file could not be read
+    /// or written.
+    #[error(transparent)]
+    GitConfig(#[from] GitConfigFileError),
+    /// The service's registration could not be read or written.
+    #[error(transparent)]
+    Registration(#[from] ServiceRegistrationError),
+}
+
 /// A failure to read or write the person's git configuration or Gluono's own.
 #[derive(Debug, thiserror::Error)]
 pub enum GitConfigFileError {

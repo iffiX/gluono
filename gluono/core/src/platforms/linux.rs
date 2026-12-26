@@ -10,7 +10,8 @@ use std::process::Child;
 use crate::constants::{
     ENV_HOME, GLUONO_COMMAND, PLATFORM_LINUX_DIR_NAME, PLATFORM_LINUX_PROC_ROOT,
     PLATFORM_LINUX_PROCESS_STATUS, SERVICE_MANAGER_SYSTEMD, SERVICE_SYSTEMD_UNIT_DIR,
-    SERVICE_SYSTEMD_UNIT_NAME, SYSTEM_SHELL_PROGRAM, SYSTEM_SYSTEMCTL_PROGRAM,
+    SERVICE_SYSTEMD_UNIT_NAME, SERVICE_SYSTEMD_WANTS_DIR, SYSTEM_SHELL_PROGRAM,
+    SYSTEM_SYSTEMCTL_PROGRAM,
 };
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::platforms::{
@@ -194,6 +195,20 @@ impl Platform for LinuxPlatform {
     fn render_service_unit(&self, program: &Path) -> Result<String, Refusal> {
         let program = unix::program_text(program)?;
         Ok(ServiceUnitRenderer::Systemd { program }.render())
+    }
+
+    fn service_unit_text(&self) -> Result<Option<String>, ServiceRegistrationError> {
+        unix::read_unit(&self.unit_path()?)
+    }
+
+    fn start_at_login_place(&self) -> Result<String, ServiceRegistrationError> {
+        let unit = self.unit_path()?;
+        let directory = unit.parent().unwrap_or(&unit);
+        Ok(directory
+            .join(SERVICE_SYSTEMD_WANTS_DIR)
+            .join(SERVICE_SYSTEMD_UNIT_NAME)
+            .display()
+            .to_string())
     }
 
     fn service_registration(&self) -> Result<ServiceRegistration, ServiceRegistrationError> {

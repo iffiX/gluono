@@ -119,6 +119,12 @@ pub(super) fn is_progress_shown() -> bool {
     io::stderr().is_terminal()
 }
 
+/// Returns whether the lines of a plan are coloured: only when the
+/// standard output is a terminal.
+pub(super) fn is_color_shown() -> bool {
+    io::stdout().is_terminal()
+}
+
 /// Returns this machine's configuration, its reader and writer, and the
 /// command line's words, after creating the files a new machine lacks. A
 /// failure is printed and returned as the exit code.

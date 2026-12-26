@@ -18,7 +18,7 @@ use std::path::Path;
 use std::process::{Output, Stdio};
 
 use fakes::{
-    DeviceAnswer, FakeGithub, git, gluono_at, has_git, run_with_input, stored_token,
+    DeviceAnswer, FakeGithub, git, gluono_at, has_git, machine_key, run_with_input, stored_token,
     write_signed_in,
 };
 
@@ -307,6 +307,16 @@ fn a_site_added_or_removed_after_the_init_rewrites_gluono_s_file_alone() {
     let before_init = run(scratch.path(), &fake, &["repo", "site", "add", "github"]);
     assert!(before_init.status.success(), "{before_init:?}");
     assert!(!gluono_config.exists());
+    let plan = run(scratch.path(), &fake, &["init", "--dry-run"]);
+    assert!(plan.status.success(), "{plan:?}");
+    let printed = stdout_of(&plan);
+    assert!(
+        printed.contains("+ [credential \"https://github.com\"]"),
+        "{printed}"
+    );
+    for secret in [stored_token(&dev_root).unwrap(), machine_key(&dev_root)] {
+        assert!(!printed.contains(&secret), "{printed}");
+    }
     let removed = run(
         scratch.path(),
         &fake,

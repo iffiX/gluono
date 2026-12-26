@@ -89,6 +89,17 @@ pub enum ServiceUnitPlace {
     RunValue(String),
 }
 
+impl ServiceUnitPlace {
+    /// Returns the place as a line names it: the file's path, or the
+    /// registry value's key and name.
+    pub fn text(&self) -> String {
+        match self {
+            Self::File(path) => path.display().to_string(),
+            Self::RunValue(name) => name.clone(),
+        }
+    }
+}
+
 /// The service's registration as the system's service manager reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ServiceRegistration {

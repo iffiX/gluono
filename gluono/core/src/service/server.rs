@@ -35,7 +35,7 @@ use crate::constants::{
     SERVICE_UNREAD_BODY_MAX, SERVICE_UNREAD_BODY_TIMEOUT, SERVICE_VERSION_PATH,
 };
 use crate::errors::{ConfigFileError, Refusal, ServiceStartError};
-use crate::git_setup::GitConfigRewriter;
+use crate::git_setup::AccountSetup;
 use crate::platforms::Platform;
 use crate::service::basic_auth::{basic_password, is_machine_key};
 use crate::service::service_config::ServiceConfigSource;
@@ -83,10 +83,11 @@ pub struct ControlServerOptions {
     pub purge_interval: Duration,
     /// Whether each log line is also written to the standard error.
     pub is_log_on_stderr: bool,
-    /// What writes Gluono's git configuration file again after a site is
-    /// added or the service moves, or `None` when the service writes it
-    /// never.
-    pub git_config_rewriter: Option<GitConfigRewriter>,
+    /// What an init sets up for this account: what writes Gluono's git
+    /// configuration file again after a site is added or the service moves,
+    /// and what the page's init applies. `None` when the service writes
+    /// neither.
+    pub account_setup: Option<AccountSetup>,
 }
 
 /// The service's HTTP server, bound to its port.
@@ -166,7 +167,7 @@ impl ControlServer {
             git_lfs: GitLfsOperator::new(options.git_global_config.clone()),
             site_addresses: options.site_addresses,
             is_dev: options.is_dev,
-            git_config_rewriter: options.git_config_rewriter,
+            account_setup: options.account_setup,
         };
         let store = ControlStore::start(environment, log.clone()).await;
         let context = Arc::new(ServiceContext {
@@ -415,7 +416,10 @@ async fn record_port(
 ) -> Result<(), ServiceStartError> {
     let config_root = options.config_root.clone();
     let platform = Arc::clone(&options.platform);
-    let rewriter = options.git_config_rewriter.clone();
+    let rewriter = options
+        .account_setup
+        .as_ref()
+        .map(|setup| setup.rewriter.clone());
     let config_file = config_root.join(CONFIG_FILE_NAME);
     let recorded = tokio::task::spawn_blocking(move || {
         let reader = ConfigReader::new(&config_root);
@@ -860,7 +864,7 @@ mod tests {
             stop_grace: Duration::from_secs(1),
             purge_interval: Duration::from_secs(3600),
             is_log_on_stderr: false,
-            git_config_rewriter: None,
+            account_setup: None,
         }
     }
 

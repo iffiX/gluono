@@ -12,7 +12,9 @@ use crate::cli::settings_import::{self, SettingsImportArguments};
 use crate::cli::settings_set::{self, SettingsSetArguments};
 use crate::cli::{settings_show, settings_update};
 use crate::config::{LanguageSetting, Theme};
-use crate::errors::{ConfigFileError, GitConfigFileError, ServiceRegistrationError};
+use crate::errors::{
+    AccountSetupError, ConfigFileError, GitConfigFileError, ServiceRegistrationError,
+};
 use crate::platforms::ServiceUnitPlace;
 use crate::words::Words;
 
@@ -72,10 +74,7 @@ pub(super) fn describe_start_at_login(words: &Words, is_on: bool) -> String {
 /// Returns a registration's place as a line names it: the file's path, or
 /// the registry value's key and name.
 pub(super) fn place_text(place: &ServiceUnitPlace) -> String {
-    match place {
-        ServiceUnitPlace::File(path) => path.display().to_string(),
-        ServiceUnitPlace::RunValue(name) => name.clone(),
-    }
+    place.text()
 }
 
 /// Describes a failure to register, change, read or remove the service's
@@ -116,6 +115,15 @@ pub(super) fn describe_git_config_error(words: &Words, error: &GitConfigFileErro
             ("error", &source.to_string()),
         ],
     )
+}
+
+/// Describes a failure to read or apply the plan of an init or a deinit.
+pub(super) fn describe_setup_error(words: &Words, error: &AccountSetupError) -> String {
+    match error {
+        AccountSetupError::Refused(refusal) => words.refusal(refusal),
+        AccountSetupError::GitConfig(error) => describe_git_config_error(words, error),
+        AccountSetupError::Registration(error) => describe_registration_error(words, error),
+    }
 }
 
 /// Describes a failure to read or write the configuration files.

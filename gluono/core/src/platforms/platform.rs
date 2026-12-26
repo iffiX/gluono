@@ -72,6 +72,39 @@ pub trait Platform: Send + Sync {
         program.to_path_buf()
     }
 
+    /// Returns the program git runs as its credential helper and a terminal
+    /// runs: `program` itself, and on Windows `gluono.exe` beside the
+    /// `gluonow.exe` that runs the service.
+    ///
+    /// # Arguments
+    ///
+    /// * `program` - The absolute path of this program.
+    fn console_program(&self, program: &Path) -> PathBuf {
+        program.to_path_buf()
+    }
+
+    /// Returns the text of the service's registration as it is now, or
+    /// `None` when there is none.
+    ///
+    /// # Errors
+    ///
+    /// * [`ServiceRegistrationError::Refused`] with the code `home_unknown`
+    ///   when the environment places no home directory.
+    /// * [`ServiceRegistrationError::File`] when its file cannot be read.
+    /// * [`ServiceRegistrationError::Program`] when `reg` failed.
+    fn service_unit_text(&self) -> Result<Option<String>, ServiceRegistrationError>;
+
+    /// Returns the name of the service's start at log in as a plan shows
+    /// it: the link `systemctl --user enable` makes, the service as
+    /// `launchctl enable` names it, or the `StartupApproved` value.
+    ///
+    /// # Errors
+    ///
+    /// * [`ServiceRegistrationError::Refused`] with the code `home_unknown`
+    ///   when the environment places no home directory.
+    /// * [`ServiceRegistrationError::Program`] when `id` failed on macOS.
+    fn start_at_login_place(&self) -> Result<String, ServiceRegistrationError>;
+
     /// Returns whether the service is registered and starts at log in.
     ///
     /// # Errors

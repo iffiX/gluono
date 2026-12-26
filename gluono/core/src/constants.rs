@@ -92,6 +92,10 @@ pub const SERVICE_SYSTEMD_UNIT_NAME: &str = "gluono.service";
 /// directory.
 pub const SERVICE_SYSTEMD_UNIT_DIR: [&str; 2] = ["systemd", "user"];
 
+/// The folder beside the systemd user unit where `systemctl --user enable`
+/// links it, from the unit's `WantedBy=default.target`.
+pub const SERVICE_SYSTEMD_WANTS_DIR: &str = "default.target.wants";
+
 /// The LaunchAgent's label.
 pub const SERVICE_LAUNCHD_LABEL: &str = "com.gluono.service";
 
@@ -480,6 +484,15 @@ pub const WORDS_COMMIT_ID_LENGTH: usize = 10;
 /// What the command line prints in place of a fact it does not know.
 pub const WORDS_UNKNOWN: &str = "-";
 
+/// The colour a terminal draws a removed line of a plan in: red.
+pub const WORDS_COLOR_REMOVED: &str = "\x1b[31m";
+
+/// The colour a terminal draws an added line of a plan in: green.
+pub const WORDS_COLOR_ADDED: &str = "\x1b[32m";
+
+/// What ends a colour in a terminal.
+pub const WORDS_COLOR_RESET: &str = "\x1b[0m";
+
 // --- development ---
 
 /// The root a checkout runs against under `--dev`, at the top of the
@@ -758,6 +771,17 @@ pub const GIT_SETUP_SERVICE_USERNAME: &str = "gluono";
 
 /// The account the SSH addresses of a site name, as in `git@github.com:`.
 pub const GIT_SETUP_SSH_USER: &str = "git";
+
+/// The most cells the line diff of a plan compares, the lines removed times
+/// the lines added between the first and the last line that differ. A
+/// larger diff lists every line of that part as removed, then as added.
+pub const GIT_SETUP_DIFF_CELLS_MAX: usize = 4_000_000;
+
+/// The word a plan writes for a start at login that is on.
+pub const GIT_SETUP_START_AT_LOGIN_ON: &str = "enabled";
+
+/// The word a plan writes for a start at login that is off.
+pub const GIT_SETUP_START_AT_LOGIN_OFF: &str = "disabled";
 // --- storage ---
 
 /// The longest name of a storage. A name is written into `.lfsconfig`.
