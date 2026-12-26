@@ -2,7 +2,7 @@
 
 Layout is the set of rules that decide where a file goes and what it
 holds. The tree itself, and why each directory is its kind, is
-[../design/repository_tree.md](../design/repository_tree.md).
+[../design/general/repository_tree.md](../design/general/repository_tree.md).
 
 ## Example: a library module carries no execution
 
@@ -50,7 +50,7 @@ library, except `cli/`, which holds all the execution.
 | A new tool is a new file in `cli/` and a new subcommand, never a flag on an unrelated subcommand. | A flag that changes what a subcommand does is a second subcommand nobody can find. |
 
 The principle behind the split is in
-[../design/architecture.md](../design/architecture.md).
+[../design/general/architecture.md](../design/general/architecture.md).
 
 ## The two crates
 

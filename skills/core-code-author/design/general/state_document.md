@@ -5,7 +5,7 @@ The state document is the one JSON object the window's page draws from,
 sends it whole on every change, and takes the page's actions on the routes
 of this page. What the page draws from each field is in
 [window.md](window.md), and the page's code is in
-[javascript.md](../coding_style/javascript.md).
+[javascript.md](../../coding_style/javascript.md).
 
 ## Where it comes from
 
@@ -17,7 +17,7 @@ of this page. What the page draws from each field is in
 | A document equal to the last one sent is not sent again. | The page draws once per change. |
 | Each document sent has a `revision` one greater than the last, and documents are sent in the order they were composed. The page drops a document whose `revision` is lower than the one it drew. | An action's answer can arrive after a later document of the stream. |
 | The first request of the page starts the first refresh: git and git-lfs and the credential helper, every site and every storage. The service starts no network request before that. | A service with no window open fetches nothing. |
-| A site's repositories are read from the site cache until its first refresh. | The page shows the last list at once ([sites.md](sites.md), "The cache"). |
+| A site's repositories are read from the site cache until its first refresh. | The page shows the last list at once ([sites.md](../repository/sites.md), "The cache"). |
 | A storage's key, a site's token, its refresh token, the machine key and a signed address are in no field. | Anyone at the screen reads the page, and a screenshot of it is shared. |
 
 ## The fields
@@ -33,31 +33,31 @@ nothing to show is `null`.
 | `machine.init.changes[]` | `place`, `lines[]` of `kind` (`removed`, `added`) and `text`: the plan of an init, as `gluono init` prints it |
 | `machine.update` | `checked_at`, `latest`, `address` (the release's page), `is_newer`, `job`, `failure` |
 | `sites[]` | `kind`, `label`, `host`, `account`, `state` (`ok`, `sign_in_expired`), `is_workflow_scope_missing`, `is_used_by_git`, `fetched_at`, `repositories[]`, `job`, `failure` |
-| `sites[].repositories[]` | `name`, `full_name` (`owner/name`), `is_public`, `lfs` (`none`, `site`, `storage`, `unknown`), `storage`, `prefix`, `folder`, `patterns` (every attributes file's, the top folder's `.gitattributes` first, each labelled as [sites.md](sites.md) shows it: `*.png`, `*.bin (assets/)`), `pattern_files` (the file of each label of `patterns` that is not the top folder's, as `{"*.bin (assets/)": "assets/.gitattributes"}`), `matches[]`, `usage`, `suggestions[]`, `is_gluono_identity`, `is_push_due`, `lfs_settings[]`, `lfs_server`, `job`, `failure` |
-| `lfs_settings[]` | `key`, `value`: each setting of the local folder's git configuration that gives git-lfs an address, its password masked as `***` ([configure.md](configure.md), "The plan") |
+| `sites[].repositories[]` | `name`, `full_name` (`owner/name`), `is_public`, `lfs` (`none`, `site`, `storage`, `unknown`), `storage`, `prefix`, `folder`, `patterns` (every attributes file's, the top folder's `.gitattributes` first, each labelled as [sites.md](../repository/sites.md) shows it: `*.png`, `*.bin (assets/)`), `pattern_files` (the file of each label of `patterns` that is not the top folder's, as `{"*.bin (assets/)": "assets/.gitattributes"}`), `matches[]`, `usage`, `suggestions[]`, `is_gluono_identity`, `is_push_due`, `lfs_settings[]`, `lfs_server`, `job`, `failure` |
+| `lfs_settings[]` | `key`, `value`: each setting of the local folder's git configuration that gives git-lfs an address, its password masked as `***` ([configure.md](../repository/configure.md), "The plan") |
 | `matches[]` | `pattern` (labelled as `patterns` labels it), `files`, `size`: the files of the current version each tracked pattern matches |
 | `usage` | `in_use`, `obsolete`, `trash`: the repository's prefix in its storage, after the storage's last listing |
-| `suggestions[]` | `pattern`, `count`, `size`: the extensions of files over 10 MB no tracked pattern matches ([configure.md](configure.md), "The suggestion") |
+| `suggestions[]` | `pattern`, `count`, `size`: the extensions of files over 10 MB no tracked pattern matches ([configure.md](../repository/configure.md), "The suggestion") |
 | `storages[]` | `name`, `kind` (`s3`, `directory`, `sftp`), `provider` (an S3 provider's key), `state` (`ok`, `unreachable`, or `null` before the first check), `address`, `size`, `objects`, `trash`, `obsolete`, `prefixes[]`, `clean`, `purge`, `job`, `failure` |
-| `storages[].prefixes[]` | `prefix`, `size`, `objects`, `trash`, `in_use`, `obsolete`, `files[]` (`path`, `pattern`, `in_use`, `obsolete_count`, `obsolete`), as [cleaning.md](cleaning.md), "The figures", gives them |
+| `storages[].prefixes[]` | `prefix`, `size`, `objects`, `trash`, `in_use`, `obsolete`, `files[]` (`path`, `pattern`, `in_use`, `obsolete_count`, `obsolete`), as [cleaning.md](../storage/cleaning.md), "The figures", gives them |
 | `storages[].clean` | the plan of a clean, until it moves or the storage is listed again: `repositories[]` (`prefix`, `size`, `objects`, `files[]` of `path`, `count`, `size`, `versions[]`), `refused[]` (`prefix`, `failure`), `size`, `objects` |
 | `storages[].purge` | the trash read to empty it, until it deletes: `repositories[]` as the clean's, `files` `null` for a repository with no local folder here, `size`, `objects` |
-| `versions[]` | a file's versions, newest commit first, as [cleaning.md](cleaning.md), "The commands", gives them: `commit` (the commit's id, or `null`), `committed_at`, `size` |
+| `versions[]` | a file's versions, newest commit first, as [cleaning.md](../storage/cleaning.md), "The commands", gives them: `commit` (the commit's id, or `null`), `committed_at`, `size` |
 | `sign_in` | the sign-in in progress or its end: `kind`, `label`, `host`, `user_code`, `address`, `is_running`, `failure` |
 
 | Rule | Reason |
 | --- | --- |
 | A repository with a local folder takes its LFS state from the folder. One without takes it from its site's files at the default branch. | The folder holds what the next push sends. |
 | `matches` and `suggestions` are read from the local folder alone, and a repository with no folder has neither. | A site returns no working tree. |
-| `is_gluono_identity` is `true` when a configure's commits in the local folder carry Gluono's identity ([configure.md](configure.md), "The first commit"). It is read with `matches`, and it is `false` with no folder. | **配置 LFS** shows its line from the document. Two `git var` runs per folder take 2.2 ms, 0.22 s for 100 folders on a refresh. |
-| `is_push_due` is `true` when a push of the local folder's branch has commits to send, as `is_push_due` of `configure_applier.rs` answers for the run ([configure.md](configure.md), "The push"). It is read with `matches`, and it is `false` with no folder. | **配置 LFS** enables **提交** for a push alone from the document. Six git runs per folder take about 11 ms, 1.1 s for 100 folders on a refresh. |
+| `is_gluono_identity` is `true` when a configure's commits in the local folder carry Gluono's identity ([configure.md](../repository/configure.md), "The first commit"). It is read with `matches`, and it is `false` with no folder. | **配置 LFS** shows its line from the document. Two `git var` runs per folder take 2.2 ms, 0.22 s for 100 folders on a refresh. |
+| `is_push_due` is `true` when a push of the local folder's branch has commits to send, as `is_push_due` of `configure_applier.rs` answers for the run ([configure.md](../repository/configure.md), "The push"). It is read with `matches`, and it is `false` with no folder. | **配置 LFS** enables **提交** for a push alone from the document. Six git runs per folder take about 11 ms, 1.1 s for 100 folders on a refresh. |
 | A storage's `address` is composed by `bucket_address` of `s3_provider.rs`, or is the directory's path. | The row and `gluono storage` show one address. |
-| `lfs` is `unknown` while neither the folder nor the site's files were read. It is also `unknown` when the site's files could not be read whole. A folder with tracked patterns and no answer of the site's LFS that applies is `unknown` too ([sites.md](sites.md), "The LFS state"). | The page shows no state it did not read. |
+| `lfs` is `unknown` while neither the folder nor the site's files were read. It is also `unknown` when the site's files could not be read whole. A folder with tracked patterns and no answer of the site's LFS that applies is `unknown` too ([sites.md](../repository/sites.md), "The LFS state"). | The page shows no state it did not read. |
 | `lfs_settings` and `lfs_server`, the address of another LFS server in the folder's `.lfsconfig` with a password masked, are read with `matches`. A repository with no folder, or on a storage, has neither. | **配置 LFS** names from the document what a storage removes and replaces. |
-| `patterns` holds every pattern **配置 LFS** shows and can remove. A label with no entry in `pattern_files` is the top folder's `.gitattributes`'s. The action's `patterns` names every pattern after, as `patterns` labels them. | The page names the file a removal writes from `pattern_files` alone, and the plan reads the labels back ([configure.md](configure.md), "The plan"). |
-| A recorded folder gone from disk keeps `folder`, takes the site's state, has no `matches` and no `usage`, and has `failure` `folder_missing`. `configure_lfs` on it is refused with `folder_missing`. | The record comes back with its drive ([sites.md](sites.md), "The local folder"). |
-| A site's `state` is `sign_in_expired` while `secrets.json` stores no token for it ([sites.md](sites.md), "A sign-in that ended"). Its `repositories[]` and `fetched_at` stay what the machine last read, and its `failure` is `null`. | The state is the reason, and the card draws it once. |
-| A site's `is_workflow_scope_missing` is true while its `state` is `ok` and its scopes lack `workflow` ([sites.md](sites.md), "A sign-in without the workflow scope"). | The token works for every other request, and the card names the one push it cannot make. |
+| `patterns` holds every pattern **配置 LFS** shows and can remove. A label with no entry in `pattern_files` is the top folder's `.gitattributes`'s. The action's `patterns` names every pattern after, as `patterns` labels them. | The page names the file a removal writes from `pattern_files` alone, and the plan reads the labels back ([configure.md](../repository/configure.md), "The plan"). |
+| A recorded folder gone from disk keeps `folder`, takes the site's state, has no `matches` and no `usage`, and has `failure` `folder_missing`. `configure_lfs` on it is refused with `folder_missing`. | The record comes back with its drive ([sites.md](../repository/sites.md), "The local folder"). |
+| A site's `state` is `sign_in_expired` while `secrets.json` stores no token for it ([sites.md](../repository/sites.md), "A sign-in that ended"). Its `repositories[]` and `fetched_at` stay what the machine last read, and its `failure` is `null`. | The state is the reason, and the card draws it once. |
+| A site's `is_workflow_scope_missing` is true while its `state` is `ok` and its scopes lack `workflow` ([sites.md](../repository/sites.md), "A sign-in without the workflow scope"). | The token works for every other request, and the card names the one push it cannot make. |
 | `machine.init` is read with git's and git-lfs's versions, at the first request and at the end of an init. | **初始化** applies the plan the person read, and a plan read again before the apply tells a change since. |
 
 ## Jobs
@@ -87,7 +87,7 @@ configure's, and `null` on every other job.
 | A job that ends in a refusal writes its code into `failure` of the thing it belongs to. A new action on that thing sets it to `null`. | The row shows what failed where the person pressed. |
 | A running sign-in is `sign_in.is_running`. `cancel_sign_in` stops it and sets `sign_in` to `null`. A sign-in that ends in a code keeps `sign_in` with its `failure` until the next sign-in or a cancel. | The dialog shows the end of the sign-in. |
 | A stop of the service cancels a clone's git and aborts every job's task. | Each job is a task of the service's one set, and the stop waits for each. |
-| A configure's `step` is `commit`, `remove_settings`, `convert`, `upload` or `push` ([configure.md](configure.md), "What a running configure shows"). Its `transfer` is `objects`, `objects_total`, `bytes` and `rate`, the rate `null` before git-lfs measured one. | The row names the step, and the measure of an upload of thousands of objects. |
+| A configure's `step` is `commit`, `remove_settings`, `convert`, `upload` or `push` ([configure.md](../repository/configure.md), "What a running configure shows"). Its `transfer` is `objects`, `objects_total`, `bytes` and `rate`, the rate `null` before git-lfs measured one. | The row names the step, and the measure of an upload of thousands of objects. |
 | A step's start and end send the document at once. A transfer's progress sends it at most once a second, `CONTROL_PROGRESS_INTERVAL` of `constants.rs`. | Each document is composed whole, every local clone's LFS state read with git. git-lfs prints its line every 200 ms and measures its rate once a second, so one document a second loses no rate. |
 
 ## Actions
@@ -100,8 +100,8 @@ unknown parameter is refused.
 | --- | --- | --- | --- |
 | `refresh_repositories` | none | starts the refresh of every site whose `state` is `ok`, and reads each local clone again; a site whose sign-in expired gets no job and no request | none |
 | `refresh_storages` | none | starts the refresh of every storage | none |
-| `choose_local_folder` | `host`, `repository`, `folder` | records a local clone of a repository ([sites.md](sites.md), "The local folder") | `folder_missing`, `folder_not_repository`, `folder_remote_mismatch`, on the row as well |
-| `clone_repository` | `host`, `repository`, `parent` | starts a clone into `parent` ([configure.md](configure.md), "Cloning") | `site_unknown`, `sign_in_expired`; its job ends in `folder_exists` and the clone's codes |
+| `choose_local_folder` | `host`, `repository`, `folder` | records a local clone of a repository ([sites.md](../repository/sites.md), "The local folder") | `folder_missing`, `folder_not_repository`, `folder_remote_mismatch`, on the row as well |
+| `clone_repository` | `host`, `repository`, `parent` | starts a clone into `parent` ([configure.md](../repository/configure.md), "Cloning") | `site_unknown`, `sign_in_expired`; its job ends in `folder_exists` and the clone's codes |
 | `configure_lfs` | `host`, `repository`, `storage` or `null`, `is_site_lfs`, `patterns` (every tracked pattern after, labelled), `is_convert`, `is_push`, `message` or `null` | plans the configure, then starts its commits, its conversion and its push | `repository_unknown`, `folder_missing`, `sign_in_expired` with `is_push`, and the plan's codes; its job ends in the commit's, conversion's and push's codes |
 | `sign_in` | `kind` | starts a sign-in on the kind's host; one to a host already listed replaces that site's token and scopes, and adds no second site | `site_kind_unknown`; its job ends in `sign_in_denied`, `sign_in_code_expired`, `site_unreachable` |
 | `cancel_sign_in` | none | stops the sign-in | none |
@@ -110,7 +110,7 @@ unknown parameter is refused.
 | `plan_purge` | `storage` | starts reading the trash to empty it | `storage_unknown` |
 | `purge_storage` | `storage` | starts deleting for good the objects the reading listed | `storage_unknown`; its job ends in `purge_incomplete` |
 | `forget_storage` | `storage` | removes a storage and its key from this machine | `storage_unknown`, `storage_in_use`, on the row as well |
-| `add_storage` | `provider`; optional `account`, `region`, `endpoint`, `bucket`, `is_path_style`, `path`, `access_key_id`, `secret`, `name`; for SFTP `host`, `user`, `port`, `sign_in` (`password`, `key`), `password`, or `key_file` and `passphrase`, and `host_key`, the fingerprint the person trusted | for SFTP, checks the host's key against `~/.ssh/known_hosts` or `host_key` ([storage.md](storage.md), "The SFTP kind"); writes, reads and deletes a test object in the storage, then adds it | `storage_field_missing`, `storage_field_invalid`, `storage_name_taken`, `storage_unreachable`, `storage_refused`; for SFTP `ssh_host_key_unknown` with `host`, `key_type` and `fingerprint`, which the dialog asks the person to trust, and the other `ssh_*` codes and `sftp_permission_denied` |
+| `add_storage` | `provider`; optional `account`, `region`, `endpoint`, `bucket`, `is_path_style`, `path`, `access_key_id`, `secret`, `name`; for SFTP `host`, `user`, `port`, `sign_in` (`password`, `key`), `password`, or `key_file` and `passphrase`, and `host_key`, the fingerprint the person trusted | for SFTP, checks the host's key against `~/.ssh/known_hosts` or `host_key` ([storage.md](../storage/storage.md), "The SFTP kind"); writes, reads and deletes a test object in the storage, then adds it | `storage_field_missing`, `storage_field_invalid`, `storage_name_taken`, `storage_unreachable`, `storage_refused`; for SFTP `ssh_host_key_unknown` with `host`, `key_type` and `fingerprint`, which the dialog asks the person to trust, and the other `ssh_*` codes and `sftp_permission_denied` |
 | `trust_host_key` | `storage`, `fingerprint` | reads the SFTP host's key, and when its fingerprint is `fingerprint`, writes it into the storage's address, clears the row's `failure` and starts the refresh of the storage | `storage_unknown`, `storage_field_invalid` for a storage of another kind, `ssh_host_key_changed` when the host shows another key, and the codes of a failed connection |
 | `set_language` | `language` | writes the language into `config.json` | none |
 | `set_theme` | `theme` | writes the theme into `config.json` | none |
@@ -153,7 +153,7 @@ its request and is no job: the dialog's button shows the wait.
 
 | Rule | Reason |
 | --- | --- |
-| The page's files take no machine key, and every route under `/api` but `/api/version` takes it ([lfs.md](lfs.md), "Who can call"). The `Host` check holds on every route. | A browser loads the page before it holds the key, and the page alone tells nothing about the machine. |
+| The page's files take no machine key, and every route under `/api` but `/api/version` takes it ([lfs.md](../repository/lfs.md), "Who can call"). The `Host` check holds on every route. | A browser loads the page before it holds the key, and the page alone tells nothing about the machine. |
 | A page's file is sent with `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and the policy `PAGE_CONTENT_SECURITY_POLICY` of `constants.rs`. | A page from an older program is never drawn over a newer service, and the page loads no script from elsewhere. |
 | A refusal returns `{"code": ..., "parameters": {...}}`. Its status is 404 for a thing that does not exist, 502 for a failed storage or site, 500 for a failed file or program, else 422. | The page words the code, and the status tells a test the kind of fault. |
 | An action's body is at most 64 KiB, and an empty body is `{}`. | Every action's parameters are a few short fields. |

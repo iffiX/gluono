@@ -156,7 +156,7 @@ Planned for 0.2.0, and absent from the tree:
 | Rule | Reason |
 | --- | --- |
 | The workspace has two crates, and `gluono_gui` is the only one that links a web view. | git starts `gluono` as its credential helper on every operation, so it must start in milliseconds. It must also run on a machine with no display and no web view library. |
-| `cli/` holds all execution: `clap`, the dispatch, the reading of the environment and the exit. Every other module of `gluono` is a library of types and functions with explicit arguments. | The split of [../coding_style/layout.md](../coding_style/layout.md): a library that runs things cannot be tested or reused. |
+| `cli/` holds all execution: `clap`, the dispatch, the reading of the environment and the exit. Every other module of `gluono` is a library of types and functions with explicit arguments. | The split of [../coding_style/layout.md](../../coding_style/layout.md): a library that runs things cannot be tested or reused. |
 | A directory module is `<name>/mod.rs`. | A directory then holds the whole of its module. |
 | A site kind is one file in `sites/`, a storage kind one file in `backends/`, and neither is named anywhere else in the crate but the one table, in `site.rs` or `backend.rs`, that maps a kind's name to its type. | A kind is added by adding a file. A kind's name in a route or in the page is a second place to change. |
 | `git_setup/renderer.rs` is pure: the configuration document in, the lines of the global git configuration out. `applier.rs` is the only code that writes the person's git configuration. | Render and apply are separate ([architecture.md](architecture.md)): a dry run prints what an install changes, and an uninstall removes exactly the lines the renderer names. |

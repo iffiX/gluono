@@ -12,14 +12,14 @@ Batch API is in `docs/api/batch.md`, the basic transfers in
 `docs/api/basic-transfers.md`, and the credentials in
 `docs/api/authentication.md`. E1 to E4 and E9 are the experiments of the work
 file `tmp-docs/0.1.0.md`, run on git-lfs 3.0.2 and 3.8.1. The storages behind
-the service are in [storage.md](storage.md).
+the service are in [storage.md](../storage/storage.md).
 
 ## The routes
 
 The base of every LFS route is the address a repository's `.lfsconfig` names,
 `http://127.0.0.1:23245/s/<storage>/<account>/<repository>`. An account whose
 service moved to another port has Gluono's git file rewrite that address to
-its own port ([git_setup.md](git_setup.md)), and git-lfs sends every request
+its own port ([git_setup.md](../general/git_setup.md)), and git-lfs sends every request
 there.
 
 | Method and path | Does |
@@ -35,7 +35,7 @@ there.
 | git-lfs adds `/objects/batch` to the address of `.lfsconfig`, and the batch's actions name the other routes. | The Batch API document builds the batch address that way, and an action's `href` is any address. |
 | An action's `href` names the port the service listens on. | git-lfs uses an `href` as it is, and the rewrite of the named address reaches no address of a batch's answer. A push through a moved service was seen to send each transfer to the service's own port. |
 | A path of no route returns 404 with no body. | git-lfs sends `POST <base>/locks/verify` before a push. After a 404 it writes `locksverify = false` into the repository's `.git/config` and pushes (E1). |
-| `/api/version` and the page's files are the routes without the machine key ([state_document.md](state_document.md), "Routes"). | `gluono settings show` and the window tell Gluono's service from another program on the port by it. |
+| `/api/version` and the page's files are the routes without the machine key ([state_document.md](../general/state_document.md), "Routes"). | `gluono settings show` and the window tell Gluono's service from another program on the port by it. |
 | `service/server.rs` merges the routes of each file of `service/` into one router. | A route of the page is then one more file beside `lfs_routes.rs`. |
 
 ## Who can call
@@ -43,7 +43,7 @@ there.
 | Rule | Reason |
 | --- | --- |
 | The service listens on `127.0.0.1` alone. | A program on another machine reaches no port of it. |
-| Every route but `/api/version` and the page's files takes Basic authentication with the machine key as its password. Its user name is not checked. | git's credential helper returns `gluono` and the machine key for the service's address ([git_setup.md](git_setup.md)). Another account of the machine cannot read `secrets.json`. |
+| Every route but `/api/version` and the page's files takes Basic authentication with the machine key as its password. Its user name is not checked. | git's credential helper returns `gluono` and the machine key for the service's address ([git_setup.md](../general/git_setup.md)). Another account of the machine cannot read `secrets.json`. |
 | A request with no `Authorization` returns 401 with `WWW-Authenticate` and `LFS-Authenticate`, both `Basic realm="Gluono"`. | git-lfs then asks git's credential helpers and sends the request again with the key (E2). |
 | A request with any other key returns 403. | E2: git-lfs 3.0.2 repeats a request refused with 401 with no end, 1,255 times in 60 s. Both versions stop at the first 403. |
 | The password and the machine key are each hashed with SHA-256, and every byte of the two hashes is compared. | The time of a refusal then depends on neither value. |
@@ -60,7 +60,7 @@ answer per object in the request's order.
 | Object | S3 kind | Directory and SFTP kinds |
 | --- | --- | --- |
 | download, stored | a signed GET | a GET of the service |
-| download, missing, in the trash | moved back to its key ([cleaning.md](cleaning.md), "Taking back"), then a signed GET | moved back to its key, then a GET of the service |
+| download, missing, in the trash | moved back to its key ([cleaning.md](../storage/cleaning.md), "Taking back"), then a signed GET | moved back to its key, then a GET of the service |
 | download, missing, not in the trash | the object's error 404, `object_missing` | the object's error 404, `object_missing` |
 | upload, stored with the request's size | no action | no action |
 | upload, missing, up to 5,000,000,000 bytes | a signed PUT and a verify | a PUT of the service and a verify |
@@ -72,7 +72,7 @@ answer per object in the request's order.
 | Every action whose address is the service's has the batch request's `Authorization` in its `header`. | E2: without it git-lfs sends the transfer with no key, gets 401 and repeats with no end, 278,776 times in three minutes on 3.0.2. |
 | Every action has `expires_in`, and every object with actions has `authenticated` set. | git-lfs then asks git for no credential of the storage's host. A signed address is valid without one. |
 | An upload of an object with no action is one the storage holds with the same size. One of another size gets an upload. | The Batch API document has the server omit `actions` for an object it has, and git-lfs then skips it. |
-| An upload over one signed PUT is relayed, and the S3 kind writes it in parts ([storage.md](storage.md)). | A signed address covers one request, and a multipart upload is several. |
+| An upload over one signed PUT is relayed, and the S3 kind writes it in parts ([storage.md](../storage/storage.md)). | A signed address covers one request, and a multipart upload is several. |
 | Every upload has a `verify`, which stats the object and compares its size. | A signed PUT leaves the service no other moment to see the object. |
 | A stat that fails for another reason than a missing object fails the whole batch. | A storage that cannot be reached for one object cannot be reached for the next. |
 | A batch request that offers no `basic` transfer is refused with `transfer_unsupported`, and a hash other than `sha256` with `hash_algo_unsupported`. | The service has the basic adapter alone, and an oid is a SHA-256. |
@@ -86,13 +86,13 @@ one it saw refused.
 | Rule | Reason |
 | --- | --- |
 | One hour outlasts the transfers of a batch. | git-lfs sends at most 100 objects in a batch and runs 8 transfers at once. In the lab, a push of 300 objects of 1 MB took three batches. Over two runs on each version, its last signed PUT started 11.5 to 27.9 s after the first batch answer. |
-| An expired address costs a new batch. | git-lfs asks for a new batch after a 403, and the lab saw it give up after 9 to 33 such batches ([storage.md](storage.md)). |
+| An expired address costs a new batch. | git-lfs asks for a new batch after a 403, and the lab saw it give up after 9 to 33 such batches ([storage.md](../storage/storage.md)). |
 
 ## What the service checks
 
 | Check | Refusal |
 | --- | --- |
-| The storage's name is a storage name ([storage.md](storage.md), "Adding and forgetting"). | `storage_name_invalid`, 422 or 400 |
+| The storage's name is a storage name ([storage.md](../storage/storage.md), "Adding and forgetting"). | `storage_name_invalid`, 422 or 400 |
 | The storage is configured on this machine. | `storage_unknown`, 404 |
 | The prefix's account and repository are plain names, and the account is no `_gluono`. | `prefix_invalid`, 422 or 400 |
 | An oid is 64 lowercase hex digits. | `oid_invalid`, 422 or 400 |
@@ -151,7 +151,7 @@ written to its standard error.
 | Rule | Reason |
 | --- | --- |
 | SIGINT and SIGTERM stop it, and Ctrl+C or the console's closing on Windows. It takes no new connection, lets running requests end for 30 s, cuts the rest, and exits 0. | A service stopped at logout or by `systemctl` ends its transfers or reports them cut. |
-| The service first takes the lock `service.lock` of the state root ([files.md](files.md)) and holds it for its life. A lock another process holds is tried every 100 ms for 2 s, then refused with `service_running`, which the log gets, and `serve` exits 1. | One service runs for each account ([product.md](product.md)). The system releases the lock when the process ends, however it ends. A check of the lock by the window, `install`, `uninstall` or `gluono settings show` holds it for an instant. |
+| The service first takes the lock `service.lock` of the state root ([files.md](../general/files.md)) and holds it for its life. A lock another process holds is tried every 100 ms for 2 s, then refused with `service_running`, which the log gets, and `serve` exits 1. | One service runs for each account ([product.md](../general/product.md)). The system releases the lock when the process ends, however it ends. A check of the lock by the window, `install`, `uninstall` or `gluono settings show` holds it for an instant. |
 | The service binds the port `config.json` records as `service_port`, else the port repositories name, 23245. | A machine with one account then listens where the repositories point, as before. |
 | When that bind fails because the address is in use, the service binds the first free port of `SERVICE_SPARE_PORTS`, 23247 to 23254. It records the port in `config.json`, writes Gluono's git file again with the rewrite of the named address, then accepts a request. | The decision uses the bind alone, and the service sends no request to the held port. The list is below 32768, where Linux starts the ports of outgoing connections (the work file's P1). On Windows a port of a range the system reserved fails with an access error, and counts as held. |
 | A recorded port is kept when 23245 is free again. It moves again only when it is held itself at a start. | git's rewrite and the credential helper then name one port for the account's whole life. |
@@ -159,7 +159,7 @@ written to its standard error.
 | Before each request, the service compares the modification time and the size of `config.json` and `secrets.json` with those of its last read. When either changed, it reads both files again and opens each storage's backend again. | A storage that `gluono storage add` writes is served at the next request. Two file stats per request cost microseconds. |
 | A file that cannot be read gives every authenticated request `service_config_unreadable`, and the log gets the cause. | The machine key is in `secrets.json`, so no request can be checked without it. |
 | An empty machine key in `secrets.json` is a file that cannot be read. | With an empty key, an empty password matches it. |
-| Under `--dev`, the port repositories name is 23246, or the port `GLUONO_DEV_SERVICE_PORT` names, `0` for one the system picks. `GLUONO_DEV_SERVICE_SPARE_PORTS` replaces the list, its ports separated by commas. | A test of the built program listens on a port the system picks ([tests.md](tests.md)), and a test runs two roots on one machine with no fixed port. |
+| Under `--dev`, the port repositories name is 23246, or the port `GLUONO_DEV_SERVICE_PORT` names, `0` for one the system picks. `GLUONO_DEV_SERVICE_SPARE_PORTS` replaces the list, its ports separated by commas. | A test of the built program listens on a port the system picks ([tests.md](../general/tests.md)), and a test runs two roots on one machine with no fixed port. |
 
 A clone on a machine whose service is stopped prints, from git-lfs 3.8.1:
 
@@ -179,7 +179,7 @@ none after it.
 ## The purge
 
 The service runs the purge of each storage's trash at its start and every 24
-hours ([cleaning.md](cleaning.md)). The purge and its deletes are in
+hours ([cleaning.md](../storage/cleaning.md)). The purge and its deletes are in
 `lfs/trash.rs`, and `service/trash_purge.rs` calls it.
 
 | Rule | Reason |
@@ -191,7 +191,7 @@ hours ([cleaning.md](cleaning.md)). The purge and its deletes are in
 
 ## The log
 
-The log is `service.log` in the state root ([files.md](files.md)). Each line
+The log is `service.log` in the state root ([files.md](../general/files.md)). Each line
 starts with the UTC moment, as `20261223T120005Z`, and is one of these:
 
 | Line | Written |
@@ -213,4 +213,4 @@ starts with the UTC moment, as `20261223T120005Z`, and is one of these:
 | The path of a request line has each oid cut to its first 8 digits, and no query. | A line stays short, and an upload's query is no part of it. |
 | A line has no key, no `Authorization` and no signed address. A test searches the log for each. | A signed address is a credential for an hour, and a log is what a person pastes into an issue. |
 | At 5 MB the file is renamed `service.log.1`, replacing the old one, and a new file starts. | Two files bound the log to 10 MB. |
-| One task writes the file and the standard error, and every request sends its line to it through a channel. No logging crate is used. | The log has one line shape and one file. The dependency table has no row for logging ([min_support.md](min_support.md)). |
+| One task writes the file and the standard error, and every request sends its line to it through a channel. No logging crate is used. | The log has one line shape and one file. The dependency table has no row for logging ([min_support.md](../general/min_support.md)). |

@@ -8,7 +8,7 @@ edition = "2024"
 publish = false
 license = "MIT"
 
-# Each crate named here is a row of skills/core-code-author/design/min_support.md.
+# Each crate named here is a row of skills/core-code-author/design/general/min_support.md.
 [workspace.dependencies]
 age = { version = "0.13.0", default-features = false, features = ["armor"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }

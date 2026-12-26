@@ -4,7 +4,7 @@ Rust style is the language surface of the two crates, `gluono` and
 `gluono_gui`. The intent behind it is shared with
 [naming.md](naming.md), [comment.md](comment.md) and [error.md](error.md),
 and the crates the two programs are built from are in
-[../design/min_support.md](../design/min_support.md).
+[../design/general/min_support.md](../design/general/min_support.md).
 
 ## Example
 
@@ -91,7 +91,7 @@ parameters, never a formatted sentence. The rules and the reasons are in
 | The async runtime is `tokio`. | One runtime, one set of timers and one I/O driver. |
 | Every spawned task is owned: its `JoinHandle` is kept, or it runs in a `JoinSet`, and at shutdown the owner awaits it or aborts it. No handle is dropped to detach a task. | A detached task outlives the shutdown that was meant to stop it, and its failure reaches nobody. |
 | Work that blocks does not run on the async threads. A git process started from async code is `tokio::process::Command`, and hashing or reading a whole object runs in `tokio::task::spawn_blocking`. | A blocked async thread stalls every request the service carries, the LFS transfers of every repository among them. |
-| A stream hashed chunk by chunk as it arrives, such as a relayed upload, is hashed on the task that reads it. | A chunk is at most a few hundred KiB, and its SHA-256 takes a fraction of a millisecond ([../design/lfs.md](../design/lfs.md), "What the service checks"). |
+| A stream hashed chunk by chunk as it arrives, such as a relayed upload, is hashed on the task that reads it. | A chunk is at most a few hundred KiB, and its SHA-256 takes a fraction of a millisecond ([../design/repository/lfs.md](../design/repository/lfs.md), "What the service checks"). |
 | A wait, a timeout or a retry interval counts on `Instant`, and `tokio::time` counts on it already. `SystemTime` is for a date stored or shown, such as the moment an object entered the trash. | The wall clock can be set back, and a wait counted on it stretches by the same amount. |
 
 ## Where each effect happens
@@ -167,5 +167,5 @@ names the mechanism, and no narrated reasoning.
 - No uppercase words for emphasis in a comment or a message. Acronyms and
   identifiers keep their own case.
 - No commented-out code.
-- Tests are placed and written as [../design/tests.md](../design/tests.md)
+- Tests are placed and written as [../design/general/tests.md](../design/general/tests.md)
   says.

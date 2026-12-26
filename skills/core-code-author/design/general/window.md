@@ -3,14 +3,14 @@
 The window is Gluono's one screen: a page of plain HTML, CSS and JavaScript
 under `gluono/frontend/`, shown by the program `gluono_gui` on Tauri 2. The program
 `gluono` serves the page and its API on `127.0.0.1`, at the account's port
-([lfs.md](lfs.md), "Starting and stopping"). `demo/index.html`
+([lfs.md](../repository/lfs.md), "Starting and stopping"). `demo/index.html`
 opens the same page over sample data, and it is the approved reference: a
 change to how the window looks is asked of iffi first. The window opens at
 440 by 760 pixels, one column taller than it is wide.
 
 The colours, tokens and classes are in [visual.md](visual.md), and the
 idioms and their timing in `ui_behavior.md`. The page's code follows
-[javascript.md](../coding_style/javascript.md).
+[javascript.md](../../coding_style/javascript.md).
 
 ## One state, pushed
 
@@ -172,7 +172,7 @@ A signed-in site whose sign-in lacks the workflow scope has
 
 | Rule | Reason |
 | --- | --- |
-| The rows stay live, and their buttons act as on any signed-in site. | The token works for every repository, and a push of a workflow file alone needs the new sign-in ([sites.md](sites.md), "A sign-in without the workflow scope"). |
+| The rows stay live, and their buttons act as on any signed-in site. | The token works for every repository, and a push of a workflow file alone needs the new sign-in ([sites.md](../repository/sites.md), "A sign-in without the workflow scope"). |
 | The line is a line of the card, nothing is greyed, and no row has a reason line for it. | One reason for the site, said once, and everything but a push of a workflow file still works. |
 | A sign-in that ends with the scope removes the line. | The service composes the field from `config.json` after the sign-in. |
 
@@ -319,10 +319,10 @@ block:
 | Rule | Reason |
 | --- | --- |
 | The chips are every tracked pattern of the document's `patterns`, then each suggested pattern, all on one line that wraps. | The person sees in one place what LFS takes and what it is offered. |
-| A pattern of another attributes file than the top folder's `.gitattributes` is labelled with its folder, as `*.psd (design/)`, or with `.git/info/attributes`. Its chip has its ×, as every chip has. | The label tells where the line is, and a removal edits that file ([configure.md](configure.md), "The plan"). |
-| A repository with LFS gets the suggestion a repository without one gets, with the same line above the chips. | The window and `gluono repo lfs set` suggest the same patterns for one folder ([configure.md](configure.md), "The suggestion"). |
+| A pattern of another attributes file than the top folder's `.gitattributes` is labelled with its folder, as `*.psd (design/)`, or with `.git/info/attributes`. Its chip has its ×, as every chip has. | The label tells where the line is, and a removal edits that file ([configure.md](../repository/configure.md), "The plan"). |
+| A repository with LFS gets the suggestion a repository without one gets, with the same line above the chips. | The window and `gluono repo lfs set` suggest the same patterns for one folder ([configure.md](../repository/configure.md), "The suggestion"). |
 | A suggested pattern removed with its × writes nothing. | A suggestion is tracked only once it is committed. |
-| A repository whose tracked patterns have nothing on the site's LFS is **未使用 LFS**. Its chips start with those patterns, and its **存储** picker takes any choice. | It has no LFS until a storage or the site's LFS holds its objects ([sites.md](sites.md), "The LFS state"). |
+| A repository whose tracked patterns have nothing on the site's LFS is **未使用 LFS**. Its chips start with those patterns, and its **存储** picker takes any choice. | It has no LFS until a storage or the site's LFS holds its objects ([sites.md](../repository/sites.md), "The LFS state"). |
 
 An unconfigured repository commits `.lfsconfig` and `.gitattributes`. A
 configured one writes `.gitattributes` when a pattern was added or one of
@@ -426,7 +426,7 @@ line **回收站是空的** in place of the list, and **永久删除** is disabl
 | Rule | Reason |
 | --- | --- |
 | **永久删除** deletes on one press. The dialog is the confirmation. | iffi, 2026-12-24: a button right of **清理** that empties the trash, with a dialog that asks to confirm the deletion. |
-| **永久删除** deletes the objects the dialog listed and no other. One that entered the trash again after the reading stays ([cleaning.md](cleaning.md), "The trash and the purge"). | The person confirmed the list they read. |
+| **永久删除** deletes the objects the dialog listed and no other. One that entered the trash again after the reading stays ([cleaning.md](../storage/cleaning.md), "The trash and the purge"). | The person confirmed the list they read. |
 | The deletion is a job of the storage, as a clean is. **清空回收站** on the row is its indicator, and a failure writes its code on the row. | A running job survives a page switch ("The button rule"). |
 
 ### Export

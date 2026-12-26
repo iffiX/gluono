@@ -31,13 +31,13 @@ encryption: JSON of the parts of `config.json` and `secrets.json` that move.
 | The passphrase and the decrypted payload are held in `Secret` or a type whose `Debug` prints a mask. Neither enters a log, a refusal's parameters or the state document. | The passphrase opens every key the export holds. |
 
 An export holds a site's token in the shape its sign-in stored
-([sites.md](sites.md), "The token's life"). A token that does not expire,
+([sites.md](../repository/sites.md), "The token's life"). A token that does not expire,
 GitHub's since 2026-12-24, works on both machines until the site rejects
 it. An expiring token of an earlier sign-in is refreshed by the first
 machine that needs it, and the refresh ends the old pair. The other
 machine's refresh is then refused. An imported token the site rejects
 leaves the site `sign_in_expired` at its first use, by the rule of
-[sites.md](sites.md), "A sign-in that ended", until `gluono repo site add` signs
+[sites.md](../repository/sites.md), "A sign-in that ended", until `gluono repo site add` signs
 in again.
 
 ## The format
@@ -94,10 +94,10 @@ is its plan.
 
 | Rule | Reason |
 | --- | --- |
-| A site is matched by its host and a storage by its name. | A machine has one site per host ([sites.md](sites.md)), and `.lfsconfig` names a storage by its name. |
+| A site is matched by its host and a storage by its name. | A machine has one site per host ([sites.md](../repository/sites.md)), and `.lfsconfig` names a storage by its name. |
 | An import adds and skips by default. | An import never drops a token or a key the machine has unless the person asks. |
 | A storage that fails its check is imported. | The person can be offline, and the storage answers once the network does. |
-| The secrets file is written before the document. | A crash between the two writes leaves a key without a storage, never a storage without its key ([storage.md](storage.md)). |
+| The secrets file is written before the document. | A crash between the two writes leaves a key without a storage, never a storage without its key ([storage.md](../storage/storage.md)). |
 
 ## The commands
 

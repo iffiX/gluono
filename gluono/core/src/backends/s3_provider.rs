@@ -1,6 +1,6 @@
 //! The providers of S3 storages: the fields each takes, how its endpoint
 //! is composed from them, its addressing style, its signing region and its
-//! console. The sources of each row are in `design/storage.md`.
+//! console. The sources of each row are in `design/storage/storage.md`.
 
 use reqwest::Url;
 use serde::{Deserialize, Serialize};

@@ -63,7 +63,7 @@ tray and screens take theirs from them too. The command line's is
 `gluono/core/data/words/en.json`, in English alone. A sentence built in Rust
 cannot be reworded without a release. Every code has an entry in every
 catalog, and a test checks it
-([../design/tests.md](../design/tests.md), "What a change owes").
+([../design/general/tests.md](../design/general/tests.md), "What a change owes").
 
 The `#[error]` text of a kind is for a developer reading a log, in English.
 In `gluono`, these places turn an error into the words a person reads:
@@ -71,7 +71,7 @@ In `gluono`, these places turn an error into the words a person reads:
 | Rule | Reason |
 | --- | --- |
 | `cli/` turns an error into the line the command line prints and into an exit code. | `cli/` is the one module that exits ([rust.md](rust.md), "Where each effect happens"). |
-| The service words a refusal for the `message` of an LFS answer from the command line's catalog `gluono/core/data/words/en.json`, in English whatever the window's language. | git-lfs prints that message in the person's terminal as it is, and a terminal shows the command line's words ([../design/lfs.md](../design/lfs.md), "The errors a person reads"). |
+| The service words a refusal for the `message` of an LFS answer from the command line's catalog `gluono/core/data/words/en.json`, in English whatever the window's language. | git-lfs prints that message in the person's terminal as it is, and a terminal shows the command line's words ([../design/repository/lfs.md](../design/repository/lfs.md), "The errors a person reads"). |
 
 ## Choosing the kind
 

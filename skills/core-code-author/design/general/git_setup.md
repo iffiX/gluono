@@ -25,7 +25,7 @@ includes it, as its last section:
 | --- | --- |
 | The applier writes exactly one thing into the person's file: the include section, at its end. Every other line Gluono needs is in Gluono's file. | The person's file changes twice in the life of a setup, at the init and at the deinit. A site added later rewrites Gluono's file alone. |
 | `gluono repo site add`, `gluono repo site remove`, the service's sign-in and `gluono settings import` render Gluono's file again from the sites after they change them, with the helper's command of the init, and write it only when it exists. A failed write is printed, or logged by the service, and the change of the sites stands. | The file names each site's host, and a machine where `gluono init` never ran keeps no file of Gluono's. |
-| A service that moves to a spare port at its start renders Gluono's file again the same way, before it accepts a request ([lfs.md](lfs.md), "Starting and stopping"). | The file names the service's own port. |
+| A service that moves to a spare port at its start renders Gluono's file again the same way, before it accepts a request ([lfs.md](../repository/lfs.md), "Starting and stopping"). | The file names the service's own port. |
 | The include is the person's last section. An init finds it elsewhere and moves it to the end. | git reads an included file at the place of its include. E2 showed that a generic `credential.helper` read after Gluono's lines receives every `store`. That includes the machine key, git's password for the service, and each site's token. |
 | `gluono settings show` warns of a generic helper read after the include. | `git config --global credential.helper store` writes into the person's `[credential]` section when there is one, before the include. With none, it appends a new section after the include. |
 | The person's file is the one git writes as its global configuration: `$GIT_CONFIG_GLOBAL`, else `~/.gitconfig`, else the XDG file `git/config` when only that one exists. | git reads its global settings from that file alone. |
@@ -135,7 +135,7 @@ attribute.
 | Request | Output on standard output |
 | --- | --- |
 | `get`, `protocol=http`, `host=127.0.0.1:<port>` of the account's service, the port `config.json` records or else 23245 | `username=gluono` and `password=<machine key>` |
-| `get`, `protocol=https`, `host=<site host>` | `username=<account>` and `password=<token>` of the site whose account is the request's `username`. Without a `username`, of the first site on that host in `secrets.json`. A token that ends within 30 minutes is refreshed first ([sites.md](sites.md)). |
+| `get`, `protocol=https`, `host=<site host>` | `username=<account>` and `password=<token>` of the site whose account is the request's `username`. Without a `username`, of the first site on that host in `secrets.json`. A token that ends within 30 minutes is refreshed first ([sites.md](../repository/sites.md)). |
 | `get` for a site whose sign-in expired, or whose refresh failed after its token ended | nothing, and the reason in one line on standard error |
 | `get` for any other address, a host with another port among them | nothing |
 | `store`, `erase` and any other operation | nothing |
@@ -146,7 +146,7 @@ refusal on standard error and exit code 1.
 
 | Rule | Reason |
 | --- | --- |
-| With no refresh due, the helper reads `config.json` and `secrets.json`, starts no program, makes no request and starts no async runtime. A refresh runs inside the configuration lock ([sites.md](sites.md), "The lock"). | git starts it on every operation that needs a credential. Over 50 runs of the static program its start took 0.29 ms on average and 0.49 ms at worst. A site's host took 0.51 ms on average, its token far from its end. |
+| With no refresh due, the helper reads `config.json` and `secrets.json`, starts no program, makes no request and starts no async runtime. A refresh runs inside the configuration lock ([sites.md](../repository/sites.md), "The lock"). | git starts it on every operation that needs a credential. Over 50 runs of the static program its start took 0.29 ms on average and 0.49 ms at worst. A site's host took 0.51 ms on average, its token far from its end. |
 | It reads the secrets file while the service is stopped. | A clone or a push to a site needs the site's token whether the service runs or not. |
 | A token is printed on standard output for git, and nowhere else. `GitCredential` and `GitCredentialHelper` print a mask in `Debug`. | Standard output of a helper goes to git alone, and a log line is what a person pastes into an issue. |
 | `store` and `erase` change nothing. | The secrets file is written by Gluono alone. A `store` from git repeats what the helper returned. |
@@ -229,7 +229,7 @@ service call both, and `setup_plan.rs` composes the diff as a pure function.
 
 A site's part of Gluono's file, the `[credential "https://<host>"]` helper
 lines and the `[url "https://<host>/"]` `insteadOf` lines, is rendered only
-for a site whose switch `is_used_by_git` is on ([sites.md](sites.md),
+for a site whose switch `is_used_by_git` is on ([sites.md](../repository/sites.md),
 "Whether git uses the sign-in"). `git_hosts` of `git_setup/renderer.rs` is
 the one place that picks those sites, and the init's plan and its dialog
 show a site's lines by the same rule. The filter, the service's helper and

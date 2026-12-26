@@ -19,7 +19,7 @@ Each root is one directory, placed on each system as follows:
 
 | Rule | Reason |
 | --- | --- |
-| `platforms/` places the roots, in one file per system that compiles on that system alone. `cli/` reads the environment variables and passes them in as one `PlatformEnvironment`. | Only `platforms/` asks which system this is, and only `cli/` reads the environment ([../coding_style/rust.md](../coding_style/rust.md), "Where each effect happens"). |
+| `platforms/` places the roots, in one file per system that compiles on that system alone. `cli/` reads the environment variables and passes them in as one `PlatformEnvironment`. | Only `platforms/` asks which system this is, and only `cli/` reads the environment ([../coding_style/rust.md](../../coding_style/rust.md), "Where each effect happens"). |
 | An XDG variable that holds a relative path is ignored, and the default under `HOME` is used. | The XDG base directory specification says so. |
 | A system with no home directory set (`HOME`, or `USERPROFILE` on Windows) is refused with the code `home_unknown`. | A root made up from a guess is a root nobody finds again. |
 | Each root is created when Gluono first writes a file into it. | An empty directory tells nobody anything. |
@@ -84,20 +84,20 @@ private key file's text and the passphrase when it has one:
 | When a file's `version` is greater than the one this Gluono writes, Gluono stops with an error that names the file. It does the same for a file with an unknown field or invalid JSON. None of these files is rewritten. | An older Gluono that rewrites a newer file drops every field it does not know. |
 | When a file is missing, as on a new machine, Gluono writes it before going on. The new document is empty. The new secrets hold a machine key of 32 random bytes from the system, in hex. | git signs in to the service with the machine key. Another account of the machine cannot read `secrets.json`, so it cannot use the service. |
 | A key or a token is the type `Secret`. Its `Debug` prints `Secret(***)`, and it has no `Display`. | A derived `Debug` of a document prints every field into a log line, a key among them. |
-| A site's `refresh_token` and `expires_at` are present for a token that expires, and absent for one that does not. Their life is in [sites.md](sites.md). | A site stores what its sign-in answered. |
-| A site's `scopes` in `config.json` are the scopes its sign-in granted, and absent for a sign-in of Gluono 0.1.0 ([sites.md](sites.md), "Signing in"). A new sign-in replaces them. | They are no secret, and an issue report that draws on `config.json` shows them. |
-| Every change to the sites or the storages takes the lock `config.lock` of the configuration root, and reads both files again inside it. | Without it, a refresh in one process and a write in another lose a token or a storage ([sites.md](sites.md), "The lock"). |
-| A storage's `address` is its kind's. An S3 address keeps the `provider` and the `endpoint`, `region` and `is_path_style` composed from the provider's fields, as [storage.md](storage.md) says. | The S3 kind reads the composed fields alone, and the provider names the fields the window shows. |
-| An SFTP address keeps the `host`, the `user`, the `port`, the `path`, the sign-in method `sign_in`, `password` or `key`, and the `host_key` the person accepted, in the form of a line of `known_hosts` with no host and no comment. Its entry in `secrets.json` holds `password`, or `private_key` and `passphrase` when the key has one. | A public key is no secret, and an issue report that draws on `config.json` shows which key the machine trusts. What signs in stays in the one file to protect ([storage.md](storage.md), "The SFTP kind"). |
+| A site's `refresh_token` and `expires_at` are present for a token that expires, and absent for one that does not. Their life is in [sites.md](../repository/sites.md). | A site stores what its sign-in answered. |
+| A site's `scopes` in `config.json` are the scopes its sign-in granted, and absent for a sign-in of Gluono 0.1.0 ([sites.md](../repository/sites.md), "Signing in"). A new sign-in replaces them. | They are no secret, and an issue report that draws on `config.json` shows them. |
+| Every change to the sites or the storages takes the lock `config.lock` of the configuration root, and reads both files again inside it. | Without it, a refresh in one process and a write in another lose a token or a storage ([sites.md](../repository/sites.md), "The lock"). |
+| A storage's `address` is its kind's. An S3 address keeps the `provider` and the `endpoint`, `region` and `is_path_style` composed from the provider's fields, as [storage.md](../storage/storage.md) says. | The S3 kind reads the composed fields alone, and the provider names the fields the window shows. |
+| An SFTP address keeps the `host`, the `user`, the `port`, the `path`, the sign-in method `sign_in`, `password` or `key`, and the `host_key` the person accepted, in the form of a line of `known_hosts` with no host and no comment. Its entry in `secrets.json` holds `password`, or `private_key` and `passphrase` when the key has one. | A public key is no secret, and an issue report that draws on `config.json` shows which key the machine trusts. What signs in stays in the one file to protect ([storage.md](../storage/storage.md), "The SFTP kind"). |
 | A `config.json` that holds an SFTP storage fails to read in a Gluono older than 0.2.0, with `config_file_invalid`. | The kind is a variant of `address` that 0.1.x does not know, and the file's `version` stays 1. |
-| `service_port` is absent while the service listens on the port repositories name. The service writes it, inside the lock `config.lock`, when it moves to a spare port ([lfs.md](lfs.md), "Starting and stopping"). | Another account of the machine can hold the port. A machine with one account has a `config.json` with no such field. |
+| `service_port` is absent while the service listens on the port repositories name. The service writes it, inside the lock `config.lock`, when it moves to a spare port ([lfs.md](../repository/lfs.md), "Starting and stopping"). | Another account of the machine can hold the port. A machine with one account has a `config.json` with no such field. |
 
 The configuration root also holds `gluono.gitconfig`, Gluono's own git
 configuration file ([git_setup.md](git_setup.md)). It holds no key and no
 token.
 
 The state root holds `service.lock`, the lock the running service holds for
-its life ([lfs.md](lfs.md), "Starting and stopping"). The file is empty, and
+its life ([lfs.md](../repository/lfs.md), "Starting and stopping"). The file is empty, and
 the system releases the lock when the service's process ends. Rust's
 `File::try_lock` takes it on the three systems alike, so `platforms/` has no
 part of it.
@@ -106,7 +106,7 @@ The cache root holds `webview/`, the data the window's web view keeps
 ([window_program.md](window_program.md)). On macOS the system's WebKit
 places that data itself. It also holds `sites/<host>.json`, what each site
 answered, and `site_lfs.json`, what each site's LFS answered about a local
-clone ([sites.md](sites.md), "The cache").
+clone ([sites.md](../repository/sites.md), "The cache").
 
 The service's registration is outside the roots, where each system's service
 manager reads it ([window_program.md](window_program.md)). `--dev` writes none.

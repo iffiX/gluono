@@ -4,7 +4,7 @@ The window's words are every string a person reads on Gluono's page: page
 and card titles, field names, hints, switch lines, buttons, state words and
 the wording of a code. A string here has one line, read at a glance next to
 the thing it names, and every rule on this page follows from that budget.
-Prose in `skills/` follows [doc-author](../../doc-author/SKILL.md).
+Prose in `skills/` follows [doc-author](../../../doc-author/SKILL.md).
 
 ## Names
 

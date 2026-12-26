@@ -2,7 +2,7 @@
 
 Type design is how Gluono's logic is cut into structs, enums and traits, and
 how each is named. It is judgment, where
-[../coding_style/rust.md](../coding_style/rust.md) is surface.
+[../coding_style/rust.md](../../coding_style/rust.md) is surface.
 
 ## Example: one concept, one type
 

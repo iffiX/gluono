@@ -23,7 +23,7 @@ code.
 | What a repository, a storage or a site is offered, refused or shown is decided by one library function, and `cli/` and `service/` both call it. Neither decides it for itself, and a change of the behaviour reaches both in the same round. | The window and the command line do the same things ([product.md](product.md)). A difference between the two is a branch only one of them tests. |
 
 The file rules that hold this split are in
-[../coding_style/layout.md](../coding_style/layout.md).
+[../coding_style/layout.md](../../coding_style/layout.md).
 
 ## The configuration document is the one source of truth
 
@@ -96,5 +96,5 @@ the window shows.
 | --- | --- |
 | A behaviour is designed for the three systems at once, as one table with a column for each. | iffi's rule of 2026-12-24: the three systems being the same is necessary. A person with two machines learns the product once. |
 | A difference a system forces is a row of the page that owns the behaviour, with the system's fact as its reason. | A difference nobody wrote down is a fault found late: on 2026-12-24 an upgrade stopped an open window on Windows alone, and a package of the same version was replaced on Windows alone. |
-| A change to one system's side of a behaviour checks the other two in the same round, and the lab proves each. | The code of a system is in `platforms/` alone ([coding_style/rust.md](../coding_style/rust.md)), so one side changes without the others noticing. |
+| A change to one system's side of a behaviour checks the other two in the same round, and the lab proves each. | The code of a system is in `platforms/` alone ([coding_style/rust.md](../../coding_style/rust.md)), so one side changes without the others noticing. |
 

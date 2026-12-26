@@ -21,18 +21,18 @@ Remove each of these the moment you see it.
   `cfg(target_os)` outside `platforms/`, a write of the person's git
   configuration outside `git_setup/applier.rs`, a move or deletion of a
   stored object outside `lfs/trash.rs`. See
-  [design/architecture.md](design/architecture.md).
+  [design/general/architecture.md](design/general/architecture.md).
 - **A key of Gluono's own at the top of a storage outside `_gluono/`.**
   Whatever Gluono keeps in a storage for itself, now or in a later version,
   is a folder of its own under `_gluono/`, with its line in the layout of
-  [design/storage.md](design/storage.md), "The object layout".
+  [design/storage/storage.md](design/storage/storage.md), "The object layout".
 - **An effect in a renderer.** A file write, a process or a clock read
   inside a `render` function or in `cleanup_plan.rs`. Rendering is pure. See
-  [design/architecture.md](design/architecture.md).
+  [design/general/architecture.md](design/general/architecture.md).
 - **A behaviour changed on one side alone.** A choice of what a
   repository, a storage or a site is offered, refused or shown, made in
   `cli/` or in `service/` and missing from the other, or a library function
-  one of them skips. See [design/architecture.md](design/architecture.md).
+  one of them skips. See [design/general/architecture.md](design/general/architecture.md).
 - **A detached task.** A `tokio::spawn` whose handle is dropped. See
   [coding_style/rust.md](coding_style/rust.md).
 - **Blocking work on an async thread.** `std::process::Command`, a hash of a
@@ -43,18 +43,18 @@ Remove each of these the moment you see it.
   refusal's parameters, the state document or a committed file.
 - **A developer's real git configuration written from a checkout.** Any
   path to `~/.gitconfig` under `--dev`. See
-  [design/development.md](design/development.md).
+  [design/general/development.md](design/general/development.md).
 - **`unsafe` in `gluono`**, or an `unsafe` block in `gluono_gui` without
   its `// SAFETY:` comment.
 - **A crate that is no row of the dependency table.** See
-  [design/min_support.md](design/min_support.md).
+  [design/general/min_support.md](design/general/min_support.md).
 - **Speckled types.** One concept split into a configuration struct, a data
   struct, a renderer and an applier. Merge it into one type with an explicit
   constructor. Rendering and applying remain two concepts. See
-  [design/type_design.md](design/type_design.md).
+  [design/general/type_design.md](design/general/type_design.md).
 - **Opaque names.** `Manager`, `Handler`, `loader.rs`, `config_thing.rs`,
   or any name a reviewer cannot decode alone. See
-  [design/type_design.md](design/type_design.md) and
+  [design/general/type_design.md](design/general/type_design.md) and
   [coding_style/naming.md](coding_style/naming.md).
 - **Grab-bag modules.** `utils/`, `helpers/`, `common/`, `misc/`, or a
   `helpers.rs` or `misc.rs` inside a module. See
@@ -76,12 +76,12 @@ Remove each of these the moment you see it.
   a start at login, a command's output or a look of the window that differs
   between Linux, macOS and Windows with no row that names the difference
   and the system's fact behind it. See "One behaviour on every system" in
-  [design/architecture.md](design/architecture.md).
+  [design/general/architecture.md](design/general/architecture.md).
 - **Text that does not fit its box.** A box of the page that scrolls
   sideways, a name that sticks out of its row or is cut with no ellipsis,
   or entries of the bar of unequal width, with a name of 60 characters and
   no space in the field. See "Text that does not fit" in
-  [design/visual.md](design/visual.md).
+  [design/general/visual.md](design/general/visual.md).
 - **An `#[allow]` without its fact, or a gate not run.** `cargo fmt`,
   `clippy`, `cargo test`, `node --test` and `gitleaks` pass on every change.
   See [agent_work_rule/commit.md](agent_work_rule/commit.md).

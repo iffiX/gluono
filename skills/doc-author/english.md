@@ -158,7 +158,7 @@ exact, whatever this table says.
 | door | port, endpoint |
 | dial | connect to |
 | stuff, materials | the named thing, such as an access key or a token |
-| bucket, host, remote (for a storage, a site, a repository) | storage, site, repository, as [product.md](../core-code-author/design/product.md) fixes them |
+| bucket, host, remote (for a storage, a site, a repository) | storage, site, repository, as [product.md](../core-code-author/design/general/product.md) fixes them |
 | says, reads (for a status) | shows |
 | comes back | returns, restores |
 | by itself (of a program) | automatically |

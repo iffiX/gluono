@@ -8,7 +8,7 @@ files. It then gives where a repository's LFS state is read, and the
 request that checks whether the site's LFS holds a repository's objects.
 The check of a local folder and the cache of what a site answered come
 last. The files that store
-a site and its token are in [files.md](files.md).
+a site and its token are in [files.md](../general/files.md).
 
 ## The interface
 
@@ -30,7 +30,7 @@ A site kind is one file of `gluono/core/src/sites/` that implements the trait
 
 | Rule | Reason |
 | --- | --- |
-| `site.rs` holds the one table from a kind's name to its host and its implementation. No other file names a kind. | A kind is added by adding a file ([repository_tree.md](repository_tree.md)). |
+| `site.rs` holds the one table from a kind's name to its host and its implementation. No other file names a kind. | A kind is added by adding a file ([repository_tree.md](../general/repository_tree.md)). |
 | A machine has one site per host. A second sign-in on a host replaces the first. | git's credential protocol names a host, and Gluono returns one token for it. |
 | Signing out is `gluono repo site remove`. It drops the site and its token on this machine, then prints the site's page that revokes Gluono's access. | Revoking an OAuth app's grant needs its client secret, and Gluono has none. |
 | A kind's API and web addresses are constants of `constants.rs`. Under `--dev`, `GLUONO_DEV_GITHUB_API_ADDRESS` and `GLUONO_DEV_GITHUB_WEB_ADDRESS` replace them. | A test of the built program runs against the fake GitHub of `gluono/core/tests/fakes/`, and an installed Gluono reads neither variable. |
@@ -111,7 +111,7 @@ process ends. A second process waits for it. The holder does this:
 | Rule | Reason |
 | --- | --- |
 | Every change to the sites in `config.json` or to the tokens in `secrets.json` takes the lock: a sign-in, a removal, a refresh, a dropped token. | A writer outside the lock can replace the file with a copy read before a refresh, and the refreshed token is lost. |
-| `site_token_for_host` returns the token git uses for a host. With no refresh due it reads `config.json` and `secrets.json`, takes no lock, sends no request and starts no async runtime. | git starts its credential helper on every operation. A read with no lock sees a whole file, since each write replaces the file whole ([files.md](files.md)). |
+| `site_token_for_host` returns the token git uses for a host. With no refresh due it reads `config.json` and `secrets.json`, takes no lock, sends no request and starts no async runtime. | git starts its credential helper on every operation. A read with no lock sees a whole file, since each write replaces the file whole ([files.md](../general/files.md)). |
 
 ## A sign-in that ended
 
@@ -134,7 +134,7 @@ A site has the switch `is_used_by_git` in `config.json`, on unless the file
 says `false` (iffi, 2026-12-26: "如果只是说gluono要不要替换用户的credential，我觉得这个是可选的", "可以，默认开").
 While it is on, Gluono's git configuration file gives git Gluono's
 credential helper for the site's HTTPS address and the HTTPS address in
-place of the site's SSH ones ([git_setup.md](git_setup.md)). While it is
+place of the site's SSH ones ([git_setup.md](../general/git_setup.md)). While it is
 off, the file names the site nowhere, and the person's own SSH keys and
 credential helper serve the host. `set_site_used_by_git` of
 `sites/site_registry.rs` sets it, and the service and the command line
@@ -168,7 +168,7 @@ one function that tells is `is_workflow_scope_missing` of
 ## The LFS state
 
 A repository's LFS state follows from its `.lfsconfig` and the tracked
-patterns of its attributes files, as [product.md](product.md) settles. The
+patterns of its attributes files, as [product.md](../general/product.md) settles. The
 parsers are in `gluono/core/src/lfs/`. `lfs_config.rs` reads git's configuration
 format and `git_attributes.rs` the lines of one attributes file.
 `attribute_files.rs` joins the tracked patterns of every file.
@@ -192,7 +192,7 @@ format and `git_attributes.rs` the lines of one attributes file.
 | A pattern of a sub-folder's file applies under that folder. A file then counts under the deepest file's last line that names its filter, and a line of `.git/info/attributes` wins over all. | git's order of precedence. A line that unsets a parent's pattern under a sub-folder takes that folder's files out of the parent's pattern, and the parent's pattern stays tracked. |
 | A pattern of the top folder's `.gitattributes` is shown as it is. Any other is shown with its folder, as `*.bin (assets/)`, or with `.git/info/attributes`. | Two files' `*.bin` are two lines the person tells apart. |
 | `lfs/attribute_files.rs` is the one reader of a clone's tracked patterns. The state, the window's patterns, `gluono repo lfs show`, `gluono repo lfs set`, the plan and the figures all take them from it. | One reader keeps the window and the command line in agreement. |
-| The port in the address is the port repositories name, 23245, and 23246 under `--dev`. The account's own port, when its service moved, makes no address Gluono's. An installed Gluono reads a repository configured from a checkout as site LFS or no LFS. | Every repository names 23245 under every account, and Gluono's git file rewrites it to the account's port ([git_setup.md](git_setup.md)). A repository configured from a checkout names the checkout's port, and is a draft. |
+| The port in the address is the port repositories name, 23245, and 23246 under `--dev`. The account's own port, when its service moved, makes no address Gluono's. An installed Gluono reads a repository configured from a checkout as site LFS or no LFS. | Every repository names 23245 under every account, and Gluono's git file rewrites it to the account's port ([git_setup.md](../general/git_setup.md)). A repository configured from a checkout names the checkout's port, and is a draft. |
 
 ### Whether the site's LFS holds the objects
 
@@ -264,7 +264,7 @@ and no token.
 
 | Rule | Reason |
 | --- | --- |
-| `gluono repo list` and the window's refresh fetch every site again, and a fetch that succeeds replaces the file. A site whose sign-in ended is skipped. | Refresh fetches what lies outside this machine ([window.md](window.md), "Refresh"). |
+| `gluono repo list` and the window's refresh fetch every site again, and a fetch that succeeds replaces the file. A site whose sign-in ended is skipped. | Refresh fetches what lies outside this machine ([window.md](../general/window.md), "Refresh"). |
 | `gluono repo list` prints a site whose sign-in ended on the line of `gluono repo site list`, then its cached list with its age, and exits 1. Its error line names `gluono repo site add`. | The person sees the last list and the command that brings the site back, and a script sees the state. |
 | A fetch that fails prints its error and the cached list with its age, or a line that nothing is cached. `gluono repo list` then exits 1. | A start with no network still shows the last list, and a script still sees the failure. |
 | A local folder's state is read again on every listing, cache or not. | It costs one git process and the attributes files, and no request. |

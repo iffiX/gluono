@@ -36,7 +36,7 @@ a `Cargo.toml` names directly is a row of this table, with its job.
 | `quick-xml` | S3's list answers. |
 | `bytes`, `futures-core` | An object's body as a stream of chunks, the type `reqwest` sends and returns and `axum` serves. |
 | `rpassword` | The prompt with no echo for a storage's secret key, an SFTP password and a key's passphrase. |
-| `russh` 0.67, with its default features off and `aws-lc-rs`, `cipher-aes-ctr`, `cipher-aes-gcm`, `hash-sha1`, `key-ecdsa`, `key-encryption` and `key-rsa` on | The SSH connection of an SFTP storage: the key exchange and ciphers, the host key's check, the sign-in with a password or an Ed25519, ECDSA or RSA key, a key file with a passphrase, and the hashed lines of `known_hosts` ([storage.md](storage.md), "The SFTP kind"). Its cryptography is `aws-lc-rs`, which `rustls` already links. |
+| `russh` 0.67, with its default features off and `aws-lc-rs`, `cipher-aes-ctr`, `cipher-aes-gcm`, `hash-sha1`, `key-ecdsa`, `key-encryption` and `key-rsa` on | The SSH connection of an SFTP storage: the key exchange and ciphers, the host key's check, the sign-in with a password or an Ed25519, ECDSA or RSA key, a key file with a passphrase, and the hashed lines of `known_hosts` ([storage.md](../storage/storage.md), "The SFTP kind"). Its cryptography is `aws-lc-rs`, which `rustls` already links. |
 | `tauri` with `tray-icon`, and `tauri-build`, in `gluono_gui` alone | The window, its web view and the tray; the build's command list and the Windows icon. |
 | `tauri-plugin-single-instance`, in `gluono_gui` alone | One running copy of the window program per account. |
 | `tauri-plugin-dialog`, in `gluono_gui` alone | The system's folder and file dialogs. |

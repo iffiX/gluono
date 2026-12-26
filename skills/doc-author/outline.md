@@ -19,7 +19,7 @@ items, and an item is a whole sentence.
 
 Reader: someone on GitHub deciding in one screen whether to install. The README
 and GitHub Releases are Gluono's whole distribution
-([product.md](../core-code-author/design/product.md)), so the README is the
+([product.md](../core-code-author/design/general/product.md)), so the README is the
 first page a reader opens. It opens with the product's name and what the
 reader gets, in one line.
 

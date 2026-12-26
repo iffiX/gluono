@@ -61,5 +61,5 @@ over sample data.
 `cargo` reads the Rust version from `rust-toolchain.toml` and uses it in a
 checkout, in a container and in CI alike
 ([min_support.md](min_support.md)). The commands every change passes are in
-[../agent_work_rule/commit.md](../agent_work_rule/commit.md), "Before you
+[../agent_work_rule/commit.md](../../agent_work_rule/commit.md), "Before you
 ask, run the checks".

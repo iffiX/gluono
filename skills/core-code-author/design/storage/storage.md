@@ -10,8 +10,8 @@ kind speaks SFTP version 3 over an SSH connection that Gluono opens itself,
 signed in with a password or a private key.
 
 The fields of a storage in `config.json` and its key in `secrets.json` are
-in [files.md](files.md). Why the product has storages at all is in
-[product.md](product.md).
+in [files.md](../general/files.md). Why the product has storages at all is in
+[product.md](../general/product.md).
 
 ## The interface
 
@@ -36,7 +36,7 @@ its kind. It matches on the address's `kind` and returns a
 | An `ObjectBody` yields exactly its declared length. A source that ends early or runs over fails the stream. | A truncated upload fails before the storage keeps it, and the put leaves the old object. |
 | A key is an `ObjectKey`: components joined by `/`, each one a portable name. A portable name is not `.` or `..`, ends in no `.` or space, and is no Windows device name such as `CON` or `nul.txt`. It contains no control character and none of `\ : < > " | ? *`. | The directory kind joins the components under its root, so no key names a path outside it. Windows strips a final `.` and refuses the other names, so a key names the same one file on every system. |
 | Every failure is a `StorageRequestError`. A missing object is `ObjectMissing`, a range past the end is `RangeInvalid`, and a provider's error keeps its HTTP status and its S3 code. | The service returns 404 or 416 to git-lfs from the variant, and a person reads `AccessDenied` as the provider wrote it. |
-| No operation moves or deletes an object on its own. | Only `lfs/trash.rs` deletes a stored object ([architecture.md](architecture.md)). The backend is the tool it calls. |
+| No operation moves or deletes an object on its own. | Only `lfs/trash.rs` deletes a stored object ([architecture.md](../general/architecture.md)). The backend is the tool it calls. |
 
 ## The kinds
 
@@ -73,7 +73,7 @@ repeats of its requests are in "Requests, timeouts and retries".
 An address is a host, a user, a port that defaults to 22, a path, the name
 of the sign-in method and the host's public key. The password or the
 private key is the storage's key in `secrets.json`
-([files.md](files.md)).
+([files.md](../general/files.md)).
 
 | Rule | Reason |
 | --- | --- |
@@ -223,5 +223,5 @@ its own. The caller passes the lifetime.
 | `storage add` reads an S3 storage's secret key from standard input, or from a prompt with no echo on a terminal. No flag takes it. | A flag is saved in the shell's history and shown in the process list of the machine. |
 | `storage add` puts, stats, gets and deletes `_gluono/check/` and a random number of 16 hex digits, and writes the storage only when all four passed. Two checks of one storage at once then use two objects. | A storage that cannot do all four fails the first push of every repository on it. |
 | `storage add` writes `secrets.json`, then `config.json`. `forget` writes them in the other order. | A crash between the two writes then leaves a key without a storage, which nothing reads, and never a storage without its key. |
-| `storage add` and `storage forget` take the configuration lock and read both files again inside it before they write ([files.md](files.md)). | Two processes that add a storage at once, or a token refresh beside an add, then lose nothing. |
+| `storage add` and `storage forget` take the configuration lock and read both files again inside it before they write ([files.md](../general/files.md)). | Two processes that add a storage at once, or a token refresh beside an add, then lose nothing. |
 | `storage forget` removes the storage and its key from this machine and changes nothing in the storage. It is refused while the `.lfsconfig` of a repository's local folder names the storage. | A forgotten storage's objects stay for every other machine. A repository on this machine fails its next push without the storage. |

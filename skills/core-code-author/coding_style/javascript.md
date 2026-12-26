@@ -3,7 +3,7 @@
 Gluono's page code is `gluono/frontend/app.js`: plain JavaScript that
 `gluono/frontend/index.html` loads in the window and `demo/index.html` loads over
 sample data, with nothing built between the file and the web view. What the
-page draws is [window.md](../design/window.md); the names follow
+page draws is [window.md](../design/general/window.md); the names follow
 [naming.md](naming.md).
 
 ## No toolchain
@@ -19,7 +19,7 @@ page draws is [window.md](../design/window.md); the names follow
 | --- | --- |
 | `gluono/frontend/index.html` | the frame: the head with `#back`, `#page_title` and `#refresh`, then `#content` and `#tabs`, and the `#words` slot the service fills with both catalogs; it loads `style.css`, `bridge.js` and `app.js` |
 | `gluono/frontend/bridge.js` | `window.gluono_bridge` over the window program's `window.gluono_host`: `state()`, `ask(action, parameters)`, `pick_folder(start)`, `open_url(url)` |
-| `gluono/frontend/style.css` | the two palettes and every rule ([visual.md](../design/visual.md)) |
+| `gluono/frontend/style.css` | the two palettes and every rule ([visual.md](../design/general/visual.md)) |
 | `gluono/frontend/app.js` | the page's code |
 | `gluono/frontend/locales/en.json`, `gluono/frontend/locales/zh-CN.json` | the two catalogs, one per language, under the keys `app.js` uses; the service writes both into the frame's `#words` slot, and `demo/demo_words.js` does in the demo |
 | `demo/index.html` | the same frame at the window's opening size, with the `#words` slot; it loads `demo_words.js`, `demo_bridge.js`, then `../gluono/frontend/app.js`, then `demo_scene.js` |
@@ -66,7 +66,7 @@ changes what its press does and nothing else:
 | Rule | Reason |
 | --- | --- |
 | The handler asks the bridge for one action, with the parameters the action needs, and changes nothing on the page itself. | The answer comes back as the next document. |
-| A button that starts a job reads the job from the document, on the thing the job belongs to: while it runs, the button shows a spinner and the in-progress word and is disabled. | A button is its job's indicator ([window.md](../design/window.md), "The button rule"). |
+| A button that starts a job reads the job from the document, on the thing the job belongs to: while it runs, the button shows a spinner and the in-progress word and is disabled. | A button is its job's indicator ([window.md](../design/general/window.md), "The button rule"). |
 | A row's error line is the wording of `code.<code>` for the code the document holds on that row. A dialog shows the code its committing press returned, inside the dialog. | A failure shows where the person pressed. |
 | A disabled button and its reason line are computed from the document, the same way on every draw. | The reason and the button cannot disagree. |
 | A dialog sends its draft with its committing press and closes when the answer has no code. | **取消** drops the draft, and nothing reached the service before the press. |
@@ -82,7 +82,7 @@ English text behind it, and the key itself when neither catalog has it. A
 | Every word a person reads comes from a catalog, never from a literal in the code. | A literal has one language. |
 | A sentence is one key with named placeholders, never a join of keys and values. | A joined sentence has one language's word order fixed in it. |
 
-How a string is worded is [ui_text.md](../design/ui_text.md).
+How a string is worded is [ui_text.md](../design/general/ui_text.md).
 
 ## Naming
 
@@ -96,7 +96,7 @@ How a string is worded is [ui_text.md](../design/ui_text.md).
 
 The page's tests are in `gluono/frontend/tests/`, in files that end in `.test.js`,
 and run with `node --test 'gluono/frontend/tests/**/*.test.js'`, following
-[tests.md](../design/tests.md). They fail when:
+[tests.md](../design/general/tests.md). They fail when:
 
 - the two catalogs differ in their keys;
 - a key the code uses is absent from `en.json`;

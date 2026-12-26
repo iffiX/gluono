@@ -29,7 +29,7 @@ Run the greps from the repository root with the page path as `$P`.
 | No contrastive pivot. `[grep]` | `grep -nEi '\bnot [^.]*, but\b|rather than|不是[^。]*而是|不在[^。]*而在' $P` |
 | No sentence pattern from the register file used more than once. | grep the page for the shape of each pattern used |
 | No opener shared across the repository: the first sentence's first four words appear on no other page. `[grep]` | `for f in $(git ls-files '*.md'); do awk 'NF && !/^(---|#|!|>|name:|description:)/{print substr($0,1,16); exit}' $f; done \| sort \| uniq -c \| sort -rn \| head` (every count is 1) |
-| Product terms are the fixed ones of `design/product.md`. | compare each term with its names table |
+| Product terms are the fixed ones of `design/general/product.md`. | compare each term with its names table |
 | The step budget holds: no procedure over nine items. | count each list |
 | Each step has one verb and one action; a result sentence only where the outcome is invisible. | read each procedure |
 | Sentence length: English 25 words and two clauses; Chinese 20 characters per clause, 40 hard cap. | read each long line |
@@ -70,5 +70,5 @@ Run the greps from the repository root with the page path as `$P`.
 | 界面名加粗；只在窗口本身显示英文处括注英文，其余不括。 | 对照界面 |
 | 人称统一为“你”。`[grep]` | `grep -n '您' $P` |
 | 写“安装”不写“装上”。`[grep]` | `grep -n '装上' $P` |
-| 名词用产品用语表和 `design/product.md` 名词表里的写法。 | 逐个名词对照 |
+| 名词用产品用语表和 `design/general/product.md` 名词表里的写法。 | 逐个名词对照 |
 | 中文标点在中文句子里，半角标点只在整句英文里。`[grep]` | `grep -nP '[\x{4e00}-\x{9fff}][,.;:!?]' $P` |
