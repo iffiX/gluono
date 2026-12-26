@@ -7,18 +7,21 @@
 # differs, and runs msiexec after one administrator confirmation:
 # gluono_gui.exe, gluono.exe and gluonow.exe go to C:\Program Files\Gluono
 # with an entry in the Start menu, and the folder joins the system Path. It
-# then runs `gluono init` for this account in this window. An install
-# over an installed Gluono upgrades it, the same build included: the MSI
-# stops the programs of the install folder of every account, the script
-# checks that gluono.exe reports the MSI's version, and `gluono init`
-# starts this account's service. A further account of the machine runs
-# `gluono init` alone.
+# then runs `gluono init` for this account with no terminal: it asks
+# nothing and changes nothing, starts the service of an account that is set
+# up, and prints the one line of an account that is not. With --yes it sets
+# the account up. An install over an installed Gluono upgrades it,
+# the same build included: the MSI stops the programs of the install folder
+# of every account, the script checks that gluono.exe reports the MSI's
+# version, and `gluono init` starts this account's service, or the script
+# starts a registered one. A further account of the machine runs a gluono
+# command or the window, which requires its init.
 #
 # $env:GLUONO_VERSION names a release, such as 0.1.0; the latest when unset.
 # $env:GLUONO_ASSET_DIR names a directory that holds SHA256SUMS and the
 # MSI; nothing is downloaded.
 #
-#   --yes         passed on to gluono init and gluono deinit
+#   --yes         gluono init --yes, and passed on to gluono deinit
 #   --uninstall   gluono deinit for this account, then the MSI's removal
 
 $ErrorActionPreference = 'Stop'
@@ -35,6 +38,10 @@ $GluonoMsiexecLog = Join-Path ([IO.Path]::GetTempPath()) 'gluono_msiexec.log'
 $GluonoOldDeinit = 'uninstall'
 # What msiexec answers when a file is left for the next restart.
 $GluonoRestartCodes = @(1641, 3010)
+# The service's registration, the value Gluono of this key, as gluono init
+# writes it.
+$GluonoRunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$GluonoRunValue = 'Gluono'
 
 # Gluono among the machine's programs, as its product code and its folder,
 # or $null.
@@ -103,9 +110,6 @@ function Test-GluonoTerminal {
 
 function Install-Gluono {
     param([bool]$Yes)
-    if (-not $Yes -and -not (Test-GluonoTerminal)) {
-        throw 'There is no terminal to answer gluono init. Run the script again with --yes.'
-    }
     $work = Join-Path ([IO.Path]::GetTempPath()) ("gluono-install-" + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $work | Out-Null
     try {
@@ -159,8 +163,16 @@ function Install-Gluono {
         throw "$program reports '$reported' after the MSI of $version; the old program is still in place."
     }
     Write-Output "Installed $program"
-    if ($Yes) { & $program init --yes } else { & $program init }
-    if ($LASTEXITCODE -ne 0) { throw "gluono init exited with $LASTEXITCODE." }
+    if ($Yes) {
+        & $program init --yes
+        if ($LASTEXITCODE -ne 0) { throw "gluono init exited with $LASTEXITCODE." }
+        return
+    }
+    $null | & $program init
+    if ($LASTEXITCODE -ne 0 -and
+        (Get-ItemProperty -Path $GluonoRunKey -Name $GluonoRunValue -ErrorAction SilentlyContinue)) {
+        Start-Process -FilePath (Join-Path $product.Folder 'gluonow.exe') -ArgumentList 'serve'
+    }
 }
 
 function Uninstall-Gluono {

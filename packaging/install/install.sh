@@ -7,7 +7,9 @@
 # The script finds the system, the architecture and, on Linux, whether the
 # machine has a desktop. It downloads SHA256SUMS and the one package that
 # fits, refuses a package whose checksum differs, installs it, and runs
-# `gluono init` on the terminal.
+# `gluono init` with no terminal: it asks nothing and changes nothing,
+# starts the service of an account that is set up, and prints the one line
+# of an account that is not. With --yes it sets the account up.
 #
 #   Linux with a desktop, Debian or Ubuntu    the deb, through apt-get
 #   Linux with a desktop, Fedora              the rpm, through dnf
@@ -22,14 +24,15 @@
 # files change, every account's window and service of the installed Gluono
 # are ended: by the deb's and the rpm's own scripts, and by this script for
 # the disk image and for this account. gluono init then starts this
-# account's service again, and no window is opened.
+# account's service again, or the service manager starts a registered one,
+# and no window is opened.
 #
 # GLUONO_VERSION names a release, such as 0.1.0; the latest when unset.
 # GLUONO_ASSET_DIR names a directory that holds SHA256SUMS and the packages;
 # nothing is downloaded.
 #
 #   --headless    gluono alone, also on a Linux machine with a desktop
-#   --yes         passed on to gluono init and gluono deinit
+#   --yes         gluono init --yes, and passed on to gluono deinit
 #   --uninstall   gluono deinit, then this account's window is stopped
 #                 and the package is removed
 set -eu
@@ -215,6 +218,15 @@ install_macos() {
     [ "$code" = 0 ] || fail "Gluono.app could not be copied into /Applications."
     $as_root mkdir -p "$(dirname "$MACOS_LINK")"
     $as_root ln -sfn "$MACOS_APP/Contents/MacOS/gluono" "$MACOS_LINK"
+}
+
+# Whether the account's service manager has the service's registration.
+service_is_registered() {
+    case "$kind" in
+        macos) launchctl print "gui/$(id -u)/$MACOS_SERVICE" >/dev/null 2>&1 ;;
+        *) command -v systemctl >/dev/null 2>&1 \
+            && systemctl --user cat "$LINUX_SERVICE" >/dev/null 2>&1 ;;
+    esac
 }
 
 # Whether the service runs under the account's service manager.
@@ -433,10 +445,6 @@ main() {
             *) asset="gluono_[0-9][^_ ]*_linux_x86_64\\.$kind" ;;
         esac
     fi
-    if [ -z "$yes" ] && ! has_terminal; then
-        fail "There is no terminal to answer gluono init. Run the script again with --yes."
-    fi
-
     keeper=""
     if [ "$kind" != tar ]; then
         keeper=$(hold_root "install the package" "$$") || exit 1
@@ -505,8 +513,8 @@ main() {
 
     if [ -n "$yes" ]; then
         "$program" init --yes </dev/null
-    else
-        "$program" init </dev/tty
+    elif ! "$program" init </dev/null && service_is_registered; then
+        was_running=1
     fi
     if [ -n "$was_running" ]; then
         restart_service || fail "Gluono's service could not be restarted, and may still run the earlier program."

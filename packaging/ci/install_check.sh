@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # install.sh on a machine of its own, for real, from a directory of a
 # release's files: a package with a changed byte refused, an install, an
-# upgrade over itself, an uninstall, and the files each one leaves.
+# upgrade over itself without --yes and with no terminal, an uninstall, and
+# the files each one leaves.
 #
 #   install_check.sh <directory of the release's files> [--other <directory>] [--second <account>] [--push-clone] [<install.sh option>...]
 #
@@ -14,7 +15,8 @@
 # deb or the rpm, another account runs `gluono init` and its window before
 # each upgrade and the uninstall: both must end, and its service must not
 # start again. The options,
-# such as --headless, go to install.sh beside --yes. With --push-clone, the
+# such as --headless, go to install.sh beside --yes, and alone for the
+# upgrade over itself. With --push-clone, the
 # lab's client scripts at /lab push 1 MB and 20 MB through the installed
 # gluono to a directory storage, and clone them back, before the upgrade.
 # Each step prints its time. After each install the service
@@ -438,11 +440,11 @@ if [[ -n "$other" ]]; then
     took
 fi
 
-step "upgrade over itself"
+step "upgrade over itself, without --yes and with no terminal"
 before="$(kept_files)"
 old_service="$(service_pids | xargs)"
 start_programs
-GLUONO_ASSET_DIR="$release" sh "$release/install.sh" --yes ${options[@]+"${options[@]}"} > "$work/upgrade"
+GLUONO_ASSET_DIR="$release" sh "$release/install.sh" ${options[@]+"${options[@]}"} < /dev/null > "$work/upgrade"
 tail -n 3 "$work/upgrade"
 check_programs_ended
 check_programs_of "$release" "$work/upgrade"

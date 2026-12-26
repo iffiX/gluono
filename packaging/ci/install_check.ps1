@@ -1,7 +1,7 @@
 # install.ps1 on Windows, for real, from a directory of a release's files:
 # the MSI's tables with no launch box and no start of the window after the
-# install, an MSI with a changed byte refused, an install, an upgrade over itself,
-# an upgrade from another build with this account's service, the window and
+# install, an MSI with a changed byte refused, an install, an upgrade over itself
+# without --yes and with no terminal, an upgrade from another build with this account's service, the window and
 # a second account's service running, an uninstall, and what each one
 # leaves.
 #
@@ -256,11 +256,11 @@ Wait-Status '^Service: .* Gluono '
 Test-ServiceRunValue
 Write-Took
 
-Write-Step 'upgrade over itself, with the service running'
+Write-Step 'upgrade over itself, with the service running, without --yes and with no terminal'
 $before = Get-KeptFiles
 $servicePid = Get-ServicePid
 Write-FolderProcesses
-$code = Invoke-Script $Release @('--yes')
+$code = Invoke-Script $Release @()
 Write-MsiexecLines
 if ($code -ne 0) { throw "install.ps1 exited with $code" }
 Wait-Status '^Service: .* Gluono '
