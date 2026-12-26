@@ -64,6 +64,7 @@ pub struct SftpBackend {
     host: String,
     root: String,
     connections: Mutex<Vec<Arc<SftpConnection>>>,
+    orphans: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl SftpBackend {
@@ -82,6 +83,7 @@ impl SftpBackend {
             host: host.to_owned(),
             root: root.trim_end_matches('/').to_owned(),
             connections: Mutex::new(Vec::new()),
+            orphans: Arc::new(std::sync::Mutex::new(Vec::new())),
         }
     }
 
@@ -94,19 +96,28 @@ impl SftpBackend {
             .iter()
             .min_by_key(|connection| connection.users())
             .cloned();
-        match least_used {
+        let connection = match least_used {
             Some(connection)
                 if connection.users() < SFTP_CONNECTION_SHARED_USES
                     || connections.len() >= SFTP_CONNECTIONS_MAX =>
             {
-                Ok(connection.use_guard())
+                connection
             }
             _ => {
                 let connection = Arc::new(SftpConnection::open(&self.command, &self.host).await?);
                 connections.push(Arc::clone(&connection));
-                Ok(connection.use_guard())
+                connection
             }
+        };
+        let orphans = self
+            .orphans
+            .lock()
+            .map(|mut orphans| std::mem::take(&mut *orphans))
+            .unwrap_or_default();
+        for path in orphans {
+            send_partial_removal(&connection, &self.root, &path);
         }
+        Ok(connection.use_guard())
     }
 
     /// Runs a request without an object body, again on a new connection
@@ -285,7 +296,7 @@ impl SftpBackend {
     ) -> Result<(), StorageRequestError> {
         let connection = Arc::new(self.connection().await?);
         let (path, handle) = self.create_partial(&connection, key).await?;
-        let mut partial = PartialFile::new(&connection, &self.root, path.clone(), handle.clone());
+        let mut partial = PartialFile::new(&connection, self, path.clone(), handle.clone());
         let write_max = connection.features().write_max;
         let mut in_flight: VecDeque<(u64, PendingReply)> = VecDeque::new();
         let mut in_flight_bytes = 0;
@@ -404,11 +415,11 @@ impl SftpBackend {
             .await?
             .ok_or_else(|| missing(source))?;
         let (path, handle) = self.create_partial(&connection, target).await?;
-        let mut partial = PartialFile::new(&connection, &self.root, path.clone(), handle.clone());
+        let mut partial = PartialFile::new(&connection, self, path.clone(), handle.clone());
         let is_copied_on_server = connection.features().has_copy_data
             && match expect_ok(
                 connection
-                    .request(|id| {
+                    .request_unbounded(|id| {
                         SftpRequest::new(SFTP_PACKET_EXTENDED, id)
                             .string(SFTP_EXTENSION_COPY_DATA.as_bytes())
                             .string(&source_file.handle)
@@ -715,7 +726,8 @@ async fn open_file(
 }
 
 /// Flushes a written file to the server's disk when the server offers it,
-/// and closes it.
+/// and closes it, with no time limit: a large file takes long on a slow
+/// disk.
 async fn finish_written(
     connection: &SftpConnection,
     handle: &Bytes,
@@ -723,7 +735,7 @@ async fn finish_written(
     if connection.features().has_fsync {
         expect_ok(
             connection
-                .request(|id| {
+                .request_unbounded(|id| {
                     SftpRequest::new(SFTP_PACKET_EXTENDED, id)
                         .string(SFTP_EXTENSION_FSYNC.as_bytes())
                         .string(handle)
@@ -734,7 +746,7 @@ async fn finish_written(
     }
     expect_ok(
         connection
-            .request(|id| {
+            .request_unbounded(|id| {
                 SftpRequest::new(SFTP_PACKET_CLOSE, id)
                     .string(handle)
                     .finish()
@@ -841,6 +853,17 @@ fn send_folder_removals(connection: &SftpConnection, root: &str, file: &str) -> 
         folder = parent;
     }
     replies
+}
+
+/// Sends the removal of a temporary file and of the folders it leaves
+/// empty, without waiting for the replies.
+fn send_partial_removal(connection: &SftpConnection, root: &str, path: &str) {
+    drop(connection.send(|id| {
+        SftpRequest::new(SFTP_PACKET_REMOVE, id)
+            .string(path.as_bytes())
+            .finish()
+    }));
+    drop(send_folder_removals(connection, root, path));
 }
 
 /// Returns a file's modification time.
@@ -1077,9 +1100,11 @@ impl ListWalk<'_> {
 /// The temporary file of a write. When it is dropped before its rename,
 /// after an error or with the write's future, it is closed and removed
 /// with the folders it leaves empty. The requests go without waiting for
-/// their replies.
+/// their replies. On a connection that has ended, the storage removes it on
+/// its next connection.
 struct PartialFile {
     connection: Arc<ConnectionUse>,
+    orphans: Arc<std::sync::Mutex<Vec<String>>>,
     root: String,
     path: String,
     handle: Bytes,
@@ -1088,10 +1113,16 @@ struct PartialFile {
 }
 
 impl PartialFile {
-    fn new(connection: &Arc<ConnectionUse>, root: &str, path: String, handle: Bytes) -> Self {
+    fn new(
+        connection: &Arc<ConnectionUse>,
+        storage: &SftpBackend,
+        path: String,
+        handle: Bytes,
+    ) -> Self {
         Self {
             connection: Arc::clone(connection),
-            root: root.to_owned(),
+            orphans: Arc::clone(&storage.orphans),
+            root: storage.root.clone(),
             path,
             handle,
             is_closed: false,
@@ -1105,6 +1136,12 @@ impl Drop for PartialFile {
         if self.is_renamed {
             return;
         }
+        if self.connection.is_closed() {
+            if let Ok(mut orphans) = self.orphans.lock() {
+                orphans.push(std::mem::take(&mut self.path));
+            }
+            return;
+        }
         if !self.is_closed {
             drop(self.connection.send(|id| {
                 SftpRequest::new(SFTP_PACKET_CLOSE, id)
@@ -1112,16 +1149,7 @@ impl Drop for PartialFile {
                     .finish()
             }));
         }
-        drop(self.connection.send(|id| {
-            SftpRequest::new(SFTP_PACKET_REMOVE, id)
-                .string(self.path.as_bytes())
-                .finish()
-        }));
-        drop(send_folder_removals(
-            &self.connection,
-            &self.root,
-            &self.path,
-        ));
+        send_partial_removal(&self.connection, &self.root, &self.path);
     }
 }
 
@@ -1613,6 +1641,63 @@ mod tests {
             connection.close();
         }
         assert_eq!(storage.stat(&key("a/x")).await.unwrap().size, 1);
+    }
+
+    #[tokio::test]
+    async fn a_put_cut_with_its_connection_leaves_no_partial_file_after_the_next_request() {
+        let scratch = tempfile::tempdir().unwrap();
+        let Some(storage) = storage(scratch.path()) else {
+            return;
+        };
+        put(&storage, "a/x", b"old").await;
+        let (reached, is_reached) = tokio::sync::oneshot::channel();
+        let body = ObjectBody::new(
+            StalledAfterFirst {
+                first: Some(Bytes::from_static(b"part")),
+                reached: Some(reached),
+            },
+            10,
+        );
+        let target = key("a/x");
+        let mut put = storage.put(&target, body);
+        tokio::select! {
+            result = &mut put => panic!("{result:?}"),
+            _ = is_reached => {}
+        }
+        let names = || -> Vec<String> {
+            std::fs::read_dir(scratch.path().join("a"))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(names().len(), 2, "{:?}", names());
+        for connection in storage.connections.lock().await.iter() {
+            connection.close();
+        }
+        drop(put);
+        assert_eq!(read(&storage, "a/x", None).await, b"old");
+        assert_eq!(names(), ["x"]);
+    }
+
+    /// A body that yields one chunk, then says so on a channel and yields
+    /// nothing more.
+    struct StalledAfterFirst {
+        first: Option<Bytes>,
+        reached: Option<tokio::sync::oneshot::Sender<()>>,
+    }
+
+    impl Stream for StalledAfterFirst {
+        type Item = io::Result<Bytes>;
+
+        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            if let Some(first) = self.first.take() {
+                return Poll::Ready(Some(Ok(first)));
+            }
+            if let Some(reached) = self.reached.take() {
+                let _ = reached.send(());
+            }
+            Poll::Pending
+        }
     }
 
     #[tokio::test]

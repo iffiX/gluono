@@ -226,7 +226,7 @@ impl SftpConnection {
         PendingReply {
             receiver: is_sent.then_some(receiver),
             shared: Arc::clone(&self.shared),
-            deadline: Box::pin(tokio::time::sleep(SFTP_REPLY_TIMEOUT)),
+            deadline: Some(Box::pin(tokio::time::sleep(SFTP_REPLY_TIMEOUT))),
         }
     }
 
@@ -241,6 +241,21 @@ impl SftpConnection {
         build: impl FnOnce(u32) -> Bytes,
     ) -> Result<SftpReply, StorageRequestError> {
         self.send(build).await
+    }
+
+    /// Sends a request and waits for its reply with no time limit: a flush
+    /// or a copy on the server, whose time grows with the object's size.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageRequestError::Io`] when the connection ended.
+    pub(super) async fn request_unbounded(
+        &self,
+        build: impl FnOnce(u32) -> Bytes,
+    ) -> Result<SftpReply, StorageRequestError> {
+        let mut reply = self.send(build);
+        reply.deadline = None;
+        reply.await
     }
 
     /// Ends the connection. Every request in flight fails.
@@ -293,12 +308,13 @@ impl Drop for ConnectionUse {
     }
 }
 
-/// The reply a request waits for. It fails when the connection ends or
-/// when no reply came within [`SFTP_REPLY_TIMEOUT`] of the request.
+/// The reply a request waits for. It fails when the connection ends or,
+/// with a deadline, when no reply came within [`SFTP_REPLY_TIMEOUT`] of the
+/// request.
 pub(super) struct PendingReply {
     receiver: Option<oneshot::Receiver<SftpReply>>,
     shared: Arc<SharedState>,
-    deadline: Pin<Box<Sleep>>,
+    deadline: Option<Pin<Box<Sleep>>>,
 }
 
 impl Future for PendingReply {
@@ -313,7 +329,10 @@ impl Future for PendingReply {
             Poll::Ready(Err(_)) => return Poll::Ready(Err(self.shared.lost())),
             Poll::Pending => {}
         }
-        match self.deadline.as_mut().poll(context) {
+        let Some(deadline) = self.deadline.as_mut() else {
+            return Poll::Pending;
+        };
+        match deadline.as_mut().poll(context) {
             Poll::Ready(()) => {
                 self.shared.close();
                 Poll::Ready(Err(StorageRequestError::Io(io::Error::new(
