@@ -133,10 +133,10 @@ the result, and every manager runs through `system/`.
 | `gluonow.exe` prints nothing, whatever its command. What `gluonow.exe serve` prints is in `service.log` as well, its refusal at the start among it ([lfs.md](lfs.md), "The log"). | A windowed program has no standard output or error, as `pythonw.exe` has none. |
 | On Windows every program Gluono runs and reads, git and `reg` among them, runs with `CREATE_NO_WINDOW`. A program run on the person's terminal, the package manager's install, keeps the terminal. | A console program that `gluonow.exe` or the window program starts opens a console window of its own, since neither has a console to lend it. |
 | On Windows the removal stops the `gluono` or `gluonow` process of this account that listens on `127.0.0.1` at the account's port. `netstat -ano` names the listener's process, `tasklist` with the filter `USERNAME eq <domain>\<name>` its program, and `taskkill` ends it. | Windows keeps no handle of what a `Run` value starts, so the listener is the service, whoever started it: the log on, the window program or `gluono serve` in a terminal. Another account's service can listen on the port of an account whose service is stopped. |
-| An account with no session of its service manager, systemd's user manager or launchd's GUI domain, gets no registration. The install starts the service once, a start at login set on is refused with `service_manager_missing`, and after a restart nothing starts the service until the person runs `gluono serve`. | A container, a system without systemd, an account entered by `su` or ssh alone has no such session, and git setup works with the service started by hand. |
+| An account with no session of its service manager, systemd's user manager or launchd's GUI domain, gets no registration. `gluono init` starts the service once, a start at login set on is refused with `service_manager_missing`, and after a restart nothing starts the service until the person runs `gluono serve`. | A container, a system without systemd, an account entered by `su` or ssh alone has no such session, and git setup works with the service started by hand. |
 | `--dev` registers nothing. | A checkout changes nothing outside `gluono_dev_root/` ([development.md](development.md)). |
 
-## Install and uninstall
+## Init and deinit
 
 `gluono init`, after git setup ([git_setup.md](git_setup.md)):
 
@@ -147,16 +147,16 @@ the result, and every manager runs through `system/`.
    service as the window program does.
 
 A `service_manager_missing` refusal in the second step writes no
-registration. The install starts the service as in the third step, prints
+registration. The init starts the service as in the third step, prints
 that it runs now and does not start at login on this machine, with the
 refusal, and exits 0.
 
 `gluono deinit` prints the registration it removes with the rest, then
 stops the service and removes the registration. A registration it cannot
-reach for `service_manager_missing` stays: the uninstall removes git setup,
+reach for `service_manager_missing` stays: the deinit removes git setup,
 prints the refusal and exits 1. A service that cannot be stopped keeps
-running, and its registration is removed all the same: the uninstall prints
-`failure.service_stop` and exits 1. With no registration, the uninstall
+running, and its registration is removed all the same: the deinit prints
+`failure.service_stop` and exits 1. With no registration, the deinit
 stops the service when this account's service holds its lock
 ([files.md](files.md)). It ends the `gluono` of this account that listens
 on `127.0.0.1` at the account's port: on Linux the one whose socket
@@ -172,7 +172,7 @@ missing service manager when the account has none.
 | --- | --- |
 | The rendered units | Unit tests of `service_unit.rs`, as text. |
 | The registration on each system | Unit tests in `platforms/` against a fake `systemctl`, `launchctl` and `reg`: registered, on, off, read back, removed, removed twice, no session. The stop of a service with none against a fake process directory, `lsof` and shell. |
-| A real install and uninstall | `packaging/lab/install_check.sh`, in a container with systemd and in one without. `packaging/ci/service_check.sh` on each CI runner. |
+| A real init and deinit | `packaging/lab/install_check.sh`, in a container with systemd and in one without. `packaging/ci/service_check.sh` on each CI runner. |
 | The host and the stream, with no web view | Unit tests of `host_request.rs` and `service_events.rs` against a local server. |
 | The window in WebKitGTK | `gluono/gui/tests/window.rs` against a fake service, under a virtual display in the container of `packaging/lab/gui_check.sh`. |
 | The real page in the window | The step `page` of `packaging/lab/gui_check.sh`: `gluono_gui` against `gluono --dev serve`, its storage row, `set_theme` from the page, and a pushed document (`packaging/lab/gui/page_session.sh`). |

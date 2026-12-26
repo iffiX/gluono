@@ -445,7 +445,7 @@ enum Command {
         #[command(subcommand)]
         command: SettingsCommand,
     },
-    /// Install git and git-lfs when missing, set git up to use Gluono, and register the service.
+    /// Set this account's git up to use Gluono and start its service, installing git and git-lfs when missing.
     Init {
         /// Change without asking.
         #[arg(long = "yes")]
@@ -454,7 +454,7 @@ enum Command {
         #[arg(long = "dry-run")]
         is_dry_run: bool,
     },
-    /// Remove Gluono's lines from git's configuration, and stop and remove the service.
+    /// Remove Gluono from this account's git and remove its service. The program stays installed.
     Deinit {
         /// Remove without asking.
         #[arg(long = "yes")]

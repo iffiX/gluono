@@ -401,7 +401,7 @@ fn bound_port(listener: &TcpListener, address: SocketAddrV4) -> Result<u16, Serv
 }
 
 /// Records the port the service moved to in `config.json`, then writes
-/// Gluono's git configuration file again when an install wrote it. A file
+/// Gluono's git configuration file again when `gluono init` wrote it. A file
 /// of git's that cannot be written is logged, and the service starts.
 ///
 /// # Errors

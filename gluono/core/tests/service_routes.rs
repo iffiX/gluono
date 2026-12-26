@@ -56,7 +56,7 @@ struct Machine {
     /// The storages' keys of `secrets.json`.
     keys: Vec<Value>,
     /// Whether `gluono init` wrote Gluono's git configuration file.
-    is_installed: bool,
+    is_initialized: bool,
 }
 
 /// A service of the library, running on its own task.
@@ -92,9 +92,9 @@ impl Service {
     ) -> Self {
         let config_root = scratch.path().join("config");
         let gluono_config = config_root.join("gluono.gitconfig");
-        if machine.is_installed {
+        if machine.is_initialized {
             fs::create_dir_all(&config_root).unwrap();
-            fs::write(&gluono_config, "# installed\n").unwrap();
+            fs::write(&gluono_config, "# initialized\n").unwrap();
         }
         write_machine(&config_root, machine);
         let applier = GitConfigApplier::new(
@@ -601,10 +601,10 @@ async fn sign_in_to_the_fake(service: &Service, fake: &FakeGithub) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_sign_in_after_the_install_rewrites_gluono_s_git_file_alone() {
+async fn a_sign_in_after_the_init_rewrites_gluono_s_git_file_alone() {
     let fake = FakeGithub::start();
     let machine = Machine {
-        is_installed: true,
+        is_initialized: true,
         ..Machine::default()
     };
     let service = Service::start(&fake, machine).await;
@@ -1268,7 +1268,7 @@ async fn the_document_the_stream_and_the_log_hold_no_key_and_no_token() {
             "access_key_id": S3_KEY_ID,
             "secret_access_key": S3_SECRET,
         })],
-        is_installed: false,
+        is_initialized: false,
     };
     let service = Service::start(&fake, machine).await;
     let mut events = service.events().await;
@@ -1350,7 +1350,7 @@ async fn an_export_of_one_service_is_imported_by_another_and_reaches_no_log() {
             "access_key_id": S3_KEY_ID,
             "secret_access_key": S3_SECRET,
         })],
-        is_installed: false,
+        is_initialized: false,
     };
     let first = Service::start(&fake, machine).await;
     let mut events = first.events().await;

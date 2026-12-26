@@ -190,7 +190,7 @@ registration and in git's helper is the link `/usr/local/bin/gluono`.
 ## What an uninstall leaves
 
 `--uninstall` removes everything the package wrote, and what `gluono
-uninstall` removes: the include, `gluono.gitconfig` and the registration.
+deinit` removes: the include, `gluono.gitconfig` and the registration.
 It leaves:
 
 - `config.json` and `secrets.json` in the configuration root.

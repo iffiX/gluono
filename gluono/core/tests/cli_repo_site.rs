@@ -295,7 +295,7 @@ fn helper_origins(scratch: &Path, global_config: &Path, url: &str) -> Vec<String
 }
 
 #[test]
-fn a_site_added_or_removed_after_the_install_rewrites_gluono_s_file_alone() {
+fn a_site_added_or_removed_after_the_init_rewrites_gluono_s_file_alone() {
     let scratch = tempfile::tempdir().unwrap();
     if !has_git() {
         return;
@@ -304,8 +304,8 @@ fn a_site_added_or_removed_after_the_install_rewrites_gluono_s_file_alone() {
     let dev_root = scratch.path().join("dev");
     let gluono_config = dev_root.join("gluono.gitconfig");
     fake.state().device_answers.push_back(DeviceAnswer::Grant);
-    let before_install = run(scratch.path(), &fake, &["repo", "site", "add", "github"]);
-    assert!(before_install.status.success(), "{before_install:?}");
+    let before_init = run(scratch.path(), &fake, &["repo", "site", "add", "github"]);
+    assert!(before_init.status.success(), "{before_init:?}");
     assert!(!gluono_config.exists());
     let removed = run(
         scratch.path(),
@@ -317,9 +317,9 @@ fn a_site_added_or_removed_after_the_install_rewrites_gluono_s_file_alone() {
 
     let global_config = dev_root.join("gitconfig");
     fs::write(&global_config, b"[user]\n\tname = Sample\n").unwrap();
-    let install = run(scratch.path(), &fake, &["init", "--yes"]);
-    assert!(install.status.success(), "{install:?}");
-    let installed = fs::read(&global_config).unwrap();
+    let init = run(scratch.path(), &fake, &["init", "--yes"]);
+    assert!(init.status.success(), "{init:?}");
+    let after_init = fs::read(&global_config).unwrap();
     assert!(
         !fs::read_to_string(&gluono_config)
             .unwrap()
@@ -329,7 +329,7 @@ fn a_site_added_or_removed_after_the_install_rewrites_gluono_s_file_alone() {
     fake.state().device_answers.push_back(DeviceAnswer::Grant);
     let added = run(scratch.path(), &fake, &["repo", "site", "add", "github"]);
     assert!(added.status.success(), "{added:?}");
-    assert_eq!(fs::read(&global_config).unwrap(), installed);
+    assert_eq!(fs::read(&global_config).unwrap(), after_init);
     let origins = helper_origins(scratch.path(), &global_config, "https://github.com");
     assert_eq!(origins.len(), 2, "{origins:?}");
     assert!(origins[1].contains("gluono.gitconfig"), "{origins:?}");
@@ -351,7 +351,7 @@ fn a_site_added_or_removed_after_the_install_rewrites_gluono_s_file_alone() {
         &["repo", "site", "remove", "github.com", "--yes"],
     );
     assert!(removed.status.success(), "{removed:?}");
-    assert_eq!(fs::read(&global_config).unwrap(), installed);
+    assert_eq!(fs::read(&global_config).unwrap(), after_init);
     assert!(
         !fs::read_to_string(&gluono_config)
             .unwrap()

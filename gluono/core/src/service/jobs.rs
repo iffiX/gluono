@@ -533,7 +533,7 @@ async fn sign_in(store: &Arc<ControlStore>, kind: SiteKind) -> Result<(), Refusa
 }
 
 /// Writes Gluono's git configuration file again from this machine's sites,
-/// when an install wrote it. A file that cannot be read or written is
+/// when `gluono init` wrote it. A file that cannot be read or written is
 /// logged, and the change of the sites stands.
 pub(super) fn rewrite_git_setup(store: &ControlStore) {
     let environment = &store.environment;

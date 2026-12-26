@@ -22,12 +22,12 @@ use crate::system::{
 };
 use crate::words::Words;
 
-/// Prints what an install changes, asks, then installs what is missing and
+/// Prints what an init changes, asks, then installs what is missing and
 /// sets git up. Under `--dry-run` it prints and stops.
 ///
 /// # Arguments
 ///
-/// * `is_yes` - Whether the install goes ahead without a question.
+/// * `is_yes` - Whether the init goes ahead without a question.
 /// * `is_dry_run` - Whether nothing is changed.
 pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> ExitCode {
     let config_root = &invocation.roots.config_root;
@@ -161,7 +161,7 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
     }
 }
 
-/// The service's registration an install writes: where it goes and its
+/// The service's registration an init writes: where it goes and its
 /// text.
 struct ServicePlan {
     place: ServiceUnitPlace,
@@ -185,7 +185,7 @@ fn service_plan(invocation: &Invocation, program: &Path) -> Result<ServicePlan, 
     })
 }
 
-/// Describes what an install changes in the service's registration.
+/// Describes what an init changes in the service's registration.
 fn describe_service_plan(
     words: &Words,
     service: &ServicePlan,
@@ -210,7 +210,7 @@ fn describe_service_plan(
 /// Registers the service, sets its start at log in as `config.json` says,
 /// and starts it unless this account's service holds its lock already. On a
 /// system with no session of its service manager nothing is registered, and
-/// the service is started as a process that outlives the install.
+/// the service is started as a process that outlives the init.
 fn register_service(
     invocation: &Invocation,
     words: &Words,
@@ -373,7 +373,7 @@ fn helper_command_of(invocation: &Invocation, program: &Path) -> Result<String, 
 }
 
 /// Returns what writes Gluono's git configuration file again: the applier
-/// and the helper's command an install writes. A failure is printed and
+/// and the helper's command an init writes. A failure is printed and
 /// returned as the exit code.
 pub(super) fn git_config_rewriter(
     invocation: &Invocation,

@@ -1,6 +1,6 @@
 //! Writes the person's git configuration: Gluono's own file, and one
 //! `[include]` of it as the last section of the person's global file.
-//! Uninstall removes exactly that section and deletes Gluono's file.
+//! Deinit removes exactly that section and deletes Gluono's file.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -323,7 +323,7 @@ pub enum IncludeState {
 }
 
 /// What writes Gluono's own file again after the sites or the service's
-/// port change: the applier and the helper's command an install writes.
+/// port change: the applier and the helper's command an init writes.
 #[derive(Debug, Clone)]
 pub struct GitConfigRewriter {
     /// The applier of the person's file and Gluono's own file.
@@ -563,23 +563,23 @@ mod tests {
     #[test]
     fn every_hard_file_comes_back_byte_for_byte() {
         for original in HARD_FILES {
-            let installed = add_include(Some(original), &section());
+            let after_init = add_include(Some(original), &section());
             assert_eq!(
-                include_state(Some(&installed), &section()),
+                include_state(Some(&after_init), &section()),
                 IncludeState::Last,
                 "{original:?}"
             );
-            assert!(installed.starts_with(original));
-            let restored = remove_include(&installed, &section()).unwrap();
+            assert!(after_init.starts_with(original));
+            let restored = remove_include(&after_init, &section()).unwrap();
             assert_eq!(restored, original, "{original:?}");
         }
     }
 
     #[test]
     fn a_missing_file_is_created_and_deleted_again() {
-        let installed = add_include(None, &section());
-        assert_eq!(installed, section().as_bytes());
-        assert_eq!(remove_include(&installed, &section()), None);
+        let after_init = add_include(None, &section());
+        assert_eq!(after_init, section().as_bytes());
+        assert_eq!(remove_include(&after_init, &section()), None);
     }
 
     #[test]
@@ -595,14 +595,14 @@ mod tests {
 
     #[test]
     fn a_section_after_the_include_makes_it_not_last() {
-        let mut installed = add_include(Some(b"[user]\n\tname = Sample\n"), &section());
-        installed.extend_from_slice(b"[credential]\n\thelper = store\n");
+        let mut after_init = add_include(Some(b"[user]\n\tname = Sample\n"), &section());
+        after_init.extend_from_slice(b"[credential]\n\thelper = store\n");
         assert_eq!(
-            include_state(Some(&installed), &section()),
+            include_state(Some(&after_init), &section()),
             IncludeState::NotLast
         );
         assert_eq!(
-            remove_include(&installed, &section()).unwrap(),
+            remove_include(&after_init, &section()).unwrap(),
             b"[user]\n\tname = Sample\n[credential]\n\thelper = store\n"
         );
         assert_eq!(
@@ -614,14 +614,14 @@ mod tests {
 
     #[test]
     fn a_key_the_person_added_inside_the_section_is_kept() {
-        let mut installed = add_include(Some(b"[user]\n\tname = Sample\n"), &section());
-        installed.extend_from_slice(b"\tpath = ~/.gitconfig.local\n");
+        let mut after_init = add_include(Some(b"[user]\n\tname = Sample\n"), &section());
+        after_init.extend_from_slice(b"\tpath = ~/.gitconfig.local\n");
         assert_eq!(
-            include_state(Some(&installed), &section()),
+            include_state(Some(&after_init), &section()),
             IncludeState::Last
         );
         assert_eq!(
-            remove_include(&installed, &section()).unwrap(),
+            remove_include(&after_init, &section()).unwrap(),
             b"[user]\n\tname = Sample\n\n[include]\n\tpath = ~/.gitconfig.local\n"
         );
     }
@@ -637,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn install_and_uninstall_restore_the_person_s_file_on_disk() {
+    fn init_and_deinit_restore_the_person_s_file_on_disk() {
         let scratch = tempfile::tempdir().unwrap();
         for (number, original) in HARD_FILES.iter().enumerate() {
             let person = scratch.path().join(format!("gitconfig-{number}"));
@@ -650,9 +650,9 @@ mod tests {
             applier.init("[a]\n\tb = c\n").unwrap();
             assert_eq!(fs::read(&gluono).unwrap(), b"[a]\n\tb = c\n");
             assert_eq!(applier.include_state().unwrap(), IncludeState::Last);
-            let installed = fs::read(&person).unwrap();
+            let after_init = fs::read(&person).unwrap();
             applier.init("[a]\n\tb = d\n").unwrap();
-            assert_eq!(fs::read(&person).unwrap(), installed, "a second install");
+            assert_eq!(fs::read(&person).unwrap(), after_init, "a second init");
             applier.deinit().unwrap();
             assert_eq!(fs::read(&person).unwrap(), *original);
             assert!(!gluono.exists());
@@ -661,7 +661,7 @@ mod tests {
     }
 
     #[test]
-    fn install_moves_an_include_that_is_not_last() {
+    fn init_moves_an_include_that_is_not_last() {
         let scratch = tempfile::tempdir().unwrap();
         let person = scratch.path().join("gitconfig");
         let gluono = scratch.path().join("gluono.gitconfig");
@@ -682,7 +682,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rewrite_changes_gluono_s_file_alone_and_only_after_an_install() {
+    fn a_rewrite_changes_gluono_s_file_alone_and_only_after_an_init() {
         let scratch = tempfile::tempdir().unwrap();
         let person = scratch.path().join("gitconfig");
         let gluono = scratch.path().join("gluono.gitconfig");
@@ -691,14 +691,14 @@ mod tests {
         assert!(!applier.rewrite("[a]\n").unwrap());
         assert!(!gluono.exists());
         applier.init("[a]\n").unwrap();
-        let installed = fs::read(&person).unwrap();
+        let after_init = fs::read(&person).unwrap();
         assert!(applier.rewrite("[b]\n").unwrap());
         assert_eq!(fs::read(&gluono).unwrap(), b"[b]\n");
-        assert_eq!(fs::read(&person).unwrap(), installed);
+        assert_eq!(fs::read(&person).unwrap(), after_init);
     }
 
     #[test]
-    fn a_rewriter_renders_the_sites_into_gluono_s_file_after_an_install() {
+    fn a_rewriter_renders_the_sites_into_gluono_s_file_after_an_init() {
         let scratch = tempfile::tempdir().unwrap();
         let person = scratch.path().join("gitconfig");
         let gluono = scratch.path().join("gluono.gitconfig");
@@ -719,7 +719,7 @@ mod tests {
         );
         assert!(!gluono.exists());
         rewriter.applier.init("").unwrap();
-        let installed = fs::read(&person).unwrap();
+        let after_init = fs::read(&person).unwrap();
         assert!(
             rewriter
                 .rewrite(&sites, ServicePorts::unmoved(23245))
@@ -733,7 +733,7 @@ mod tests {
         assert!(rewriter.rewrite(&[], ServicePorts::unmoved(23245)).unwrap());
         let text = fs::read_to_string(&gluono).unwrap();
         assert!(!text.contains("github.com"), "{text}");
-        assert_eq!(fs::read(&person).unwrap(), installed);
+        assert_eq!(fs::read(&person).unwrap(), after_init);
     }
 
     #[test]

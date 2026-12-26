@@ -295,16 +295,16 @@ fn without_dev_the_roots_are_under_the_home_directory() {
 }
 
 #[test]
-fn after_an_install_git_uses_gluono_for_the_service() {
+fn after_an_init_git_uses_gluono_for_the_service() {
     let scratch = tempfile::tempdir().unwrap();
     if !has_git() {
         return;
     }
-    let install = gluono(scratch.path())
+    let init = gluono(scratch.path())
         .args(["--dev", "init", "--yes"])
         .output()
         .unwrap();
-    assert!(install.status.success(), "{install:?}");
+    assert!(init.status.success(), "{init:?}");
     let output = gluono(scratch.path())
         .args(["--dev", "settings", "show"])
         .output()
@@ -324,11 +324,11 @@ fn a_generic_helper_after_the_include_is_warned_of() {
         return;
     }
     let global_config = scratch.path().join("dev").join("gitconfig");
-    let install = gluono(scratch.path())
+    let init = gluono(scratch.path())
         .args(["--dev", "init", "--yes"])
         .output()
         .unwrap();
-    assert!(install.status.success(), "{install:?}");
+    assert!(init.status.success(), "{init:?}");
     let added = git(scratch.path(), &global_config)
         .args(["config", "--global", "--add", "credential.helper", "store"])
         .output()

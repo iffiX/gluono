@@ -40,8 +40,8 @@ const HARD_FILE: &[u8] = b"# The person's own settings\r\n\
     [alias]\n\
     \tst = status";
 
-/// Held by each test whose install or uninstall reaches the service's port:
-/// an uninstall with no registration stops the service another test started.
+/// Held by each test whose init or deinit reaches the service's port:
+/// a deinit with no registration stops the service another test started.
 static SERVICE_PORT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Waits for the service's port to be this test's alone.
@@ -77,7 +77,7 @@ fn credential_fill(scratch: &Path, global_config: &Path, protocol: &str, host: &
 }
 
 #[test]
-fn a_dev_install_is_read_by_git_and_an_uninstall_restores_the_bytes() {
+fn a_dev_init_is_read_by_git_and_a_deinit_restores_the_bytes() {
     let scratch = tempfile::tempdir().unwrap();
     if !has_git() {
         return;
@@ -86,15 +86,15 @@ fn a_dev_install_is_read_by_git_and_an_uninstall_restores_the_bytes() {
     let global_config = dev_root.join("gitconfig");
     fs::create_dir_all(&dev_root).unwrap();
     fs::write(&global_config, HARD_FILE).unwrap();
-    let install = gluono(scratch.path())
+    let init = gluono(scratch.path())
         .args(["--dev", "init", "--yes"])
         .output()
         .unwrap();
-    assert!(install.status.success(), "{install:?}");
+    assert!(init.status.success(), "{init:?}");
     let gluono_config = dev_root.join("gluono.gitconfig");
     assert!(gluono_config.is_file());
-    let installed = fs::read(&global_config).unwrap();
-    assert!(installed.starts_with(HARD_FILE));
+    let after_init = fs::read(&global_config).unwrap();
+    assert!(after_init.starts_with(HARD_FILE));
     let origins = helper_origins(scratch.path(), &global_config, "http://127.0.0.1:23246");
     assert_eq!(origins.len(), 2, "{origins:?}");
     for origin in &origins {
@@ -109,11 +109,11 @@ fn a_dev_install_is_read_by_git_and_an_uninstall_restores_the_bytes() {
         )),
         "{answer}"
     );
-    let uninstall = gluono(scratch.path())
+    let deinit = gluono(scratch.path())
         .args(["--dev", "deinit", "--yes"])
         .output()
         .unwrap();
-    assert!(uninstall.status.success(), "{uninstall:?}");
+    assert!(deinit.status.success(), "{deinit:?}");
     assert_eq!(fs::read(&global_config).unwrap(), HARD_FILE);
     assert!(!gluono_config.exists());
     assert!(dev_root.join("secrets.json").is_file());
@@ -152,7 +152,7 @@ fn a_dry_run_prints_the_change_and_writes_nothing() {
 }
 
 #[test]
-fn a_second_install_leaves_the_person_s_file_as_it_is() {
+fn a_second_init_leaves_the_person_s_file_as_it_is() {
     let scratch = tempfile::tempdir().unwrap();
     if !has_git() {
         return;
@@ -163,7 +163,7 @@ fn a_second_install_leaves_the_person_s_file_as_it_is() {
         .output()
         .unwrap();
     assert!(first.status.success(), "{first:?}");
-    let installed = fs::read(&global_config).unwrap();
+    let after_init = fs::read(&global_config).unwrap();
     let second = gluono(scratch.path())
         .args(["--dev", "init", "--yes"])
         .output()
@@ -175,12 +175,12 @@ fn a_second_install_leaves_the_person_s_file_as_it_is() {
             .any(|line| line.starts_with("Leaves ")),
         "{second:?}"
     );
-    assert_eq!(fs::read(&global_config).unwrap(), installed);
-    let uninstall = gluono(scratch.path())
+    assert_eq!(fs::read(&global_config).unwrap(), after_init);
+    let deinit = gluono(scratch.path())
         .args(["--dev", "deinit", "--yes"])
         .output()
         .unwrap();
-    assert!(uninstall.status.success(), "{uninstall:?}");
+    assert!(deinit.status.success(), "{deinit:?}");
     assert!(!global_config.exists());
 }
 
@@ -194,10 +194,10 @@ fn a_program_path_with_a_space_and_other_characters_is_run_by_git() {
     fs::create_dir_all(&directory).unwrap();
     let program = directory.join(format!("gluono{EXE_SUFFIX}"));
     fs::copy(env!("CARGO_BIN_EXE_gluono"), &program).unwrap();
-    let install = output_of_copied_program(
+    let init = output_of_copied_program(
         scratch_command(&program, scratch.path()).args(["--dev", "init", "--yes"]),
     );
-    assert!(install.status.success(), "{install:?}");
+    assert!(init.status.success(), "{init:?}");
     let dev_root = scratch.path().join("dev");
     let answer = credential_fill(
         scratch.path(),
@@ -212,18 +212,18 @@ fn a_program_path_with_a_space_and_other_characters_is_run_by_git() {
 }
 
 #[test]
-fn an_uninstall_answered_no_changes_nothing() {
+fn a_deinit_answered_no_changes_nothing() {
     let scratch = tempfile::tempdir().unwrap();
     if !has_git() {
         return;
     }
     let global_config = scratch.path().join("dev").join("gitconfig");
-    let install = gluono(scratch.path())
+    let init = gluono(scratch.path())
         .args(["--dev", "init", "--yes"])
         .output()
         .unwrap();
-    assert!(install.status.success(), "{install:?}");
-    let installed = fs::read(&global_config).unwrap();
+    assert!(init.status.success(), "{init:?}");
+    let after_init = fs::read(&global_config).unwrap();
     let output = run_with_input(gluono(scratch.path()).args(["--dev", "deinit"]), "n\n");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let lines = stdout_lines(&output);
@@ -234,7 +234,7 @@ fn an_uninstall_answered_no_changes_nothing() {
             .ends_with("? [y/N] Nothing was changed."),
         "{lines:?}"
     );
-    assert_eq!(fs::read(&global_config).unwrap(), installed);
+    assert_eq!(fs::read(&global_config).unwrap(), after_init);
     assert!(
         scratch
             .path()
@@ -245,7 +245,7 @@ fn an_uninstall_answered_no_changes_nothing() {
 }
 
 #[test]
-fn an_install_answered_no_changes_nothing() {
+fn an_init_answered_no_changes_nothing() {
     let scratch = tempfile::tempdir().unwrap();
     if !has_git() {
         return;
@@ -265,18 +265,18 @@ fn an_install_answered_no_changes_nothing() {
 }
 
 #[test]
-fn an_uninstall_dry_run_prints_and_removes_nothing() {
+fn a_deinit_dry_run_prints_and_removes_nothing() {
     let scratch = tempfile::tempdir().unwrap();
     if !has_git() {
         return;
     }
     let global_config = scratch.path().join("dev").join("gitconfig");
-    let install = gluono(scratch.path())
+    let init = gluono(scratch.path())
         .args(["--dev", "init", "--yes"])
         .output()
         .unwrap();
-    assert!(install.status.success(), "{install:?}");
-    let installed = fs::read(&global_config).unwrap();
+    assert!(init.status.success(), "{init:?}");
+    let after_init = fs::read(&global_config).unwrap();
     let output = gluono(scratch.path())
         .args(["--dev", "deinit", "--dry-run"])
         .output()
@@ -291,11 +291,11 @@ fn an_uninstall_dry_run_prints_and_removes_nothing() {
         !lines.iter().any(|line| line.contains("[y/N]")),
         "{lines:?}"
     );
-    assert_eq!(fs::read(&global_config).unwrap(), installed);
+    assert_eq!(fs::read(&global_config).unwrap(), after_init);
 }
 
 #[test]
-fn an_uninstall_with_nothing_installed_changes_nothing() {
+fn a_deinit_with_nothing_set_up_changes_nothing() {
     let scratch = tempfile::tempdir().unwrap();
     let output = gluono(scratch.path())
         .args(["--dev", "deinit"])
@@ -321,32 +321,32 @@ fn without_dev_the_file_git_names_gets_the_include() {
     let path = fake_service_managers(scratch.path());
     let global_config = scratch.path().join("gitconfig");
     fs::write(&global_config, HARD_FILE).unwrap();
-    let install = gluono(scratch.path())
+    let init = gluono(scratch.path())
         .env("PATH", &path)
         .args(["init", "--yes"])
         .output()
         .unwrap();
-    if !install.status.success() {
-        let lines = stdout_lines(&install);
+    if !init.status.success() {
+        let lines = stdout_lines(&init);
         assert!(
             lines.iter().any(|line| line.starts_with("Missing: ")),
-            "{install:?}"
+            "{init:?}"
         );
         assert_eq!(fs::read(&global_config).unwrap(), HARD_FILE);
         return;
     }
-    let installed = String::from_utf8(fs::read(&global_config).unwrap()).unwrap();
-    assert!(installed.ends_with("gluono.gitconfig\"\n"), "{installed}");
+    let after_init = String::from_utf8(fs::read(&global_config).unwrap()).unwrap();
+    assert!(after_init.ends_with("gluono.gitconfig\"\n"), "{after_init}");
     let home = scratch.path().join("home");
-    assert!(installed.contains(&home.display().to_string().replace('\\', "/")));
+    assert!(after_init.contains(&home.display().to_string().replace('\\', "/")));
     let answer = credential_fill(scratch.path(), &global_config, "http", "127.0.0.1:23245");
     assert!(answer.contains("username=gluono\n"), "{answer}");
-    let uninstall = gluono(scratch.path())
+    let deinit = gluono(scratch.path())
         .env("PATH", &path)
         .args(["deinit", "--yes"])
         .output()
         .unwrap();
-    assert!(uninstall.status.success(), "{uninstall:?}");
+    assert!(deinit.status.success(), "{deinit:?}");
     assert_eq!(fs::read(&global_config).unwrap(), HARD_FILE);
     assert!(!scratch.path().join("dev").exists());
 }
@@ -363,7 +363,7 @@ fn unit_path(scratch: &Path) -> std::path::PathBuf {
 }
 
 #[test]
-fn an_install_registers_the_service_and_an_uninstall_removes_it() {
+fn an_init_registers_the_service_and_a_deinit_removes_it() {
     let _port = lock_service_port();
     let scratch = tempfile::tempdir().unwrap();
     if !has_git() || std::env::consts::OS == "windows" {
@@ -386,16 +386,16 @@ fn an_install_registers_the_service_and_an_uninstall_removes_it() {
     assert!(lines.contains(&"Turns the service's start at login on.".to_owned()));
     assert!(!unit.exists());
     assert!(!fake.join("calls").exists());
-    let install = gluono(scratch.path())
+    let init = gluono(scratch.path())
         .env("PATH", &path)
         .args(["init", "--yes"])
         .output()
         .unwrap();
-    assert!(install.status.success(), "{install:?}");
+    assert!(init.status.success(), "{init:?}");
     let program = fs::canonicalize(env!("CARGO_BIN_EXE_gluono")).unwrap();
     let text = fs::read_to_string(&unit).unwrap();
     assert!(text.contains(program.to_str().unwrap()), "{text}");
-    let lines = stdout_lines(&install);
+    let lines = stdout_lines(&init);
     let is_running = lines.contains(&"Gluono's service runs already.".to_owned());
     assert!(
         is_running || lines.contains(&"Gluono's service is started.".to_owned()),
@@ -423,13 +423,13 @@ fn an_install_registers_the_service_and_an_uninstall_removes_it() {
         )),
         "{lines:?}"
     );
-    let uninstall = gluono(scratch.path())
+    let deinit = gluono(scratch.path())
         .env("PATH", &path)
         .args(["deinit", "--yes"])
         .output()
         .unwrap();
-    assert!(uninstall.status.success(), "{uninstall:?}");
-    let lines = stdout_lines(&uninstall);
+    assert!(deinit.status.success(), "{deinit:?}");
+    let lines = stdout_lines(&deinit);
     assert!(
         lines.contains(&format!("Stops the service and removes {}", unit.display())),
         "{lines:?}"
@@ -472,12 +472,12 @@ fn wait_for_service_port(is_taken: bool) {
 
 /// Runs `gluono deinit --yes` when dropped, so that a failed test leaves
 /// no service running.
-struct UninstallOnDrop<'a> {
+struct DeinitOnDrop<'a> {
     scratch: &'a Path,
     path: &'a std::ffi::OsStr,
 }
 
-impl Drop for UninstallOnDrop<'_> {
+impl Drop for DeinitOnDrop<'_> {
     fn drop(&mut self) {
         let _ = gluono(self.scratch)
             .env("PATH", self.path)
@@ -487,26 +487,26 @@ impl Drop for UninstallOnDrop<'_> {
 }
 
 #[test]
-fn an_install_with_no_user_session_starts_the_service_and_an_uninstall_stops_it() {
+fn an_init_with_no_user_session_starts_the_service_and_a_deinit_stops_it() {
     let _port = lock_service_port();
     let scratch = tempfile::tempdir().unwrap();
-    // The service of a machine's own install keeps the port.
+    // The service of a machine's own init keeps the port.
     if !has_git() || std::env::consts::OS == "windows" || is_service_port_taken() {
         return;
     }
     let path = fake_service_managers(scratch.path());
     fs::write(scratch.path().join("fake").join("no_session"), "").unwrap();
-    let _uninstall = UninstallOnDrop {
+    let _deinit = DeinitOnDrop {
         scratch: scratch.path(),
         path: &path,
     };
-    let install = gluono(scratch.path())
+    let init = gluono(scratch.path())
         .env("PATH", &path)
         .args(["init", "--yes"])
         .output()
         .unwrap();
-    assert!(install.status.success(), "{install:?}");
-    let lines = stdout_lines(&install);
+    assert!(init.status.success(), "{init:?}");
+    let lines = stdout_lines(&init);
     let manager = if std::env::consts::OS == "macos" {
         "launchd"
     } else {
@@ -540,13 +540,13 @@ fn an_install_with_no_user_session_starts_the_service_and_an_uninstall_stops_it(
         )),
         "{lines:?}"
     );
-    let uninstall = gluono(scratch.path())
+    let deinit = gluono(scratch.path())
         .env("PATH", &path)
         .args(["deinit", "--yes"])
         .output()
         .unwrap();
-    assert!(uninstall.status.success(), "{uninstall:?}");
-    let lines = stdout_lines(&uninstall);
+    assert!(deinit.status.success(), "{deinit:?}");
+    let lines = stdout_lines(&deinit);
     assert!(
         lines.contains(&format!(
             "Stops the service that listens on 127.0.0.1:{SERVICE_PORT}"
@@ -561,20 +561,20 @@ fn an_install_with_no_user_session_starts_the_service_and_an_uninstall_stops_it(
 }
 
 #[test]
-fn a_dev_install_registers_no_service() {
+fn a_dev_init_registers_no_service() {
     let scratch = tempfile::tempdir().unwrap();
     if !has_git() {
         return;
     }
     let path = fake_service_managers(scratch.path());
-    let install = gluono(scratch.path())
+    let init = gluono(scratch.path())
         .env("PATH", &path)
         .args(["--dev", "init", "--yes"])
         .output()
         .unwrap();
-    assert!(install.status.success(), "{install:?}");
+    assert!(init.status.success(), "{init:?}");
     assert!(
-        stdout_lines(&install)
+        stdout_lines(&init)
             .contains(&"--dev registers no service. Start it with gluono --dev serve.".to_owned())
     );
     assert!(!scratch.path().join("fake").join("calls").exists());

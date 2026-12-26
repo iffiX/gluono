@@ -44,7 +44,7 @@ change it in `skills/` and leave this file pointing at it.**
 | [design/tests.md](skills/core-code-author/design/tests.md) | Writing or moving a test: the four blocks, parallel runs, the mirror rule, what a change owes. |
 | [design/min_support.md](skills/core-code-author/design/min_support.md) | Adding a crate or moving the toolchain: the dependency rule and its table. |
 | [design/files.md](skills/core-code-author/design/files.md) | Touching a path Gluono writes, `config/` or `platforms/`: the roots on each system, `config.json` and `secrets.json`, the `--dev` root. |
-| [design/git_setup.md](skills/core-code-author/design/git_setup.md) | Touching `git_setup/`, `system/` or `install`, `uninstall`, `credential`: the rendered file and its reasons, the include, the helper, the package managers. |
+| [design/git_setup.md](skills/core-code-author/design/git_setup.md) | Touching `git_setup/`, `system/` or `init`, `deinit`, `credential`: the rendered file and its reasons, the include, the helper, the package managers. |
 | [design/sites.md](skills/core-code-author/design/sites.md) | Touching `sites/`, a site's token or a repository's LFS state: the interface of a site kind, the sign-in, the token's life and its lock, the local folder, the cache. |
 | [design/storage.md](skills/core-code-author/design/storage.md) | Touching `backends/` or a storage: the interface, the kinds, the S3 providers, the object layout, the stored moment, timeouts, retries and signed addresses. |
 | [design/packaging.md](skills/core-code-author/design/packaging.md) | Touching `packaging/build/`, `packaging/install/`, the install checks or `release.yml`: the files of a release, how each package is built, the install scripts, what an install writes and an uninstall leaves, the workflow's two paths. |
@@ -55,7 +55,7 @@ change it in `skills/` and leave this file pointing at it.**
 | [coding_style/javascript.md](skills/core-code-author/coding_style/javascript.md) | Touching `gluono/frontend/`, `demo/` or `worker/`: the page's code and its tests. |
 | [design/state_document.md](skills/core-code-author/design/state_document.md) | Touching `service/` beside `lfs_routes.rs`, or what the page reads or asks: the document's fields, the jobs, the actions with their parameters and codes, the routes, the stream. |
 | [design/window.md](skills/core-code-author/design/window.md) | Touching the window or the page: the one state document, the frame, the row, the buttons, the dialogs, each page as approved. |
-| [design/window_program.md](skills/core-code-author/design/window_program.md) | Touching `gluono/gui/`, `gluono gui` or the service's registration: the host object, the stream, the tray, start at login on each system, what install and uninstall do to the service. |
+| [design/window_program.md](skills/core-code-author/design/window_program.md) | Touching `gluono/gui/`, `gluono gui` or the service's registration: the host object, the stream, the tray, start at login on each system, what init and deinit do to the service. |
 | [design/visual.md](skills/core-code-author/design/visual.md) | Touching `gluono/frontend/style.css`: the accent, the button tiers, frames, the colour variables. |
 | [design/ui_text.md](skills/core-code-author/design/ui_text.md) | Writing any word the window or the command line shows. |
 | [design/ui_behavior.md](skills/core-code-author/design/ui_behavior.md) | Adding an interaction: the idiom a screen reuses, effect timing, the two-press confirmation. |

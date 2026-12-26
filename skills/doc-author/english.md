@@ -182,4 +182,4 @@ page. Reuse the shape and none of the words.
 | You can set the language in **Settings** or in `config.json`. | stating an option, the one use of `you can` |
 | The service rejects the upload with `upload_hash_mismatch` when its SHA-256 differs from its oid. | a cause line, with an example code |
 | A storage is one configured place for LFS objects: a name, a kind, the kind's address and its key. | a definition in reference or explanation |
-| Gluono keeps `config.json` as the one source of truth so that an uninstall removes exactly the lines a render names. | a design page stating a rule with its reason |
+| Gluono keeps `config.json` as the one source of truth so that a deinit removes exactly the lines a render names. | a design page stating a rule with its reason |

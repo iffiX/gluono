@@ -41,7 +41,7 @@ A reader finds a module's tests from its path.
   tests at one path and reaches the module's private items with no `#[path]`
   attribute.
 - A file under `gluono/core/tests/` drives one surface, and its name is that
-  surface: `cli_install.rs` drives `gluono init` through the built
+  surface: `cli_init.rs` drives `gluono init` through the built
   program, `lfs_routes.rs` drives `service/lfs_routes.rs` over HTTP.
 - A scenario that crosses modules belongs to the surface the person
   touches. `gluono settings show` against a live service is a case of

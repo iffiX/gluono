@@ -23,8 +23,8 @@ gluono/core/src/git_setup/renderer.rs
         pub fn new(sites: &[Site], helper_path: &Path, service_port: u16) -> Self { ... }
         pub fn render(&self) -> String { ... }
     }
-gluono/core/src/cli/install.rs
-    pub fn run(arguments: &InstallArguments, environment: &Environment) -> ExitCode { ... }
+gluono/core/src/cli/init.rs
+    pub fn run(arguments: &InitArguments, environment: &Environment) -> ExitCode { ... }
 ```
 
 ## Names of files and directories

@@ -38,7 +38,7 @@ const GLUONO_IDENTITY: &str = "Gluono <gluono@noreply.invalid>|Gluono <gluono@no
 const BIG_SIZE: usize = 64 * 1024;
 
 /// A scratch machine: a `--dev` root signed in to the fake's account, with
-/// Gluono's git lines installed and the directory storage `lab-nas`. The
+/// Gluono's git lines written and the directory storage `lab-nas`. The
 /// fake GitHub answers the site's API and its LFS.
 struct Lab {
     directory: tempfile::TempDir,
@@ -82,11 +82,11 @@ impl Lab {
             file_address(&remotes)
         );
         fs::write(dev.join("gitconfig"), global).unwrap();
-        let installed = gluono_at(lab.path(), lab.fake.address())
+        let after_init = gluono_at(lab.path(), lab.fake.address())
             .args(["--dev", "init", "--yes"])
             .output()
             .unwrap();
-        assert!(installed.status.success(), "{installed:?}");
+        assert!(after_init.status.success(), "{after_init:?}");
         let nas = lab.path().join("nas");
         fs::create_dir_all(&nas).unwrap();
         let added = gluono_at(lab.path(), lab.fake.address())

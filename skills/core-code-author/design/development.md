@@ -25,7 +25,7 @@ itself into `gluono_dev_root/` at the top of the working copy, which
 
 | Rule | Reason |
 | --- | --- |
-| Under `--dev`, Gluono never writes the developer's `~/.gitconfig` or any other git configuration of the developer's own. | The developer's repositories keep working with whatever they used before, and a fault in a checkout's uninstall removes nothing from them. |
+| Under `--dev`, Gluono never writes the developer's `~/.gitconfig` or any other git configuration of the developer's own. | The developer's repositories keep working with whatever they used before, and a fault in a checkout's deinit removes nothing from them. |
 | Git reads the rendered lines through `GIT_CONFIG_GLOBAL`, set to the file in `gluono_dev_root/`. Every git process that `system/` starts under `--dev` has it in its environment. A terminal that runs git against the development service exports it in that terminal alone. | `GIT_CONFIG_GLOBAL` replaces the global file for one process, and git then reads the rendered lines and nothing of the developer's. |
 | The service listens on 23246 under `--dev`. When 23246 is held, it moves to the first free spare port, 23247 to 23254. It records that port in the `--dev` root's `config.json`, and its `gluono.gitconfig` rewrites 23246 to it. | A checkout and an installed Gluono then run side by side on one machine. The `--dev` root has a lock of its own, so a checkout's service runs beside the account's installed one. |
 

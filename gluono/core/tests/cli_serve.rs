@@ -120,15 +120,15 @@ fn two_roots_take_their_own_ports_and_keep_them() {
     for root in [first.path(), second.path()] {
         gluono_on(root, named, &["init", "--yes"]);
     }
-    let installed = gluono_gitconfig(first.path());
-    assert!(!installed.contains("insteadOf = http://"), "{installed}");
+    let after_init = gluono_gitconfig(first.path());
+    assert!(!after_init.contains("insteadOf = http://"), "{after_init}");
     let first_service = ServeProcess::start_on(first.path(), named, &spare);
     assert_eq!(first_service.port(), named);
     let second_service = ServeProcess::start_on(second.path(), named, &spare);
     assert_eq!(second_service.port(), spare[0]);
     assert_eq!(recorded_port(first.path()), None);
     assert_eq!(recorded_port(second.path()), Some(u64::from(spare[0])));
-    assert_eq!(gluono_gitconfig(first.path()), installed);
+    assert_eq!(gluono_gitconfig(first.path()), after_init);
     let moved = gluono_gitconfig(second.path());
     assert!(
         moved.contains(&format!(
@@ -162,7 +162,7 @@ fn two_roots_take_their_own_ports_and_keep_them() {
     assert_eq!(second_again.port(), spare[0], "a recorded port is kept");
     let first_again = ServeProcess::start_on(first.path(), named, &spare);
     assert_eq!(first_again.port(), named);
-    assert_eq!(gluono_gitconfig(first.path()), installed);
+    assert_eq!(gluono_gitconfig(first.path()), after_init);
     assert_eq!(gluono_gitconfig(second.path()), moved);
     first_again.stop();
     second_again.stop();

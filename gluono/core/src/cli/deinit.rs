@@ -16,12 +16,12 @@ use crate::service::is_service_running;
 use crate::system::GitOperator;
 use crate::words::Words;
 
-/// Prints what an uninstall removes and, on the person's yes, removes it.
+/// Prints what a deinit removes and, on the person's yes, removes it.
 /// Under `--dry-run` it prints and stops.
 ///
 /// # Arguments
 ///
-/// * `is_yes` - Whether the uninstall goes ahead without a question.
+/// * `is_yes` - Whether the deinit goes ahead without a question.
 /// * `is_dry_run` - Whether nothing is removed.
 pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> ExitCode {
     let words = Words::new();

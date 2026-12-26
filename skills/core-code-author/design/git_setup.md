@@ -23,10 +23,10 @@ includes it, as its last section:
 
 | Rule | Reason |
 | --- | --- |
-| The applier writes exactly one thing into the person's file: the include section, at its end. Every other line Gluono needs is in Gluono's file. | The person's file changes twice in the life of an install, at the install and at the uninstall. A site added later rewrites Gluono's file alone. |
-| `gluono repo site add`, `gluono repo site remove`, the service's sign-in and `gluono settings import` render Gluono's file again from the sites after they change them, with the helper's command of the install, and write it only when it exists. A failed write is printed, or logged by the service, and the change of the sites stands. | The file names each site's host, and a machine where `gluono init` never ran keeps no file of Gluono's. |
+| The applier writes exactly one thing into the person's file: the include section, at its end. Every other line Gluono needs is in Gluono's file. | The person's file changes twice in the life of a setup, at the init and at the deinit. A site added later rewrites Gluono's file alone. |
+| `gluono repo site add`, `gluono repo site remove`, the service's sign-in and `gluono settings import` render Gluono's file again from the sites after they change them, with the helper's command of the init, and write it only when it exists. A failed write is printed, or logged by the service, and the change of the sites stands. | The file names each site's host, and a machine where `gluono init` never ran keeps no file of Gluono's. |
 | A service that moves to a spare port at its start renders Gluono's file again the same way, before it accepts a request ([lfs.md](lfs.md), "Starting and stopping"). | The file names the service's own port. |
-| The include is the person's last section. An install finds it elsewhere and moves it to the end. | git reads an included file at the place of its include. E2 showed that a generic `credential.helper` read after Gluono's lines receives every `store`. That includes the machine key, git's password for the service, and each site's token. |
+| The include is the person's last section. An init finds it elsewhere and moves it to the end. | git reads an included file at the place of its include. E2 showed that a generic `credential.helper` read after Gluono's lines receives every `store`. That includes the machine key, git's password for the service, and each site's token. |
 | `gluono settings show` warns of a generic helper read after the include. | `git config --global credential.helper store` writes into the person's `[credential]` section when there is one, before the include. With none, it appends a new section after the include. |
 | The person's file is the one git writes as its global configuration: `$GIT_CONFIG_GLOBAL`, else `~/.gitconfig`, else the XDG file `git/config` when only that one exists. | git reads its global settings from that file alone. |
 | Gluono reads that file's path from `git var GIT_CONFIG_GLOBAL`. A git older than 2.42 has no such variable, and Gluono then applies git's rule to `GIT_CONFIG_GLOBAL`, `HOME` and `XDG_CONFIG_HOME` itself. | git's own answer covers the home directory git computes on Windows. Ubuntu 22.04 has git 2.34. |
@@ -104,26 +104,26 @@ runs it through its shell with the operation appended, as
 
 ## The include, byte for byte
 
-An uninstall returns the person's file to the bytes it had before the
-install. The applier edits the file as bytes, and never through
+A deinit returns the person's file to the bytes it had before the
+init. The applier edits the file as bytes, and never through
 `git config --global`. That command adds `include.path` to the person's own
 `[include]` section when there is one. It also puts a newline before a
 section it adds to a file with no final newline.
 
 | Rule | Reason |
 | --- | --- |
-| An install appends a newline, then the section. A missing file is created with the section alone. | The appended newline ends a last line that had none, and a blank line separates the section from a last line that had one. |
-| An uninstall removes the section with the newline before it. A file that is the section alone from its first byte was created by Gluono, and is deleted. | The file then has the bytes it had before: no final newline where it had none, and no file where there was none. |
+| An init appends a newline, then the section. A missing file is created with the section alone. | The appended newline ends a last line that had none, and a blank line separates the section from a last line that had one. |
+| A deinit removes the section with the newline before it. A file that is the section alone from its first byte was created by Gluono, and is deleted. | The file then has the bytes it had before: no final newline where it had none, and no file where there was none. |
 | The section is found by its two lines, `[include]` and its `path`, each ending in `\n` or `\r\n`. When they end in `\r\n`, the `\r\n` before them is removed. | An editor that saves the file with Windows line ends rewrites Gluono's lines too. |
-| A key the person adds inside the section stays, with the section's header. The uninstall removes the `path` line alone, and the header stays. | `git config --global --add include.path` writes into the last `[include]` section, which is Gluono's. |
+| A key the person adds inside the section stays, with the section's header. The deinit removes the `path` line alone, and the header stays. | `git config --global --add include.path` writes into the last `[include]` section, which is Gluono's. |
 | A new text goes to a file beside the file's target, takes the old file's permissions, and is renamed over it. A symbolic link is resolved first. | A crash leaves the old file or the new one. A `~/.gitconfig` kept as a link into a dotfiles repository stays a link. |
 
 The unit tests restore hard files byte for byte. Their lines hold comments,
 odd spacing, CRLF line ends or no final newline. Others hold the person's own
 include or bytes that are no UTF-8, and two are empty or missing. The lab
-compares the file with `cmp` after a real install and uninstall. An edit the
-person makes after the install, a section added after the include among them,
-stays after the uninstall.
+compares the file with `cmp` after a real init and deinit. An edit the
+person makes after the init, a section added after the include among them,
+stays after the deinit.
 
 ## The credential helper
 
@@ -151,7 +151,7 @@ refusal on standard error and exit code 1.
 | A token is printed on standard output for git, and nowhere else. `GitCredential` and `GitCredentialHelper` print a mask in `Debug`. | Standard output of a helper goes to git alone, and a log line is what a person pastes into an issue. |
 | `store` and `erase` change nothing. | The secrets file is written by Gluono alone. A `store` from git repeats what the helper returned. |
 
-## Install and uninstall
+## Init and deinit
 
 `gluono init` checks for git and git-lfs, prints what it changes, asks
 one `[y/N]` question, then changes it. `--yes` changes without asking, and

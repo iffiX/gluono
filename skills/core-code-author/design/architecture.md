@@ -41,7 +41,7 @@ config.json, secrets.json  ->  render (pure)  ->  the lines of git's global conf
 
 | Rule | Reason |
 | --- | --- |
-| A change made in the window or on the command line is a write to the configuration document, followed by a render and an apply. No second path edits git's configuration or the service registration by hand. | An uninstall removes exactly what a render names, and a line written by any other path is a line it misses. |
+| A change made in the window or on the command line is a write to the configuration document, followed by a render and an apply. No second path edits git's configuration or the service registration by hand. | A deinit removes exactly what a render names, and a line written by any other path is a line it misses. |
 | What a repository uses is in the repository: its committed `.lfsconfig` and `.gitattributes`. The configuration document records only where its local folder is. | A clone has its own configuration on every machine, and the machine's document holds what is the machine's. |
 | The state document the page reads is derived from the configuration document and the probes of the moment. It is never written back. | One source cannot disagree with itself. |
 | An export contains the sites and the storages of the two files, and an import on another machine sets that machine up from them. | The configuration document is what makes a machine a Gluono machine, so it is what moves. |
@@ -77,7 +77,7 @@ impl GitConfigApplier {
 | Git setup | `git_setup/renderer.rs`: the configuration document in, the lines of the global git configuration out | `git_setup/applier.rs`, the only code that writes the person's git configuration |
 | Cleaning | `lfs/cleanup_plan.rs`: the objects in a storage and the objects each branch and tag uses in, the objects to move out | `lfs/trash.rs`, the only code that moves or deletes a stored object |
 
-A dry run prints what a render returns and changes nothing. An uninstall
+A dry run prints what a render returns and changes nothing. A deinit
 removes exactly the lines the renderer names. The decision to delete data is
 a pure function, and it is tested without a storage.
 
