@@ -16,6 +16,7 @@ use crate::backends::{
 };
 use crate::constants::{
     STORAGE_OWN_DIR_NAME, STORAGE_TRASH_DIR_NAME, TIME_DAY_SECONDS, TRASH_DAYS,
+    TRASH_MOVE_DELETE_ATTEMPTS, TRASH_MOVE_DELETE_PAUSE,
 };
 use crate::errors::{ObjectMoveError, Refusal, StorageRequestError};
 use crate::lfs::LfsRepositoryCleanup;
@@ -255,6 +256,10 @@ impl<'a> LfsTrash<'a> {
     /// Copies the object at a source key to a target key, checks the copy's
     /// size, then deletes the source. A source already gone with the target
     /// in place is a move done before, and `None` means neither is there.
+    /// Another move of the same object at the same moment can take the
+    /// source from under the copy or hold it against the delete. A failed
+    /// copy whose source is gone with the target in place is that other
+    /// move's success, and a delete is tried again until the source is gone.
     async fn move_object(
         &self,
         source: &ObjectKey,
@@ -275,10 +280,12 @@ impl<'a> LfsTrash<'a> {
             }
             Err(error) => return Err(failed_at("stat", source)(error)),
         };
-        self.backend
-            .copy(source, target)
-            .await
-            .map_err(failed_at("copy", target))?;
+        if let Err(error) = self.backend.copy(source, target).await {
+            if self.is_moved(source, target, source_info.size).await {
+                return Ok(Some(LfsObjectMove::AlreadyMoved));
+            }
+            return Err(failed_at("copy", target)(error));
+        }
         let copy = self
             .backend
             .stat(target)
@@ -291,13 +298,40 @@ impl<'a> LfsTrash<'a> {
                 found: copy.size,
             });
         }
-        self.backend
-            .delete(source)
-            .await
-            .map_err(failed_at("delete", source))?;
+        let mut attempt = 1;
+        loop {
+            match self.backend.delete(source).await {
+                Ok(()) => break,
+                Err(_) if self.is_gone(source).await => break,
+                Err(_) if attempt < TRASH_MOVE_DELETE_ATTEMPTS => {
+                    attempt += 1;
+                    tokio::time::sleep(TRASH_MOVE_DELETE_PAUSE).await;
+                }
+                Err(error) => return Err(failed_at("delete", source)(error)),
+            }
+        }
         Ok(Some(LfsObjectMove::Moved {
             size: source_info.size,
         }))
+    }
+
+    /// Returns whether a move of an object is done: its source is gone and
+    /// its target holds the source's size.
+    async fn is_moved(&self, source: &ObjectKey, target: &ObjectKey, size: u64) -> bool {
+        self.is_gone(source).await
+            && self
+                .backend
+                .stat(target)
+                .await
+                .is_ok_and(|info| info.size == size)
+    }
+
+    /// Returns whether a stat finds no object at a key.
+    async fn is_gone(&self, key: &ObjectKey) -> bool {
+        matches!(
+            self.backend.stat(key).await,
+            Err(StorageRequestError::ObjectMissing { .. })
+        )
     }
 }
 
@@ -844,6 +878,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_restore_another_move_finishes_first_ends_with_the_object_at_its_key_once() {
+        let mut wrong = Vec::new();
+        for fault in [
+            Fault::CopyRacedOnDirectory,
+            Fault::CopyRacedOnS3,
+            Fault::DeleteHeld,
+            Fault::DeleteRaced,
+        ] {
+            let scratch = tempfile::tempdir().unwrap();
+            let storage = Faulty::new(scratch.path(), Fault::None);
+            put(&storage, &object_key(&prefix(), &oid(1)), 10).await;
+            clean(&storage, &[1]).await;
+            storage.set(fault);
+            let restored = LfsTrash::new(&storage).restore(&prefix(), &oid(1)).await;
+            let left = listing(&storage).await;
+            let once = [(object_key(&prefix(), &oid(1)).as_str().to_owned(), 10)];
+            if restored.is_err() || left != once {
+                wrong.push(format!("{fault:?}: {restored:?} {left:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[tokio::test]
     async fn a_restore_stopped_after_the_copy_runs_again_without_loss_or_double() {
         let scratch = tempfile::tempdir().unwrap();
         let storage = Faulty::new(scratch.path(), Fault::None);
@@ -922,6 +980,18 @@ mod tests {
         Check,
         /// The delete fails, after the check.
         Delete,
+        /// Another move of the object copies and deletes the source while
+        /// this copy reads it, and the copy fails as the directory kind's
+        /// does: an error of the file system.
+        CopyRacedOnDirectory,
+        /// The same, and the copy fails as the S3 kind's does: a 404 of
+        /// `NoSuchKey`, the object missing.
+        CopyRacedOnS3,
+        /// Another move of the object still reads the source, and one delete
+        /// is refused as Windows refuses it.
+        DeleteHeld,
+        /// Another move deletes the source while this delete is refused.
+        DeleteRaced,
     }
 
     /// A directory storage that fails one step of a move.
@@ -953,6 +1023,11 @@ mod tests {
 
     fn injected() -> StorageRequestError {
         StorageRequestError::Io(std::io::Error::other("injected"))
+    }
+
+    /// The error Windows gives a delete of a file another handle reads.
+    fn refused() -> StorageRequestError {
+        StorageRequestError::Io(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
     }
 
     impl Backend for Faulty {
@@ -989,10 +1064,19 @@ mod tests {
 
         fn delete<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ()> {
             Box::pin(async move {
-                if self.fault() == Fault::Delete {
-                    return Err(injected());
+                match self.fault() {
+                    Fault::Delete => Err(injected()),
+                    Fault::DeleteHeld => {
+                        self.heal();
+                        Err(refused())
+                    }
+                    Fault::DeleteRaced => {
+                        self.heal();
+                        self.inner.delete(key).await?;
+                        Err(refused())
+                    }
+                    _ => self.inner.delete(key).await,
                 }
-                self.inner.delete(key).await
             })
         }
 
@@ -1004,6 +1088,18 @@ mod tests {
             Box::pin(async move {
                 match self.fault() {
                     Fault::Copy => Err(injected()),
+                    Fault::CopyRacedOnDirectory | Fault::CopyRacedOnS3 => {
+                        let fault = self.fault();
+                        self.heal();
+                        self.inner.copy(source, target).await?;
+                        self.inner.delete(source).await?;
+                        Err(match fault {
+                            Fault::CopyRacedOnS3 => StorageRequestError::ObjectMissing {
+                                key: target.as_str().to_owned(),
+                            },
+                            _ => std::io::Error::from(std::io::ErrorKind::NotFound).into(),
+                        })
+                    }
                     Fault::ShortCopy => {
                         let size = self.inner.stat(source).await?.size;
                         let short = usize::try_from(size - 1).unwrap();

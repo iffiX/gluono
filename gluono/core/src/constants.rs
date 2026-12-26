@@ -379,6 +379,13 @@ pub const LFS_COMMIT_EMAIL: &str = "gluono@noreply.invalid";
 /// Another machine that still uses it takes it back in that time.
 pub const TRASH_DAYS: u64 = 30;
 
+/// How many times a move deletes its source before it fails. Windows refuses
+/// to delete a file while another move of the same object still copies it.
+pub const TRASH_MOVE_DELETE_ATTEMPTS: u32 = 4;
+
+/// The pause before a move deletes its source again.
+pub const TRASH_MOVE_DELETE_PAUSE: Duration = Duration::from_millis(100);
+
 // --- config ---
 
 /// The configuration document's file name.
