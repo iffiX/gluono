@@ -13,6 +13,7 @@ Large files go to your own S3 storage, such as Cloudflare R2, Amazon S3 or Backb
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-0a0e14?labelColor=0a0e14&color=22d3ee)](LICENSE)
 [![Version](https://img.shields.io/github/v/release/iffiX/gluono?label=version&labelColor=0a0e14&color=22d3ee)](https://github.com/iffiX/gluono/releases)
 [![Systems](https://img.shields.io/badge/systems-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-0a0e14?labelColor=0a0e14&color=a78bfa)](https://github.com/iffiX/gluono/releases/latest)
+[![LINUX DO](https://img.shields.io/badge/LINUX%20DO-discussion-0a0e14?labelColor=0a0e14&color=ffb003&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEyMCIgdmlld0JveD0iMCAwIDEyMCAxMjAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI%2BPGNsaXBQYXRoIGlkPSJhIj48Y2lyY2xlIGN4PSI2MCIgY3k9IjYwIiByPSI0NyIvPjwvY2xpcFBhdGg%2BPGNpcmNsZSBmaWxsPSIjZjBmMGYwIiBjeD0iNjAiIGN5PSI2MCIgcj0iNTAiLz48cmVjdCBmaWxsPSIjMWMxYzFlIiBjbGlwLXBhdGg9InVybCgjYSkiIHg9IjEwIiB5PSIxMCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIzMCIvPjxyZWN0IGZpbGw9IiNmMGYwZjAiIGNsaXAtcGF0aD0idXJsKCNhKSIgeD0iMTAiIHk9IjQwIiB3aWR0aD0iMTAwIiBoZWlnaHQ9IjQwIi8%2BPHJlY3QgZmlsbD0iI2ZmYjAwMyIgY2xpcC1wYXRoPSJ1cmwoI2EpIiB4PSIxMCIgeT0iODAiIHdpZHRoPSIxMDAiIGhlaWdodD0iMzAiLz48L3N2Zz4%3D)](https://linux.do)
 [![CI](https://img.shields.io/github/actions/workflow/status/iffiX/gluono/ci.yml?branch=main&label=CI&labelColor=0a0e14)](https://github.com/iffiX/gluono/actions/workflows/ci.yml)
 
 **[Download](https://github.com/iffiX/gluono/releases/latest)**
@@ -264,6 +265,24 @@ Gluono holds your storage keys and your GitHub sign-in, and one person cannot fi
 - Security problems: [report privately](https://github.com/iffiX/gluono/security/advisories/new), not in a public issue; [SECURITY.md](SECURITY.md) has the process. Thank you to everyone who reports privately.
 - Other problems: [bug report](https://github.com/iffiX/gluono/issues/new?template=bug_report.yml)
 - Wishes: [something you want Gluono to do](https://github.com/iffiX/gluono/issues/new?template=feature_request.yml)
+
+## Particle series ｜ Infrastructure management
+
+<table>
+<tr>
+<td width="50%"><img src="images/readme/series_neutrino.webp" width="100%" alt="The mascot leans on a neon globe, pulling down its sunglasses with a wink" /><br /><img src="images/readme/series_neutrino_icon.svg" width="40" align="left" hspace="10" alt="" /><a href="https://github.com/iffiX/neutrino"><b>Neutrino</b></a><br />Personal network access and AI workflows</td>
+<td width="50%"><img src="images/readme/series_gluono.webp" width="100%" alt="A red wolf beside a storage dial of git, S3, R2, B2, NAS, SSH and sharing" /><br /><img src="images/icons/gluono.svg" width="40" align="left" hspace="10" alt="" /><a href="https://github.com/iffiX/gluono"><b>Gluono</b></a><br />Large file storage and version control</td>
+</tr>
+</table>
+
+<div align="center">
+
+**Let creation be fun again.**
+
+Spend less time maintaining the environment.<br/>
+Spend more of it on whatever made you build one in the first place.
+
+</div>
 
 ## Licence
 

@@ -13,6 +13,7 @@
 [![许可证 MIT](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-0a0e14?labelColor=0a0e14&color=22d3ee)](LICENSE)
 [![版本](https://img.shields.io/github/v/release/iffiX/gluono?label=%E7%89%88%E6%9C%AC&labelColor=0a0e14&color=22d3ee)](https://github.com/iffiX/gluono/releases)
 [![系统](https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-0a0e14?labelColor=0a0e14&color=a78bfa)](https://github.com/iffiX/gluono/releases/latest)
+[![LINUX DO](https://img.shields.io/badge/LINUX%20DO-%E8%AE%A8%E8%AE%BA-0a0e14?labelColor=0a0e14&color=ffb003&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEyMCIgdmlld0JveD0iMCAwIDEyMCAxMjAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI%2BPGNsaXBQYXRoIGlkPSJhIj48Y2lyY2xlIGN4PSI2MCIgY3k9IjYwIiByPSI0NyIvPjwvY2xpcFBhdGg%2BPGNpcmNsZSBmaWxsPSIjZjBmMGYwIiBjeD0iNjAiIGN5PSI2MCIgcj0iNTAiLz48cmVjdCBmaWxsPSIjMWMxYzFlIiBjbGlwLXBhdGg9InVybCgjYSkiIHg9IjEwIiB5PSIxMCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIzMCIvPjxyZWN0IGZpbGw9IiNmMGYwZjAiIGNsaXAtcGF0aD0idXJsKCNhKSIgeD0iMTAiIHk9IjQwIiB3aWR0aD0iMTAwIiBoZWlnaHQ9IjQwIi8%2BPHJlY3QgZmlsbD0iI2ZmYjAwMyIgY2xpcC1wYXRoPSJ1cmwoI2EpIiB4PSIxMCIgeT0iODAiIHdpZHRoPSIxMDAiIGhlaWdodD0iMzAiLz48L3N2Zz4%3D)](https://linux.do)
 [![CI](https://img.shields.io/github/actions/workflow/status/iffiX/gluono/ci.yml?branch=main&label=CI&labelColor=0a0e14)](https://github.com/iffiX/gluono/actions/workflows/ci.yml)
 
 **[下载](https://github.com/iffiX/gluono/releases/latest)**
@@ -264,6 +265,24 @@ git-annex 是另一套做法：它有自己的命令，文件变成指向 `.git/
 - 安全问题：[私下报告](https://github.com/iffiX/gluono/security/advisories/new)，不要开公开的 issue，处理流程见 [SECURITY.md](SECURITY.md)。非常感谢每一位私下报告的人。
 - 其他问题：[问题反馈](https://github.com/iffiX/gluono/issues/new?template=bug_report.yml)
 - 许愿：[想让胶子做的事](https://github.com/iffiX/gluono/issues/new?template=feature_request.yml)
+
+## 粒子系列 ｜ 基础设施管理
+
+<table>
+<tr>
+<td width="50%"><img src="images/readme/series_neutrino.webp" width="100%" alt="小狼靠着霓虹地球，拉下墨镜眨眼" /><br /><img src="images/readme/series_neutrino_icon.svg" width="40" align="left" hspace="10" alt="" /><a href="https://github.com/iffiX/neutrino"><b>微子</b></a><br />个人网络访问和 AI 工作流</td>
+<td width="50%"><img src="images/readme/series_gluono.webp" width="100%" alt="红色小狼站在存储转盘旁，转盘上是 git、S3、R2、B2、NAS、SSH 和分享" /><br /><img src="images/icons/gluono.svg" width="40" align="left" hspace="10" alt="" /><a href="https://github.com/iffiX/gluono"><b>胶子</b></a><br />大文件存储与版本控制</td>
+</tr>
+</table>
+
+<div align="center">
+
+**让创造重新变得有趣。**
+
+少花点时间维护环境。<br/>
+多花点时间，做当初让你搭起这套环境的事。
+
+</div>
 
 ## 许可证
 
