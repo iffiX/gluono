@@ -1140,7 +1140,7 @@ function add_storage_dialog() {
     const show_address = () => preview.replaceChildren(...provider.address(draft.values, blank,
       draft.is_path_style)
       .split("/").flatMap((part, index, parts) => {
-        const piece = h("span", { style: "white-space:nowrap" },
+        const piece = h("span", { style: "display:inline-block;max-width:100%;overflow-wrap:anywhere" },
           index < parts.length - 1 ? part + "/" : part);
         return index < parts.length - 1 ? [piece, document.createElement("wbr")] : [piece];
       }));
