@@ -51,7 +51,7 @@ test("each key the code builds from a document's value is in en.json", () => {
     page: ["repositories", "storages", "settings"],
     visibility: ["public", "private"],
     lfs: ["none", "site", "storage", "unknown"],
-    kind: ["s3", "directory"],
+    kind: ["s3", "directory", "sftp"],
     storage: ["ok", "unreachable"],
     theme: ["system", "dark", "light"],
     group: ["pattern", "file"],
@@ -68,7 +68,7 @@ test("each key the code builds from a document's value is in en.json", () => {
   assert.deepStrictEqual(families["settings.helper"], ["gluono", "other", "unset"]);
   assert.deepStrictEqual(families["job.configure"],
     ["commit", "remove_settings", "convert", "upload", "push"]);
-  assert.strictEqual(families.provider.length, 8);
+  assert.strictEqual(families.provider.length, 9);
   for (const [family, values] of Object.entries(families)) {
     const join = family.includes(".") ? "_" : ".";
     for (const value of values) assert.ok(family + join + value in ENGLISH, family + join + value);

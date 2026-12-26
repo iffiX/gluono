@@ -143,6 +143,11 @@ const DEMO_STATE = {
   sign_in: null,
 };
 
+// A storage on an SFTP server, empty. demo_scene.js adds it for ?sftp.
+const DEMO_SFTP_STORAGE = { name: "nas-sftp", kind: "sftp", provider: null, state: "ok",
+  address: "sftp://backup@nas.local:2222/volume1/gluono",
+  size: 0, objects: 0, trash: 0, obsolete: 0, prefixes: [] };
+
 // A site whose sign-in expired, with the list the machine last read.
 // demo_scene.js adds it for ?signed_out.
 const DEMO_SIGNED_OUT_SITE = {

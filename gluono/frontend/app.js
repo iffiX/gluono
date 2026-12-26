@@ -991,8 +991,8 @@ function purge_dialog(name) {
 }
 
 // The kinds a storage is added as: each S3 provider by its own words and
-// its own fields, then the general S3 kind, then a directory. The address is
-// the preview of the one the service composes.
+// its own fields, then the general S3 kind, then a directory and an SFTP
+// server. The address is the preview of the one the service composes.
 const PROVIDERS = [
   { key: "r2", short: "r2", detail: "r2.cloudflarestorage.com",
     console: "https://dash.cloudflare.com/?to=/:account/r2/api-tokens",
@@ -1042,7 +1042,21 @@ const PROVIDERS = [
   { key: "directory", short: "dir", detail_key: "provider.directory_detail", is_apart: true,
     fields: [["path", "path", false, "/mnt/nas/gluono"]],
     address: (v, blank) => v.path || blank("path") },
+  { key: "sftp", short: "sftp", detail_key: "provider.sftp_detail",
+    fields: [["host", "host", false, "nas.local"], ["user", "user"], ["port", "port", false, "22"],
+      ["path", "path", false, "/srv/gluono"]],
+    address: (v, blank) => "sftp://" + (v.user ? v.user + "@" : "")
+      + (v.host ? (v.host.includes(":") ? "[" + v.host + "]" : v.host) : blank("host"))
+      + (v.port ? ":" + v.port : "") + (v.path || blank("path")),
+    default_name: (v) => sftp_name(v.host) },
 ];
+
+// The default name of an SFTP storage, as the service composes it:
+// sftp- and the host in lowercase letters, digits and single hyphens.
+function sftp_name(host) {
+  const word = (host || "main").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return ("sftp-" + word).replace(/-+/g, "-").slice(0, 63).replace(/-+$/, "");
+}
 
 // The picker rows of the providers, worded in the chosen language.
 function provider_rows() {
@@ -1145,7 +1159,8 @@ function add_storage_dialog() {
         return index < parts.length - 1 ? [piece, document.createElement("wbr")] : [piece];
       }));
     show_address();
-    const default_name = () => provider.short + "-" + (draft.values.bucket || "main");
+    const default_name = () => provider.default_name ? provider.default_name(draft.values)
+      : provider.short + "-" + (draft.values.bucket || "main");
     const is_dirty = () => Boolean(draft.name)
       || Object.values(draft.values).some((value) => value);
     const frame_dirty = () => {
@@ -1175,7 +1190,8 @@ function add_storage_dialog() {
         region: values.region || null, endpoint: values.endpoint || null,
         bucket: values.bucket || null,
         is_path_style: Boolean(provider.is_path_style && draft.is_path_style),
-        path: values.path || null, access_key_id: values.key_id || null,
+        path: values.path || null, host: values.host || null, user: values.user || null,
+        port: values.port || null, access_key_id: values.key_id || null,
         secret: values.secret || null, name: draft.name || null });
       draft.is_sending = false;
       if (!answer) { close(); return; }

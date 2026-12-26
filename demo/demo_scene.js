@@ -10,11 +10,13 @@
 // another LFS server in its .lfsconfig. ?not_set_up gives an account that is
 // not set up, whose init dialog opens. ?configure gives the first repository
 // a configure at its push with numbers and the fifth one at its conversion,
-// and ?configure=long the push with numbers of ten digits. A press looks in
-// the top dialog first, a switch is pressed by its name, and a file of a
-// dialog's list by its path. &fill=1:text types into the top dialog's first
-// field, counted from 1. The scene waits for the page's first document, and
-// each press and fill waits for the answers before it.
+// and ?configure=long the push with numbers of ten digits. ?sftp adds a
+// storage on an SFTP server. A press looks in the top dialog first, a switch
+// is pressed by its name, and a file of a dialog's list by its path.
+// &pick=SFTP picks that row of the top dialog's first picker. &fill=1:text
+// types into the top dialog's first field, counted from 1. The scene waits
+// for the page's first document, and each press and fill waits for the
+// answers before it.
 function when_drawn(then) {
   if (state) then();
   else setTimeout(() => when_drawn(then), 20);
@@ -86,6 +88,10 @@ window.addEventListener("load", () => {
       converting.job = { kind: "configure", percent: null, step: "convert", transfer: null };
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
+    if (query.has("sftp")) {
+      DEMO_STATE.storages.push(DEMO_SFTP_STORAGE);
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
     if (query.get("theme")) {
       DEMO_STATE.machine.theme = query.get("theme");
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
@@ -108,9 +114,9 @@ window.addEventListener("load", () => {
       const content = document.getElementById("content");
       content.scrollTop = content.scrollHeight;
     }
-    // The parameters press and fill act in their order in the address.
+    // The parameters press, pick and fill act in their order in the address.
     for (const [name, value] of query) {
-      if (name === "press" || name === "fill") await answered();
+      if (name === "press" || name === "pick" || name === "fill") await answered();
       const layers = document.querySelectorAll(".overlay");
       const top = layers.length ? layers[layers.length - 1] : document;
       if (name === "press") {
@@ -120,6 +126,13 @@ window.addEventListener("load", () => {
               && node.firstChild.firstChild.textContent === value)
             || (node.classList.contains("version_file") && node.firstChild.title === value));
         if (target) target.click();
+      }
+      if (name === "pick") {
+        const field = top.querySelector(".picker_field");
+        if (field) field.click();
+        const row = [...document.querySelectorAll(".picker_row")]
+          .find((node) => node.title === value);
+        if (row) row.click();
       }
       if (name === "fill") {
         const [index, ...text] = value.split(":");
