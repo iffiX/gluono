@@ -31,6 +31,7 @@ Beside that table:
 | Disabled reason | why, in one line, in place of a switch's line or on the row's reason line | **没有过时对象**, **`{names}` 正在使用** |
 | State word | the state, one or two words | **已连接**, **无法连接**, **等待授权**, **未使用 LFS** |
 | Warning line | what an action needs before it works, one line | **推送工作流文件要重新登录** |
+| A dialog's opening lines | the state, then the dialog's action as a question, a line each | **此账户的 git 尚未使用 Gluono。** **同意执行以下变更来初始化 Gluono 吗？** |
 
 An English switch line has one shape, `Whether <what is true while it is
 on>.`, and never describes the off position. Each language follows its own

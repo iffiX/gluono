@@ -28,7 +28,9 @@ nothing to show is `null`.
 | Part | Fields |
 | --- | --- |
 | the document | `revision`, `machine`, `sites[]`, `storages[]`, `sign_in` |
-| `machine` | `version`, `git`, `git_lfs` (each a version, or `null` when absent), `credential_helper` (`gluono` when the one helper git runs for the service is Gluono's own, `other`, `unset`, or `null` before git was read), `port`, `config_dir`, `clone_parent` (the folder the last clone went into), `is_start_at_login` (what the service manager's registration reads back, `false` under `--dev`), `language` (`system`, `en`, `zh-CN`), `theme` (`system`, `light`, `dark`), `update`, `failure`, `commit_name` and `commit_email` (the identity a configure's commits carry when git has none the person configured) |
+| `machine` | `version`, `git`, `git_lfs` (each a version, or `null` when absent), `credential_helper` (`gluono` when the one helper git runs for the service is Gluono's own, `other`, `unset`, or `null` before git was read), `port`, `config_dir`, `clone_parent` (the folder the last clone went into), `is_start_at_login` (what the service manager's registration reads back, `false` under `--dev`), `language` (`system`, `en`, `zh-CN`), `theme` (`system`, `light`, `dark`), `update`, `failure`, `commit_name` and `commit_email` (the identity a configure's commits carry when git has none the person configured), `init` |
+| `machine.init` | `null` before the first probe; else `is_done` (the account is set up, by the rule of [git_setup.md](git_setup.md), "The plan"), `changes[]`, `missing` (`git`, `git-lfs`: the programs that do not run), `job`, `failure` |
+| `machine.init.changes[]` | `place`, `lines[]` of `kind` (`removed`, `added`) and `text`: the plan of an init, as `gluono init` prints it |
 | `machine.update` | `checked_at`, `latest`, `address` (the release's page), `is_newer`, `job`, `failure` |
 | `sites[]` | `kind`, `label`, `host`, `account`, `state` (`ok`, `sign_in_expired`), `is_workflow_scope_missing`, `fetched_at`, `repositories[]`, `job`, `failure` |
 | `sites[].repositories[]` | `name`, `full_name` (`owner/name`), `is_public`, `lfs` (`none`, `site`, `storage`, `unknown`), `storage`, `prefix`, `folder`, `patterns` (every attributes file's, the top folder's `.gitattributes` first, each labelled as [sites.md](sites.md) shows it: `*.png`, `*.bin (assets/)`), `pattern_files` (the file of each label of `patterns` that is not the top folder's, as `{"*.bin (assets/)": "assets/.gitattributes"}`), `matches[]`, `usage`, `suggestions[]`, `is_gluono_identity`, `is_push_due`, `lfs_settings[]`, `lfs_server`, `job`, `failure` |
@@ -56,6 +58,7 @@ nothing to show is `null`.
 | A recorded folder gone from disk keeps `folder`, takes the site's state, has no `matches` and no `usage`, and has `failure` `folder_missing`. `configure_lfs` on it is refused with `folder_missing`. | The record comes back with its drive ([sites.md](sites.md), "The local folder"). |
 | A site's `state` is `sign_in_expired` while `secrets.json` stores no token for it ([sites.md](sites.md), "A sign-in that ended"). Its `repositories[]` and `fetched_at` stay what the machine last read, and its `failure` is `null`. | The state is the reason, and the card draws it once. |
 | A site's `is_workflow_scope_missing` is true while its `state` is `ok` and its scopes lack `workflow` ([sites.md](sites.md), "A sign-in without the workflow scope"). | The token works for every other request, and the card names the one push it cannot make. |
+| `machine.init` is read with git's and git-lfs's versions, at the first request and at the end of an init. | **初始化** applies the plan the person read, and a plan read again before the apply tells a change since. |
 
 ## Jobs
 
@@ -73,6 +76,7 @@ field of the thing it belongs to, as `{"kind": ..., "percent": ...}`, with
 | `plan_purge` | a storage | `plan_purge` |
 | `purge` | a storage | `purge_storage` |
 | `check_update` | `machine.update` | `check_update` |
+| `init` | `machine.init` | `init` |
 
 | Rule | Reason |
 | --- | --- |
@@ -107,6 +111,7 @@ unknown parameter is refused.
 | `set_theme` | `theme` | writes the theme into `config.json` | none |
 | `set_start_at_login` | `is_on` | writes `is_start_at_login` into `config.json`, then turns the registered service's start at login on or off ([window_program.md](window_program.md), "The service's registration"); a manager that fails puts `config.json` back | `service_not_registered` under `--dev` or with no registration, `service_manager_missing`, `program_unavailable`, on `machine.failure` as well |
 | `check_update` | none | starts the check of the latest release | its job ends in `site_unreachable` |
+| `init` | none | starts the init of this account: reads the plan again, applies it when it equals the plan of the document, and reads the machine again; a plan that changed is put in the document, and nothing is applied | `program_unavailable` when git or git-lfs does not run, on `machine.init.failure` as well; `action_invalid` for a service with no setup; its job ends in the codes of the registration and `config_file_failed` |
 | `export` | `passphrase` | encrypts this machine's sites and storages with their tokens and keys ([export.md](export.md)), and answers the text | `export_empty`, `passphrase_too_short`, `passphrase_lowercase_missing`, `passphrase_uppercase_missing`, `passphrase_digit_missing`, and `service_config_unreadable` when the encryption fails |
 | `import` | `text`, `passphrase`, `is_replace` | imports the export as `gluono settings import` does with no question, checks each storage it wrote, then starts the refresh of the sites and of those storages | `export_passphrase_wrong`, `export_damaged`, `export_invalid`, `export_newer` |
 

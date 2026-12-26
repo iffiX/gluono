@@ -68,6 +68,7 @@ documents. The Chinese column is the page's wording.
 | forget | 忘记 | Dropping a storage's configuration and key from this machine. The storage's objects stay, and other machines are untouched. Gluono never deletes a storage's objects in use. |
 | service | 服务 | An account's process on `127.0.0.1`, at the address repositories name, `127.0.0.1:23245`, or at the port the account's `config.json` records. |
 | export, import | 导出, 导入 | One passphrase-encrypted text that carries the sites and the storages to another machine. |
+| init, deinit | 初始化 | Setting this account's git up to use Gluono and starting this account's service, `gluono init`, and removing both, `gluono deinit`. The package installs the programs once for the machine. |
 
 The product's name is Gluono. A Chinese text calls it 胶子 (iffi,
 2026-12-25), and keeps Gluono where it is what a screen shows or a person

@@ -165,7 +165,7 @@ macOS 和 Windows 的安装包没有开发者签名。安装命令不经过浏�
 - macOS，第一次打开 Gluono 时：系统显示 **"Gluono" Not Opened**，选择 **Done**。打开 **System Settings** > **Privacy & Security**，找到 **"Gluono" was blocked to protect your Mac**，选择 **Allow Anyway**。再次打开 Gluono，选择 **Open Anyway**。
 - Windows，打开 MSI 时：SmartScreen 显示 **Windows protected your PC**，选择 **More info**，再选择 **Run anyway**。接着是 MSI 的安装向导，然后 Windows 显示一次管理员确认。
 
-手动打开的安装包只安装程序，不配置 git，也不设置登录时启动。之后运行一次安装命令，这两项就会配置好。
+手动打开的安装包只安装程序，不配置 git，也不设置登录时启动。第一次打开窗口时，窗口列出初始化这个账户要做的改动，点**初始化**就会完成配置。在终端里运行 `gluono init` 效果相同。
 
 </details>
 

@@ -165,7 +165,7 @@ The macOS and Windows packages have no developer's signature. The install comman
 - macOS, the first time Gluono opens: macOS shows **"Gluono" Not Opened**. Select **Done**. Open **System Settings** > **Privacy & Security**, scroll to **"Gluono" was blocked to protect your Mac**, and select **Allow Anyway**. Open Gluono again, and select **Open Anyway**.
 - Windows, when you open the MSI: SmartScreen shows **Windows protected your PC**. Select **More info**, then **Run anyway**. The MSI's setup pages follow, then Windows' administrator confirmation, one time.
 
-A package opened by hand installs the programs and does not set up git or the start at login. Run the install command afterwards, and it does both.
+A package opened by hand installs the programs and does not set up git or the start at login. The first time you open the window, it shows the changes that set up this account and applies them when you select **Initialize**. In a terminal, `gluono init` does the same.
 
 </details>
 

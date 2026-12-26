@@ -13,6 +13,7 @@ draws it in the tokens of "Tokens", one block per palette.
 | Amber | `--color-warn`, `--color-signal-warn` | a step in flight, a change not yet committed and a warning line: the wait of a sign-in, a dialog's lit frame, the line of a commit that carries Gluono's identity, the line of a sign-in without the workflow scope |
 | Red | `--color-error`, `--color-signal-error` | failed, and the destructive action itself: a storage that does not answer, **清理**, **清空回收站**, **忘记**, **移入回收站**, **永久删除** |
 | Blue and orange | `--color-series-1`, `--color-series-2` | in use and obsolete, in a chart and its legend |
+| Green and red of a diff | `--color-diff-added`, `--color-diff-removed`, the green and the red of `--color-ok` and `--color-error` | an added line and a removed line of the init dialog's plan, each on a 9% wash of its colour |
 | Grey | `--color-text-muted` | a dot with nothing to report: a repository with no LFS, the **添加存储** row |
 
 A button that removes something is outlined in red whatever its word.
@@ -20,8 +21,8 @@ A button that removes something is outlined in red whatever its word.
 ## The glow
 
 The glow, `--shadow-commit`, marks the one action a dialog exists to
-perform: **提交** in **配置 LFS** and **测试并添加** in **添加存储**, by the
-class `commit`. Nothing else wears it: switches, pickers and a row's buttons
+perform: **提交** in **配置 LFS**, **测试并添加** in **添加存储** and **初始化**
+in its dialog, by the class `commit`. Nothing else wears it: switches, pickers and a row's buttons
 report or act and are not the point of a dialog.
 
 | Rule | Reason |
@@ -103,6 +104,7 @@ A palette is one block of tokens in `style.css`: `[data-theme="dark"]` and
 | `--color-accent`, `--color-ok`, `--color-warn`, `--color-error` | the colours of text and outlines |
 | `--color-signal-ok`, `--color-signal-warn`, `--color-signal-error` | the dots |
 | `--color-series-1`, `--color-series-2` | in use and obsolete |
+| `--color-diff-added`, `--color-diff-removed` | an added and a removed line of a plan |
 | `--color-overlay`, `--color-shadow` | the veil under a dialog, a drop shadow |
 | `--shadow-commit` | the glow |
 | `--font-sans` | the page's own face, and the face of every ellipsis |
@@ -134,6 +136,7 @@ A palette is one block of tokens in `style.css`: `[data-theme="dark"]` and
 | `.chips`, `.chip`, `.chip.on`, `.count` | the chips |
 | `.seg_line`, `button.seg`, `.legend`, `.swatch`, `.bars`, `.bar_row`, `.bar_track`, `.bar_tip` | a chart, its tabs, its legend and its hover |
 | `.code`, `.update_line` | the sign-in code, the update card's state line |
+| `.diff`, `.diff_line.added`, `.diff_line.removed` | a place's lines in the init dialog: mono 12 px, its sign in a column of its own, a long line wrapped |
 
 ## Text and motion
 

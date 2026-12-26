@@ -140,11 +140,21 @@ the result, and every manager runs through `system/`.
 
 `gluono init`, after git setup ([git_setup.md](git_setup.md)):
 
-1. It prints the registration's place and the rendered unit, and whether
-   start at login is turned on, from `is_start_at_login` of `config.json`.
-1. It writes the registration and turns start at login on or off.
+1. It prints the registration's place with the rendered unit as `+` and
+   `-` lines, and the start at login's place with `enabled` or
+   `disabled`, from `is_start_at_login` of `config.json`
+   ([git_setup.md](git_setup.md), "The plan").
+1. It writes the registration and turns start at login on or off, each
+   when the plan changes it.
 1. When this account's service does not hold its lock, it starts the
    service as the window program does.
+
+The window's **初始化** ([window.md](window.md), "Init") is the action
+`init` of the service: the same plan and the same apply, as a job of the
+service. The service that applies it holds its lock, so it keeps serving
+and nothing is started, as `gluono init` does when the service runs. The
+plan names the console program `gluono.exe` on Windows, also when
+`gluonow.exe` runs the service (`Platform::console_program`).
 
 A `service_manager_missing` refusal in the second step writes no
 registration. The init starts the service as in the third step, prints

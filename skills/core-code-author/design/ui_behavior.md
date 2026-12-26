@@ -72,7 +72,7 @@ A repository's and a storage's details are pages, reached from their row's
 
 | Kind | When it acts |
 | --- | --- |
-| A dialog's choices | on its committing button: **提交**, **测试并添加**, **移入回收站**, **永久删除**. **取消** drops them. |
+| A dialog's choices | on its committing button: **提交**, **测试并添加**, **移入回收站**, **永久删除**, **初始化**. **取消** drops them. |
 | **忘记** | on the second press |
 | Fetching what lies outside this machine | on a press on refresh |
 | The filter, the chart's tabs, a picker inside a dialog | at once, on the page alone, with nothing sent |

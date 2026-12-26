@@ -84,15 +84,15 @@ Every button wears one of four looks:
 
 | Look | For | Gluono's buttons |
 | --- | --- | --- |
-| Accent | a verb that does something | **克隆**, **登录**, **打开浏览器**, **添加** (a storage), **提交**, **测试并添加** |
-| Bordered | what shows or sets something, and a standalone action | **详情**, **配置 LFS**, **选择本地仓库**, **添加** (a pattern), **打开控制台**, **导出**, **导入**, **↻ 检查更新**, the refresh button |
+| Accent | a verb that does something | **克隆**, **登录**, **打开浏览器**, **添加** (a storage), **提交**, **测试并添加**, **初始化** (in its dialog) |
+| Bordered | what shows or sets something, and a standalone action | **详情**, **配置 LFS**, **选择本地仓库**, **添加** (a pattern), **打开控制台**, **导出**, **导入**, **↻ 检查更新**, **初始化** (on **设置**), the refresh button |
 | Borderless | a minor action beside a main one | **取消** |
 | Red | what removes | **清理**, **清空回收站**, **忘记**, **移入回收站**, **永久删除** |
 
 One look means one thing on every page. A disabled button of any look is
 drawn at 40% opacity, and nothing else is drawn grey but a block with
-nothing to act on. **提交** and **测试并添加** commit their dialog and wear
-the glow.
+nothing to act on. **提交**, **测试并添加** and **初始化** commit their dialog
+and wear the glow.
 
 ## Dialogs
 
@@ -230,7 +230,11 @@ a chart of the files, which a repository with no local folder lacks:
 
 1. **关于**, in two groups under a small label. **Gluono**: **版本**,
    **服务** (the state and the address), **配置目录**. **Git**: **git**,
-   **git-lfs**, **git credential helper**.
+   **git-lfs**, **git credential helper**. An account that is not set up
+   ([git_setup.md](git_setup.md), "The plan") has one more line under them:
+   the amber line **此账户的 git 尚未使用 Gluono。** and the bordered
+   **初始化**, which opens the init dialog. An account that is set up has
+   no such line.
 1. **更新**: the row **这台机器** with the version, then **上次检查** with
    the moment of the last check, once there is one. **新版本** follows with
    the newer version, a link to its release, once a check found one. One
@@ -244,6 +248,27 @@ a chart of the files, which a repository with no local folder lacks:
 The rewrite of a site's SSH addresses to HTTPS has no switch.
 
 ## The dialogs
+
+### Init
+
+**初始化** opens over the page at the first document of an account that is
+not set up, once in each run of the page (iffi, 2026-12-25: "可以了，做吧").
+Its body holds two lines in the faint reason text, each sentence on its own
+line: **此账户的 git 尚未使用 Gluono。** and **同意执行以下变更来初始化 Gluono 吗？**
+One block per place of the plan follows, in the plan's order: the place as
+the block's title on a `.path_line`, then its lines in mono, a removed line
+red after `-` and an added line green after `+`, each on a faint wash of its
+colour. A long line wraps. A new file shows every line as a `+` line. Its
+buttons are **取消** and **初始化**, which commits the dialog and wears the
+glow.
+
+| Rule | Reason |
+| --- | --- |
+| **取消** closes the dialog for this run of the page, and nothing is stored. **初始化** on **设置** opens it again. | A person who declines sees the state where the machine's facts are, and is asked again at the next opening of the window. |
+| The dialog follows every document. It shows the plan of the document, and closes once the document's account is set up. | The plan is the service's ([state_document.md](state_document.md), "Actions"). |
+| **初始化** starts the job `init`, and shows it while it runs. A job that ends in a code shows the code's line in the dialog. | A button is its job's indicator ("The button rule"). |
+| A program git setup needs that does not run is named with `code.program_unavailable`, and **初始化** is disabled. | The window cannot type an administrator's password into a package manager, and `gluono init` in a terminal installs it. |
+| The frame does not light amber. | The dialog holds no draft of the person's. |
 
 ### Sign in
 

@@ -153,9 +153,16 @@ refusal on standard error and exit code 1.
 
 ## Init and deinit
 
-`gluono init` checks for git and git-lfs, prints what it changes, asks
-one `[y/N]` question, then changes it. `--yes` changes without asking, and
-`--dry-run` prints and stops.
+`gluono init` sets this account's git up to use Gluono and starts this
+account's service. The package installs the programs once for the machine,
+and each account runs `gluono init` for itself, or presses **初始化** in the
+window ([window.md](window.md), "Init"). `gluono deinit` removes both for
+this account, and the programs stay installed.
+
+`gluono init` checks for git and git-lfs, prints its plan, asks one
+`[y/N]` question, then applies the plan. `--yes` applies without asking,
+and `--dry-run` prints and stops. A plan with nothing to change prints
+`This account is set up, and nothing changes.` with no question.
 
 1. A program that is missing is named with the one command of the system's
    package manager that installs it, and the command runs first.
@@ -163,11 +170,69 @@ one `[y/N]` question, then changes it. `--yes` changes without asking, and
    machine key.
 1. Gluono's file is written whole, and the include is appended when it is
    not already the last section.
-1. The service is registered with the system's service manager and
-   started. Its start at login is turned on or off as `config.json` says
+1. The service is registered with the system's service manager, and its
+   start at login is turned on or off as `config.json` says
    ([window_program.md](window_program.md)). An account with no session of
-   its service manager gets no registration, and the service is started
-   all the same, with no start at login.
+   its service manager gets no registration.
+1. The service is started unless this account's service holds its lock, as
+   [window_program.md](window_program.md), "Init and deinit", says.
+
+### The plan
+
+The plan is a list of places, each with the lines an init removes and the
+lines it adds, in the order a diff shows them. `AccountSetup::read_init_plan`
+of `git_setup/account_setup.rs` reads what each place holds now and returns
+it, and `AccountSetup::apply_init` applies it. The command line and the
+service call both, and `setup_plan.rs` composes the diff as a pure function.
+
+```text
+/home/sample/.gitconfig
++
++ [include]
++ 	path = "/home/sample/.config/gluono/gluono.gitconfig"
+/home/sample/.config/gluono/gluono.gitconfig
++ # Gluono's git configuration. Gluono rewrites this file, and `gluono deinit` deletes it.
++ [filter "lfs"]
+...
+/home/sample/.config/systemd/user/gluono.service
++ # Gluono's service. `gluono init` writes this file, and `gluono deinit` deletes it.
+...
+/home/sample/.config/systemd/user/default.target.wants/gluono.service
++ enabled
+```
+
+| Place | Its lines |
+| --- | --- |
+| The person's file | The diff of the file before and after the include is appended or moved to the end. None when the include is the last section. |
+| Gluono's file | The diff of the file on disk, or no file, and the rendered text. |
+| The registration | The diff of the registration as it is now, or none, and the rendered unit. None under `--dev` and with no session of the service manager. |
+| The start at login | `enabled` or `disabled` added for a new registration. For a registered service, the word it has removed and the word of `config.json` added, when the two differ. |
+
+| Rule | Reason |
+| --- | --- |
+| A line is compared without its line end. The lines the two texts share are left out, and the diff is the shortest one by the longest run of shared lines. Past 4,000,000 cells, the lines removed times the lines added, every line of the part that differs is listed. | A person reads what changes, and a kept line of the person's own file is never shown. |
+| The apply writes a place alone when the plan changes it: Gluono's file and the include, then the registration, then the start at login. | Applying writes exactly the lines the person read. On macOS a rewritten registration boots the loaded service out first. |
+| The plan holds paths, the program's path and the service's address. It never holds a token or the machine key. A test of `cli_repo_site.rs` prints a plan after a sign-in, and one of `service_routes.rs` reads it from the state document. Neither finds the token or the machine key in it. | The rendered file names no secret ([The rendered file](#the-rendered-file)), and a plan is printed and shown on screen. |
+| The command line prints each place, then each line after `- ` or `+ `, red or green when the standard output is a terminal. `gluono deinit` prints its plan the same way, every line a `-` line. | One form in the terminal and in the window. |
+| An account is set up when the person's file includes Gluono's file and, on a system with a service manager, the service is registered. | The two steps a package that was installed by hand leaves undone. |
+
+The program the plan names is this program's console form: `gluono.exe`
+beside a `gluonow.exe` that runs the service on Windows
+(`Platform::console_program`). git runs the helper with pipes, which a
+windowed program does not keep ([window_program.md](window_program.md)).
+
+| Part of the plan | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| The registration's place | `~/.config/systemd/user/gluono.service` | `~/Library/LaunchAgents/com.gluono.service.plist` | the value `Gluono` of `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
+| Its text as it is now | the file | the file | `reg query` of the value |
+| The start at login's place | `~/.config/systemd/user/default.target.wants/gluono.service`, the link `systemctl --user enable` makes | `gui/<uid>/com.gluono.service`, the service `launchctl enable` names | the value `Gluono` of `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run` |
+| No session of the service manager | no registration and no start at login in the plan | the same | never: the `Run` key needs no session |
+
+A Gluono older than 0.1.1 wrote the same places with the command named
+`install` in the comments of Gluono's file and of the unit. An init writes
+the new text over them. A deinit removes those places as it removes its
+own: it finds the include by its two lines and the registration by its
+place.
 
 | System | Package manager | Command for git-lfs |
 | --- | --- | --- |
@@ -185,10 +250,11 @@ one `[y/N]` question, then changes it. `--yes` changes without asking, and
 | A system with none of these package managers is rejected with `package_manager_unknown`. Gluono installs no package manager. | Installing a package manager changes far more of a machine than git setup. |
 | `--dev` installs nothing. It names a missing program and goes on. | A checkout changes nothing outside `gluono_dev_root/`. |
 
-`gluono deinit` prints the section it removes, the file it deletes and
-the service's registration it removes. The rewrite of the named address goes
-with Gluono's file. It reads a `y` before it changes
-anything, or none with `--yes`, and `--dry-run` prints and stops. It then
+`gluono deinit` prints its plan: the include it removes, Gluono's file it
+deletes and the service's registration it removes, each line a `-` line.
+The rewrite of the named address goes with Gluono's file. It reads a `y`
+before it changes anything, or none with `--yes`, and `--dry-run` prints
+and stops. It then
 stops the service and removes its registration, or stops the service that
 runs with none. It leaves `config.json` and `secrets.json` in place, and git
 and git-lfs installed.
