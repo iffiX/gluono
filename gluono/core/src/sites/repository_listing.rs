@@ -332,7 +332,6 @@ async fn read_site_lfs_state(
         .await
     {
         Ok(is_held) => Ok(state.with_site_objects(Some(is_held))),
-        Err(SiteRequestError::TokenRejected) => Err(SiteRequestError::TokenRejected),
         Err(_) => Ok(Some(state)),
     }
 }

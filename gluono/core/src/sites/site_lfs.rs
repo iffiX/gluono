@@ -24,10 +24,7 @@ use crate::lfs::{
     read_listed_pointers,
 };
 use crate::platforms::Platform;
-use crate::sites::{
-    Site, SiteAddresses, is_remote_of, site_kind_name, site_of, site_token_after_rejection,
-    usable_site_token,
-};
+use crate::sites::{Site, SiteAddresses, is_remote_of, site_of, usable_site_token};
 use crate::system::GitOperator;
 
 /// Returns the remotes of a clone whose address names the site's
@@ -240,36 +237,20 @@ pub async fn site_objects_of_plan(
     };
     let request_refusal = |error: SiteRequestError| match error {
         SiteRequestError::Refused(refusal) => refusal,
-        SiteRequestError::TokenRejected => {
-            Refusal::sign_in_expired(host, site_kind_name(site.kind))
-        }
         _ => Refusal::site_unreachable(host),
     };
-    let (config_root, platform) = (request.config_root, request.platform);
-    let token = usable_site_token(config_root, platform, site, implementation.as_ref())
-        .await
-        .map_err(token_refusal)?;
-    let is_held = match implementation
+    let token = usable_site_token(
+        request.config_root,
+        request.platform,
+        site,
+        implementation.as_ref(),
+    )
+    .await
+    .map_err(token_refusal)?;
+    let is_held = implementation
         .lfs_holds_any(&token, repository, &pointers)
         .await
-    {
-        Err(SiteRequestError::TokenRejected) => {
-            let renewed = site_token_after_rejection(
-                config_root,
-                platform,
-                site,
-                implementation.as_ref(),
-                &token,
-            )
-            .await
-            .map_err(token_refusal)?;
-            implementation
-                .lfs_holds_any(&renewed, repository, &pointers)
-                .await
-                .map_err(request_refusal)?
-        }
-        answer => answer.map_err(request_refusal)?,
-    };
+        .map_err(request_refusal)?;
     // A cache that cannot be written leaves the refresh to ask.
     let _ = cache.store(request.folder, (host, repository), tips, is_held);
     Ok(Some(is_held))

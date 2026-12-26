@@ -211,6 +211,8 @@ pub struct FakeState {
     pub lfs_held: BTreeSet<(String, String)>,
     /// Whether a request to the site's LFS answers 500.
     pub is_lfs_failing: bool,
+    /// Whether a request to the site's LFS answers 401.
+    pub is_lfs_unauthorized: bool,
     counter: usize,
     pushes: usize,
 }
@@ -296,6 +298,7 @@ impl FakeGithub {
             header_scopes: Some("repo, workflow".to_owned()),
             lfs_held: BTreeSet::new(),
             is_lfs_failing: false,
+            is_lfs_unauthorized: false,
             counter: 0,
             pushes: 0,
         }));
@@ -660,7 +663,7 @@ fn lfs_batch_answer(
                 .map(|(_, password)| password.to_owned())
         })
         .unwrap_or_default();
-    if !state.access_tokens.contains(&password) {
+    if state.is_lfs_unauthorized || !state.access_tokens.contains(&password) {
         return Answer::json(
             "401 Unauthorized",
             serde_json::json!({ "message": "Credentials needed" }),

@@ -429,9 +429,8 @@ impl GithubSite {
                 .send()
                 .await?;
             let status = response.status();
-            if status == StatusCode::UNAUTHORIZED {
-                return Err(SiteRequestError::TokenRejected);
-            }
+            // A 401 of the LFS endpoint is a failed request: only the API
+            // tells that the site rejected a token.
             if !status.is_success() {
                 let headers = response.headers();
                 let minutes = rate_limit_minutes(

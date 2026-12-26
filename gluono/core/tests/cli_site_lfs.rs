@@ -422,6 +422,16 @@ fn a_site_that_cannot_be_asked_refuses_a_storage_and_nothing_is_written() {
         lab.git(&folder, &["config", "--local", "--get", "lfs.url"]),
         format!("{DEAD_LFS_URL}\n")
     );
+    {
+        let mut state = lab.fake.state();
+        state.is_lfs_failing = false;
+        state.is_lfs_unauthorized = true;
+    }
+    let refused = lab.gluono(&folder, SET_ON_NAS_PUSH);
+    assert_eq!(stderr_of(&refused), "github.com cannot be reached.\n");
+    let secrets = fs::read_to_string(lab.path().join("dev").join("secrets.json")).unwrap();
+    assert!(secrets.contains("fake-access-token"));
+    lab.fake.state().is_lfs_unauthorized = false;
     let gone = lab.repository("tide-gen", &"tide\n".repeat(100));
     let refused = lab.gluono(&gone, SET_ON_NAS_PUSH);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
