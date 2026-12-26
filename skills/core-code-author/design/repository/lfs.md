@@ -35,7 +35,7 @@ there.
 | git-lfs adds `/objects/batch` to the address of `.lfsconfig`, and the batch's actions name the other routes. | The Batch API document builds the batch address that way, and an action's `href` is any address. |
 | An action's `href` names the port the service listens on. | git-lfs uses an `href` as it is, and the rewrite of the named address reaches no address of a batch's answer. A push through a moved service was seen to send each transfer to the service's own port. |
 | A path of no route returns 404 with no body. | git-lfs sends `POST <base>/locks/verify` before a push. After a 404 it writes `locksverify = false` into the repository's `.git/config` and pushes (E1). |
-| `/api/version` and the page's files are the routes without the machine key ([state_document.md](../general/state_document.md), "Routes"). | `gluono settings show` and the window tell Gluono's service from another program on the port by it. |
+| `/api/version` and the page's files are the routes without the machine key ([state_document.md](../ui/state_document.md), "Routes"). | `gluono settings show` and the window tell Gluono's service from another program on the port by it. |
 | `service/server.rs` merges the routes of each file of `service/` into one router. | A route of the page is then one more file beside `lfs_routes.rs`. |
 
 ## Who can call

@@ -360,7 +360,7 @@ nothing to forget."
 
 UI copy is labels and short hints, one sentence, at most 15 words. No
 paragraphs. Every word the window shows follows
-[../design/general/ui_text.md](../design/general/ui_text.md).
+[../design/ui/ui_text.md](../design/ui/ui_text.md).
 
 UI copy and the messages people read are localised. Write them to be
 translated: whole sentences, never assembled from fragments, and no idiom

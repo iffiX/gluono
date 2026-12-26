@@ -276,7 +276,7 @@ The rewrite of a site's SSH addresses to HTTPS has no switch.
 ### Init
 
 **初始化** opens over the page at each document of an account that is not
-set up ([git_setup.md](git_setup.md), "The plan") while no init runs and
+set up ([git_setup.md](../general/git_setup.md), "The plan") while no init runs and
 the dialog is not open (iffi, 2026-12-25: "可以了，做吧"; 2026-12-26: the
 init is required, "不然就退出"). Its body holds two lines in the faint
 reason text, each sentence on its own line: **此账户的 git 尚未使用 Gluono。**
@@ -444,7 +444,7 @@ The answer replaces the block: **导出的文字**, the armored text in mono and
 read-only, then the line **`{sites}` 个托管平台、`{storages}` 个存储，带令牌和密钥**
 and **复制**, which turns **已复制**. Its one button is **关闭**. The
 passphrase is cleared from the dialog when the answer arrives. The rule and
-the strength are [export.md](export.md), "The passphrase's rule".
+the strength are [export.md](../general/export.md), "The passphrase's rule".
 
 ### Import
 

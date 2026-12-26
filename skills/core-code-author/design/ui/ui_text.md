@@ -9,7 +9,7 @@ Prose in `skills/` follows [doc-author](../../../doc-author/SKILL.md).
 ## Names
 
 The names of Gluono's things are fixed in
-[product.md](product.md), "Names that are fixed", in English and in Chinese.
+[product.md](../general/product.md), "Names that are fixed", in English and in Chinese.
 Every string uses them, one name per thing, spelled one way everywhere.
 Beside that table:
 

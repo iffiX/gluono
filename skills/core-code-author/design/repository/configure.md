@@ -84,7 +84,7 @@ check.
 | Any of those settings in the global or system git configuration refuses a storage with `lfs_setting_outside`, its key and its scope as parameters. | It is the person's for every repository, and Gluono writes the clone's configuration alone. |
 | A storage this machine does not have is refused with `storage_unknown`. | The first push to it fails. |
 | A pattern that is empty, holds a line end, starts with `#` or `!`, or ends with `/` is refused with `pattern_invalid`. | git reads such a line as a comment, rejects it, or matches no file with it. |
-| The first message is `LFS: track <patterns> in <storage>`, `LFS: untrack <patterns>` with each removed pattern as it is labelled when patterns only go, or `LFS: store large files in <storage>`. The storage is the one the repository has after. The person's message replaces it. The second message is `LFS: convert the committed files of <patterns>`. | The window starts the message as `LFS: track <patterns> in <storage>` ([window.md](../general/window.md)). |
+| The first message is `LFS: track <patterns> in <storage>`, `LFS: untrack <patterns>` with each removed pattern as it is labelled when patterns only go, or `LFS: store large files in <storage>`. The storage is the one the repository has after. The person's message replaces it. The second message is `LFS: convert the committed files of <patterns>`. | The window starts the message as `LFS: track <patterns> in <storage>` ([window.md](../ui/window.md)). |
 
 ### Rewriting an attributes file
 
@@ -126,7 +126,7 @@ aside, as the person's own commit.
 | The commit runs with `--only` and the paths. | E7 showed that the person's other staged and unstaged changes then stay out of the commit and stay as they were. The hooks see the plan's files alone. |
 | The author and the committer are git's own when `git -c user.useConfigOnly=true var GIT_AUTHOR_IDENT` and the same for `GIT_COMMITTER_IDENT` succeed in the folder. `is_gluono_identity` of `configure_applier.rs` decides it. | iffi, 2026-12-24: the person's identity when they set one, Gluono's when they did not. git counts `user.*`, `author.*`, `committer.*` and the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables, in any scope. A name or an email git guesses from the host does not count. git 2.34.1 and 2.56.1 answer alike. |
 | When either fails, both commits run with Gluono's identity on that git alone. `GIT_AUTHOR_NAME` and `GIT_COMMITTER_NAME` are `Gluono`, and the two emails `gluono@noreply.invalid`, from `LFS_COMMIT_NAME` and `LFS_COMMIT_EMAIL` of `constants.rs`. Gluono writes no `user.name` and no `user.email`. | iffi, 2026-12-24: "gluono的commit 默认写gluono的虚拟邮箱和用户". A new machine has no `git config`, and git then refuses the commit. `.invalid` never resolves, so the address is nobody's. |
-| `gluono repo lfs set` prints `git has no name and email set.` and the identity with its plan, and the window shows the line of [window.md](../general/window.md), "Configure LFS". Both read `is_gluono_identity`. | iffi, 2026-12-24: "提醒一下就好". |
+| `gluono repo lfs set` prints `git has no name and email set.` and the identity with its plan, and the window shows the line of [window.md](../ui/window.md), "Configure LFS". Both read `is_gluono_identity`. | iffi, 2026-12-24: "提醒一下就好". |
 | Gluono passes no `--no-verify` and no signing flag. | The commit has the person's signature and hooks, as [product.md](../general/product.md) settles. A test signs both commits with an SSH key, and git verifies them. |
 
 ## The second commit
@@ -173,7 +173,7 @@ reports its progress as the next section gives it.
 | A branch with an upstream is pushed as `git push --progress`, with the person's settings. It is due when HEAD holds a commit that the ref `%(push)` of `git for-each-ref` names lacks, or that ref names no commit. | iffi, 2026-12-24: "push看网络通不通有网就过". A clone of an empty repository has an upstream and no remote-tracking branch yet. |
 | A branch with no upstream is pushed as `git push --progress --set-upstream -- <remote> refs/heads/<branch>`. The remote is the first whose address names the repository on its site, as `git config` lists the remotes. With no such remote, the push is `git push --progress`. | The branch gets its upstream on the site, and a remote named another than `origin` counts. git's own words name a branch it cannot push. |
 | A detached HEAD is pushed as `git push --progress`. | git's words name what it cannot push. |
-| A run with nothing to commit and nothing to push changes nothing and says so. With commits to push, `gluono repo lfs set` asks and pushes, and `configure_lfs` pushes. The window's **提交** takes that press when the document's `is_push_due` is true ([window.md](../general/window.md), "Configure LFS"). | The person who reran after a failed push gets the push. |
+| A run with nothing to commit and nothing to push changes nothing and says so. With commits to push, `gluono repo lfs set` asks and pushes, and `configure_lfs` pushes. The window's **提交** takes that press when the document's `is_push_due` is true ([window.md](../ui/window.md), "Configure LFS"). | The person who reran after a failed push gets the push. |
 | A failed push returns git's output, and the commits stay. Gluono never pulls, merges, rebases or forces. A remote ahead of the branch is refused by git, and nothing is fetched. | What the site decides is git's to say, and the person's history is the person's. |
 | A push GitHub rejects for a workflow file returns `workflow_scope_missing` in place of git's output ([sites.md](sites.md), "A sign-in without the workflow scope"). | The remedy is a new sign-in, which git's line does not name. |
 | Before the push, a storage given to patterns with nothing on the site's LFS uploads every object of the site's branches that the clone holds. It runs `git lfs push --object-id <remote>`, 100 objects per run. Without the push, nothing is uploaded. | git-lfs's pre-push hook uploads the objects of the commits it pushes alone, and the site's branches are already on the site. |
@@ -184,7 +184,7 @@ reports its progress as the next section gives it.
 A configure names the step it is in, and a step that moves objects says how
 far it is. `apply` passes each step's start and end, each result and each
 progress line of a transfer to its caller as an `LfsConfigureEvent`. The
-service writes them into the repository's job ([state_document.md](../general/state_document.md),
+service writes them into the repository's job ([state_document.md](../ui/state_document.md),
 "Jobs"), and `gluono repo lfs set` prints them on the standard error.
 
 | Step | `step` | Runs when | Measure |
@@ -200,7 +200,7 @@ service writes them into the repository's job ([state_document.md](../general/st
 | The measure is the objects done, the objects counted, the bytes done and the rate, as git-lfs prints them. `percent` is the objects done of the objects counted. A step with no progress line has none. | git-lfs prints no total of bytes. Its own percentage is the same ratio of objects, in `tq/meter.go` of 3.0.2 and 3.8.1. |
 | Every `git push` and `git lfs push` runs with `GIT_LFS_FORCE_PROGRESS=1`, and both of git's outputs are read piece by piece. A piece ends at a `\r` or a `\n`. | git-lfs prints its line only when its standard output is a terminal, or when the variable or `lfs.forceprogress` is set (`tasklog/log.go`, `config.go`). Without it, a pipe gets one last line. git-lfs writes an upload's line to its standard output (`commands/uploader.go`). git 2.34.1 and 2.56.1 leave a pre-push hook's standard output on git's own, as the lab showed. |
 | A progress line is `<words>: <percent>% (<done>/<counted>), <size> \| <rate>/s`. Blanks fill it to the terminal's width, 80 columns with none, and a `\r` ends it. Its last copy ends in `, done.` and a `\n`. `parse_progress` of `system/git_lfs.rs` reads it, and any other piece is no measure. | git-lfs 3.0.2 and 3.8.1 print the same line. The words are translated in 3.8.1, so the reader skips them. A line cut in the middle reads as nothing. |
-| A size on the line is in units of 1000: `B`, `KB`, `MB`, `GB`, `TB`, `PB`, with at most one decimal. The bytes are read to that precision. The page and the command line write them again in units of 1024 ([ui_text.md](../general/ui_text.md)). | git-lfs's `humanize.FormatBytes` writes 1000. git's own progress lines write `bytes`, `KiB` and `MiB`, and the reader takes none of them. |
+| A size on the line is in units of 1000: `B`, `KB`, `MB`, `GB`, `TB`, `PB`, with at most one decimal. The bytes are read to that precision. The page and the command line write them again in units of 1024 ([ui_text.md](../ui/ui_text.md)). | git-lfs's `humanize.FormatBytes` writes 1000. git's own progress lines write `bytes`, `KiB` and `MiB`, and the reader takes none of them. |
 | A rate of `0 B/s` reads as no rate. | git-lfs measures the rate once a second, and prints `0 B/s` before its first measure. |
 | The objects counted grow while git-lfs scans, so `percent` can fall. | git-lfs adds each object to the count as it finds it, and starts at `0% (0/1)`. |
 | The upload of the site's objects counts the objects of every run. The bytes add up, and the rate is the running run's. | It runs `git lfs push` once per 100 objects, and each run prints a line of its own objects. |
@@ -239,7 +239,7 @@ total size.
 | git names the pattern too: `git check-attr` reads a temporary attributes file in the git directory that sets each pattern's number. Each line is the pattern scoped to its folder, as `assets/**/*.bin` for `*.bin` of `assets/.gitattributes`, in git's order of the files. | git's matching, case rules included, then decides, and the deepest file's last line wins as it does for the filter. |
 | A file LFS takes with no tracked pattern of the repository, as one the person's global attributes file names, counts under no pattern. | Only the repository's own files are its tracked patterns. |
 | A working tree file that `lfs/pointer.rs` reads as an LFS pointer counts at its object's size. | A clone made without smudging holds pointers, and the cleaning code reads pointers with the same parser. |
-| A size is printed as the window prints it, in units of 1024: `KB`, `MB` and `GB`. It has one decimal under 100 and none from 100 up, as `64 KB` and `2.6 GB`. | One size reads the same in the window and on the command line ([ui_text.md](../general/ui_text.md)). |
+| A size is printed as the window prints it, in units of 1024: `KB`, `MB` and `GB`. It has one decimal under 100 and none from 100 up, as `64 KB` and `2.6 GB`. | One size reads the same in the window and on the command line ([ui_text.md](../ui/ui_text.md)). |
 
 ## Cloning
 

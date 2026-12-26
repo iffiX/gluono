@@ -114,9 +114,9 @@ is its plan.
 
 ## In the window
 
-**导出** and **导入** on **设置** ([window.md](window.md), "Export" and
+**导出** and **导入** on **设置** ([window.md](../ui/window.md), "Export" and
 "Import") ask the service's actions `export` and `import`
-([state_document.md](state_document.md), "An action's own answer"). The
+([state_document.md](../ui/state_document.md), "An action's own answer"). The
 service does what the two commands do, with the press of the dialog's
 button in place of the question.
 

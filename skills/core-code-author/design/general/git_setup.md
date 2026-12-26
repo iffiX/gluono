@@ -157,7 +157,7 @@ refusal on standard error and exit code 1.
 account's service. The package installs the programs once for the machine,
 and each account runs `gluono init` for itself, answers the question a
 `gluono` command asks first, or presses **初始化** in the window
-([window.md](window.md), "Init"). An account that is not set up does not
+([window.md](../ui/window.md), "Init"). An account that is not set up does not
 use Gluono until it is: git reaches no service. `gluono deinit` removes
 both for this account, and the programs stay installed.
 
@@ -180,10 +180,10 @@ one is missing, and exits 1.
    not already the last section.
 1. The service is registered with the system's service manager, and its
    start at login is turned on or off as `config.json` says
-   ([window_program.md](window_program.md)). An account with no session of
+   ([window_program.md](../ui/window_program.md)). An account with no session of
    its service manager gets no registration.
 1. The service is started unless this account's service holds its lock, as
-   [window_program.md](window_program.md), "Init and deinit", says.
+   [window_program.md](../ui/window_program.md), "Init and deinit", says.
 
 ### The plan
 
@@ -275,7 +275,7 @@ the same holds on the `--dev` root.
 The program the plan names is this program's console form: `gluono.exe`
 beside a `gluonow.exe` that runs the service on Windows
 (`Platform::console_program`). git runs the helper with pipes, which a
-windowed program does not keep ([window_program.md](window_program.md)).
+windowed program does not keep ([window_program.md](../ui/window_program.md)).
 
 | Part of the plan | Linux | macOS | Windows |
 | --- | --- | --- | --- |

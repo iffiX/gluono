@@ -264,7 +264,7 @@ and no token.
 
 | Rule | Reason |
 | --- | --- |
-| `gluono repo list` and the window's refresh fetch every site again, and a fetch that succeeds replaces the file. A site whose sign-in ended is skipped. | Refresh fetches what lies outside this machine ([window.md](../general/window.md), "Refresh"). |
+| `gluono repo list` and the window's refresh fetch every site again, and a fetch that succeeds replaces the file. A site whose sign-in ended is skipped. | Refresh fetches what lies outside this machine ([window.md](../ui/window.md), "Refresh"). |
 | `gluono repo list` prints a site whose sign-in ended on the line of `gluono repo site list`, then its cached list with its age, and exits 1. Its error line names `gluono repo site add`. | The person sees the last list and the command that brings the site back, and a script sees the state. |
 | A fetch that fails prints its error and the cached list with its age, or a line that nothing is cached. `gluono repo list` then exits 1. | A start with no network still shows the last list, and a script still sees the failure. |
 | A local folder's state is read again on every listing, cache or not. | It costs one git process and the attributes files, and no request. |

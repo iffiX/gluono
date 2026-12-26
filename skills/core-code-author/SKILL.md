@@ -35,9 +35,9 @@ named, how a file is laid out.
 | [coding_style/javascript.md](coding_style/javascript.md) | The page's code under `gluono/frontend/`: no toolchain, the order of a file, how state reaches the page, how a string reaches the screen, its tests. |
 
 **`design/`**, the judgment: how the program is cut and why. Its pages lie
-in three folders. `general/` holds what belongs to the whole program,
-`repository/` what a site and a repository do, and `storage/` what a storage
-does.
+in four folders. `general/` holds what belongs to the whole program,
+`repository/` what a site and a repository do, `storage/` what a storage
+does, and `ui/` the window and every word a person reads.
 
 `design/general/`:
 
@@ -54,12 +54,6 @@ does.
 | [git_setup.md](design/general/git_setup.md) | The rendered file and its reasons, the include, the helper, init and deinit, the package managers. |
 | [export.md](design/general/export.md) | What an export holds, its format, the passphrase's rule, what an import does, the two commands. |
 | [packaging.md](design/general/packaging.md) | The files of a release, how each package is built, the install scripts, what an install writes and an uninstall leaves, the workflow's two paths. |
-| [state_document.md](design/general/state_document.md) | The document's fields, the jobs, the actions with their parameters and codes, the routes, the stream. |
-| [window.md](design/general/window.md) | The window: the one state document, the frame, the row, the buttons, the dialogs, refresh, and each page and dialog as approved. |
-| [window_program.md](design/general/window_program.md) | The host object, the stream, the tray, start at login on each system, what init and deinit do to the service. |
-| [visual.md](design/general/visual.md) | What the accent means, the button tiers, frames, the colour variables. |
-| [ui_text.md](design/general/ui_text.md) | How a name and a hint are worded. |
-| [ui_behavior.md](design/general/ui_behavior.md) | Which idiom a screen reuses, effect timing, the two-press confirmation, asking before inventing an interaction. |
 
 `design/repository/`:
 
@@ -76,6 +70,17 @@ does.
 | [storage.md](design/storage/storage.md) | The interface, the kinds, the S3 providers, the object layout, the stored moment, timeouts, retries and signed addresses. |
 | [cleaning.md](design/storage/cleaning.md) | The in-use and obsolete sets, the rules of a clean, the cases with no clean, the move and what a stop leaves, the purge, the figures. |
 
+`design/ui/`:
+
+| Page | Settles |
+| --- | --- |
+| [window.md](design/ui/window.md) | The window: the one state document, the frame, the row, the buttons, the dialogs, refresh, and each page and dialog as approved. |
+| [window_program.md](design/ui/window_program.md) | The host object, the stream, the tray, start at login on each system, what init and deinit do to the service. |
+| [state_document.md](design/ui/state_document.md) | The document's fields, the jobs, the actions with their parameters and codes, the routes, the stream. |
+| [visual.md](design/ui/visual.md) | What the accent means, the button tiers, frames, the colour variables. |
+| [ui_text.md](design/ui/ui_text.md) | How a name and a hint are worded. |
+| [ui_behavior.md](design/ui/ui_behavior.md) | Which idiom a screen reuses, effect timing, the two-press confirmation, asking before inventing an interaction. |
+
 **`agent_work_rule/`**, how work enters the repository.
 
 | Page | Settles |
@@ -88,7 +93,8 @@ is called done. [../doc-author/SKILL.md](../doc-author/SKILL.md) is how every
 
 A mechanism has its page in `design/` once it is built: a site kind or
 what a repository does in `repository/`, a storage kind or what a storage
-does in `storage/`, anything else in `general/`. Until then its design is
+does in `storage/`, a page or a dialog of the window in `ui/`, anything else
+in `general/`. Until then its design is
 the draft in the work file of the version in flight, `tmp-docs/0.2.0.md`.
 
 ## How the standard reaches every agent

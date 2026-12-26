@@ -10,7 +10,7 @@ the system's service manager starts at login. The page itself is
 
 | Rule | Reason |
 | --- | --- |
-| `gluono_gui` depends on the library `gluono`. `gluono` never depends on `gluono_gui` and links no web view. | git starts `gluono` on every credential request, on machines with no display ([repository_tree.md](repository_tree.md)). |
+| `gluono_gui` depends on the library `gluono`. `gluono` never depends on `gluono_gui` and links no web view. | git starts `gluono` on every credential request, on machines with no display ([repository_tree.md](../general/repository_tree.md)). |
 | `gluono gui` starts `gluono_gui` from the directory of its own program, as a process that outlives it. A missing program is refused with `window_program_missing`. Under `--dev` it passes `--dev`, `GLUONO_DEV_ROOT`, `GLUONO_DEV_SERVICE_PORT` and `GLUONO_DEV_SERVICE_SPARE_PORTS`. | The two programs are installed side by side, and a checkout's window shows the checkout's service. |
 | `gluono_gui` starts `gluono` from its own directory too, and reads the configuration through the library, with the roots of `cli::read_window_invocation`. | One set of roots and one port for both programs. |
 | One copy runs per account: a second start shows the first copy's window and exits (`tauri-plugin-single-instance`). Under `--dev` the program's identifier ends in `.dev`. | A checkout's window and an installed one then run side by side. |
@@ -26,7 +26,7 @@ shows `http://127.0.0.1:<port>/`, with the port `config.json` records as
 `service_port`, else 23245.
 
 1. It checks the service's lock `service.lock` of the state root
-   ([files.md](files.md)).
+   ([files.md](../general/files.md)).
 1. When the lock is free, it starts the service through the service manager
    when the service is registered, else as the detached process `gluono
    serve`, which outlives the window program and has no manager to restart
@@ -86,7 +86,7 @@ window.gluono_state = function (document) {};
 | --- | --- |
 | The object is defined on the service's origin alone. The script checks `location.origin`, and Tauri's capability `service_page` lets that origin alone call the five commands. | The service's page is the one page trusted with the machine key's use. |
 | `request` takes `GET` with no body and `POST` with a JSON body. The path starts with `/api/`, and still does after the address is resolved: `/api/../x` is refused. Every other call resolves `{status: 0, body: {code: "host_request_refused", parameters: {method, path}}}`. | The page reaches the API and nothing else of the service. |
-| The program reads the machine key from `secrets.json` at each request and sends it as the password of Basic authorization, user `gluono`. A key that cannot be read is left out, and the service returns 401. The program puts the key in no value it returns to the page, and in no log. | A key the page holds is a key any script of the page can read ([files.md](files.md)). |
+| The program reads the machine key from `secrets.json` at each request and sends it as the password of Basic authorization, user `gluono`. A key that cannot be read is left out, and the service returns 401. The program puts the key in no value it returns to the page, and in no log. | A key the page holds is a key any script of the page can read ([files.md](../general/files.md)). |
 | A response body that is not JSON reaches the page as `null`. | The page draws from JSON alone. |
 | The commands reach Rust through Tauri's IPC, which works under the page's `default-src 'self'` policy. | The page's content security policy stays strict. |
 
@@ -139,16 +139,16 @@ the result, and every manager runs through `system/`.
 | On Windows every program Gluono runs and reads, git and `reg` among them, runs with `CREATE_NO_WINDOW`. A program run on the person's terminal, the package manager's install, keeps the terminal. | A console program that `gluonow.exe` or the window program starts opens a console window of its own, since neither has a console to lend it. |
 | On Windows the removal stops the `gluono` or `gluonow` process of this account that listens on `127.0.0.1` at the account's port. `netstat -ano` names the listener's process, `tasklist` with the filter `USERNAME eq <domain>\<name>` its program, and `taskkill` ends it. | Windows keeps no handle of what a `Run` value starts, so the listener is the service, whoever started it: the log on, the window program or `gluono serve` in a terminal. Another account's service can listen on the port of an account whose service is stopped. |
 | An account with no session of its service manager, systemd's user manager or launchd's GUI domain, gets no registration. `gluono init` starts the service once, a start at login set on is refused with `service_manager_missing`, and after a restart nothing starts the service until the person runs `gluono serve`. | A container, a system without systemd, an account entered by `su` or ssh alone has no such session, and git setup works with the service started by hand. |
-| `--dev` registers nothing. | A checkout changes nothing outside `gluono_dev_root/` ([development.md](development.md)). |
+| `--dev` registers nothing. | A checkout changes nothing outside `gluono_dev_root/` ([development.md](../general/development.md)). |
 
 ## Init and deinit
 
-`gluono init`, after git setup ([git_setup.md](git_setup.md)):
+`gluono init`, after git setup ([git_setup.md](../general/git_setup.md)):
 
 1. It prints the registration's place with the rendered unit as `+` and
    `-` lines, and the start at login's place with `enabled` or
    `disabled`, from `is_start_at_login` of `config.json`
-   ([git_setup.md](git_setup.md), "The plan").
+   ([git_setup.md](../general/git_setup.md), "The plan").
 1. It writes the registration and turns start at login on or off, each
    when the plan changes it.
 1. When this account's service does not hold its lock, it starts the
@@ -173,7 +173,7 @@ prints the refusal and exits 1. A service that cannot be stopped keeps
 running, and its registration is removed all the same: the deinit prints
 `failure.service_stop` and exits 1. With no registration, the deinit
 stops the service when this account's service holds its lock
-([files.md](files.md)). It ends the `gluono` of this account that listens
+([files.md](../general/files.md)). It ends the `gluono` of this account that listens
 on `127.0.0.1` at the account's port: on Linux the one whose socket
 `/proc/net/tcp` names and whose `status` has this account's user id, on
 macOS the one `lsof -u <uid>` names, each ended by the shell's `kill`. A service it cannot stop prints

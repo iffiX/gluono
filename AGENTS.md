@@ -53,12 +53,12 @@ change it in `skills/` and leave this file pointing at it.**
 | [design/repository/configure.md](skills/core-code-author/design/repository/configure.md) | Touching configuring a repository's LFS, `gluono repo lfs`, or cloning: the suggestion, the plan, the two commits, the push, what a failure leaves. |
 | [design/general/export.md](skills/core-code-author/design/general/export.md) | Touching `config/config_export.rs`, `config_import.rs`, `export_passphrase.rs`, `gluono settings export` or `gluono settings import`: what an export holds, its format, the passphrase's rule, what an import does, the two commands. |
 | [coding_style/javascript.md](skills/core-code-author/coding_style/javascript.md) | Touching `gluono/frontend/`, `demo/` or `worker/`: the page's code and its tests. |
-| [design/general/state_document.md](skills/core-code-author/design/general/state_document.md) | Touching `service/` beside `lfs_routes.rs`, or what the page reads or asks: the document's fields, the jobs, the actions with their parameters and codes, the routes, the stream. |
-| [design/general/window.md](skills/core-code-author/design/general/window.md) | Touching the window or the page: the one state document, the frame, the row, the buttons, the dialogs, each page as approved. |
-| [design/general/window_program.md](skills/core-code-author/design/general/window_program.md) | Touching `gluono/gui/`, `gluono gui` or the service's registration: the host object, the stream, the tray, start at login on each system, what init and deinit do to the service. |
-| [design/general/visual.md](skills/core-code-author/design/general/visual.md) | Touching `gluono/frontend/style.css`: the accent, the button tiers, frames, the colour variables. |
-| [design/general/ui_text.md](skills/core-code-author/design/general/ui_text.md) | Writing any word the window or the command line shows. |
-| [design/general/ui_behavior.md](skills/core-code-author/design/general/ui_behavior.md) | Adding an interaction: the idiom a screen reuses, effect timing, the two-press confirmation. |
+| [design/ui/state_document.md](skills/core-code-author/design/ui/state_document.md) | Touching `service/` beside `lfs_routes.rs`, or what the page reads or asks: the document's fields, the jobs, the actions with their parameters and codes, the routes, the stream. |
+| [design/ui/window.md](skills/core-code-author/design/ui/window.md) | Touching the window or the page: the one state document, the frame, the row, the buttons, the dialogs, each page as approved. |
+| [design/ui/window_program.md](skills/core-code-author/design/ui/window_program.md) | Touching `gluono/gui/`, `gluono gui` or the service's registration: the host object, the stream, the tray, start at login on each system, what init and deinit do to the service. |
+| [design/ui/visual.md](skills/core-code-author/design/ui/visual.md) | Touching `gluono/frontend/style.css`: the accent, the button tiers, frames, the colour variables. |
+| [design/ui/ui_text.md](skills/core-code-author/design/ui/ui_text.md) | Writing any word the window or the command line shows. |
+| [design/ui/ui_behavior.md](skills/core-code-author/design/ui/ui_behavior.md) | Adding an interaction: the idiom a screen reuses, effect timing, the two-press confirmation. |
 | [doc-author/](skills/doc-author/SKILL.md) | Writing any `.md`: the gate before drafting, the kind of page, the rules and budgets, each language's register, the checklist after. |
 
 ## Commands
@@ -169,7 +169,7 @@ page named beside it.
   ([design/general/product.md](skills/core-code-author/design/general/product.md))
 - **UI names are the field's technical terms as nouns, and hints carry no
   filler.** The names are fixed in product.md.
-  ([design/general/ui_text.md](skills/core-code-author/design/general/ui_text.md))
+  ([design/ui/ui_text.md](skills/core-code-author/design/ui/ui_text.md))
 - **Documents open with a definition and never end with a summary.** No
   "note that", no recap section, no em dash inside a sentence, no verb a
   machine does not perform. ([doc-author/SKILL.md](skills/doc-author/SKILL.md))

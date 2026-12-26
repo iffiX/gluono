@@ -60,8 +60,8 @@ settings are `packaging/build/tauri_bundle.json`, merged over
 
 | Rule | Reason |
 | --- | --- |
-| `gluono` is built first and placed as Tauri's external binary `gluono/gui/binaries/gluono-<target>`. The bundler puts it beside `gluono_gui`: `/usr/bin` on Linux, `Contents/MacOS` on macOS, the install folder on Windows. | `gluono gui` and `gluono_gui` start each other from their own folder ([window_program.md](window_program.md)). |
-| On Windows `build_windowless.sh` links `gluono` a second time for the Windows subsystem, as `gluonow.exe`, and the MSI takes both as external binaries. No other system builds it. | One source and one `main.rs` make both programs, and the `Run` value and the window program start the service with no console ([window_program.md](window_program.md)). A second binary target would be built on every system, where it does nothing. |
+| `gluono` is built first and placed as Tauri's external binary `gluono/gui/binaries/gluono-<target>`. The bundler puts it beside `gluono_gui`: `/usr/bin` on Linux, `Contents/MacOS` on macOS, the install folder on Windows. | `gluono gui` and `gluono_gui` start each other from their own folder ([window_program.md](../ui/window_program.md)). |
+| On Windows `build_windowless.sh` links `gluono` a second time for the Windows subsystem, as `gluonow.exe`, and the MSI takes both as external binaries. No other system builds it. | One source and one `main.rs` make both programs, and the `Run` value and the window program start the service with no console ([window_program.md](../ui/window_program.md)). A second binary target would be built on every system, where it does nothing. |
 | The Linux desktop packages are built on Ubuntu 22.04. | A program linked against a newer glibc does not start on an older one, and 22.04 is the oldest system Gluono supports. |
 | The tar's `gluono` is linked statically against musl. | It starts on any distribution, Alpine among them. |
 | Every release build passes `--remap-path-prefix` for the checkout and `CARGO_HOME`. | The source paths of the dependencies otherwise stay in the program and name the build machine's folders. |
@@ -180,7 +180,7 @@ on Windows, `SIGKILL` on Linux and macOS. No window is opened again.
 
 An init, with `--yes` or at the person's answer later, then writes what
 [files.md](files.md), [git_setup.md](git_setup.md) and
-[window_program.md](window_program.md) name: `config.json`, `secrets.json`, `gluono.gitconfig`, the include, and
+[window_program.md](../ui/window_program.md) name: `config.json`, `secrets.json`, `gluono.gitconfig`, the include, and
 the service's registration. On macOS the program's path in the
 registration and in git's helper is the link `/usr/local/bin/gluono`.
 `gluono gui` resolves the link to find `gluono_gui` in `Gluono.app`.
