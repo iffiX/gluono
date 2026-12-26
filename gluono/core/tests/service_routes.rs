@@ -615,6 +615,42 @@ async fn sign_in_to_the_fake(service: &Service, fake: &FakeGithub) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_service_writes_the_git_file_an_older_gluono_wrote_again_at_its_start() {
+    let fake = FakeGithub::start();
+    let machine = Machine {
+        token: Some(fake.state().grant()),
+        is_initialized: true,
+        ..Machine::default()
+    };
+    let service = Service::start(&fake, machine).await;
+    let text = fs::read_to_string(service.path().join("config/gluono.gitconfig")).unwrap();
+    assert!(
+        text.starts_with(
+            "# Gluono's git configuration. Gluono rewrites this file, and `gluono deinit` \
+             deletes it.\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "[credential \"https://github.com\"]\n\thelper =\n\thelper = gluono-test credential\n"
+        ),
+        "{text}"
+    );
+    assert!(!service.path().join("gitconfig").exists());
+    service.stop().await;
+
+    let fake = FakeGithub::start();
+    let machine = Machine {
+        token: Some(fake.state().grant()),
+        ..Machine::default()
+    };
+    let service = Service::start(&fake, machine).await;
+    assert!(!service.path().join("config/gluono.gitconfig").exists());
+    service.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_sign_in_after_the_init_rewrites_gluono_s_git_file_alone() {
     let fake = FakeGithub::start();
     let machine = Machine {

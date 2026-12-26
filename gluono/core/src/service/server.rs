@@ -38,6 +38,7 @@ use crate::errors::{ConfigFileError, Refusal, ServiceStartError};
 use crate::git_setup::AccountSetup;
 use crate::platforms::Platform;
 use crate::service::basic_auth::{basic_password, is_machine_key};
+use crate::service::jobs::rewrite_git_setup;
 use crate::service::service_config::ServiceConfigSource;
 use crate::service::service_lock::ServiceLock;
 use crate::service::service_log::{ServiceLog, error_chain, log_path};
@@ -170,6 +171,9 @@ impl ControlServer {
             account_setup: options.account_setup,
         };
         let store = ControlStore::start(environment, log.clone()).await;
+        let rewriting = Arc::clone(&store);
+        // A rewrite that cannot run leaves the file to the next start.
+        let _ = tokio::task::spawn_blocking(move || rewrite_git_setup(&rewriting)).await;
         let context = Arc::new(ServiceContext {
             port,
             named_port: ports.named,
@@ -313,9 +317,8 @@ async fn log_failure(options: &ControlServerOptions, error: &ServiceStartError) 
 }
 
 /// Binds the port `config.json` records, else the port repositories name.
-/// When another program holds it, binds the first free spare port, records
-/// it, and writes Gluono's git configuration file again with the rewrite of
-/// the named address. Returns the listener and the service's ports.
+/// When another program holds it, binds the first free spare port and
+/// records it. Returns the listener and the service's ports.
 ///
 /// # Errors
 ///
@@ -353,7 +356,7 @@ async fn bind_own_port(
             own: bound_port(&listener, address)?,
         };
         log.write(&format!("port {first} is taken, moved to {address}"));
-        record_port(options, ports, log).await?;
+        record_port(options, ports).await?;
         return Ok((listener, ports));
     }
     let tried = format!("{SERVICE_HOST}:{}", tried.join(", "));
@@ -401,9 +404,9 @@ fn bound_port(listener: &TcpListener, address: SocketAddrV4) -> Result<u16, Serv
         })
 }
 
-/// Records the port the service moved to in `config.json`, then writes
-/// Gluono's git configuration file again when `gluono init` wrote it. A file
-/// of git's that cannot be written is logged, and the service starts.
+/// Records the port the service moved to in `config.json`. The service
+/// writes Gluono's git configuration file again with the moved port once
+/// it is bound.
 ///
 /// # Errors
 ///
@@ -412,21 +415,15 @@ fn bound_port(listener: &TcpListener, address: SocketAddrV4) -> Result<u16, Serv
 async fn record_port(
     options: &ControlServerOptions,
     ports: ServicePorts,
-    log: &ServiceLog,
 ) -> Result<(), ServiceStartError> {
     let config_root = options.config_root.clone();
     let platform = Arc::clone(&options.platform);
-    let rewriter = options
-        .account_setup
-        .as_ref()
-        .map(|setup| setup.rewriter.clone());
     let config_file = config_root.join(CONFIG_FILE_NAME);
-    let recorded = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let reader = ConfigReader::new(&config_root);
         let writer = ConfigWriter::new(&config_root, platform.as_ref());
         let mut machine = MachineConfig::open(&reader, &writer)?;
-        machine.change_service_port(ports.own, &reader, &writer)?;
-        Ok(rewriter.map(|rewriter| rewriter.rewrite(&machine.document.sites, ports)))
+        machine.change_service_port(ports.own, &reader, &writer)
     })
     .await
     .unwrap_or_else(|error| {
@@ -435,11 +432,7 @@ async fn record_port(
             source: io::Error::other(error),
         })
     })
-    .map_err(ServiceStartError::Record)?;
-    if let Some(Err(error)) = recorded {
-        log.write(&format!("failure {}", error_chain(&error)));
-    }
-    Ok(())
+    .map_err(ServiceStartError::Record)
 }
 
 /// Returns the server's routes: the version, the LFS routes, the page and
