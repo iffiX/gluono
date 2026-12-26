@@ -52,7 +52,7 @@ lab() {
     done
     local account path
     local host_key
-    host_key="$(docker exec "$m1" sh -c 'ssh-keyscan -t ed25519 sftp 2>/dev/null | cut -d" " -f2-3')"
+    host_key="$(docker exec "$m1" sh -c 'ssh-keyscan -t ed25519 sftp 2>/dev/null | grep -v "^#" | cut -d" " -f2-3')"
     for account in user:/srv/gluono limited:/srv/limited; do
         path="${account#*:}"
         account="${account%%:*}"

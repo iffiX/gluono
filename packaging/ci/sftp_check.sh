@@ -21,6 +21,16 @@ program="$1"
 password='Glu032-ci-pass' # gitleaks:allow
 passphrase='Glu032-key-pass' # gitleaks:allow
 work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/glu032-sftp.XXXXXX")"
+# Prints the server's log when the check fails.
+server_log() {
+    if [[ -f "$work/sshd.log" ]]; then
+        sudo tail -n 40 "$work/sshd.log" >&2
+    elif command -v powershell >/dev/null; then
+        powershell -NoProfile -Command \
+            'Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 40 | Format-Table -Wrap TimeCreated, Message' >&2
+    fi
+}
+trap '[[ $? -eq 0 ]] || server_log' EXIT
 mkdir -p "$work/store" ~/.ssh
 chmod 700 ~/.ssh
 ssh-keygen -q -t ed25519 -N "$passphrase" -f "$work/user_key"
@@ -62,7 +72,13 @@ case "$(uname -s)" in
         done
         [[ -n "$sftp_server" ]] || { echo "no sftp-server on this runner" >&2; exit 1; }
         case "$(uname -s)" in
-            Darwin) sudo sysadminctl -addUser glu032ci -password "$password" >/dev/null 2>&1 ;;
+            Darwin)
+                sudo sysadminctl -addUser glu032ci -password "$password" >/dev/null 2>&1
+                # sshd lets in only the members of this group when it exists.
+                if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then
+                    sudo dseditgroup -o edit -a glu032ci -t user com.apple.access_ssh
+                fi
+                ;;
             *)
                 sudo useradd -m glu032ci
                 echo "glu032ci:$password" | sudo chpasswd
@@ -78,7 +94,7 @@ case "$(uname -s)" in
             "Port $port" "ListenAddress 127.0.0.1" "HostKey $work/host_key" \
             "AuthorizedKeysFile $work/authorized_keys" "PasswordAuthentication yes" \
             "KbdInteractiveAuthentication no" "UsePAM yes" "StrictModes no" \
-            "PidFile $work/sshd.pid" "Subsystem sftp $sftp_server" > "$work/sshd_config"
+            "PidFile $work/sshd.pid" "LogLevel VERBOSE" "Subsystem sftp $sftp_server" > "$work/sshd_config"
         sudo /usr/sbin/sshd -f "$work/sshd_config" -E "$work/sshd.log"
         host_key="$work/host_key.pub"
         root="$work/store"

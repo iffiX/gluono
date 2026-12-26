@@ -132,7 +132,7 @@ SCRIPT
     docker inspect "$p-sftp" >/dev/null
     docker cp "$(build backends_sftp)" "$m1:/tmp/backends_sftp"
     local host_key run account path readonly sign_in
-    host_key="$(docker exec "$m1" sh -c 'ssh-keyscan -t ed25519 sftp 2>/dev/null | cut -d" " -f2-3')"
+    host_key="$(docker exec "$m1" sh -c 'ssh-keyscan -t ed25519 sftp 2>/dev/null | grep -v "^#" | cut -d" " -f2-3')"
     # Each run: an account, its directory, a directory it cannot write in, and how it signs in.
     for run in user:/srv/gluono:/srv/readonly:password jailed:/data:/:password \
         user:/srv/gluono:/srv/readonly:passphrase limited:/srv/limited:/srv/readonly:key; do
