@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::future::Future;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,41 @@ use crate::constants::{
 };
 use crate::errors::{GitLfsRequestError, ObjectMoveError, Refusal, StorageRequestError};
 use crate::lfs::{LfsObjectMove, LfsTrash};
+
+/// Runs the task of each index, at most `LFS_BATCH_STAT_CONCURRENCY` at
+/// once, and returns each task's output in the place of its index. An index
+/// without a task, or whose task stopped, has none.
+///
+/// # Arguments
+///
+/// * `count` - The number of places.
+/// * `tasks` - Each task with its index, below `count`.
+async fn run_at_once<T, F>(count: usize, tasks: impl Iterator<Item = (usize, F)>) -> Vec<Option<T>>
+where
+    T: Send + 'static,
+    F: Future<Output = T> + Send + 'static,
+{
+    let mut results: Vec<Option<T>> = (0..count).map(|_| None).collect();
+    let mut pending = tasks;
+    let mut running = JoinSet::new();
+    loop {
+        while running.len() < LFS_BATCH_STAT_CONCURRENCY {
+            let Some((index, task)) = pending.next() else {
+                break;
+            };
+            running.spawn(async move { (index, task.await) });
+        }
+        let Some(joined) = running.join_next().await else {
+            break;
+        };
+        if let Ok((index, output)) = joined
+            && let Some(slot) = results.get_mut(index)
+        {
+            *slot = Some(output);
+        }
+    }
+    results
+}
 
 /// A storage's prefix as git-lfs reaches it through the service.
 pub struct LfsEndpoint {
@@ -132,37 +168,63 @@ impl LfsEndpoint {
     }
 
     /// Moves each object a download asks for that is missing at its key
-    /// back out of the trash, when the trash holds it, and stats it again.
-    /// Returns the oids this batch moved back.
+    /// back out of the trash, when the trash holds it, and stats it again,
+    /// at most `LFS_BATCH_STAT_CONCURRENCY` objects at once. Returns the
+    /// oids this batch moved back, in the request's order.
     async fn take_back_missing(
         &self,
         oids: &[Option<Oid>],
         stats: &mut [Option<Result<ObjectInfo, StorageRequestError>>],
     ) -> Vec<Oid> {
-        let trash = LfsTrash::new(self.backend.as_ref());
+        let tasks = oids
+            .iter()
+            .zip(stats.iter())
+            .enumerate()
+            .filter_map(|(index, (oid, stat))| {
+                let (Some(oid), Some(Err(StorageRequestError::ObjectMissing { .. }))) =
+                    (oid, stat.as_ref())
+                else {
+                    return None;
+                };
+                let backend = Arc::clone(&self.backend);
+                let (prefix, oid) = (self.prefix.clone(), oid.clone());
+                Some((index, async move {
+                    let moved = LfsTrash::new(backend.as_ref()).restore(&prefix, &oid).await;
+                    let stat = match moved {
+                        Ok(_) => Some(backend.stat(&object_key(&prefix, &oid)).await),
+                        Err(_) => None,
+                    };
+                    (moved, stat)
+                }))
+            });
+        let outcomes = run_at_once(oids.len(), tasks).await;
         let mut taken_back = Vec::new();
-        for (oid, stat) in oids.iter().zip(stats.iter_mut()) {
-            let (Some(oid), Some(Err(StorageRequestError::ObjectMissing { .. }))) =
-                (oid, stat.as_ref())
-            else {
+        for ((oid, stat), outcome) in oids.iter().zip(stats.iter_mut()).zip(outcomes) {
+            let Some(oid) = oid else {
                 continue;
             };
-            let moved = match trash.restore(&self.prefix, oid).await {
-                Ok(moved) => moved,
-                Err(ObjectMoveError::Refused(_)) => continue,
-                Err(ObjectMoveError::Request { source, .. }) => {
-                    *stat = Some(Err(source));
-                    continue;
+            let Some(outcome) = outcome else {
+                // A missing object without an outcome had its take-back task fail.
+                if let Some(Err(StorageRequestError::ObjectMissing { .. })) = stat {
+                    *stat = Some(Err(StorageRequestError::Io(std::io::Error::other(
+                        "a take-back of the storage stopped",
+                    ))));
                 }
-                Err(ObjectMoveError::CopyMismatch { .. }) => {
-                    *stat = Some(Err(StorageRequestError::AnswerInvalid));
-                    continue;
-                }
+                continue;
             };
-            if matches!(moved, LfsObjectMove::Moved { .. }) {
-                taken_back.push(oid.clone());
+            match outcome {
+                (Ok(moved), Some(after)) => {
+                    if matches!(moved, LfsObjectMove::Moved { .. }) {
+                        taken_back.push(oid.clone());
+                    }
+                    *stat = Some(after);
+                }
+                (Err(ObjectMoveError::Request { source, .. }), _) => *stat = Some(Err(source)),
+                (Err(ObjectMoveError::CopyMismatch { .. }), _) => {
+                    *stat = Some(Err(StorageRequestError::AnswerInvalid));
+                }
+                (Ok(_) | Err(ObjectMoveError::Refused(_)), _) => {}
             }
-            *stat = Some(self.backend.stat(&self.object_key(oid)).await);
         }
         taken_back
     }
@@ -191,30 +253,12 @@ impl LfsEndpoint {
         &self,
         oids: &[Option<Oid>],
     ) -> Vec<Option<Result<ObjectInfo, StorageRequestError>>> {
-        let mut results: Vec<Option<Result<ObjectInfo, StorageRequestError>>> =
-            oids.iter().map(|_| None).collect();
-        let mut pending = oids
-            .iter()
-            .enumerate()
-            .filter_map(|(index, oid)| Some((index, self.object_key(oid.as_ref()?))));
-        let mut tasks = JoinSet::new();
-        loop {
-            while tasks.len() < LFS_BATCH_STAT_CONCURRENCY {
-                let Some((index, key)) = pending.next() else {
-                    break;
-                };
-                let backend = Arc::clone(&self.backend);
-                tasks.spawn(async move { (index, backend.stat(&key).await) });
-            }
-            let Some(joined) = tasks.join_next().await else {
-                break;
-            };
-            if let Ok((index, stat)) = joined
-                && let Some(slot) = results.get_mut(index)
-            {
-                *slot = Some(stat);
-            }
-        }
+        let tasks = oids.iter().enumerate().filter_map(|(index, oid)| {
+            let key = self.object_key(oid.as_ref()?);
+            let backend = Arc::clone(&self.backend);
+            Some((index, async move { backend.stat(&key).await }))
+        });
+        let mut results = run_at_once(oids.len(), tasks).await;
         // A valid oid without a result had its stat task fail.
         for (slot, oid) in results.iter_mut().zip(oids) {
             if slot.is_none() && oid.is_some() {
@@ -495,10 +539,13 @@ enum LfsObjectAnswer {
 mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, SystemTime};
 
     use super::*;
-    use crate::backends::{BackendFuture, ListPosition, ObjectBody, ObjectListPage, ObjectRange};
+    use crate::backends::{
+        BackendFuture, DirectoryBackend, ListPosition, ObjectBody, ObjectListPage, ObjectRange,
+    };
     use crate::errors::RefusalCode;
 
     const KEY: &str = "Basic Z2x1b25vOmtleQ==";
@@ -894,6 +941,138 @@ mod tests {
             assert_eq!(object["oid"], oids[index]);
             assert_eq!(object["actions"].is_object(), index % 2 == 1, "{object}");
         }
+    }
+
+    /// A directory storage that counts the requests running at once, each
+    /// held a moment.
+    struct Counted {
+        inner: DirectoryBackend,
+        running: AtomicUsize,
+        most: AtomicUsize,
+    }
+
+    impl Counted {
+        async fn counted<T>(
+            &self,
+            request: BackendFuture<'_, T>,
+        ) -> Result<T, StorageRequestError> {
+            let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+            self.most.fetch_max(now, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(2)).await;
+            let result = request.await;
+            self.running.fetch_sub(1, Ordering::SeqCst);
+            result
+        }
+    }
+
+    impl Backend for Counted {
+        fn put<'a>(&'a self, key: &'a ObjectKey, body: ObjectBody) -> BackendFuture<'a, ()> {
+            Box::pin(self.counted(self.inner.put(key, body)))
+        }
+
+        fn get<'a>(
+            &'a self,
+            key: &'a ObjectKey,
+            range: Option<ObjectRange>,
+        ) -> BackendFuture<'a, ObjectBody> {
+            Box::pin(self.counted(self.inner.get(key, range)))
+        }
+
+        fn stat<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ObjectInfo> {
+            Box::pin(self.counted(self.inner.stat(key)))
+        }
+
+        fn list<'a>(
+            &'a self,
+            prefix: &'a str,
+            position: Option<&'a ListPosition>,
+        ) -> BackendFuture<'a, ObjectListPage> {
+            Box::pin(self.counted(self.inner.list(prefix, position)))
+        }
+
+        fn delete<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ()> {
+            Box::pin(self.counted(self.inner.delete(key)))
+        }
+
+        fn copy<'a>(
+            &'a self,
+            source: &'a ObjectKey,
+            target: &'a ObjectKey,
+        ) -> BackendFuture<'a, ()> {
+            Box::pin(self.counted(self.inner.copy(source, target)))
+        }
+
+        fn probe(&self) -> BackendFuture<'_, ()> {
+            Box::pin(self.counted(self.inner.probe()))
+        }
+
+        fn signed_address(
+            &self,
+            method: SignedMethod,
+            key: &ObjectKey,
+            lifetime: Duration,
+        ) -> Result<String, StorageRequestError> {
+            self.inner.signed_address(method, key, lifetime)
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_download_takes_200_objects_back_at_most_16_at_once_in_order() {
+        let scratch = tempfile::tempdir().unwrap();
+        let prefix = RepositoryPrefix::new("sample-account", "atlas-assets").unwrap();
+        let oids: Vec<String> = (0..201).map(|n| format!("{n:064x}")).collect();
+        let backend = Arc::new(Counted {
+            inner: DirectoryBackend::new(scratch.path()),
+            running: AtomicUsize::new(0),
+            most: AtomicUsize::new(0),
+        });
+        // The first 200 lie in the trash, and the last is in neither place.
+        let trash = scratch
+            .path()
+            .join("_gluono/trash/sample-account/atlas-assets");
+        std::fs::create_dir_all(&trash).unwrap();
+        for (n, oid) in oids.iter().take(200).enumerate() {
+            std::fs::write(trash.join(oid), vec![b'x'; n + 1]).unwrap();
+        }
+        let endpoint =
+            LfsEndpoint::new("lab-nas", prefix.clone(), Arc::clone(&backend) as _, 23245);
+        let objects: Vec<(&str, u64)> = oids
+            .iter()
+            .enumerate()
+            .map(|(n, oid)| (oid.as_str(), n as u64 + 1))
+            .collect();
+        let request = request("download", &objects);
+        let response = endpoint
+            .answer_batch(&request, &Secret::new(KEY.to_owned()), &describe)
+            .await
+            .unwrap();
+        let most = backend.most.load(Ordering::SeqCst);
+        assert!((2..=LFS_BATCH_STAT_CONCURRENCY).contains(&most), "{most}");
+        let taken_back: Vec<&str> = response.taken_back.iter().map(Oid::as_str).collect();
+        let expected: Vec<&str> = oids.iter().take(200).map(String::as_str).collect();
+        assert_eq!(taken_back, expected);
+        let answer = serde_json::to_value(&response).unwrap();
+        for (n, object) in answer["objects"].as_array().unwrap().iter().enumerate() {
+            assert_eq!(object["oid"], oids[n]);
+            assert_eq!(
+                object["actions"]["download"].is_object(),
+                n < 200,
+                "{object}"
+            );
+        }
+        assert_eq!(answer["objects"][200]["error"]["code"], 404);
+        for (n, oid) in oids.iter().take(200).enumerate() {
+            let oid = Oid::parse(oid).unwrap();
+            let info = backend
+                .inner
+                .stat(&object_key(&prefix, &oid))
+                .await
+                .unwrap();
+            assert_eq!(info.size, n as u64 + 1);
+        }
+        let trash = backend.inner.list("_gluono/", None).await.unwrap();
+        assert!(trash.objects.is_empty(), "{trash:?}");
+        println!("take back of 200 objects: at most {most} requests at once");
     }
 
     #[test]

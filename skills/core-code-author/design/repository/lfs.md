@@ -55,7 +55,8 @@ there.
 ## What a batch returns
 
 A batch stats each object in the storage, 16 at once, and returns one
-answer per object in the request's order.
+answer per object in the request's order. A download then moves the objects
+missing at their keys back from the trash, also 16 at once.
 
 | Object | S3 kind | Directory and SFTP kinds |
 | --- | --- | --- |

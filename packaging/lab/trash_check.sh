@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The trash suite: a clean of E8's history, a restore, the purge, the list
-# of a clean and of the trash, and the emptying of the trash of
-# gluono/core/tests/lfs_trash.rs against the lab's MinIO, with both
-# addressing styles, and against the lab's OpenSSH server, with the accounts
-# user and limited, from inside m1.
+# of a clean and of the trash, the emptying of the trash, and downloads that
+# take 1,000 objects back, of gluono/core/tests/lfs_trash.rs, against the
+# lab's MinIO with both addressing styles, and against the lab's OpenSSH
+# server with the accounts user and limited, from inside m1.
 #
 #   trash_check.sh lab <NNN> [old|new]   against the MinIO and the sftp
 #                                        host of `lab.sh up <NNN>

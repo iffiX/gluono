@@ -154,7 +154,7 @@ needs it. It uses the trash's own restore, and it runs at two moments:
 
 | Moment | What goes back | Reason |
 | --- | --- | --- |
-| A batch download of an object missing at its key | That object, when its trash key holds it. The batch then answers as for a stored object. | A checkout of a commit whose object a clean moved gets the object with no command. A push that reused an object while a clean moved it leaves the object in the trash, and the first download brings it back. |
+| A batch download of an object missing at its key | That object, when its trash key holds it, 16 objects of the batch at once. The batch then answers as for a stored object. | A checkout of a commit whose object a clean moved gets the object with no command. A push that reused an object while a clean moved it leaves the object in the trash, and the first download brings it back. |
 | The service's start and every 24 hours, before the purge of each storage, and the start of an emptying | Each object of a prefix's trash that a local clone of the prefix uses: the objects of its tips and of its tags, read from its own refs with no fetch. | A branch this machine has not pushed uses objects no other machine knows of. The machine that needs them takes them back before its trash deletes anything. |
 
 | Rule | Reason |

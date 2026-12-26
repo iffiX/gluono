@@ -1,8 +1,8 @@
-//! Drives a clean, a restore, the purge and the emptying of the trash of
-//! `lfs/trash.rs` through the public API against a real storage, with the
-//! sets of E8's history on a scratch clone. The tests are ignored in a plain
-//! run: `packaging/lab/trash_check.sh` runs them against the lab's MinIO and
-//! the lab's OpenSSH server.
+//! Drives a clean, a restore, the purge, the emptying of the trash and the
+//! take-back of a batch download through the public API against a real
+//! storage, with the sets of E8's history on a scratch clone. The tests are
+//! ignored in a plain run: `packaging/lab/trash_check.sh` runs them against
+//! the lab's MinIO and the lab's OpenSSH server.
 //!
 //! An SFTP storage is read from `GLUONO_TEST_SFTP_HOST`, `_USER` and
 //! `_PATH`. Without `GLUONO_TEST_SFTP_HOST`, an S3 storage is read from
@@ -22,23 +22,25 @@
 
 mod fakes;
 
-use std::time::{Duration, SystemTime};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use bytes::Bytes;
 use fakes::{E8_IN_USE, E8_OBSOLETE, LfsScratch, build_e8_of};
 use gluono::backends::{
     Backend, ObjectBody, ObjectKey, Oid, RepositoryPrefix, S3Backend, S3Provider,
-    list_every_object, object_key, objects_list_prefix, open_backend, trash_list_prefix,
+    list_every_object, object_key, objects_list_prefix, open_backend, trash_key, trash_list_prefix,
 };
 use gluono::config::{
     S3Address, S3Key, Secret, SftpAddress, SftpPassword, SftpSignInKind, Storage, StorageAddress,
     StorageKey,
 };
 use gluono::lfs::{
-    LfsCleanupInput, LfsCleanupPlan, LfsInUse, LfsObjectMove, LfsTrash, LfsUsage, list_clean,
-    list_trash,
+    LfsBatchRequest, LfsCleanupInput, LfsCleanupPlan, LfsEndpoint, LfsInUse, LfsObjectMove,
+    LfsTrash, LfsUsage, list_clean, list_trash,
 };
 use gluono::system::GitOperator;
+use tokio::task::JoinSet;
 
 const DAY: u64 = 86_400;
 
@@ -381,4 +383,65 @@ fn a_clean_s_list_and_the_emptying_of_the_trash_on_a_real_storage() {
         }
         assert!(listing(backend, &prefix).await.is_empty());
     });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a real storage: packaging/lab/trash_check.sh"]
+async fn downloads_take_1000_objects_back_from_the_trash_in_batches_of_100() {
+    let random = getrandom::u32().unwrap();
+    let account = format!("glu037-{random:08x}");
+    let prefix = RepositoryPrefix::new(&account, "atlas").unwrap();
+    let backend: Arc<dyn Backend> = Arc::from(storage());
+    let oids: Vec<Oid> = (0..1000u32)
+        .map(|n| Oid::parse(&format!("{random:032x}{n:032x}")).unwrap())
+        .collect();
+    let mut puts = JoinSet::new();
+    for oid in &oids {
+        while puts.len() >= 16 {
+            puts.join_next().await.unwrap().unwrap();
+        }
+        let (backend, key) = (Arc::clone(&backend), trash_key(&prefix, oid));
+        puts.spawn(async move {
+            let body = ObjectBody::from_bytes(Bytes::from(vec![b'x'; 1024]));
+            backend.put(&key, body).await.unwrap();
+        });
+    }
+    while let Some(put) = puts.join_next().await {
+        put.unwrap();
+    }
+    let endpoint = LfsEndpoint::new("glu037-test", prefix.clone(), Arc::clone(&backend), 23245);
+    let started = Instant::now();
+    let mut taken_back = Vec::new();
+    for batch in oids.chunks(100) {
+        let objects: Vec<serde_json::Value> = batch
+            .iter()
+            .map(|oid| serde_json::json!({ "oid": oid.as_str(), "size": 1024 }))
+            .collect();
+        let body = serde_json::json!({ "operation": "download", "objects": objects });
+        let request = LfsBatchRequest::parse(body.to_string().as_bytes()).unwrap();
+        let response = endpoint
+            .answer_batch(&request, &Secret::new("Basic x".to_owned()), &|_| {
+                String::new()
+            })
+            .await
+            .unwrap();
+        taken_back.extend(response.taken_back);
+    }
+    let elapsed = started.elapsed();
+    assert_eq!(taken_back, oids);
+    let listed = listing(backend.as_ref(), &prefix).await;
+    assert_eq!(listed.len(), 1000);
+    assert!(
+        listed
+            .iter()
+            .all(|(key, size)| !key.starts_with("_gluono/") && *size == 1024)
+    );
+    for oid in &oids {
+        backend.delete(&object_key(&prefix, oid)).await.unwrap();
+    }
+    assert!(listing(backend.as_ref(), &prefix).await.is_empty());
+    println!(
+        "take back: 1000 objects in 10 batches of 100 in {} ms",
+        elapsed.as_millis()
+    );
 }
