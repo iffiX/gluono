@@ -101,7 +101,7 @@ tmp-docs/      The work file. Gitignored.
 ```
 
 The public download, `worker/` and `gluono/core/src/public/`, is planned for
-0.2.0 and does not exist yet. The interface design was approved by iffi on
+0.3.0 and does not exist yet. The interface design was approved by iffi on
 2026-12-23: `demo/index.html` is the reference, and a change to it is asked
 first. Full tree:
 [design/general/repository_tree.md](skills/core-code-author/design/general/repository_tree.md).

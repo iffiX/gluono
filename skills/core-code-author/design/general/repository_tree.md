@@ -11,7 +11,7 @@ and the program `gluono`: the service, the command line, and git's
 credential helper. `gluono_gui` is the program `gluono_gui`: the window and
 the tray on Tauri 2, which `gluono gui` starts. The window's page is plain
 HTML, CSS and JavaScript with no toolchain. The public download, planned for
-0.2.0, is one Cloudflare Worker in plain JavaScript.
+0.3.0, is one Cloudflare Worker in plain JavaScript.
 
 The page reaches the service over the local HTTP API. The Worker and the
 service share the object layout of a storage, which is data. Neither
@@ -143,13 +143,14 @@ tmp-docs/              The work file of the version in flight, and notes
                        about this machine. Gitignored.
 ```
 
-Planned for 0.2.0, and absent from the tree:
+Planned, and absent from the tree:
 
-- `gluono/core/src/public/`, the public download: deploying the Worker and
-  keeping its list of public prefixes.
-- `worker/`, the public download Worker: one JavaScript file and its
-  `wrangler.toml`, with its tests in `worker/tests/`.
-- The site kinds `sites/gitlab.rs`, `gitea.rs` and `cnb.rs`.
+- For 0.2.0, the site kinds `sites/gitlab.rs` and `cnb.rs`. `gitea.rs`
+  has no version yet.
+- For 0.3.0, `gluono/core/src/public/`, the public download: deploying the
+  Worker and keeping its list of public prefixes.
+- For 0.3.0, `worker/`, the public download Worker: one JavaScript file and
+  its `wrangler.toml`, with its tests in `worker/tests/`.
 
 ## Why each directory is its kind
 

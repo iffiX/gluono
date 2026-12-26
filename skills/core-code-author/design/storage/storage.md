@@ -140,7 +140,7 @@ since a musl C compiler is part of that container.
 ## The object layout
 
 `object_layout.rs` builds every key of the layout. The public download's
-Worker, planned for 0.2.0, reads objects by the same keys. The layout is
+Worker, planned for 0.3.0, reads objects by the same keys. The layout is
 the only contract between the two, and a change to it breaks every
 repository published through the Worker.
 

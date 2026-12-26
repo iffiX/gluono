@@ -13,7 +13,7 @@ command line, and both are the same service.
 | Git setup | git and git-lfs present, sign-in to each site through one credential helper, and a site's SSH addresses carried over HTTPS, so a new machine needs no SSH key. |
 | Large files | A repository's LFS objects in an S3-kind storage, a directory or an SFTP server, through the standard LFS protocol and a service on the machine itself. |
 | Cleaning | Obsolete objects listed, moved to a trash and deleted for good after 30 days. A site's own LFS deletes nothing. |
-| Public download | Planned for 0.2.0, and 0.1.0 shows nothing of it. A switch of a public repository on an S3-kind storage. The first repository switched on deploys a read-only Worker for its storage in the person's own Cloudflare account, and anyone with git-lfs alone fetches the files. |
+| Public download | Planned for 0.3.0, and no earlier version shows anything of it (iffi, 2026-12-26). A switch of a public repository on an S3-kind storage. The first repository switched on deploys a read-only Worker for its storage in the person's own Cloudflare account, and anyone with git-lfs alone fetches the files. |
 
 ## What is settled, and why
 
