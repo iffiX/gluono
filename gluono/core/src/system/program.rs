@@ -202,14 +202,17 @@ pub(crate) fn run_program_with_input(
 }
 
 /// Runs a program to its exit with no time limit, and passes each piece of
-/// its standard error to a callback as it arrives. A piece ends with its
-/// `\r` or `\n`. The program is stopped when `cancel` turns true.
+/// its standard output and its standard error to a callback as it arrives.
+/// A piece ends with its `\r` or `\n`. The program is stopped when `cancel`
+/// turns true. The output it returns drops each piece a `\r` ends that no
+/// `\n` follows, but the last.
 ///
 /// # Arguments
 ///
 /// * `program` - The program's name, looked up on the `PATH`.
 /// * `environment` - Variables set for the program on top of this process's.
-/// * `on_error_piece` - Called on this thread with each piece, in order.
+/// * `on_piece` - Called on this thread with each piece of either output, in
+///   the order the pieces arrive.
 /// * `cancel` - Stops the program when it is set.
 ///
 /// # Errors
@@ -221,24 +224,28 @@ pub(crate) fn run_program_streamed(
     program: &str,
     arguments: &[&OsStr],
     environment: &[(&str, &OsStr)],
-    on_error_piece: &mut dyn FnMut(&str),
+    on_piece: &mut dyn FnMut(&str),
     cancel: &AtomicBool,
 ) -> Result<Option<ProgramBytesOutput>, ProgramRunError> {
     let mut child = spawn_piped(program, arguments, environment, Stdio::null())?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let (sender, receiver) = mpsc::channel();
-    let (waited, stdout, stderr, is_cancelled) = thread::scope(|scope| {
-        let stdout_reader = scope.spawn(move || read_pipe(stdout));
-        let stderr_reader = scope.spawn(move || send_pieces(stderr, &sender));
-        let mut stderr = String::new();
+    let (waited, read, kept, is_cancelled) = thread::scope(|scope| {
+        let stdout_sender = sender.clone();
+        let stdout_reader = scope.spawn(move || send_pieces(stdout, &stdout_sender, true));
+        let stderr_reader = scope.spawn(move || send_pieces(stderr, &sender, false));
+        let mut kept = [KeptOutput::default(), KeptOutput::default()];
+        let mut on_received = |(is_stdout, piece): (bool, String)| {
+            on_piece(&piece);
+            if let Some(output) = kept.get_mut(usize::from(is_stdout)) {
+                output.keep(&piece);
+            }
+        };
         let mut is_cancelled = false;
         let waited = loop {
             match receiver.recv_timeout(SYSTEM_WAIT_STEP_MAX) {
-                Ok(piece) => {
-                    on_error_piece(&piece);
-                    stderr.push_str(&piece);
-                }
+                Ok(received) => on_received(received),
                 Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
             }
             if cancel.load(Ordering::Relaxed) {
@@ -257,28 +264,30 @@ pub(crate) fn run_program_streamed(
                 }
             }
         };
-        let stderr_read = stderr_reader
-            .join()
-            .unwrap_or_else(|_| Err(io::Error::other("the output reader stopped")));
-        for piece in receiver.try_iter() {
-            on_error_piece(&piece);
-            stderr.push_str(&piece);
+        let read = [stdout_reader.join(), stderr_reader.join()]
+            .into_iter()
+            .try_for_each(|joined| {
+                joined.unwrap_or_else(|_| Err(io::Error::other("the output reader stopped")))
+            });
+        for received in receiver.try_iter() {
+            on_received(received);
         }
-        let stdout = join_reader(stdout_reader.join());
-        (waited, stdout, stderr_read.map(|()| stderr), is_cancelled)
+        (waited, read, kept, is_cancelled)
     });
     let wait_error = |source| ProgramRunError::Wait {
         program: program.to_owned(),
         source,
     };
     let status = waited.map_err(wait_error)?;
+    read.map_err(wait_error)?;
     if is_cancelled {
         return Ok(None);
     }
+    let [stderr, stdout] = kept;
     Ok(Some(ProgramBytesOutput {
         status,
-        stdout: stdout.map_err(wait_error)?,
-        stderr: stderr.map_err(wait_error)?,
+        stdout: stdout.finish().into_bytes(),
+        stderr: stderr.finish(),
     }))
 }
 
@@ -422,7 +431,11 @@ fn write_pipe(pipe: Option<ChildStdin>, input: &[u8]) -> io::Result<()> {
 
 /// Reads a pipe to its end and sends each piece that ends with `\r` or
 /// `\n`, and the rest at the end.
-fn send_pieces(pipe: Option<impl Read>, sender: &Sender<String>) -> io::Result<()> {
+fn send_pieces(
+    pipe: Option<impl Read>,
+    sender: &Sender<(bool, String)>,
+    is_stdout: bool,
+) -> io::Result<()> {
     let Some(mut pipe) = pipe else {
         return Ok(());
     };
@@ -437,13 +450,13 @@ fn send_pieces(pipe: Option<impl Read>, sender: &Sender<String>) -> io::Result<(
             piece.push(*byte);
             if *byte == b'\r' || *byte == b'\n' {
                 // A closed receiver drops the piece.
-                let _ = sender.send(String::from_utf8_lossy(&piece).into_owned());
+                let _ = sender.send((is_stdout, String::from_utf8_lossy(&piece).into_owned()));
                 piece.clear();
             }
         }
     }
     if !piece.is_empty() {
-        let _ = sender.send(String::from_utf8_lossy(&piece).into_owned());
+        let _ = sender.send((is_stdout, String::from_utf8_lossy(&piece).into_owned()));
     }
     Ok(())
 }
@@ -534,6 +547,36 @@ impl ProgramBytesOutput {
                 code: self.status.code(),
             })
         }
+    }
+}
+
+/// The output of a streamed program kept for its caller. A piece a `\r`
+/// ends waits, and joins the text when the next piece starts with `\n`. A
+/// progress line the next one overwrites is then dropped.
+#[derive(Default)]
+struct KeptOutput {
+    text: String,
+    /// The last piece a `\r` ends.
+    overwritten: String,
+}
+
+impl KeptOutput {
+    fn keep(&mut self, piece: &str) {
+        if piece.starts_with('\n') {
+            self.text.push_str(&self.overwritten);
+        }
+        self.overwritten.clear();
+        if piece.ends_with('\r') {
+            self.overwritten.push_str(piece);
+        } else {
+            self.text.push_str(piece);
+        }
+    }
+
+    /// Returns the text kept, with the last piece a `\r` ends.
+    fn finish(mut self) -> String {
+        self.text.push_str(&self.overwritten);
+        self.text
     }
 }
 
@@ -700,7 +743,7 @@ mod tests {
     }
 
     #[test]
-    fn a_streamed_program_passes_each_piece_of_its_error_output() {
+    fn a_streamed_program_passes_each_piece_of_both_outputs() {
         let mut pieces = Vec::new();
         let output = run_program_streamed(
             &this_test_binary(),
@@ -713,9 +756,29 @@ mod tests {
         .unwrap();
         assert!(output.status.success());
         let start = pieces.iter().position(|piece| piece == "one\r").unwrap();
-        assert_eq!(pieces[start + 1], "two\n");
-        assert!(pieces[start + 2].starts_with("three"), "{pieces:?}");
-        assert_eq!(output.stderr, pieces.concat());
+        let after: Vec<&String> = pieces[start + 1..]
+            .iter()
+            .filter(|piece| *piece == "two\n" || piece.starts_with("three"))
+            .collect();
+        assert_eq!(after[0], "two\n");
+        assert!(after[1].starts_with("three"), "{pieces:?}");
+        assert_eq!(output.stderr, "two\nthree");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            pieces
+                .iter()
+                .any(|piece| piece.contains("running 1 test") && stdout.contains(piece.as_str())),
+            "{pieces:?}"
+        );
+    }
+
+    #[test]
+    fn a_progress_line_a_later_one_overwrites_is_dropped_from_the_output() {
+        let mut output = KeptOutput::default();
+        for piece in ["10%\r", "20%\r", "30%, done.\n", "line\r", "\n", "90%\r"] {
+            output.keep(piece);
+        }
+        assert_eq!(output.finish(), "30%, done.\nline\r\n90%\r");
     }
 
     #[test]
