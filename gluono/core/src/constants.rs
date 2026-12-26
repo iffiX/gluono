@@ -821,6 +821,10 @@ pub const STORAGE_CHECK_DIR_NAME: &str = "check";
 /// The contents of the object `storage add` tests a storage with.
 pub const STORAGE_CHECK_CONTENTS: &[u8] = b"Gluono storage check\n";
 
+/// The age, counted on the storage's stored moments, past which a check
+/// deletes another check's object. A younger one is a check in flight.
+pub const STORAGE_CHECK_LEFTOVER_AGE: Duration = Duration::from_secs(TIME_DAY_SECONDS);
+
 /// The default name of a directory storage.
 pub const STORAGE_DIRECTORY_DEFAULT_NAME: &str = "dir-main";
 

@@ -58,6 +58,7 @@ gluono_program() {
 suite_names=(
     every_operation_of_an_object
     the_check_leaves_nothing_in_gluono_s_check_folder
+    the_check_deletes_a_check_object_a_day_older_than_its_own
     a_wrong_key_keeps_the_provider_code_and_no_secret
     small_objects_go_in_parts_below_a_lowered_threshold
     a_list_of_2500_objects_pages_through_them_all
@@ -116,7 +117,13 @@ g=/tmp/gluono
 $g --dev init --yes > /dev/null
 printf '12345678\n' | $g --dev storage add --yes --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name glu005-minio
 printf 'wrong\n' | $g --dev storage add --yes --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name glu005-wrong && exit 1
+echo "== a check object of 2 days and one of 23 hours: the add deletes the first"
+mkdir -p /tmp/glu005-nas/_gluono/check
+touch -d '2 days ago' /tmp/glu005-nas/_gluono/check/00000000000000aa
+touch -d '23 hours ago' /tmp/glu005-nas/_gluono/check/00000000000000bb
 $g --dev storage add --yes --kind directory --path /tmp/glu005-nas --name glu005-nas
+test "$(ls /tmp/glu005-nas/_gluono/check)" = 00000000000000bb
+rm -r /tmp/glu005-nas/_gluono
 $g --dev storage add --yes --kind directory --path /tmp/glu005-missing --name glu005-missing && exit 1
 $g --dev storage list
 grep -c 12345678 "$GLUONO_DEV_ROOT/config.json" && exit 1
@@ -151,6 +158,12 @@ SCRIPT
             -e GLUONO_TEST_SFTP_BIG_BYTES="$SFTP_BIG_BYTES" -e GLUONO_TEST_SFTP_AT_ONCE_BYTES="$SFTP_AT_ONCE_BYTES" \
             "$m1" /tmp/backends_sftp --ignored --nocapture --test-threads=1
     done
+    step "a check object of 2 days and one of 23 hours in the sftp account's directory"
+    docker exec "$p-sftp" sh -c "set -e
+        mkdir -p /srv/gluono/_gluono/check
+        touch -d '2 days ago' /srv/gluono/_gluono/check/00000000000000aa
+        touch -d '23 hours ago' /srv/gluono/_gluono/check/00000000000000bb
+        chown -R user /srv/gluono/_gluono"
     step "gluono storage add, list, trust, export, import and forget of SFTP storages on m1"
     docker exec -i "$m1" bash -s <<'SCRIPT'
 set -euo pipefail
@@ -216,6 +229,9 @@ for name in sftp-sftp glu032-key glu032-passphrase glu032-unknown; do $g --dev s
 $g --dev storage list
 rm -rf "$GLUONO_DEV_ROOT" /tmp/glu032-import /tmp/glu032-export.age /tmp/glu032-*.txt
 SCRIPT
+    step "the first SFTP add deleted the check object of 2 days and kept the other"
+    test "$(docker exec "$p-sftp" ls /srv/gluono/_gluono/check)" = 00000000000000bb
+    docker exec "$p-sftp" rm -r /srv/gluono/_gluono
     docker exec "$m1" rm -f /tmp/backends_sftp /tmp/gluono
     step "lab: every case passed"
 }

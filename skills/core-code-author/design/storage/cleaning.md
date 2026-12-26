@@ -113,7 +113,7 @@ time, a second move ended with the copy alone.
 
 | Rule | Reason |
 | --- | --- |
-| Only `trash.rs` calls a storage's delete or copy, and a unit test of it fails on such a call in any other file. The one exception is `backends/backend.rs`, which deletes the object `storage add` checks a storage with. | The decision to delete data has one place, and it is tested hardest. |
+| Only `trash.rs` calls a storage's delete or copy, and a unit test of it fails on such a call in any other file. The one exception is `backends/backend.rs`, which deletes the objects `storage add` checks a storage with. | The decision to delete data has one place, and it is tested hardest. |
 | The trash moves only the objects of a plan into it. Its move takes a plan's part of a repository, never an oid. | An object no plan named never reaches the trash. |
 | The copy's `stored_at` is the moment it entered the trash. A restore sets the object's `stored_at` to the moment of the restore. | The 30 days of the trash count from the moment an object entered it, and an object that enters again starts them again. |
 

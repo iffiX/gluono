@@ -25,12 +25,12 @@ pub use backend::{
 };
 pub use directory::DirectoryBackend;
 pub use object_body::{ObjectBody, ObjectBodyParts};
-pub use object_layout::check_key;
 pub use object_layout::trash_root_list_prefix;
 pub use object_layout::{
     Oid, RepositoryPrefix, object_key, objects_list_prefix, oid_of_key, trash_key,
     trash_list_prefix,
 };
+pub use object_layout::{check_key, check_list_prefix, is_check_key};
 pub use s3::{S3Backend, part_size_for};
 pub(crate) use s3_date::amz_stamps;
 pub use s3_provider::{

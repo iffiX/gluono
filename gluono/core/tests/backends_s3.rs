@@ -27,8 +27,9 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use futures_core::Stream;
 use gluono::backends::{
-    Backend, ObjectBody, ObjectKey, ObjectRange, S3Backend, S3Provider, SignedMethod,
-    check_backend, list_every_object, open_backend,
+    Backend, BackendFuture, ListPosition, ObjectBody, ObjectInfo, ObjectKey, ObjectListPage,
+    ObjectRange, S3Backend, S3Provider, SignedMethod, check_backend, list_every_object,
+    open_backend,
 };
 use gluono::config::{S3Address, S3Key, Secret, Storage, StorageAddress, StorageKey};
 use gluono::errors::StorageRequestError;
@@ -251,6 +252,100 @@ async fn the_check_leaves_nothing_in_gluono_s_check_folder() {
         .await
         .unwrap();
     assert!(left.is_empty(), "{left:?}");
+}
+
+/// A storage that lists the objects of some keys as stored 25 hours before
+/// the storage says.
+struct Aged {
+    inner: Box<dyn Backend>,
+    aged: Vec<String>,
+}
+
+impl Backend for Aged {
+    fn put<'a>(&'a self, key: &'a ObjectKey, body: ObjectBody) -> BackendFuture<'a, ()> {
+        self.inner.put(key, body)
+    }
+
+    fn get<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        range: Option<ObjectRange>,
+    ) -> BackendFuture<'a, ObjectBody> {
+        self.inner.get(key, range)
+    }
+
+    fn stat<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ObjectInfo> {
+        self.inner.stat(key)
+    }
+
+    fn list<'a>(
+        &'a self,
+        prefix: &'a str,
+        position: Option<&'a ListPosition>,
+    ) -> BackendFuture<'a, ObjectListPage> {
+        Box::pin(async move {
+            let mut page = self.inner.list(prefix, position).await?;
+            for object in &mut page.objects {
+                if self.aged.iter().any(|key| key == object.key.as_str()) {
+                    object.stored_at -= Duration::from_secs(25 * 3600);
+                }
+            }
+            Ok(page)
+        })
+    }
+
+    fn delete<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ()> {
+        self.inner.delete(key)
+    }
+
+    fn copy<'a>(&'a self, source: &'a ObjectKey, target: &'a ObjectKey) -> BackendFuture<'a, ()> {
+        self.inner.copy(source, target)
+    }
+
+    fn probe(&self) -> BackendFuture<'_, ()> {
+        self.inner.probe()
+    }
+
+    fn signed_address(
+        &self,
+        method: SignedMethod,
+        key: &ObjectKey,
+        lifetime: Duration,
+    ) -> Result<String, StorageRequestError> {
+        self.inner.signed_address(method, key, lifetime)
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a real S3 storage; run by packaging/lab/storage_check.sh"]
+async fn the_check_deletes_a_check_object_a_day_older_than_its_own() {
+    let number = getrandom::u32().unwrap();
+    let old = format!("_gluono/check/0000000{number:08x}a");
+    let young = format!("_gluono/check/0000000{number:08x}b");
+    let stray = format!("_gluono/check/glu005-{number:08x}");
+    let storage = Aged {
+        inner: storage(),
+        aged: vec![old.clone(), stray.clone()],
+    };
+    for text in [&old, &young, &stray] {
+        let body = ObjectBody::from_bytes(Bytes::from_static(b"glu005\n"));
+        storage.put(&key(text), body).await.unwrap();
+    }
+    check_backend(&storage).await.unwrap();
+    let mut left: Vec<String> = list_every_object(&storage, "_gluono/check/")
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|object| object.key.as_str().to_owned())
+        .collect();
+    left.sort();
+    let mut expected = vec![young.clone(), stray.clone()];
+    expected.sort();
+    assert_eq!(left, expected);
+    for text in [&young, &stray] {
+        storage.delete(&key(text)).await.unwrap();
+    }
+    println!("check: deleted {old}, kept {young} and {stray}");
 }
 
 fn assert_provider_refusal(error: &StorageRequestError, secret: &str) {

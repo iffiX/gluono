@@ -32,6 +32,20 @@ pub fn check_key(number: u64) -> ObjectKey {
     ))
 }
 
+/// Returns the list prefix of the check objects: `_gluono/check/`.
+pub fn check_list_prefix() -> String {
+    format!("{STORAGE_OWN_DIR_NAME}/{STORAGE_CHECK_DIR_NAME}/")
+}
+
+/// Returns whether a key is a check object's key of the layout.
+pub fn is_check_key(key: &ObjectKey) -> bool {
+    key.as_str()
+        .strip_prefix(&check_list_prefix())
+        .filter(|number| number.len() == 16)
+        .and_then(|number| u64::from_str_radix(number, 16).ok())
+        .is_some_and(|number| check_key(number) == *key)
+}
+
 /// Returns the list prefix of a repository's objects: `<prefix>/`.
 pub fn objects_list_prefix(prefix: &RepositoryPrefix) -> String {
     format!("{}/", prefix.as_str())

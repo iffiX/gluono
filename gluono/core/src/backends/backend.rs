@@ -14,6 +14,7 @@ use crate::backends::sftp::SftpEndpoint;
 use crate::backends::ssh_session::{SshSignIn, SshTarget, parse_host_key};
 use crate::backends::{
     DirectoryBackend, ObjectBody, S3Backend, S3Fields, S3Provider, SftpBackend, check_key,
+    check_list_prefix, is_check_key,
 };
 use crate::config::{
     DirectoryAddress, SftpAddress, SftpSignInKind, Storage, StorageAddress, StorageKey,
@@ -21,8 +22,8 @@ use crate::config::{
 };
 use crate::constants::{
     SFTP_DEFAULT_NAME_PREFIX, SFTP_DEFAULT_PORT, STORAGE_CHECK_CONTENTS,
-    STORAGE_DIRECTORY_DEFAULT_NAME, STORAGE_KEY_FORBIDDEN_CHARACTERS, STORAGE_KEY_LENGTH_MAX,
-    STORAGE_KEY_RESERVED_NAMES, STORAGE_NAME_LENGTH_MAX,
+    STORAGE_CHECK_LEFTOVER_AGE, STORAGE_DIRECTORY_DEFAULT_NAME, STORAGE_KEY_FORBIDDEN_CHARACTERS,
+    STORAGE_KEY_LENGTH_MAX, STORAGE_KEY_RESERVED_NAMES, STORAGE_NAME_LENGTH_MAX,
 };
 use crate::errors::{Refusal, ShownHostKey, SshFailure, StorageCheckError, StorageRequestError};
 
@@ -201,7 +202,10 @@ pub fn open_backend(
 }
 
 /// Puts, stats, gets and deletes a small object of Gluono's own under a
-/// key of its own, and compares what comes back.
+/// key of its own, and compares what comes back. The check objects listed
+/// before the put that were stored a day or more before the check's own
+/// object are deleted after the four steps passed. A failed list or delete
+/// of them fails nothing.
 ///
 /// # Errors
 ///
@@ -215,6 +219,9 @@ pub async fn check_backend(backend: &dyn Backend) -> Result<(), StorageCheckErro
         source: io::Error::other(error).into(),
     })?;
     let key = check_key(number);
+    let leftovers = list_every_object(backend, &check_list_prefix())
+        .await
+        .unwrap_or_default();
     let contents = Bytes::from_static(STORAGE_CHECK_CONTENTS);
     backend
         .put(&key, ObjectBody::from_bytes(contents.clone()))
@@ -232,7 +239,17 @@ pub async fn check_backend(backend: &dyn Backend) -> Result<(), StorageCheckErro
     if received.freeze() != contents {
         return Err(failed_at("get")(StorageRequestError::AnswerInvalid));
     }
-    backend.delete(&key).await.map_err(failed_at("delete"))
+    backend.delete(&key).await.map_err(failed_at("delete"))?;
+    for leftover in &leftovers {
+        let is_old = leftover
+            .stored_at
+            .checked_add(STORAGE_CHECK_LEFTOVER_AGE)
+            .is_some_and(|moment| moment <= info.stored_at);
+        if is_old && is_check_key(&leftover.key) {
+            let _ = backend.delete(&leftover.key).await;
+        }
+    }
+    Ok(())
 }
 
 /// Returns every object whose key starts with a prefix, page after page, in
@@ -673,7 +690,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_check_puts_stats_gets_and_deletes_one_key_under_gluono_s_check_folder() {
+    async fn the_check_lists_the_check_folder_then_puts_stats_gets_and_deletes_one_key_in_it() {
         let scratch = tempfile::tempdir().unwrap();
         let backend = Recorded {
             inner: DirectoryBackend::new(scratch.path()),
@@ -685,9 +702,11 @@ mod tests {
             .iter()
             .filter_map(|request| request.split_once(' ').map(|(method, _)| method))
             .collect();
-        assert_eq!(methods, ["put", "stat", "get", "delete"]);
+        assert_eq!(methods, ["list", "put", "stat", "get", "delete"]);
+        assert_eq!(requests.first().unwrap(), "list _gluono/check/");
         let keys: BTreeSet<&str> = requests
             .iter()
+            .skip(1)
             .filter_map(|request| request.split_once(' ').map(|(_, key)| key))
             .collect();
         assert_eq!(keys.len(), 1, "{requests:?}");
@@ -697,6 +716,162 @@ mod tests {
         assert!(number.bytes().all(|byte| byte.is_ascii_hexdigit()), "{key}");
         let left: Vec<_> = std::fs::read_dir(scratch.path()).unwrap().collect();
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// A directory storage whose clock runs a fixed time behind this
+    /// machine's, and whose list or get fails when named.
+    struct Shifted {
+        inner: DirectoryBackend,
+        behind: Duration,
+        failing_method: &'static str,
+    }
+
+    impl Shifted {
+        fn shift(&self, info: ObjectInfo) -> ObjectInfo {
+            ObjectInfo {
+                stored_at: info.stored_at - self.behind,
+                ..info
+            }
+        }
+    }
+
+    impl Backend for Shifted {
+        fn put<'a>(&'a self, key: &'a ObjectKey, body: ObjectBody) -> BackendFuture<'a, ()> {
+            self.inner.put(key, body)
+        }
+
+        fn get<'a>(
+            &'a self,
+            key: &'a ObjectKey,
+            range: Option<ObjectRange>,
+        ) -> BackendFuture<'a, ObjectBody> {
+            if self.failing_method == "get" {
+                return Box::pin(async { Err(StorageRequestError::AnswerInvalid) });
+            }
+            self.inner.get(key, range)
+        }
+
+        fn stat<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ObjectInfo> {
+            Box::pin(async move { Ok(self.shift(self.inner.stat(key).await?)) })
+        }
+
+        fn list<'a>(
+            &'a self,
+            prefix: &'a str,
+            position: Option<&'a ListPosition>,
+        ) -> BackendFuture<'a, ObjectListPage> {
+            Box::pin(async move {
+                if self.failing_method == "list" {
+                    return Err(StorageRequestError::AnswerInvalid);
+                }
+                let page = self.inner.list(prefix, position).await?;
+                Ok(ObjectListPage {
+                    objects: page.objects.into_iter().map(|o| self.shift(o)).collect(),
+                    next: page.next,
+                })
+            })
+        }
+
+        fn delete<'a>(&'a self, key: &'a ObjectKey) -> BackendFuture<'a, ()> {
+            self.inner.delete(key)
+        }
+
+        fn copy<'a>(
+            &'a self,
+            source: &'a ObjectKey,
+            target: &'a ObjectKey,
+        ) -> BackendFuture<'a, ()> {
+            self.inner.copy(source, target)
+        }
+
+        fn probe(&self) -> BackendFuture<'_, ()> {
+            self.inner.probe()
+        }
+
+        fn signed_address(
+            &self,
+            method: SignedMethod,
+            key: &ObjectKey,
+            lifetime: Duration,
+        ) -> Result<String, StorageRequestError> {
+            self.inner.signed_address(method, key, lifetime)
+        }
+    }
+
+    /// Writes a file under the storage's root, stored a time before now.
+    fn write_stored_before(root: &Path, key: &str, age: Duration) {
+        let file = root.join(key);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, STORAGE_CHECK_CONTENTS).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(SystemTime::now() - age)
+            .unwrap();
+    }
+
+    const HOUR: Duration = Duration::from_secs(3600);
+
+    #[tokio::test]
+    async fn the_check_deletes_check_objects_a_day_older_than_its_own_and_keeps_the_rest() {
+        let scratch = tempfile::tempdir().unwrap();
+        let old = "_gluono/check/00000000000000aa";
+        let young = "_gluono/check/00000000000000bb";
+        let stray = "_gluono/check/notes.txt";
+        let upper = "_gluono/check/00000000000000CC";
+        let deep = "_gluono/check/00000000000000dd/x";
+        write_stored_before(scratch.path(), old, 25 * HOUR);
+        write_stored_before(scratch.path(), young, 23 * HOUR);
+        for key in [stray, upper, deep] {
+            write_stored_before(scratch.path(), key, 100 * 24 * HOUR);
+        }
+        // The storage's clock runs 3 days behind this machine's.
+        let backend = Shifted {
+            inner: DirectoryBackend::new(scratch.path()),
+            behind: 72 * HOUR,
+            failing_method: "",
+        };
+        check_backend(&backend).await.unwrap();
+        let mut left: Vec<String> = list_every_object(&backend, "")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|object| object.key.as_str().to_owned())
+            .collect();
+        left.sort();
+        let mut expected = vec![young, stray, upper, deep];
+        expected.sort_unstable();
+        assert_eq!(left, expected);
+    }
+
+    #[tokio::test]
+    async fn a_failed_list_of_check_objects_fails_no_check() {
+        let scratch = tempfile::tempdir().unwrap();
+        let old = "_gluono/check/00000000000000aa";
+        write_stored_before(scratch.path(), old, 48 * HOUR);
+        let backend = Shifted {
+            inner: DirectoryBackend::new(scratch.path()),
+            behind: Duration::ZERO,
+            failing_method: "list",
+        };
+        check_backend(&backend).await.unwrap();
+        assert!(scratch.path().join(old).is_file());
+    }
+
+    #[tokio::test]
+    async fn a_failed_check_deletes_no_check_object() {
+        let scratch = tempfile::tempdir().unwrap();
+        let old = "_gluono/check/00000000000000aa";
+        write_stored_before(scratch.path(), old, 48 * HOUR);
+        let backend = Shifted {
+            inner: DirectoryBackend::new(scratch.path()),
+            behind: Duration::ZERO,
+            failing_method: "get",
+        };
+        let error = check_backend(&backend).await.unwrap_err();
+        assert_eq!(error.step, "get");
+        assert!(scratch.path().join(old).is_file());
     }
 
     #[tokio::test]
