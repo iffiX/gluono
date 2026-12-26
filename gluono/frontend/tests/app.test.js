@@ -218,9 +218,9 @@ test("git's switch is the last item of a site card's title row and asks to turn 
   site.is_used_by_git = false;
   site.is_workflow_scope_missing = true;
   const off = page.site_card(site).children[0];
-  const parts = off.children.map((node) => node.className);
-  assert.deepStrictEqual(parts.slice(-2), ["site_sign_in", "site_git"]);
-  const switched = off.children[2].descendants().find((node) => node.tagName === "BUTTON");
+  assert.deepStrictEqual(off.children.map((node) => node.tagName + "." + node.className),
+    ["H2.", "DIV.site_git"]);
+  const switched = off.children[1].descendants().find((node) => node.tagName === "BUTTON");
   assert.ok(!switched.className.includes(" on") && !switched.className.endsWith(".on"));
   assert.ok(!switched.classList.contains("on"));
 });
@@ -235,10 +235,11 @@ test("a site whose sign-in expired draws its rows as one greyed block that takes
   assert.strictEqual(buttons.length, 6);
   for (const node of buttons) assert.ok(node.hasAttribute("disabled"), node.textContent);
   const header = card.children[0];
-  assert.ok(header.textContent.includes("site.signed_out"), header.textContent);
-  const sign_in = header.descendants().find((node) => node.tagName === "BUTTON");
-  assert.strictEqual(sign_in.textContent, "button.sign_in");
-  assert.ok(!sign_in.hasAttribute("disabled"));
+  assert.ok(!header.textContent.includes("site.signed_out"), header.textContent);
+  assert.ok(!card.descendants().some((node) => node.textContent === "button.sign_in"));
+  const line = card.children[1];
+  assert.ok(line.classList.contains("err"));
+  assert.strictEqual(line.textContent, "site.signed_out");
   const reasons = block.descendants().filter((node) => node.classList.contains("reason"));
   assert.deepStrictEqual(reasons, []);
 });
@@ -276,7 +277,7 @@ test("a running configure names its step on its button and its transfer on the r
   assert.deepStrictEqual(reasons(no_rate), ["transfer.progress_no_rate"]);
 });
 
-test("a sign-in without the workflow scope shows Sign in and its line, and its rows stay live", () => {
+test("a sign-in without the workflow scope shows its line alone, and its rows stay live", () => {
   const page = load_page();
   const card = page.site_card({ ...sample_site("ok"), is_workflow_scope_missing: true });
   const { block, buttons } = rows_of(card);
@@ -285,15 +286,36 @@ test("a sign-in without the workflow scope shows Sign in and its line, and its r
   for (const node of buttons) assert.ok(!node.hasAttribute("disabled"), node.textContent);
   const header = card.children[0];
   assert.ok(!header.textContent.includes("site.signed_out"), header.textContent);
-  const sign_in = header.descendants().find((node) => node.tagName === "BUTTON");
-  assert.strictEqual(sign_in.textContent, "button.sign_in");
+  assert.ok(!card.descendants().some((node) => node.textContent === "button.sign_in"));
   const line = card.children[1];
   assert.ok(line.classList.contains("reason") && line.classList.contains("warn"));
   assert.strictEqual(line.textContent, "site.workflow_scope_missing");
   const plain = page.site_card(sample_site("ok"));
-  assert.ok(!plain.children[0].descendants().some((node) => node.tagName === "BUTTON"
-    && node.textContent === "button.sign_in"));
   assert.ok(!plain.descendants().some((node) => node.textContent === "site.workflow_scope_missing"));
+});
+
+test("a new sign-in of a listed site goes through Add a site and leaves one card", async () => {
+  const page = load_page();
+  const asked = [];
+  page.window.gluono_bridge.ask = async (action, parameters) => {
+    asked.push([action, parameters]);
+    return null;
+  };
+  const site = { ...sample_site("ok"), is_workflow_scope_missing: true };
+  page.window.gluono_state({ revision: 1, machine: { language: "en", theme: "dark" },
+    sites: [site], storages: [], sign_in: null });
+  const cards = page.repositories_page();
+  const sign_ins = cards.flatMap((node) => node.descendants())
+    .filter((node) => node.tagName === "BUTTON" && node.textContent === "button.sign_in");
+  assert.strictEqual(sign_ins.length, 1);
+  assert.ok(text_of(cards[cards.length - 1]).includes("add_site.title"));
+  await sign_ins[0].onclick();
+  assert.strictEqual(JSON.stringify(asked), JSON.stringify([["sign_in", { kind: "github" }]]));
+  page.window.gluono_state({ revision: 2, machine: { language: "en", theme: "dark" },
+    sites: [{ ...site, is_workflow_scope_missing: false }], storages: [], sign_in: null });
+  const holder = page.repositories_page()[1];
+  assert.strictEqual(holder.children.length, 1);
+  assert.ok(!holder.descendants().some((node) => node.textContent === "site.workflow_scope_missing"));
 });
 
 test("the filter narrows the greyed rows of a site whose sign-in expired", () => {

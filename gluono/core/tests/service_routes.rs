@@ -23,7 +23,7 @@ use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use fakes::{DeviceAnswer, FAKE_ACCOUNT, FAKE_USER_CODE, FakeGithub, FakeS3};
+use fakes::{DeviceAnswer, FAKE_ACCOUNT, FAKE_USER_CODE, FakeGithub, FakeS3, stored_token};
 use gluono::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use gluono::git_setup::{AccountSetup, GitConfigApplier, GitConfigRewriter};
 use gluono::platforms::{
@@ -702,6 +702,51 @@ async fn git_s_use_of_a_sign_in_is_switched_off_and_on_and_the_git_file_follows(
             .await,
         "site_unknown"
     );
+    service.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_sign_in_to_a_listed_site_replaces_its_token_and_scopes_and_adds_no_site() {
+    let fake = FakeGithub::start();
+    {
+        let mut state = fake.state();
+        state.granted_scope = Some("repo".to_owned());
+        state.header_scopes = Some("repo".to_owned());
+    }
+    let service = Service::start(&fake, Machine::default()).await;
+    sign_in_to_the_fake(&service, &fake).await;
+    service
+        .wait_for(|document| document["sites"][0]["is_workflow_scope_missing"] == true)
+        .await;
+    let config_root = service.path().join("config");
+    let first = stored_token(&config_root).unwrap();
+    {
+        let mut state = fake.state();
+        state.granted_scope = Some("repo,workflow".to_owned());
+        state.header_scopes = Some("repo, workflow".to_owned());
+    }
+    service.ask_ok("sign_in", json!({ "kind": "github" })).await;
+    service
+        .wait_for(|document| document["sign_in"]["user_code"] == FAKE_USER_CODE)
+        .await;
+    fake.state().device_answers.push_back(DeviceAnswer::Grant);
+    let document = service
+        .wait_for(|document| {
+            document["sign_in"].is_null()
+                && document["sites"][0]["is_workflow_scope_missing"] == false
+        })
+        .await;
+    assert_eq!(document["sites"].as_array().unwrap().len(), 1);
+    assert_eq!(document["sites"][0]["account"], FAKE_ACCOUNT);
+    assert_eq!(document["sites"][0]["state"], "ok");
+    let second = stored_token(&config_root).unwrap();
+    assert_ne!(second, first);
+    assert!(fake.state().access_tokens.contains(&second));
+    let config: Value =
+        serde_json::from_str(&fs::read_to_string(config_root.join("config.json")).unwrap())
+            .unwrap();
+    assert_eq!(config["sites"].as_array().unwrap().len(), 1);
+    assert_eq!(config["sites"][0]["scopes"], json!(["repo", "workflow"]));
     service.stop().await;
 }
 

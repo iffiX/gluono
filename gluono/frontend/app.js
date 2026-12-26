@@ -489,25 +489,22 @@ function repositories_page() {
   return cards;
 }
 
-// A site's card: its label, its account, its repositories. An expired
-// sign-in shows on the title line, with Sign in beside it, and the rows are
-// one greyed block whose buttons take no press. A sign-in without the
-// workflow scope shows Sign in on the title line and the amber line under it.
+// A site's card: its label, its account and git's switch on the title line,
+// then its repositories. An expired sign-in shows its line under the title,
+// and the rows are one greyed block whose buttons take no press. A sign-in
+// without the workflow scope shows the amber line under the title. A new
+// sign-in is the Add a site card's.
 function site_card(site) {
   const is_signed_out = site.state === "sign_in_expired";
   const is_busy = Boolean(site.job);
-  const sign_in = () => button("", "button.sign_in", () => start_sign_in(site.kind));
-  let action = null;
-  if (is_signed_out) action = h(".row", null, h("span.err", null, word("site.signed_out")), sign_in());
-  else if (site.is_workflow_scope_missing) action = sign_in();
   const git_switch = toggle(word("site.git_use"), site.is_used_by_git, null,
     () => ask("set_site_used_by_git", { host: site.host, is_on: !site.is_used_by_git }));
   return h(".card", null,
     h(".card_header.site_header", null,
       h("h2", null, site.label,
         h("span.title_sub.cut", { title: site.account }, h("span", null, site.account))),
-      action ? h(".site_sign_in", null, action) : null,
       h(".site_git", null, git_switch)),
+    is_signed_out ? h(".err", null, word("site.signed_out")) : null,
     site.is_workflow_scope_missing
       ? h(".reason.warn", null, word("site.workflow_scope_missing")) : null,
     site.failure ? h(".err", null, failure_word(site.failure)) : null,
