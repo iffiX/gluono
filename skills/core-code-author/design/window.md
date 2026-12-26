@@ -334,7 +334,7 @@ patterns only go.
 
 **类型** is a picker of the kinds in this order, each with its domain as the
 detail: Cloudflare R2, Amazon S3, Backblaze B2, 腾讯云 COS, 阿里云 OSS, MinIO,
-通用 S3, a rule, then **目录**.
+通用 S3, a rule, then **目录** and **SFTP**.
 
 **连接** shows the fields of the kind picked, named as its own console names
 them, and **打开控制台** at the block's top right where the kind has a console:
@@ -349,13 +349,18 @@ them, and **打开控制台** at the block's top right where the kind has a cons
 | MinIO | the endpoint, **存储桶**, **Access Key**, **Secret Key** | no |
 | 通用 S3 | the endpoint, **区域**, **存储桶**, **Access Key ID**, **Secret Access Key**, the switch **路径风格地址** | no |
 | **目录** | **路径** | no |
+| **SFTP** | **主机**, **用户**, **端口**, **路径** | no |
 
 The block's last line is **地址**, the address the fields compose, its label
-over it and the address breaking after a slash. R2 takes a pair of S3 keys,
+over it and the address breaking after a slash. A part between two slashes
+wider than the line breaks at any character. SFTP's address is
+`sftp://<user>@<host>:<port><path>`, the user and the port left out when
+their fields are empty. R2 takes a pair of S3 keys,
 never a Cloudflare API token: a token that manages an account is too
 dangerous, and the account is not always the person's own.
 
 **名称** is last, its default `<kind>-<bucket>` from the kind's short name,
+or `sftp-<host>` for SFTP,
 with the hint **写入每个仓库的 .lfsconfig，每台机器上必须相同**. The buttons
 are **取消** and **测试并添加**.
 

@@ -104,6 +104,13 @@ least one place:
 | A copy of another size | the object at its key and the wrong copy | writes the copy again |
 | After the delete | the copy alone | plans nothing, since the listing lacks the object |
 
+An SFTP storage's copy writes a temporary file beside the trash key and
+renames it there. A connection that drops during the copy leaves the object
+at its key and that temporary file. No list returns the file, and the
+storage's next connection removes it. The lab cut a 1 GiB move by stopping
+the server's session, and again by taking the server off the network. Each
+time, a second move ended with the copy alone.
+
 | Rule | Reason |
 | --- | --- |
 | Only `trash.rs` calls a storage's delete or copy, and a unit test of it fails on such a call in any other file. The one exception is `backends/backend.rs`, which deletes the object `storage add` checks a storage with. | The decision to delete data has one place, and it is tested hardest. |

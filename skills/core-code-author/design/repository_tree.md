@@ -49,12 +49,14 @@ gluono/                The program's parts, side by side.
                        repository_listing.rs a site's repositories,
                        repository_clone.rs a clone, local_folder.rs a
                        repository's local folder.
-      backends/        One module per storage kind (s3.rs, directory.rs)
-                       behind the trait of backend.rs; object_body.rs an
-                       object's stream, object_layout.rs the keys;
-                       s3_signature.rs the SigV4 signer, s3_provider.rs the
-                       providers, s3_xml.rs and s3_date.rs what S3 writes
-                       and reads.
+      backends/        One module per storage kind (s3.rs, directory.rs,
+                       sftp.rs) behind the trait of backend.rs;
+                       object_body.rs an object's stream, object_layout.rs
+                       the keys; s3_signature.rs the SigV4 signer,
+                       s3_provider.rs the providers, s3_xml.rs and
+                       s3_date.rs what S3 writes and reads;
+                       sftp_connection.rs one SFTP connection,
+                       sftp_packet.rs its packets.
       lfs/             The LFS side: batch.rs the Batch API, pointer.rs the
                        pointer file, relay.rs the transfers that pass
                        through the service; lfs_config.rs `.lfsconfig`,
@@ -79,7 +81,7 @@ gluono/                The program's parts, side by side.
                        program.rs a run with a timeout, git.rs, git_lfs.rs,
                        package_manager.rs, systemctl.rs, launchctl.rs,
                        lsof.rs, kill.rs, reg.rs, netstat.rs,
-                       tasklist.rs, taskkill.rs, icacls.rs.
+                       tasklist.rs, taskkill.rs, icacls.rs, ssh.rs.
       platforms/       What differs between Linux, macOS and Windows:
                        platform.rs the interface, linux.rs, macos.rs,
                        windows.rs, unix.rs what Linux and macOS share;
@@ -147,8 +149,7 @@ Planned for 0.2.0, and absent from the tree:
   keeping its list of public prefixes.
 - `worker/`, the public download Worker: one JavaScript file and its
   `wrangler.toml`, with its tests in `worker/tests/`.
-- The site kinds `sites/gitlab.rs`, `gitea.rs` and `cnb.rs`, and the storage
-  kind `backends/sftp.rs`.
+- The site kinds `sites/gitlab.rs`, `gitea.rs` and `cnb.rs`.
 
 ## Why each directory is its kind
 

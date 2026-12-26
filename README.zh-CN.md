@@ -51,6 +51,7 @@
 | --- | --- |
 | S3 | Cloudflare R2、Amazon S3、Backblaze B2、腾讯云 COS、阿里云 OSS、MinIO，以及其他提供 S3 接口的服务 |
 | 目录 | 磁盘上的一个文件夹，或者挂载好的 NAS |
+| SFTP | 服务器或 NAS 上的一个文件夹，用你自己的 `ssh` 密钥和 `~/.ssh/config` 连接 |
 
 <img src="images/readme/warehouse_hall.webp" width="100%" alt="胶子在红色仓库里抛接大文件；轨道从两个 git 仓库经过他，通往 S3、R2、B2、NAS、SSH 和共享文件夹" />
 

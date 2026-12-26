@@ -57,7 +57,7 @@ there.
 A batch stats each object in the storage, 16 at once, and returns one
 answer per object in the request's order.
 
-| Object | S3 kind | Directory kind |
+| Object | S3 kind | Directory and SFTP kinds |
 | --- | --- | --- |
 | download, stored | a signed GET | a GET of the service |
 | download, missing, in the trash | moved back to its key ([cleaning.md](cleaning.md), "Taking back"), then a signed GET | moved back to its key, then a GET of the service |
@@ -102,7 +102,7 @@ one it saw refused.
 
 | Rule | Reason |
 | --- | --- |
-| A relayed upload streams to the storage. Its length and its SHA-256 are checked chunk by chunk, and a failed check fails the stream before its last bytes reach the storage. The PUT then returns the refusal with 400. | The directory kind then removes its temporary file, and the S3 kind sends an incomplete body the storage drops. The storage keeps nothing of a failed upload. |
+| A relayed upload streams to the storage. Its length and its SHA-256 are checked chunk by chunk, and a failed check fails the stream before its last bytes reach the storage. The PUT then returns the refusal with 400. | The directory and SFTP kinds then remove their temporary file, and the S3 kind sends an incomplete body the storage drops. The storage keeps nothing of a failed upload. |
 | Before a refusal is returned, the rest of a body no route read is read and dropped. The bounds are 64 MiB and 10 s. A longer or slower body is cut with its connection after the refusal. When the request has the header `Expect: 100-continue` and no route started to read its body, nothing of the body is read. `service/server.rs` does it for every route. | A connection closed with bytes unread ends in a reset, and a client still sending can lose the refusal. The client reqwest lost 99 to 100 of 100 refusals of 3 MB uploads, and 10% of 50 KB ones on a loaded machine. The server sends `100 Continue` at the first read of a body. Reading and dropping 64 MiB took 50 ms on loopback, as long as an accepted upload of that size. The 10 s let a client send 64 MiB at 6.4 MiB/s. |
 | The SHA-256 is updated on the request's task, one chunk at a time. | A chunk is at most a few hundred KiB. The SHA-256 of 256 KiB took 0.13 ms on the development machine. |
 | An upload of size 0 needs the oid of no bytes. | A body of no bytes reaches no check of the stream. |

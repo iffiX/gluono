@@ -11,7 +11,14 @@ exists for are what the other blocks fake.
 | unit | the `tests` module at the foot of each file of `gluono/core/src/` | `cargo test -p gluono`, every commit | scratch directories from `tempfile`, and sockets on loopback |
 | program | `gluono/core/tests/` | `cargo test -p gluono`, every commit | the same, the built program `gluono` run with `--dev` against a scratch root, and the system's `git` and `git-lfs` with `GIT_CONFIG_GLOBAL` set to a file in the scratch directory |
 | page | `gluono/frontend/tests/` | `node --test 'gluono/frontend/tests/**/*.test.js'`, every commit | Node alone: no browser and no network |
-| lab | `packaging/lab/` | in containers: two machines and a MinIO | the containers, networks and volumes it creates |
+| lab | `packaging/lab/` | in containers: two machines, a MinIO and an OpenSSH server | the containers, networks and volumes it creates |
+
+The unit tests of the SFTP kind run OpenSSH's `sftp-server` on a scratch
+directory, the program speaking SFTP on its standard input and output, and
+pass with no check on a system without it. The kind's tests through `ssh`
+are in `gluono/core/tests/backends_sftp.rs`, ignored in a plain run:
+`packaging/lab/storage_check.sh` runs them against the lab's server, and
+`packaging/ci/sftp_check.sh` against a server on each CI runner.
 
 No test of the first three blocks writes outside its scratch directory,
 reads the developer's git configuration, or connects to an address other

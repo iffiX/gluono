@@ -25,7 +25,7 @@ a `Cargo.toml` names directly is a row of this table, with its job.
 
 | Crate | Job |
 | --- | --- |
-| `tokio` | The async runtime. |
+| `tokio` | The async runtime, and the pipes of the programs the async code starts. |
 | `axum` | The local HTTP server. |
 | `reqwest` with `rustls` | The HTTP client to sites and S3 storages. No OpenSSL. |
 | `serde`, `serde_json` | The configuration document, the state document, API bodies. |
@@ -50,3 +50,4 @@ a `Cargo.toml` names directly is a row of this table, with its job.
 | Two crates for one job do not appear. | A second crate for a job is a second way to do it, and the code splits between them. |
 | No crate links OpenSSL. `reqwest` is built with its default features off and `rustls` on. | The program then links its own TLS, and one file runs on every Linux distribution. |
 | `Cargo.lock` is committed. | Every build resolves the same versions. |
+| No crate speaks SSH or SFTP. The system's `ssh` makes the connection, and `backends/sftp_packet.rs` writes and reads the SFTP packets the kind sends. | The kind needs 22 packet types and 4 extensions, in two files of the crate, and the person's own `ssh` keeps their keys, agent and configuration in force ([storage.md](storage.md), "The SFTP kind"). |

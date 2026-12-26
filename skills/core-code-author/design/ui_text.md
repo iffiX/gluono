@@ -18,6 +18,7 @@ Beside that table:
 | A thing's name is the field's technical term, as a noun: **跟踪规则**, **存储桶**, **提交说明**. | The person meets the same term in git, in LFS and at the storage's provider. |
 | A program's own name is kept: **git credential helper**, never 凭据助手; **git**, **git-lfs**. | The person reads git's own name in git's own output and documents. |
 | A storage provider's field is named as that provider's console names it: **Access Key ID** and **Secret Access Key** for R2, **keyID** and **applicationKey** for B2, **SecretId** and **SecretKey** for COS. | The person copies the value from that console, under that name. |
+| An SFTP storage's fields are named as `ssh`'s configuration names them: **主机**, **用户**, **端口**, **路径** for `Host`, `User`, `Port` and the directory. | The person copies the values from their `~/.ssh/config` and their server. |
 
 ## Controls
 

@@ -51,6 +51,7 @@ A storage is one of these kinds:
 | --- | --- |
 | S3 | Cloudflare R2, Amazon S3, Backblaze B2, Tencent COS, Alibaba OSS, MinIO, and any other service with an S3 API |
 | Directory | a folder on a disk or on a mounted NAS |
+| SFTP | a folder on a server or a NAS you reach with `ssh`, through your own keys and `~/.ssh/config` |
 
 <img src="images/readme/warehouse_hall.webp" width="100%" alt="Gluono juggles large files in his red warehouse; tracks run from two git repositories through him to S3, R2, B2, NAS, SSH and shared-folder storage" />
 
