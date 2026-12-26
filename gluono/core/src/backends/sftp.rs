@@ -358,9 +358,10 @@ impl SftpBackend {
             }
             opened => opened?,
         };
-        let close = CloseOnDrop {
+        let mut close = CloseOnDrop {
             connection: Arc::new(connection),
             handle,
+            is_closed: false,
         };
         let size = file_size(&close.connection, &close.handle)
             .await?
@@ -375,6 +376,11 @@ impl SftpBackend {
             });
         }
         let length = end - start;
+        if length == 0 {
+            // The close's failure leaves an empty object read whole.
+            let _ = close.close().await;
+            return Ok(ObjectBody::from_bytes(Bytes::new()));
+        }
         let read_max = close.connection.features().read_max;
         Ok(ObjectBody::new(
             FileReadStream {
@@ -383,6 +389,7 @@ impl SftpBackend {
                 end,
                 read_max,
                 in_flight: VecDeque::new(),
+                last: None,
             },
             length,
         ))
@@ -407,9 +414,10 @@ impl SftpBackend {
             }
             opened => opened?,
         };
-        let source_file = CloseOnDrop {
+        let mut source_file = CloseOnDrop {
             connection: Arc::clone(&connection),
             handle: source_handle,
+            is_closed: false,
         };
         let size = file_size(&connection, &source_file.handle)
             .await?
@@ -443,7 +451,8 @@ impl SftpBackend {
         if !is_copied_on_server {
             relay_copy(&connection, &source_file.handle, &handle, size).await?;
         }
-        drop(source_file);
+        // The close's failure leaves the copy whole.
+        let _ = source_file.close().await;
         finish_written(&connection, &handle).await?;
         partial.is_closed = true;
         self.rename_over(&connection, &path, &self.path_of(target))
@@ -1157,26 +1166,39 @@ impl Drop for PartialFile {
 struct CloseOnDrop {
     connection: Arc<ConnectionUse>,
     handle: Bytes,
+    is_closed: bool,
+}
+
+impl CloseOnDrop {
+    /// Sends the close of the file and returns its reply to come.
+    fn close(&mut self) -> PendingReply {
+        self.is_closed = true;
+        self.connection.send(|id| {
+            SftpRequest::new(SFTP_PACKET_CLOSE, id)
+                .string(&self.handle)
+                .finish()
+        })
+    }
 }
 
 impl Drop for CloseOnDrop {
     fn drop(&mut self) {
-        drop(self.connection.send(|id| {
-            SftpRequest::new(SFTP_PACKET_CLOSE, id)
-                .string(&self.handle)
-                .finish()
-        }));
+        if !self.is_closed {
+            drop(self.close());
+        }
     }
 }
 
 /// The bytes of an open file from one offset to another, read a window of
-/// requests ahead.
+/// requests ahead. The last chunk comes after the file's close: Windows'
+/// server refuses to remove a file open for reading.
 struct FileReadStream {
     close: CloseOnDrop,
     next: u64,
     end: u64,
     read_max: u64,
     in_flight: VecDeque<(u64, u64, PendingReply)>,
+    last: Option<(Bytes, PendingReply)>,
 }
 
 impl FileReadStream {
@@ -1202,6 +1224,13 @@ impl Stream for FileReadStream {
     type Item = io::Result<Bytes>;
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        if let Some((_, closing)) = self.last.as_mut() {
+            // The close's failure leaves the bytes read whole.
+            if Pin::new(closing).poll(context).is_pending() {
+                return Poll::Pending;
+            }
+            return Poll::Ready(self.last.take().map(|(data, _)| Ok(data)));
+        }
         self.fill();
         let Some((offset, length, reply)) = self.in_flight.front_mut() else {
             return Poll::Ready(None);
@@ -1241,6 +1270,10 @@ impl Stream for FileReadStream {
             );
             self.in_flight
                 .push_front((offset + read, length - read, rest));
+        } else if self.in_flight.is_empty() && self.next >= self.end {
+            let closing = self.close.close();
+            self.last = Some((data, closing));
+            return self.poll_next(context);
         }
         Poll::Ready(Some(Ok(data)))
     }
