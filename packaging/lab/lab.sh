@@ -17,10 +17,14 @@
 #   P-minio  MinIO (alias `minio`, port 9000), root key gluono / 12345678,
 #            one bucket `gluono`, reached path-style at minio:9000/gluono and
 #            virtual-hosted at gluono.minio:9000.
+#   P-sftp   an OpenSSH server (alias `sftp`, port 22): sftp.Dockerfile on
+#            Debian trixie for `new`, on Ubuntu 22.04 for `old`. Its
+#            accounts user, jailed and limited take the machines' keys.
 #   P-m1     a machine (alias `m1`): machine.Dockerfile, user `user`, the
 #   P-m2     client scripts read-only at /lab, and the volume P-repos at
 #            /srv/git, which both machines share as the git remote
-#            (file:///srv/git/<name>.git).
+#            (file:///srv/git/<name>.git). Each has an SSH key of its own
+#            with no passphrase, and the sftp host's key in known_hosts.
 #
 # $GLUONO_LAB_CPUSET, when set, is the CPUs every image's build and every
 # container run on, as `--cpuset-cpus` takes them.
@@ -69,6 +73,13 @@ build_images() {
         docker build -q "${CPUS[@]}" -f "$HERE/machine.Dockerfile" --build-arg "VARIANT=${variant}" \
             -t "glu${round}-machine:${variant}" "$HERE" >/dev/null
     fi
+    local sftp_base=debian:trixie-slim
+    [[ "$variant" == new ]] || sftp_base=ubuntu:22.04
+    if image_missing "glu${round}-sftp:${variant}"; then
+        echo "building glu${round}-sftp:${variant}" >&2
+        docker build -q "${CPUS[@]}" -f "$HERE/sftp.Dockerfile" --build-arg "BASE=${sftp_base}" \
+            -t "glu${round}-sftp:${variant}" "$HERE" >/dev/null
+    fi
     if image_missing "glu${round}-minio:lab"; then
         echo "building glu${round}-minio:lab (MinIO from source, minutes on a cold cache)" >&2
         docker build -q "${CPUS[@]}" -f "$HERE/minio.Dockerfile" -t "glu${round}-minio:lab" "$HERE" >/dev/null
@@ -99,6 +110,8 @@ up() {
         --network-alias minio --network-alias "$BUCKET.minio" -e MINIO_DOMAIN=minio \
         -e "MINIO_ROOT_USER=$LAB_KEY_ID" -e "MINIO_ROOT_PASSWORD=$LAB_KEY_SECRET" \
         "glu${round}-minio:lab" >/dev/null
+    docker run -d "${CPUS[@]}" --name "$p-sftp" --label "$label" --network "$p-net" \
+        --network-alias sftp "glu${round}-sftp:${variant}" >/dev/null
     local m
     for m in m1 m2; do
         docker run -d --init "${CPUS[@]}" --name "$p-$m" --hostname "$m" --label "$label" \
@@ -106,12 +119,22 @@ up() {
             -v "$HERE/client:/lab:ro" -v "$p-repos:/srv/git" \
             "glu${round}-machine:${variant}" >/dev/null
     done
+    wait_for "sshd" docker exec "$p-m1" ssh-keyscan -T 2 sftp
+    local account
+    for m in m1 m2; do
+        docker exec "$p-$m" sh -c 'mkdir -p -m 700 ~/.ssh && ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519 \
+            && ssh-keyscan -T 5 sftp > ~/.ssh/known_hosts 2>/dev/null'
+        for account in user jailed limited; do
+            docker exec "$p-$m" cat /home/user/.ssh/id_ed25519.pub |
+                docker exec -i "$p-sftp" sh -c "cat >> /home/$account/.ssh/authorized_keys"
+        done
+    done
     wait_for "MinIO" docker exec "$p-minio" curl -fsS http://127.0.0.1:9000/minio/health/ready
     docker exec "$p-minio" curl -fsS -X PUT \
         --aws-sigv4 "aws:amz:us-east-1:s3" --user "$LAB_KEY_ID:$LAB_KEY_SECRET" \
         -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" \
         "http://127.0.0.1:9000/$BUCKET" >/dev/null
-    echo "$p: m1, m2 and minio up, bucket $BUCKET"
+    echo "$p: m1, m2, minio and sftp up, bucket $BUCKET"
 }
 
 # Prints the lab's containers, networks and volumes of a round and variant.

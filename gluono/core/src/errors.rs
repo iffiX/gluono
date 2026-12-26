@@ -143,6 +143,28 @@ refusal_codes! {
     /// The storage answered in a shape Gluono does not read. Parameter
     /// `name`.
     StorageAnswerInvalid => "storage_answer_invalid",
+    /// `ssh` holds no key of an SFTP storage's host in `known_hosts`.
+    /// Parameters `name` and `host`.
+    SshHostKeyUnknown => "ssh_host_key_unknown",
+    /// An SFTP storage's host shows a key other than the one `known_hosts`
+    /// holds. Parameters `name` and `host`.
+    SshHostKeyChanged => "ssh_host_key_changed",
+    /// An SFTP storage's server took none of the keys `ssh` offered with no
+    /// prompt. Parameters `name` and `host`.
+    SshKeyRefused => "ssh_key_refused",
+    /// An SFTP storage's host name has no address. Parameters `name` and
+    /// `host`.
+    SshHostUnknown => "ssh_host_unknown",
+    /// An SFTP storage's server has no SFTP. Parameters `name` and `host`.
+    SshSftpMissing => "ssh_sftp_missing",
+    /// No `ssh` program is on the `PATH`. Parameter `name`.
+    SshMissing => "ssh_missing",
+    /// `ssh` to an SFTP storage's host did not connect in time. Parameters
+    /// `name` and `host`.
+    SshTimedOut => "ssh_timed_out",
+    /// `ssh` to an SFTP storage's host failed for another reason.
+    /// Parameters `name`, `host` and `message`, the last line `ssh` wrote.
+    SshFailed => "ssh_failed",
     /// A prefix that is no `<account>/<repository>` of two plain names: in
     /// a request, a `.lfsconfig` address or a repository a person named.
     /// Parameter `prefix`.
@@ -727,6 +749,33 @@ impl Refusal {
         )
     }
 
+    /// Refuses a request to an SFTP storage whose `ssh` failed to connect.
+    ///
+    /// # Arguments
+    ///
+    /// * `host` - The storage's host.
+    /// * `message` - The last line `ssh` wrote to its standard error.
+    pub fn ssh_failed(name: &str, host: &str, failure: SshFailure, message: &str) -> Self {
+        let code = match failure {
+            SshFailure::HostKeyUnknown => RefusalCode::SshHostKeyUnknown,
+            SshFailure::HostKeyChanged => RefusalCode::SshHostKeyChanged,
+            SshFailure::KeyRefused => RefusalCode::SshKeyRefused,
+            SshFailure::HostUnknown => RefusalCode::SshHostUnknown,
+            SshFailure::SubsystemMissing => RefusalCode::SshSftpMissing,
+            SshFailure::ProgramMissing => {
+                return Self::with_parameters(RefusalCode::SshMissing, &[("name", name)]);
+            }
+            SshFailure::TimedOut => RefusalCode::SshTimedOut,
+            SshFailure::Other => {
+                return Self::with_parameters(
+                    RefusalCode::SshFailed,
+                    &[("name", name), ("host", host), ("message", message)],
+                );
+            }
+        };
+        Self::with_parameters(code, &[("name", name), ("host", host)])
+    }
+
     /// Refuses a transfer the storage answered in an unknown shape.
     pub fn storage_answer_invalid(name: &str) -> Self {
         Self::with_parameters(RefusalCode::StorageAnswerInvalid, &[("name", name)])
@@ -1238,6 +1287,47 @@ pub enum StorageRequestError {
     /// The storage's configuration is refused.
     #[error(transparent)]
     Refused(#[from] Refusal),
+    /// The connection to an SFTP storage failed to open.
+    #[error("ssh to {host} failed: {message}")]
+    SshFailed {
+        /// The storage's host.
+        host: String,
+        /// What failed.
+        failure: SshFailure,
+        /// The last line `ssh` wrote to its standard error.
+        message: String,
+    },
+    /// An SFTP server returned a failure status.
+    #[error("the SFTP server returned {name}: {message}")]
+    SftpStatus {
+        /// The status code.
+        code: u32,
+        /// The code's name, as `SSH_FX_PERMISSION_DENIED`.
+        name: &'static str,
+        /// The server's message.
+        message: String,
+    },
+}
+
+/// What failed when `ssh` opened an SFTP storage's connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SshFailure {
+    /// `known_hosts` holds no key of the host.
+    HostKeyUnknown,
+    /// The host shows a key other than the one `known_hosts` holds.
+    HostKeyChanged,
+    /// The server took none of the keys offered with no prompt.
+    KeyRefused,
+    /// The host's name has no address.
+    HostUnknown,
+    /// The server has no SFTP subsystem.
+    SubsystemMissing,
+    /// No `ssh` program is on the `PATH`.
+    ProgramMissing,
+    /// The connection did not open in time.
+    TimedOut,
+    /// Another failure, named by the last line `ssh` wrote.
+    Other,
 }
 
 /// A failed request of git-lfs to the service: the refusal git-lfs prints,
@@ -1272,6 +1362,14 @@ impl GitLfsRequestError {
             | StorageRequestError::SigningUnsupported
             | StorageRequestError::LifetimeInvalid => Refusal::storage_answer_invalid(name),
             StorageRequestError::Refused(refusal) => refusal.clone(),
+            StorageRequestError::SshFailed {
+                host,
+                failure,
+                message,
+            } => Refusal::ssh_failed(name, host, *failure, message),
+            StorageRequestError::SftpStatus {
+                code, name: status, ..
+            } => Refusal::storage_refused(name, u16::try_from(*code).unwrap_or(u16::MAX), status),
             StorageRequestError::RootMissing { .. }
             | StorageRequestError::Transport(_)
             | StorageRequestError::Io(_) => Refusal::storage_unreachable(name),

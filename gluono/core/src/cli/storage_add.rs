@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use clap::Args;
 
 use crate::backends::{
-    S3Fields, S3Provider, check_backend, directory_address, open_backend, s3_address,
+    S3Fields, S3Provider, check_backend, directory_address, open_backend, s3_address, sftp_address,
 };
 use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
 use crate::cli::storage::{address_text, block_on, describe_request_error, fail_config};
@@ -38,7 +38,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageAddArguments) -> E
         address,
     };
     let key = match &storage.address {
-        StorageAddress::Directory(_) => None,
+        StorageAddress::Directory(_) | StorageAddress::Sftp(_) => None,
         StorageAddress::S3(address) => {
             let Some(access_key_id) = arguments.access_key_id.clone() else {
                 return refuse(Refusal::storage_field_missing("access-key-id"));
@@ -118,7 +118,7 @@ fn read_secret(label: &str) -> io::Result<Secret> {
 #[derive(Args)]
 pub(super) struct StorageAddArguments {
     /// The storage's kind.
-    #[arg(long, value_parser = ["s3", "directory"])]
+    #[arg(long, value_parser = ["s3", "directory", "sftp"])]
     kind: String,
     /// The provider of an S3 storage.
     #[arg(long, value_parser = ["r2", "aws", "b2", "cos", "oss", "minio", "s3"])]
@@ -141,10 +141,19 @@ pub(super) struct StorageAddArguments {
     /// The key's ID, as the provider's console names it.
     #[arg(long = "access-key-id")]
     access_key_id: Option<String>,
-    /// The directory of a directory storage, an absolute path.
+    /// The directory of a directory storage, or of an SFTP storage on its server: an absolute path.
     #[arg(long)]
     path: Option<PathBuf>,
-    /// The storage's name, written into each repository's .lfsconfig. Default: <provider>-<bucket>, or dir-main.
+    /// The host of an SFTP storage: a name, an address, or an alias of ~/.ssh/config.
+    #[arg(long)]
+    host: Option<String>,
+    /// The account on the SFTP server. Default: the one ssh picks.
+    #[arg(long)]
+    user: Option<String>,
+    /// The port of the SFTP server. Default: the one ssh picks.
+    #[arg(long)]
+    port: Option<u16>,
+    /// The storage's name, written into each repository's .lfsconfig. Default: <provider>-<bucket>, dir-main, or sftp-<host>.
     #[arg(long)]
     name: Option<String>,
     /// Add without asking.
@@ -156,7 +165,17 @@ impl StorageAddArguments {
     /// Returns the address the arguments compose, and the storage's default
     /// name.
     fn address(&self) -> Result<(StorageAddress, String), Refusal> {
-        if self.kind == "directory" {
+        let sftp_flags = [
+            ("host", self.host.is_some()),
+            ("user", self.user.is_some()),
+            ("port", self.port.is_some()),
+        ];
+        if self.kind != "sftp"
+            && let Some((flag, _)) = sftp_flags.iter().find(|(_, is_given)| *is_given)
+        {
+            return Err(Refusal::storage_field_invalid(flag));
+        }
+        if self.kind == "directory" || self.kind == "sftp" {
             let s3_flags = [
                 ("provider", self.provider.is_some()),
                 ("account", self.account.is_some()),
@@ -168,6 +187,15 @@ impl StorageAddArguments {
             ];
             if let Some((flag, _)) = s3_flags.iter().find(|(_, is_given)| *is_given) {
                 return Err(Refusal::storage_field_invalid(flag));
+            }
+            if self.kind == "sftp" {
+                let path = self.path.as_ref().map(|path| path.to_string_lossy());
+                return sftp_address(
+                    self.host.as_deref(),
+                    self.user.as_deref(),
+                    self.port,
+                    path.as_deref(),
+                );
             }
             return directory_address(self.path.as_deref());
         }

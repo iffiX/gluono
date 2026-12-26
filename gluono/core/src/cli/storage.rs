@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use clap::Subcommand;
 
-use crate::backends::bucket_address;
+use crate::backends::{bucket_address, sftp_location};
 use crate::cli::entry::{Invocation, error_chain, print_error};
 use crate::cli::settings::describe_config_error;
 use crate::cli::storage_add::{self, StorageAddArguments};
@@ -17,7 +17,7 @@ use crate::cli::storage_list;
 use crate::cli::storage_purge::{self, StoragePurgeArguments};
 use crate::cli::storage_show::{self, StorageShowArguments};
 use crate::config::StorageAddress;
-use crate::errors::{ConfigFileError, StorageRequestError};
+use crate::errors::{ConfigFileError, SshFailure, StorageRequestError};
 use crate::lfs::LfsPrefixFigures;
 use crate::words::{Words, size_text};
 
@@ -96,24 +96,51 @@ pub(super) fn describe_request_error(words: &Words, error: &StorageRequestError)
             error.to_string()
         }
         StorageRequestError::Refused(refusal) => words.refusal(refusal),
+        StorageRequestError::SshFailed {
+            host,
+            failure,
+            message,
+        } => {
+            let key = match failure {
+                SshFailure::HostKeyUnknown => "storage_error.ssh_host_key_unknown",
+                SshFailure::HostKeyChanged => "storage_error.ssh_host_key_changed",
+                SshFailure::KeyRefused => "storage_error.ssh_key_refused",
+                SshFailure::HostUnknown => "storage_error.ssh_host_unknown",
+                SshFailure::SubsystemMissing => "storage_error.ssh_sftp_missing",
+                SshFailure::ProgramMissing => "storage_error.ssh_missing",
+                SshFailure::TimedOut => "storage_error.ssh_timed_out",
+                SshFailure::Other => "storage_error.ssh_failed",
+            };
+            words.word(key, &[("host", host), ("message", message)])
+        }
+        StorageRequestError::SftpStatus { name, message, .. } => {
+            let key = if message.is_empty() {
+                "storage_error.sftp_status"
+            } else {
+                "storage_error.sftp_status_message"
+            };
+            words.word(key, &[("code", name), ("message", message)])
+        }
     }
 }
 
-/// Returns a storage's address as the window shows it: `<endpoint>/<bucket>`
-/// or the directory.
+/// Returns a storage's address as the window shows it: `<endpoint>/<bucket>`,
+/// the directory, or `sftp://<user>@<host>:<port><path>`.
 pub(super) fn address_text(address: &StorageAddress) -> String {
     match address {
         StorageAddress::S3(address) => bucket_address(address),
         StorageAddress::Directory(address) => address.path.display().to_string(),
+        StorageAddress::Sftp(address) => sftp_location(address),
     }
 }
 
-/// Returns a storage's kind as the command line prints it: `directory`, or
-/// `s3` and the provider's name.
+/// Returns a storage's kind as the command line prints it: `directory`,
+/// `sftp`, or `s3` and the provider's name.
 pub(super) fn kind_text(address: &StorageAddress) -> String {
     match address {
         StorageAddress::S3(address) => format!("s3 {}", address.provider.facts().name),
         StorageAddress::Directory(_) => "directory".to_owned(),
+        StorageAddress::Sftp(_) => "sftp".to_owned(),
     }
 }
 

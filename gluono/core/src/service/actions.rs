@@ -14,7 +14,7 @@ use tokio::task::JoinSet;
 
 use crate::backends::{
     RepositoryPrefix, S3Fields, S3Provider, check_backend, directory_address, open_backend,
-    s3_address,
+    s3_address, sftp_address,
 };
 use crate::config::{
     ConfigExport, ConfigImport, ConfigReader, ConfigWriter, ExportPassphrase, LanguageSetting,
@@ -403,6 +403,23 @@ async fn forget(store: &Arc<ControlStore>, parameters: StorageParameters) -> Res
 async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Result<(), Refusal> {
     let (address, default_name) = match parameters.provider.as_str() {
         "directory" => directory_address(parameters.path.as_deref())?,
+        "sftp" => {
+            let given = |value: &Option<String>| value.clone().filter(|value| !value.is_empty());
+            let path = parameters.path.as_ref().map(|path| path.to_string_lossy());
+            let port = match given(&parameters.port) {
+                None => None,
+                Some(port) => Some(
+                    port.parse::<u16>()
+                        .map_err(|_| Refusal::storage_field_invalid("port"))?,
+                ),
+            };
+            sftp_address(
+                given(&parameters.host).as_deref(),
+                given(&parameters.user).as_deref(),
+                port,
+                path.as_deref(),
+            )?
+        }
         key => {
             let provider = S3Provider::from_key(key)
                 .ok_or_else(|| Refusal::storage_field_invalid("provider"))?;
@@ -427,7 +444,7 @@ async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Res
     let mut machine = read_machine(store).await?;
     machine.check_new_storage_name(&name)?;
     let key = match &address {
-        StorageAddress::Directory(_) => None,
+        StorageAddress::Directory(_) | StorageAddress::Sftp(_) => None,
         StorageAddress::S3(_) => {
             let access_key_id = parameters
                 .access_key_id
@@ -736,7 +753,7 @@ struct StorageParameters {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AddStorageParameters {
-    /// The provider's key, as `r2`, or `directory`.
+    /// The provider's key, as `r2`, or `directory` or `sftp`.
     provider: String,
     /// The account ID of R2.
     #[serde(default)]
@@ -753,9 +770,19 @@ struct AddStorageParameters {
     /// Whether another S3 service's bucket is addressed by path.
     #[serde(default)]
     is_path_style: bool,
-    /// The directory of a directory storage.
+    /// The directory of a directory storage, or of an SFTP storage on its
+    /// server.
     #[serde(default)]
     path: Option<PathBuf>,
+    /// The host of an SFTP storage.
+    #[serde(default)]
+    host: Option<String>,
+    /// The account on an SFTP server.
+    #[serde(default)]
+    user: Option<String>,
+    /// The port of an SFTP server, as the field holds it.
+    #[serde(default)]
+    port: Option<String>,
     /// The key's ID.
     #[serde(default)]
     access_key_id: Option<String>,

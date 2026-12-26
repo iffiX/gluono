@@ -913,6 +913,198 @@ pub const S3_MONTH_NAMES: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+// --- sftp ---
+
+/// The program that opens an SFTP storage's connection: the system's
+/// OpenSSH client.
+pub const SYSTEM_SSH_PROGRAM: &str = "ssh";
+
+/// The SSH subsystem an SFTP server answers on.
+pub const SFTP_SUBSYSTEM: &str = "sftp";
+
+/// The options `ssh` runs with for an SFTP storage: no prompt, no
+/// terminal, no forwarding, and a dead connection noticed within 60 s.
+pub const SFTP_SSH_OPTIONS: [&str; 9] = [
+    "BatchMode=yes",
+    "ConnectTimeout=10",
+    "ServerAliveInterval=15",
+    "ServerAliveCountMax=4",
+    "ClearAllForwardings=yes",
+    "ForwardAgent=no",
+    "ForwardX11=no",
+    "RequestTTY=no",
+    "PermitLocalCommand=no",
+];
+
+/// The default name of an SFTP storage: `sftp-<host>`.
+pub const SFTP_DEFAULT_NAME_PREFIX: &str = "sftp-";
+
+/// The protocol version Gluono speaks.
+pub const SFTP_VERSION: u32 = 3;
+
+/// How long opening a connection takes, from the start of `ssh` to the
+/// server's version, before it fails.
+pub const SFTP_OPEN_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a reply takes before its request fails and the connection is
+/// closed. It also stops a transfer that stalls.
+pub const SFTP_REPLY_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How many times a request without an object body is sent at most. A
+/// repeat opens a new connection.
+pub const SFTP_REQUEST_ATTEMPTS: u32 = 3;
+
+/// The pause before the first repeat of a request. Each repeat doubles it.
+pub const SFTP_RETRY_PAUSE: Duration = Duration::from_millis(500);
+
+/// The operations a connection carries at once before a storage opens
+/// another one.
+pub const SFTP_CONNECTION_SHARED_USES: usize = 2;
+
+/// The most connections a storage keeps open at once.
+pub const SFTP_CONNECTIONS_MAX: usize = 4;
+
+/// The longest packet read from a server. OpenSSH sends at most 256 KiB.
+pub const SFTP_PACKET_LENGTH_MAX: usize = 1024 * 1024;
+
+/// The bytes of a read or a write when the server names no limit: the
+/// size every server of version 3 takes.
+pub const SFTP_CHUNK_BYTES_DEFAULT: u64 = 32 * 1024;
+
+/// The most bytes of one read or write, whatever the server's limit.
+pub const SFTP_CHUNK_BYTES_MAX: u64 = 255 * 1024;
+
+/// The bytes of a transfer's reads or writes sent and not yet answered.
+pub const SFTP_TRANSFER_WINDOW_BYTES: u64 = 2 * 1024 * 1024;
+
+/// The directories a list reads at once.
+pub const SFTP_LIST_DIRECTORIES_AT_ONCE: usize = 32;
+
+/// The last bytes of `ssh`'s standard error kept to name a failure.
+pub const SFTP_SSH_ERROR_BYTES_MAX: usize = 16 * 1024;
+
+/// The text of `ssh`'s standard error when the host's key differs from
+/// the one `known_hosts` holds.
+pub const SFTP_SSH_HOST_KEY_CHANGED_LINES: [&str; 1] = ["REMOTE HOST IDENTIFICATION HAS CHANGED"];
+
+/// The text of `ssh`'s standard error when `known_hosts` holds no key of
+/// the host.
+pub const SFTP_SSH_HOST_KEY_UNKNOWN_LINES: [&str; 1] = ["Host key verification failed"];
+
+/// The text of `ssh`'s standard error when the server refused every key.
+pub const SFTP_SSH_KEY_REFUSED_LINES: [&str; 1] = ["Permission denied"];
+
+/// The text of `ssh`'s standard error when the host's name has no address.
+pub const SFTP_SSH_HOST_UNKNOWN_LINES: [&str; 1] = ["Could not resolve hostname"];
+
+/// The text of `ssh`'s standard error when the server has no SFTP.
+pub const SFTP_SSH_SUBSYSTEM_MISSING_LINES: [&str; 1] = ["subsystem request failed"];
+
+/// `SSH_FXP_INIT`.
+pub const SFTP_PACKET_INIT: u8 = 1;
+/// `SSH_FXP_VERSION`.
+pub const SFTP_PACKET_VERSION: u8 = 2;
+/// `SSH_FXP_OPEN`.
+pub const SFTP_PACKET_OPEN: u8 = 3;
+/// `SSH_FXP_CLOSE`.
+pub const SFTP_PACKET_CLOSE: u8 = 4;
+/// `SSH_FXP_READ`.
+pub const SFTP_PACKET_READ: u8 = 5;
+/// `SSH_FXP_WRITE`.
+pub const SFTP_PACKET_WRITE: u8 = 6;
+/// `SSH_FXP_LSTAT`.
+pub const SFTP_PACKET_LSTAT: u8 = 7;
+/// `SSH_FXP_FSTAT`.
+pub const SFTP_PACKET_FSTAT: u8 = 8;
+/// `SSH_FXP_OPENDIR`.
+pub const SFTP_PACKET_OPENDIR: u8 = 11;
+/// `SSH_FXP_READDIR`.
+pub const SFTP_PACKET_READDIR: u8 = 12;
+/// `SSH_FXP_REMOVE`.
+pub const SFTP_PACKET_REMOVE: u8 = 13;
+/// `SSH_FXP_MKDIR`.
+pub const SFTP_PACKET_MKDIR: u8 = 14;
+/// `SSH_FXP_RMDIR`.
+pub const SFTP_PACKET_RMDIR: u8 = 15;
+/// `SSH_FXP_STAT`.
+pub const SFTP_PACKET_STAT: u8 = 17;
+/// `SSH_FXP_RENAME`.
+pub const SFTP_PACKET_RENAME: u8 = 18;
+/// `SSH_FXP_STATUS`.
+pub const SFTP_PACKET_STATUS: u8 = 101;
+/// `SSH_FXP_HANDLE`.
+pub const SFTP_PACKET_HANDLE: u8 = 102;
+/// `SSH_FXP_DATA`.
+pub const SFTP_PACKET_DATA: u8 = 103;
+/// `SSH_FXP_NAME`.
+pub const SFTP_PACKET_NAME: u8 = 104;
+/// `SSH_FXP_ATTRS`.
+pub const SFTP_PACKET_ATTRS: u8 = 105;
+/// `SSH_FXP_EXTENDED`.
+pub const SFTP_PACKET_EXTENDED: u8 = 200;
+/// `SSH_FXP_EXTENDED_REPLY`.
+pub const SFTP_PACKET_EXTENDED_REPLY: u8 = 201;
+
+/// `SSH_FX_OK`.
+pub const SFTP_STATUS_OK: u32 = 0;
+/// `SSH_FX_EOF`.
+pub const SFTP_STATUS_EOF: u32 = 1;
+/// `SSH_FX_NO_SUCH_FILE`.
+pub const SFTP_STATUS_NO_SUCH_FILE: u32 = 2;
+/// `SSH_FX_PERMISSION_DENIED`.
+pub const SFTP_STATUS_PERMISSION_DENIED: u32 = 3;
+/// `SSH_FX_OP_UNSUPPORTED`.
+pub const SFTP_STATUS_OP_UNSUPPORTED: u32 = 8;
+
+/// The names of the status codes of SFTP version 3, by code.
+pub const SFTP_STATUS_NAMES: [&str; 9] = [
+    "SSH_FX_OK",
+    "SSH_FX_EOF",
+    "SSH_FX_NO_SUCH_FILE",
+    "SSH_FX_PERMISSION_DENIED",
+    "SSH_FX_FAILURE",
+    "SSH_FX_BAD_MESSAGE",
+    "SSH_FX_NO_CONNECTION",
+    "SSH_FX_CONNECTION_LOST",
+    "SSH_FX_OP_UNSUPPORTED",
+];
+
+/// `SSH_FXF_READ`.
+pub const SFTP_OPEN_READ: u32 = 0x01;
+/// `SSH_FXF_WRITE`.
+pub const SFTP_OPEN_WRITE: u32 = 0x02;
+/// `SSH_FXF_CREAT`.
+pub const SFTP_OPEN_CREATE: u32 = 0x08;
+/// `SSH_FXF_EXCL`.
+pub const SFTP_OPEN_EXCLUSIVE: u32 = 0x20;
+
+/// `SSH_FILEXFER_ATTR_SIZE`.
+pub const SFTP_ATTR_SIZE: u32 = 0x01;
+/// `SSH_FILEXFER_ATTR_UIDGID`.
+pub const SFTP_ATTR_UIDGID: u32 = 0x02;
+/// `SSH_FILEXFER_ATTR_PERMISSIONS`.
+pub const SFTP_ATTR_PERMISSIONS: u32 = 0x04;
+/// `SSH_FILEXFER_ATTR_ACMODTIME`.
+pub const SFTP_ATTR_ACMODTIME: u32 = 0x08;
+/// `SSH_FILEXFER_ATTR_EXTENDED`.
+pub const SFTP_ATTR_EXTENDED: u32 = 0x8000_0000;
+
+/// The bits of a file's permissions that name its type.
+pub const SFTP_FILE_TYPE_MASK: u32 = 0o170_000;
+/// The type of a directory.
+pub const SFTP_FILE_TYPE_DIRECTORY: u32 = 0o040_000;
+/// The type of a regular file.
+pub const SFTP_FILE_TYPE_REGULAR: u32 = 0o100_000;
+
+/// The extension that renames a file over another in one step.
+pub const SFTP_EXTENSION_POSIX_RENAME: &str = "posix-rename@openssh.com";
+/// The extension that copies bytes between two open files on the server.
+pub const SFTP_EXTENSION_COPY_DATA: &str = "copy-data";
+/// The extension that flushes an open file to the server's disk.
+pub const SFTP_EXTENSION_FSYNC: &str = "fsync@openssh.com";
+/// The extension that names the server's largest read and write.
+pub const SFTP_EXTENSION_LIMITS: &str = "limits@openssh.com";
+
 // --- control ---
 
 /// The route of the whole state document.

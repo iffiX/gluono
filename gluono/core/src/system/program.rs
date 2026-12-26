@@ -295,7 +295,7 @@ pub(crate) fn run_program_streamed(
 /// environment without git's repository-local variables and with the
 /// variables given. A `GIT_DIR` set by a hook or by `git rebase --exec`
 /// would otherwise point git at a repository other than the folder it names.
-fn program_command(
+pub(super) fn program_command(
     program: impl AsRef<OsStr>,
     arguments: &[&OsStr],
     environment: &[(&str, &OsStr)],

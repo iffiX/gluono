@@ -45,6 +45,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: packaging/build/build_windowless.sh target/debug
+      - name: Check the SFTP kind against an OpenSSH server of the runner
+        shell: bash
+        run: packaging/ci/sftp_check.sh target/debug/gluono
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: programs-${{ runner.os }}

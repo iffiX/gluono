@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::backends::bucket_address;
+use crate::backends::{bucket_address, sftp_location};
 use crate::config::{
     ConfigDocument, LanguageSetting, SecretsDocument, Storage, StorageAddress, Theme,
 };
@@ -256,6 +256,7 @@ fn compose_storage(storage: &Storage, held: Option<&StorageModel>) -> ControlSto
         StorageAddress::Directory(address) => {
             ("directory", None, address.path.display().to_string())
         }
+        StorageAddress::Sftp(address) => ("sftp", None, sftp_location(address)),
     };
     let figures = held.and_then(|held| held.figures.as_ref());
     let prefixes = figures
@@ -560,7 +561,7 @@ pub struct ControlUsage {
 pub struct ControlStorage {
     /// The storage's name.
     pub name: String,
-    /// The kind: `s3` or `directory`.
+    /// The kind: `s3`, `directory` or `sftp`.
     pub kind: &'static str,
     /// The provider of an S3 storage, as `r2`.
     pub provider: Option<&'static str>,

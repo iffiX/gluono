@@ -174,6 +174,8 @@ pub enum StorageAddress {
     S3(S3Address),
     /// A directory of this machine or of a mounted share.
     Directory(DirectoryAddress),
+    /// A directory of a server the person reaches with SSH.
+    Sftp(SftpAddress),
 }
 
 /// The address of a bucket of an S3-kind service.
@@ -199,6 +201,23 @@ pub struct S3Address {
 pub struct DirectoryAddress {
     /// The directory, an absolute path.
     pub path: PathBuf,
+}
+
+/// The address of an SFTP storage. `ssh` reads the rest of the
+/// connection from the person's own configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SftpAddress {
+    /// The server's host name, address, or an alias of `~/.ssh/config`.
+    pub host: String,
+    /// The account on the server, absent for the one `ssh` picks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    /// The server's port, absent for the one `ssh` picks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    /// The directory on the server, an absolute path.
+    pub path: String,
 }
 
 /// A repository of a site with a local folder on this machine.

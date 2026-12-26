@@ -10,13 +10,19 @@ use std::time::{Duration, SystemTime};
 
 use bytes::{Bytes, BytesMut};
 
-use crate::backends::{DirectoryBackend, ObjectBody, S3Backend, S3Fields, S3Provider, check_key};
-use crate::config::{DirectoryAddress, Storage, StorageAddress, StorageKey};
+use crate::backends::{
+    DirectoryBackend, ObjectBody, S3Backend, S3Fields, S3Provider, SftpBackend, check_key,
+};
+use crate::config::{
+    DirectoryAddress, SftpAddress, Storage, StorageAddress, StorageKey, is_storage_name,
+};
 use crate::constants::{
-    STORAGE_CHECK_CONTENTS, STORAGE_DIRECTORY_DEFAULT_NAME, STORAGE_KEY_FORBIDDEN_CHARACTERS,
-    STORAGE_KEY_LENGTH_MAX, STORAGE_KEY_RESERVED_NAMES,
+    SFTP_DEFAULT_NAME_PREFIX, STORAGE_CHECK_CONTENTS, STORAGE_DIRECTORY_DEFAULT_NAME,
+    STORAGE_KEY_FORBIDDEN_CHARACTERS, STORAGE_KEY_LENGTH_MAX, STORAGE_KEY_RESERVED_NAMES,
+    STORAGE_NAME_LENGTH_MAX,
 };
 use crate::errors::{Refusal, StorageCheckError, StorageRequestError};
+use crate::system::SftpCommand;
 
 /// Returns the address of a directory storage, and its default name.
 ///
@@ -35,6 +41,85 @@ pub fn directory_address(path: Option<&Path>) -> Result<(StorageAddress, String)
         path: path.to_path_buf(),
     });
     Ok((address, STORAGE_DIRECTORY_DEFAULT_NAME.to_owned()))
+}
+
+/// Returns the address of an SFTP storage, and its default name,
+/// `sftp-<host>` in the letters a storage name takes.
+///
+/// # Arguments
+///
+/// * `host` - A host name, an address, or an alias of `~/.ssh/config`.
+/// * `user` - The account, or `None` for the one `ssh` picks.
+/// * `port` - The port, or `None` for the one `ssh` picks.
+/// * `path` - The directory on the server, an absolute path.
+///
+/// # Errors
+///
+/// Returns a [`Refusal`] with the code `storage_field_missing` without a
+/// host or a path, or `storage_field_invalid` for a host or a user that
+/// `ssh` would read as an option or that holds a space, a port of 0, or a
+/// path that is not absolute or steps out of a directory.
+pub fn sftp_address(
+    host: Option<&str>,
+    user: Option<&str>,
+    port: Option<u16>,
+    path: Option<&str>,
+) -> Result<(StorageAddress, String), Refusal> {
+    let is_plain = |text: &str, forbidden: &[char]| {
+        !text.starts_with('-')
+            && !text
+                .chars()
+                .any(|c| c.is_control() || c.is_whitespace() || forbidden.contains(&c))
+    };
+    let host = host
+        .filter(|host| !host.is_empty())
+        .ok_or_else(|| Refusal::storage_field_missing("host"))?;
+    if !is_plain(host, &['@', '/']) {
+        return Err(Refusal::storage_field_invalid("host"));
+    }
+    let user = user.filter(|user| !user.is_empty());
+    if user.is_some_and(|user| !is_plain(user, &['@', ':', '/'])) {
+        return Err(Refusal::storage_field_invalid("user"));
+    }
+    if port == Some(0) {
+        return Err(Refusal::storage_field_invalid("port"));
+    }
+    let path = path
+        .filter(|path| !path.is_empty())
+        .ok_or_else(|| Refusal::storage_field_missing("path"))?;
+    let is_path_valid = path.starts_with('/')
+        && !path.chars().any(char::is_control)
+        && !path.split('/').any(|part| part == "." || part == "..");
+    if !is_path_valid {
+        return Err(Refusal::storage_field_invalid("path"));
+    }
+    let trimmed = path.trim_end_matches('/');
+    let path = if trimmed.is_empty() { "/" } else { trimmed };
+    let address = StorageAddress::Sftp(SftpAddress {
+        host: host.to_owned(),
+        user: user.map(str::to_owned),
+        port,
+        path: path.to_owned(),
+    });
+    let mut name = SFTP_DEFAULT_NAME_PREFIX.to_owned();
+    for c in host.to_lowercase().chars() {
+        let c = if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            c
+        } else {
+            '-'
+        };
+        if !(c == '-' && name.ends_with('-')) {
+            name.push(c);
+        }
+    }
+    let name: String = name.chars().take(STORAGE_NAME_LENGTH_MAX).collect();
+    let name = name.trim_end_matches('-').to_owned();
+    let name = if is_storage_name(&name) {
+        name
+    } else {
+        SFTP_DEFAULT_NAME_PREFIX.trim_end_matches('-').to_owned()
+    };
+    Ok((address, name))
 }
 
 /// Returns the address an S3 provider's fields compose, and its default
@@ -57,7 +142,7 @@ pub fn s3_address(
 /// # Arguments
 ///
 /// * `key` - The storage's key from the secrets file. An S3 storage needs
-///   one, and a directory storage takes none.
+///   one, and a directory or an SFTP storage takes none.
 ///
 /// # Errors
 ///
@@ -75,6 +160,11 @@ pub fn open_backend(
             Ok(Box::new(S3Backend::new(address, key)?))
         }
         StorageAddress::Directory(address) => Ok(Box::new(DirectoryBackend::new(&address.path))),
+        StorageAddress::Sftp(address) => Ok(Box::new(SftpBackend::new(
+            SftpCommand::ssh(&address.host, address.user.as_deref(), address.port),
+            &address.host,
+            &address.path,
+        ))),
     }
 }
 
