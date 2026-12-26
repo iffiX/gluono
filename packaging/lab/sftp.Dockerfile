@@ -15,7 +15,9 @@
 # writes in.
 #
 # BASE=debian:trixie-slim has OpenSSH 10 with copy-data. BASE=ubuntu:22.04
-# has OpenSSH 8.9, which offers no copy-data. iproute2 lets a test add delay
+# has OpenSSH 8.9, which offers no copy-data. On OpenSSH 9.8 and later the
+# server's penalties are off: the suites fail to sign in on purpose many
+# times from one address, and a penalized address is refused every connection. iproute2 lets a test add delay
 # with tc when the container runs with NET_ADMIN.
 ARG BASE=debian:trixie-slim
 FROM ${BASE}
@@ -49,6 +51,9 @@ RUN useradd -m -u 1000 -s /bin/bash user \
         '    ForceCommand internal-sftp -P posix-rename@openssh.com,copy-data,fsync@openssh.com' \
         '    AllowTcpForwarding no' \
         >> /etc/ssh/sshd_config \
-    && ssh-keygen -A
+    && ssh-keygen -A \
+    && if /usr/sbin/sshd -t -o PerSourcePenalties=no 2>/dev/null; then \
+        sed -i '1i PerSourcePenalties no' /etc/ssh/sshd_config; \
+    fi
 EXPOSE 22
 CMD ["/usr/sbin/sshd", "-D", "-e"]

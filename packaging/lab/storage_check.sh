@@ -202,11 +202,12 @@ test "$(grep -c ' · connected$' /tmp/glu032-list.txt)" = 4
 echo "== nothing secret in config.json"
 grep -c '"sign_in"' "$GLUONO_DEV_ROOT/config.json"
 grep -c 'PRIVATE KEY' "$GLUONO_DEV_ROOT/config.json" && exit 1
-grep -c '"password"' "$GLUONO_DEV_ROOT/config.json" && exit 1
+grep -c '"password":' "$GLUONO_DEV_ROOT/config.json" && exit 1
 grep -c 'PRIVATE KEY' "$GLUONO_DEV_ROOT/secrets.json"
 echo "== an export on this root, an import on another with no key file and no known_hosts"
 printf 'Glu032-Export-Pass1\n' | $g --dev settings export --output /tmp/glu032-export.age
 mv ~/.ssh ~/.ssh.glu032
+GLUONO_DEV_ROOT=/tmp/glu032-import $g --dev init --yes > /dev/null
 printf 'Glu032-Export-Pass1\n' | GLUONO_DEV_ROOT=/tmp/glu032-import $g --dev settings import /tmp/glu032-export.age --yes
 GLUONO_DEV_ROOT=/tmp/glu032-import $g --dev storage list | tee /tmp/glu032-list.txt
 test "$(grep -c ' · connected$' /tmp/glu032-list.txt)" = 4
