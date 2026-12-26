@@ -191,7 +191,10 @@ impl SftpBackend {
     }
 
     /// Opens a new temporary file beside a key's file, creating its folders
-    /// when they are missing.
+    /// again after any status, up to [`STORAGE_FOLDER_CREATE_ATTEMPTS`]
+    /// times. A delete beside it can remove the folder in between, and a
+    /// server names that by its system: `SSH_FX_NO_SUCH_FILE` on Linux,
+    /// `SSH_FX_BAD_MESSAGE` on macOS, `SSH_FX_PERMISSION_DENIED` on Windows.
     async fn create_partial(
         &self,
         connection: &SftpConnection,
@@ -211,9 +214,8 @@ impl SftpBackend {
             )
             .await
             {
-                Err(StorageRequestError::SftpStatus { code, .. })
-                    if code == SFTP_STATUS_NO_SUCH_FILE
-                        && attempt < STORAGE_FOLDER_CREATE_ATTEMPTS =>
+                Err(StorageRequestError::SftpStatus { .. })
+                    if attempt < STORAGE_FOLDER_CREATE_ATTEMPTS =>
                 {
                     self.make_folders(connection, key);
                     attempt += 1;
