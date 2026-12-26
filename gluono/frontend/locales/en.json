@@ -83,6 +83,7 @@
   "code.object_missing": "Storage {name} has no object {oid}",
   "code.object_size_mismatch": "Object {oid} has another size",
   "code.oid_invalid": "{oid} is no LFS object id",
+  "code.account_not_set_up": "Git of this account does not use Gluono",
   "code.package_manager_unknown": "{programs} missing, and no package manager to install them",
   "code.path_not_unicode": "git's configuration cannot name {path}",
   "code.pattern_invalid": "{pattern} cannot be a tracked pattern",
@@ -285,6 +286,7 @@
   "trash.title": "Empty trash",
   "button.init": "Initialize",
   "init.title": "Initialize",
+  "button.quit": "Quit",
   "init.not_set_up": "Git of this account does not use Gluono.",
   "init.question": "Apply the changes below to initialize Gluono?",
   "job.init": "Initializing"

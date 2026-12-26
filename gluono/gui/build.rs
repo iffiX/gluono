@@ -6,6 +6,7 @@ fn main() {
         "host_request",
         "host_pick_folder",
         "host_open_url",
+        "host_quit",
     ]);
     let windows =
         tauri_build::WindowsAttributes::new().window_icon_path("../../images/icons/gluono.ico");

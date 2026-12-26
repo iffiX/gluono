@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use clap::{Parser, Subcommand};
+use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand};
 
 use crate::cli::repo::{self, RepoCommand};
 use crate::cli::settings::describe_config_error;
@@ -34,41 +34,85 @@ use crate::words::Words;
 
 /// Runs `gluono` with this process's arguments and environment.
 pub fn entry() -> ExitCode {
-    let arguments = match Arguments::try_parse() {
-        Ok(arguments) => arguments,
+    let parsed = Arguments::command()
+        .try_get_matches()
+        .and_then(|matches| Arguments::from_arg_matches(&matches).map(|parsed| (parsed, matches)));
+    let (arguments, matches) = match parsed {
+        Ok(parsed) => parsed,
         Err(error) => {
             // A closed standard output or error leaves nothing to report to.
             let _ = error.print();
             return ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(1));
         }
     };
+    let is_yes = is_flag_given(&matches, FLAG_YES);
+    let is_set_up_required = arguments.command.is_set_up_required();
+    let is_dev = arguments.is_dev;
+    let run_set_up = |run: &dyn Fn(&Invocation) -> ExitCode| {
+        run_with_invocation(is_dev, |invocation| {
+            if !is_set_up_required {
+                return run(invocation);
+            }
+            match init::require_init(invocation, is_yes) {
+                Ok(()) => run(invocation),
+                Err(code) => code,
+            }
+        })
+    };
     match arguments.command {
-        Command::Credential { operation } => match Invocation::read(arguments.is_dev) {
+        Command::Credential { operation } => match Invocation::read(is_dev) {
             Ok(invocation) => credential::run(&invocation, &operation),
             Err(refusal) => print_refusal(&refusal),
         },
-        Command::Init { is_yes, is_dry_run } => {
-            run_with_invocation(arguments.is_dev, |invocation| {
-                init::run(invocation, is_yes, is_dry_run)
-            })
+        Command::Init { is_yes, is_dry_run } => run_with_invocation(is_dev, |invocation| {
+            init::run(invocation, is_yes, is_dry_run)
+        }),
+        Command::Deinit { is_yes, is_dry_run } => run_with_invocation(is_dev, |invocation| {
+            deinit::run(invocation, is_yes, is_dry_run)
+        }),
+        Command::Repo { command } => run_set_up(&|invocation| repo::run(invocation, &command)),
+        Command::Storage { command } => {
+            run_set_up(&|invocation| storage::run(invocation, &command))
         }
-        Command::Deinit { is_yes, is_dry_run } => {
-            run_with_invocation(arguments.is_dev, |invocation| {
-                deinit::run(invocation, is_yes, is_dry_run)
-            })
+        Command::Settings { command } => {
+            run_set_up(&|invocation| settings::run(invocation, &command))
         }
-        Command::Repo { command } => run_with_invocation(arguments.is_dev, |invocation| {
-            repo::run(invocation, &command)
-        }),
-        Command::Storage { command } => run_with_invocation(arguments.is_dev, |invocation| {
-            storage::run(invocation, &command)
-        }),
-        Command::Settings { command } => run_with_invocation(arguments.is_dev, |invocation| {
-            settings::run(invocation, &command)
-        }),
-        Command::Serve => run_with_invocation(arguments.is_dev, serve::run),
-        Command::Gui => run_with_invocation(arguments.is_dev, gui::run),
+        Command::Serve => run_with_invocation(is_dev, serve::run),
+        Command::Gui => run_with_invocation(is_dev, gui::run),
     }
+}
+
+/// The id of every subcommand's `--yes`, its field's name.
+const FLAG_YES: &str = "is_yes";
+
+/// Returns whether a flag is given to the command or to any of its
+/// subcommands.
+///
+/// # Arguments
+///
+/// * `id` - The flag's id, its field's name.
+fn is_flag_given(matches: &ArgMatches, id: &str) -> bool {
+    matches
+        .try_get_one::<bool>(id)
+        .ok()
+        .flatten()
+        .is_some_and(|is_given| *is_given)
+        || matches
+            .subcommand()
+            .is_some_and(|(_, sub_matches)| is_flag_given(sub_matches, id))
+}
+
+/// Returns whether a person can answer the question of an init before a
+/// command: the standard input and the standard error, where the question
+/// is printed, are both a terminal.
+pub(super) fn is_init_answerable() -> bool {
+    io::stdin().is_terminal() && io::stderr().is_terminal()
+}
+
+/// Returns whether `gluono init` can ask its question: the standard input
+/// is a terminal.
+pub(super) fn is_question_answerable() -> bool {
+    io::stdin().is_terminal()
 }
 
 /// Prints a refusal to the standard error, and returns the failure exit
@@ -95,18 +139,28 @@ pub(super) fn confirm(words: &Words, question: &str, is_yes: bool) -> Result<(),
     Err(ExitCode::FAILURE)
 }
 
-/// Prints a question and returns whether the line the person types is `y`
-/// or `yes`. The end of the standard input is a no.
+/// Prints a question to the standard output and returns whether the line
+/// the person types is `y` or `yes`. The end of the standard input is a no.
 fn ask_yes(question: &str) -> bool {
-    let mut stdout = io::stdout().lock();
-    if write!(stdout, "{question}")
-        .and_then(|()| stdout.flush())
+    ask_yes_on(question, &mut io::stdin().lock(), &mut io::stdout().lock())
+}
+
+/// Prints a question and returns whether the line read after it is `y` or
+/// `yes`. The end of the input, and an output or input that fails, is a no.
+///
+/// # Arguments
+///
+/// * `input` - Where the answer is read.
+/// * `output` - Where the question is printed.
+pub(super) fn ask_yes_on(question: &str, input: &mut dyn BufRead, output: &mut dyn Write) -> bool {
+    if write!(output, "{question}")
+        .and_then(|()| output.flush())
         .is_err()
     {
         return false;
     }
     let mut answer = String::new();
-    if io::stdin().lock().read_line(&mut answer).is_err() {
+    if input.read_line(&mut answer).is_err() {
         return false;
     }
     let answer = answer.trim();
@@ -480,6 +534,23 @@ enum Command {
     },
 }
 
+impl Command {
+    /// Returns whether the command requires an account that is set up:
+    /// each command a person uses Gluono through. `init` and `deinit` ask
+    /// their own question, and git, the service manager and the window
+    /// start `credential`, `serve` and `gui`.
+    fn is_set_up_required(&self) -> bool {
+        match self {
+            Self::Repo { .. } | Self::Storage { .. } | Self::Settings { .. } => true,
+            Self::Init { .. }
+            | Self::Deinit { .. }
+            | Self::Serve
+            | Self::Gui
+            | Self::Credential { .. } => false,
+        }
+    }
+}
+
 #[cfg(test)]
 // A test fails by panicking.
 #[allow(
@@ -507,6 +578,56 @@ mod tests {
             found.push((name, subcommand.clone()));
         }
         found
+    }
+
+    #[test]
+    fn each_command_a_person_uses_requires_a_set_up_account_and_no_other() {
+        let is_asked = |line: &[&str]| {
+            Arguments::try_parse_from(line)
+                .unwrap()
+                .command
+                .is_set_up_required()
+        };
+        for line in [
+            &["gluono", "repo", "list"][..],
+            &["gluono", "--dev", "storage", "list"],
+            &["gluono", "settings", "show"],
+        ] {
+            assert!(is_asked(line), "{line:?}");
+        }
+        for line in [
+            &["gluono", "init"][..],
+            &["gluono", "deinit"],
+            &["gluono", "serve"],
+            &["gluono", "gui"],
+            &["gluono", "credential", "get"],
+        ] {
+            assert!(!is_asked(line), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn a_yes_at_any_depth_is_found_and_each_has_its_id() {
+        let matches = |line: &[&str]| Arguments::command().try_get_matches_from(line).unwrap();
+        let yes = matches(&["gluono", "storage", "clean", "nas", "--yes"]);
+        assert!(is_flag_given(&yes, FLAG_YES));
+        let dry_run = matches(&["gluono", "--dev", "storage", "clean", "nas", "--dry-run"]);
+        assert!(!is_flag_given(&dry_run, FLAG_YES));
+        assert!(!is_flag_given(
+            &matches(&["gluono", "repo", "list"]),
+            FLAG_YES
+        ));
+        let mut count = 0;
+        for (path, command) in subcommands(&Arguments::command(), "gluono") {
+            for argument in command.get_arguments() {
+                let id = argument.get_id().as_str();
+                if argument.get_long() == Some("yes") {
+                    assert_eq!(id, FLAG_YES, "{path}");
+                    count += 1;
+                }
+            }
+        }
+        assert!(count > 10, "{count}");
     }
 
     #[test]

@@ -73,7 +73,7 @@ fn a_first_run_creates_both_files_and_prints_twelve_facts() {
     assert_eq!(
         lines[7],
         format!(
-            "Gluono's include in {}: missing",
+            "Gluono's include in {}: in place",
             dev_root.join("gitconfig").display()
         )
     );
@@ -87,7 +87,10 @@ fn a_first_run_creates_both_files_and_prints_twelve_facts() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     names.sort();
-    assert_eq!(names, ["config.json", "config.lock", "secrets.json"]);
+    assert_eq!(
+        names,
+        ["config.json", "config.lock", "gitconfig", "secrets.json"]
+    );
     assert!(!scratch.path().join("home").exists());
 }
 
@@ -144,9 +147,13 @@ fn the_credential_helper_is_read_from_the_dev_git_configuration() {
     let scratch = tempfile::tempdir().unwrap();
     let dev_root = scratch.path().join("dev");
     fs::create_dir_all(&dev_root).unwrap();
+    let include =
+        gluono::git_setup::include_section(&fakes::slash_path(&dev_root.join("gluono.gitconfig")));
     fs::write(
         dev_root.join("gitconfig"),
-        "[credential \"http://127.0.0.1:23246\"]\n\thelper =\n\thelper = gluono credential\n",
+        format!(
+            "[credential \"http://127.0.0.1:23246\"]\n\thelper =\n\thelper = gluono credential\n{include}"
+        ),
     )
     .unwrap();
     let output = gluono(scratch.path())
@@ -273,25 +280,26 @@ fn dev_without_a_root_is_refused() {
 fn without_dev_the_roots_are_under_the_home_directory() {
     let scratch = tempfile::tempdir().unwrap();
     let home = scratch.path().join("home");
-    let output = gluono(scratch.path())
-        .args(["settings", "show"])
+    let output = fakes::gluono_not_set_up(scratch.path())
+        .args(["init", "--dry-run"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let lines = stdout_lines(&output);
-    assert!(
-        lines[1].starts_with("Service: 127.0.0.1:23245 · "),
-        "{}",
-        lines[1]
-    );
-    let config_root = PathBuf::from(lines[2].strip_prefix("Configuration directory: ").unwrap());
-    assert!(config_root.starts_with(&home), "{}", lines[2]);
-    assert!(config_root.join("config.json").is_file());
-    assert!(config_root.join("secrets.json").is_file());
+    assert_eq!(lines[0], "Git of this account does not use Gluono.");
+    let gluono_config = lines
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.ends_with("gluono.gitconfig"))
+        .unwrap();
+    assert!(gluono_config.starts_with(&home), "{lines:?}");
+    let refused = fakes::gluono_not_set_up(scratch.path())
+        .args(["settings", "show"])
+        .output()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(!gluono_config.parent().unwrap().join("config.json").exists());
     assert!(!scratch.path().join("dev").exists());
-    if std::env::consts::OS != "windows" {
-        assert_eq!(lines[6], "Registration: none");
-    }
 }
 
 #[test]

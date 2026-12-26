@@ -43,6 +43,9 @@ refusal_codes! {
     /// No package manager Gluono drives is on this system, and a program is
     /// missing. Parameter `programs`.
     PackageManagerUnknown => "package_manager_unknown",
+    /// This account is not set up, and a command that needs git setup was
+    /// not answered with a yes to the init's question.
+    AccountNotSetUp => "account_not_set_up",
     /// The path of the program `gluono` or of Gluono's git configuration is
     /// no Unicode text, which git's configuration cannot name. Parameter
     /// `path`.
@@ -292,6 +295,14 @@ impl Refusal {
         Self {
             code: RefusalCode::HomeUnknown,
             parameters: vec![("variable", variable.to_owned())],
+        }
+    }
+
+    /// Refuses a command on an account that is not set up.
+    pub fn account_not_set_up() -> Self {
+        Self {
+            code: RefusalCode::AccountNotSetUp,
+            parameters: Vec::new(),
         }
     }
 

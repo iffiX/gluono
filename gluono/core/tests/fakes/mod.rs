@@ -63,9 +63,32 @@ pub fn scratch_command(program: &Path, scratch: &Path) -> Command {
     command
 }
 
-/// Returns the built `gluono` in the scratch environment.
+/// Returns the built `gluono` in the scratch environment, whose `--dev`
+/// account is set up: its git configuration includes Gluono's file, unless
+/// the test wrote that file itself.
 pub fn gluono(scratch: &Path) -> Command {
+    set_up_dev_account(scratch);
+    gluono_not_set_up(scratch)
+}
+
+/// Returns the built `gluono` in the scratch environment, with the `--dev`
+/// account as the test left it.
+pub fn gluono_not_set_up(scratch: &Path) -> Command {
     scratch_command(Path::new(env!("CARGO_BIN_EXE_gluono")), scratch)
+}
+
+/// Writes the include of Gluono's file into the `--dev` account's git
+/// configuration, when the file does not exist, as `gluono init` writes it.
+pub fn set_up_dev_account(scratch: &Path) {
+    let dev_root = scratch.join("dev");
+    let person = dev_root.join("gitconfig");
+    if person.exists() {
+        return;
+    }
+    fs::create_dir_all(&dev_root).unwrap();
+    let section =
+        gluono::git_setup::include_section(&slash_path(&dev_root.join("gluono.gitconfig")));
+    fs::write(&person, section).unwrap();
 }
 
 /// Returns git in the scratch environment, reading a global file of the
@@ -1344,7 +1367,10 @@ impl LfsScratch {
              [url \"{address}\"]\n\tinsteadOf = https://github.com/\n[protocol \"file\"]\n\tallow = always\n"
         );
         fs::write(root.path().join("gitconfig"), &config).unwrap();
-        fs::write(root.path().join("dev").join("gitconfig"), &config).unwrap();
+        let dev_root = root.path().join("dev");
+        let include =
+            gluono::git_setup::include_section(&slash_path(&dev_root.join("gluono.gitconfig")));
+        fs::write(dev_root.join("gitconfig"), format!("{config}{include}")).unwrap();
         Some(Self {
             root,
             storage,

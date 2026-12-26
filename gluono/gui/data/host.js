@@ -29,6 +29,10 @@
     open_url(url) {
       return invoke("host_open_url", { url: String(url) });
     },
+    // Ends the window program, as the tray's Quit does.
+    quit() {
+      return invoke("host_quit", {});
+    },
   });
   Object.defineProperty(window, "gluono_host", { value: host });
 

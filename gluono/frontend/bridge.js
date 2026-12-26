@@ -1,5 +1,5 @@
 // The page's bridge over the window program's host: the page calls these
-// four and nothing else, and the host carries each request to the service
+// five and nothing else, and the host carries each request to the service
 // with the machine key, which the page never holds.
 window.gluono_bridge = {
   // Returns the whole state document.
@@ -25,5 +25,9 @@ window.gluono_bridge = {
   open_url(url) {
     if (!/^https?:\/\//.test(url || "")) return;
     window.gluono_host.open_url(url);
+  },
+  // Ends the window program, as the tray's Quit does.
+  quit() {
+    window.gluono_host.quit();
   },
 };

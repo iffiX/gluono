@@ -18,7 +18,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Output;
 
-use fakes::{gluono, run_with_input};
+use fakes::{gluono, gluono_not_set_up, run_with_input};
 
 fn settings(scratch: &Path, arguments: &[&str], input: &str) -> Output {
     run_with_input(
@@ -119,7 +119,10 @@ fn set_start_at_login_under_dev_is_refused() {
 #[test]
 fn set_without_a_setting_is_a_usage_error() {
     let scratch = tempfile::tempdir().unwrap();
-    let output = settings(scratch.path(), &["set", "--yes"], "");
+    let output = run_with_input(
+        gluono_not_set_up(scratch.path()).args(["--dev", "settings", "set", "--yes"]),
+        "",
+    );
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(!scratch.path().join("dev").exists());
 }

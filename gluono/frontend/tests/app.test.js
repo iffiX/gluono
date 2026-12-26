@@ -153,6 +153,7 @@ class FakeNode {
 // document, and returns the page's functions.
 function load_page() {
   const elements = {};
+  const listeners = {};
   const document = {
     documentElement: new FakeNode("html"),
     activeElement: null,
@@ -163,7 +164,7 @@ function load_page() {
       elements[id] = elements[id] || new FakeNode("div");
       return elements[id];
     },
-    addEventListener: () => {},
+    addEventListener: (type, listener) => { listeners[type] = listener; },
     querySelector: () => null,
     querySelectorAll: () => [],
   };
@@ -174,6 +175,7 @@ function load_page() {
   };
   const context = { window, document, setTimeout, clearTimeout, console };
   vm.runInNewContext(APP, context);
+  context.listeners = listeners;
   return context;
 }
 
@@ -660,11 +662,13 @@ function load_init_page() {
   const page = load_page();
   const wrap = new FakeNode("div");
   page.document.querySelector = (selector) => (selector === ".wrap" ? wrap : null);
+  page.document.querySelectorAll = (selector) => (selector === ".overlay" ? wrap.children : []);
   const asked = [];
   page.window.gluono_bridge.ask = async (action, parameters) => {
     asked.push([action, parameters]);
     return null;
   };
+  page.window.gluono_bridge.quit = () => asked.push(["quit"]);
   return { page, wrap, asked };
 }
 
@@ -690,7 +694,8 @@ test("the init dialog opens at the first document of an account not set up, with
   const apply = dialog_button(overlay, "button.init");
   assert.ok(apply.className.includes("commit"));
   assert.ok(!apply.hasAttribute("disabled"));
-  assert.ok(dialog_button(overlay, "button.cancel").className.includes("ghost"));
+  assert.ok(dialog_button(overlay, "button.quit").className.includes("ghost"));
+  assert.ok(!dialog_button(overlay, "button.cancel"));
 });
 
 test("an account that is set up sees no init dialog and no Settings line", () => {
@@ -701,19 +706,30 @@ test("an account that is set up sees no init dialog and no Settings line", () =>
   assert.ok(!settings.some((card) => card.textContent.includes("init.not_set_up")));
 });
 
-test("Cancel closes the init dialog for this run, and Settings opens it again", () => {
+test("Quit asks the window program to end, and Escape leaves the init dialog open", () => {
+  const { page, wrap, asked } = load_init_page();
+  page.window.gluono_state(init_document(false));
+  page.listeners.keydown({ key: "Escape" });
+  assert.strictEqual(wrap.children.length, 1);
+  dialog_button(wrap.children[0], "button.quit").onclick();
+  assert.strictEqual(JSON.stringify(asked), JSON.stringify([["quit"]]));
+  const settings = page.settings_page();
+  assert.ok(!settings.some((card) => card.descendants().some((node) => node.tagName === "BUTTON"
+    && node.textContent === "button.init")));
+});
+
+test("the init dialog closes once the account is set up and opens again when it is not", () => {
   const { page, wrap } = load_init_page();
   page.window.gluono_state(init_document(false));
-  dialog_button(wrap.children[0], "button.cancel").onclick();
-  assert.strictEqual(wrap.children.length, 0);
   page.window.gluono_state(init_document(false, 2));
+  assert.strictEqual(wrap.children.length, 1);
+  page.window.gluono_state(init_document(true, 3));
   assert.strictEqual(wrap.children.length, 0);
-  const about = page.settings_page()[0];
-  assert.ok(about.textContent.includes("init.not_set_up"));
-  const open = about.descendants().find((node) => node.tagName === "BUTTON"
-    && node.textContent === "button.init");
-  assert.ok(open.className.includes("bordered"));
-  open.onclick();
+  const running = init_document(false, 4);
+  running.machine.init.job = { kind: "init", percent: null };
+  page.window.gluono_state(running);
+  assert.strictEqual(wrap.children.length, 0);
+  page.window.gluono_state(init_document(false, 5));
   assert.strictEqual(wrap.children.length, 1);
 });
 

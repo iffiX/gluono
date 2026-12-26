@@ -105,7 +105,8 @@ pub fn run(options: WindowOptions) -> Result<i32, WindowStartError> {
         .invoke_handler(tauri::generate_handler![
             host_request,
             host_pick_folder,
-            host_open_url
+            host_open_url,
+            host_quit
         ])
         .register_uri_scheme_protocol(SCREEN_SCHEME, move |_context, request| {
             let screen = if request.uri().path() == SCREEN_UNREACHABLE_PATH {
@@ -490,6 +491,16 @@ async fn host_open_url(app: AppHandle, webview: Webview, url: String) -> Option<
     // A system with no browser opens nothing, and the page has no other way.
     let _ = app.opener().open_url(url, None::<&str>);
     None
+}
+
+/// Ends the window program at the service's page's request, as the tray's
+/// Quit does. The service runs on.
+#[tauri::command]
+fn host_quit(app: AppHandle, webview: Webview) {
+    let state = Arc::clone(app.state::<Arc<WindowState>>().inner());
+    if state.is_service_page(&webview) {
+        app.exit(0);
+    }
 }
 
 #[cfg(test)]

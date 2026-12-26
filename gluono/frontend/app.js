@@ -59,7 +59,7 @@ const HELPER_WORDS = { gluono: "settings.helper_gluono", other: "settings.helper
 const DARK_SCHEME = window.matchMedia("(prefers-color-scheme: dark)");
 
 const view = { page: "repositories", storage: null, repository: null, filter: "",
-  site_kind: "github", grouping: {}, armed: null, is_init_asked: false };
+  site_kind: "github", grouping: {}, armed: null, is_init_open: false };
 
 // A destructive button arms on its first press and acts on a second press
 // within 5 s; a press anywhere else disarms it.
@@ -120,12 +120,12 @@ function present(next) {
   ask_init();
 }
 
-// Opens the init dialog once in this run of the page, at the first
-// document of an account that is not set up.
+// Opens the init dialog at a document of an account that is not set up,
+// with no init running, unless it is open.
 function ask_init() {
   const init = state.machine.init;
-  if (view.is_init_asked || !init || init.is_done) return;
-  view.is_init_asked = true;
+  if (view.is_init_open || !init || init.is_done || init.job) return;
+  view.is_init_open = true;
   init_dialog();
 }
 
@@ -326,8 +326,9 @@ function block(title, ...children) {
 // A dialog over the whole window: its title, what it acts on, its blocks and
 // its buttons at the bottom right. `render` returns {body, actions, is_dirty},
 // or null to close, and runs again after each choice made in the dialog, and
-// after each document when the dialog is live.
-function dialog(title, subject, render, is_live) {
+// after each document when the dialog is live. Escape does not close a held
+// dialog.
+function dialog(title, subject, render, is_live, is_held) {
   const body = h(".modal_body.form");
   const actions = h(".form_actions");
   const frame = h(".card.modal", null,
@@ -353,6 +354,7 @@ function dialog(title, subject, render, is_live) {
   }
   entry.redraw = redraw;
   overlay.close = close;
+  overlay.is_held = Boolean(is_held);
   dialogs.push(entry);
   document.querySelector(".wrap").append(overlay);
   settle_inert();
@@ -369,12 +371,14 @@ function settle_inert() {
   layers.forEach((layer, index) => { layer.inert = index < layers.length - 1; });
 }
 
-// Escape closes an open picker list, else the top dialog.
+// Escape closes an open picker list, else the top dialog unless it is held
+// open.
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (document.querySelector(".picker_panel")) { close_pickers(); return; }
   const layers = document.querySelectorAll(".overlay");
-  if (layers.length) layers[layers.length - 1].close();
+  const top = layers[layers.length - 1];
+  if (top && !top.is_held) top.close();
 });
 
 // The line of a code a dialog's committing press returned.
@@ -1258,12 +1262,7 @@ function settings_page() {
         ["git", machine.git || word("settings.missing")],
         ["git-lfs", machine.git_lfs || word("settings.missing")],
         ["settings.helper", word(HELPER_WORDS[machine.credential_helper] || "settings.helper_unset")],
-      ]),
-      machine.init && !machine.init.is_done
-        ? h(".row", null, h("span.reason.warn", { style: "flex:1" }, word("init.not_set_up")),
-          machine.init.job ? job_button("bordered", "button.init", machine.init.job)
-            : button("bordered", "button.init", init_dialog))
-        : null),
+      ])),
     card(word("settings.update"), null,
       facts(update_facts), newer,
       update_lines(update),
@@ -1298,12 +1297,15 @@ function plan_block(change) {
 
 // Init, top to bottom: the two lines that ask, then one block per place
 // the init changes. It follows every document and closes once the account
-// is set up.
+// is set up. Quit ends the window program, and nothing else closes it.
 function init_dialog() {
   const draft = { answer: null };
   dialog(word("init.title"), "", (close, redraw) => {
     const init = state.machine.init;
-    if (!init || init.is_done) return null;
+    if (!init || init.is_done) {
+      view.is_init_open = false;
+      return null;
+    }
     async function apply() {
       draft.answer = await ask("init");
       redraw();
@@ -1318,12 +1320,12 @@ function init_dialog() {
           h(".err", null, failure_word({ code: "program_unavailable", parameters: { program } }))),
         failure ? h(".err", null, failure_word(failure)) : null,
       ],
-      actions: [button("ghost", "button.cancel", close),
+      actions: [button("ghost", "button.quit", () => window.gluono_bridge.quit()),
         init.job ? job_button("commit", "button.init", init.job)
           : button("commit", "button.init", apply,
             { disabled: init.missing.length > 0 || init.changes.length === 0 })],
     };
-  }, true);
+  }, true, true);
 }
 
 // Asks the service for an action whose answer is no document: the answer,

@@ -87,6 +87,7 @@ document.getElementById("words").textContent = JSON.stringify({
   "code.object_missing": "Storage {name} has no object {oid}",
   "code.object_size_mismatch": "Object {oid} has another size",
   "code.oid_invalid": "{oid} is no LFS object id",
+  "code.account_not_set_up": "Git of this account does not use Gluono",
   "code.package_manager_unknown": "{programs} missing, and no package manager to install them",
   "code.path_not_unicode": "git's configuration cannot name {path}",
   "code.pattern_invalid": "{pattern} cannot be a tracked pattern",
@@ -289,6 +290,7 @@ document.getElementById("words").textContent = JSON.stringify({
   "trash.title": "Empty trash",
   "button.init": "Initialize",
   "init.title": "Initialize",
+  "button.quit": "Quit",
   "init.not_set_up": "Git of this account does not use Gluono.",
   "init.question": "Apply the changes below to initialize Gluono?",
   "job.init": "Initializing"
@@ -378,6 +380,7 @@ document.getElementById("words").textContent = JSON.stringify({
   "code.object_missing": "存储 {name} 里没有对象 {oid}",
   "code.object_size_mismatch": "对象 {oid} 的大小不对",
   "code.oid_invalid": "{oid} 不是 LFS 对象编号",
+  "code.account_not_set_up": "此账户的 git 尚未使用 Gluono",
   "code.package_manager_unknown": "缺少 {programs}，也没有能用的包管理器",
   "code.path_not_unicode": "git 配置无法写出 {path}",
   "code.pattern_invalid": "{pattern} 不能当跟踪规则",
@@ -580,6 +583,7 @@ document.getElementById("words").textContent = JSON.stringify({
   "trash.title": "清空回收站",
   "button.init": "初始化",
   "init.title": "初始化",
+  "button.quit": "退出",
   "init.not_set_up": "此账户的 git 尚未使用 Gluono。",
   "init.question": "同意执行以下变更来初始化 Gluono 吗？",
   "job.init": "正在初始化"

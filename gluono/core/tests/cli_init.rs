@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 use gluono::constants::SERVICE_PORT;
 
 use fakes::{
-    fake_service_managers, git, gluono, has_git, machine_key, output_of_copied_program,
-    run_with_input, scratch_command, stdout_lines,
+    fake_service_managers, git, gluono_not_set_up as gluono, has_git, machine_key,
+    output_of_copied_program, run_with_input, scratch_command, stdout_lines,
 };
 
 /// A person's global file with comments, odd spacing, CRLF line ends, an
@@ -131,8 +131,9 @@ fn a_dry_run_prints_the_change_and_writes_nothing() {
     let dev_root = scratch.path().join("dev");
     let gluono_config = dev_root.join("gluono.gitconfig");
     assert_eq!(
-        lines[..4],
+        lines[..5],
         [
+            "Git of this account does not use Gluono.".to_owned(),
             dev_root.join("gitconfig").display().to_string(),
             "+ [include]".to_owned(),
             format!(
@@ -247,23 +248,57 @@ fn a_deinit_answered_no_changes_nothing() {
 }
 
 #[test]
-fn an_init_answered_no_changes_nothing() {
+fn an_init_with_no_terminal_prints_its_opening_line_and_changes_nothing() {
     let scratch = tempfile::tempdir().unwrap();
     if !has_git() {
         return;
     }
-    let output = run_with_input(gluono(scratch.path()).args(["--dev", "init"]), "n\n");
+    let output = run_with_input(gluono(scratch.path()).args(["--dev", "init"]), "y\n");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
-    let lines = stdout_lines(&output);
-    assert!(
-        lines
-            .last()
-            .unwrap()
-            .ends_with("Make these changes? [y/N] Nothing was changed."),
-        "{lines:?}"
+    assert_eq!(
+        stdout_lines(&output),
+        ["Git of this account does not use Gluono."]
     );
-    assert!(!scratch.path().join("dev").join("gitconfig").exists());
-    assert!(!scratch.path().join("dev").join("gluono.gitconfig").exists());
+    assert!(!scratch.path().join("dev").exists());
+}
+
+#[test]
+fn a_command_on_an_account_not_set_up_is_refused_with_no_terminal_or_with_yes() {
+    let scratch = tempfile::tempdir().unwrap();
+    if !has_git() {
+        return;
+    }
+    let dev_root = scratch.path().join("dev");
+    fs::create_dir_all(&dev_root).unwrap();
+    let global_config = dev_root.join("gitconfig");
+    fs::write(&global_config, HARD_FILE).unwrap();
+    for line in [
+        &["--dev", "settings", "show"][..],
+        &["--dev", "storage", "list"],
+        &["--dev", "repo", "list"],
+        &["--dev", "settings", "set", "--theme", "dark", "--yes"],
+    ] {
+        let output = run_with_input(gluono(scratch.path()).args(line), "y\n");
+        assert_eq!(output.status.code(), Some(1), "{line:?}: {output:?}");
+        assert_eq!(output.stdout, b"", "{line:?}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            "Git of this account does not use Gluono. Run gluono init.\n",
+            "{line:?}"
+        );
+        assert_eq!(fs::read(&global_config).unwrap(), HARD_FILE, "{line:?}");
+        assert_eq!(fs::read_dir(&dev_root).unwrap().count(), 1, "{line:?}");
+    }
+    let init = gluono(scratch.path())
+        .args(["--dev", "init", "--yes"])
+        .output()
+        .unwrap();
+    assert!(init.status.success(), "{init:?}");
+    let output = gluono(scratch.path())
+        .args(["--dev", "storage", "list"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
 }
 
 #[test]
@@ -696,15 +731,12 @@ fn a_package_manager_that_installs_nothing_leaves_git_lfs_missing() {
     std::os::unix::fs::symlink(shell, Path::new(&path).join("sh")).unwrap();
     let declined = run_with_input(gluono(scratch.path()).env("PATH", &path).arg("init"), "n\n");
     assert_eq!(declined.status.code(), Some(1), "{declined:?}");
-    let lines = stdout_lines(&declined);
-    assert_eq!(lines[0], "Missing: git-lfs", "{lines:?}");
-    assert!(lines[1].starts_with("Install command: "), "{lines:?}");
-    assert!(
-        lines
-            .last()
-            .unwrap()
-            .ends_with("[y/N] Nothing was changed."),
-        "{lines:?}"
+    assert_eq!(
+        stdout_lines(&declined),
+        [
+            "Git of this account does not use Gluono.",
+            "Missing: git-lfs"
+        ]
     );
     let output = gluono(scratch.path())
         .env("PATH", &path)

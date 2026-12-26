@@ -6,9 +6,8 @@
 // a branch with commits to push. ?lfs_settings gives field-notes a tracked
 // pattern with nothing on the site, an lfs.url of its git configuration and
 // another LFS server in its .lfsconfig. ?not_set_up gives an account that is
-// not set up, whose init dialog opens, and ?not_set_up=upgrade one an older
-// Gluono set up at another path. ?configure gives the first repository a
-// configure at its push with numbers and the fifth one at its conversion,
+// not set up, whose init dialog opens. ?configure gives the first repository
+// a configure at its push with numbers and the fifth one at its conversion,
 // and ?configure=long the push with numbers of ten digits. A press looks in
 // the top dialog first, a switch is pressed by its name, and a file of a
 // dialog's list by its path. &fill=1:text types into the top dialog's first
@@ -61,7 +60,7 @@ window.addEventListener("load", () => {
     }
     if (query.has("not_set_up")) {
       DEMO_STATE.machine.init = { is_done: false, missing: [], job: null, failure: null,
-        changes: demo_init_changes(query.get("not_set_up")) };
+        changes: demo_init_changes() };
       DEMO_STATE.machine.credential_helper = "unset";
       DEMO_STATE.machine.is_start_at_login = false;
       present(JSON.parse(JSON.stringify(DEMO_STATE)));

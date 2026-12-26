@@ -69,8 +69,10 @@ fn push_change(changes: &mut Vec<PlanChange>, change: PlanChange) {
 pub struct InitPlan {
     /// Whether this account is set up: the person's git configuration
     /// includes Gluono's file and, on a system with a service manager, the
-    /// service is registered. An account with nothing to change can be set
-    /// up or not, and one with changes can be set up.
+    /// service is registered. The window and the command line require an
+    /// init of an account that is not set up, by this rule alone. A set-up
+    /// account can still have changes, such as the lines an older Gluono
+    /// wrote in its own files.
     pub is_set_up: bool,
     /// The places the init changes: the person's file, Gluono's file, the
     /// registration and the start at login, each with a line to change.
@@ -84,6 +86,11 @@ pub struct InitPlan {
 }
 
 impl InitPlan {
+    /// Returns whether an init has a line to change.
+    pub fn has_changes(&self) -> bool {
+        !self.changes.is_empty()
+    }
+
     /// Returns whether the plan changes a place of the target.
     pub fn has(&self, target: PlanTarget) -> bool {
         self.changes.iter().any(|change| change.target == target)
@@ -407,6 +414,7 @@ mod tests {
             .read_init_plan(platform.as_ref(), &sites(), ports, false)
             .unwrap();
         assert!(!plan.is_set_up);
+        assert!(plan.has_changes());
         assert!(plan.no_manager.is_none());
         let places = signed(&plan.changes);
         assert_eq!(places.len(), 2);
@@ -443,7 +451,7 @@ mod tests {
             .read_init_plan(platform.as_ref(), &sites(), ports, false)
             .unwrap();
         assert!(again.is_set_up);
-        assert!(again.changes.is_empty(), "{:?}", again.changes);
+        assert!(!again.has_changes(), "{:?}", again.changes);
     }
 
     #[test]
@@ -464,6 +472,7 @@ mod tests {
             .read_init_plan(platform.as_ref(), &sites(), ports, false)
             .unwrap();
         assert!(plan.is_set_up);
+        assert!(plan.has_changes());
         let places = signed(&plan.changes);
         assert_eq!(places.len(), 1);
         assert_eq!(places[0].1.len(), 2);

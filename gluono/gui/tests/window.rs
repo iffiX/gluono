@@ -396,6 +396,7 @@ fn the_window_hosts_the_page_of_the_service() {
             .unwrap_or_else(|| panic!("no report {kind}: {reports:?}"))
     };
     assert_eq!(value_of("host"), json!("object"));
+    assert_eq!(value_of("quit"), json!("function"));
     assert_eq!(
         value_of("echo"),
         json!({ "status": 201, "body": { "echo": { "x": 1 } } })

@@ -16,14 +16,14 @@ use std::fs;
 use std::path::Path;
 
 use fakes::{
-    FakeGithub, git, gluono, gluono_at, has_git, machine_key, run_with_input, stored_token,
-    write_signed_in,
+    FakeGithub, git, gluono, gluono_at, gluono_not_set_up, has_git, machine_key, run_with_input,
+    stored_token, write_signed_in,
 };
 
 /// Runs `gluono --dev credential <operation>` with git's request.
 fn credential(scratch: &Path, operation: &str, request: &str) -> (Option<i32>, String) {
     let output = run_with_input(
-        gluono(scratch).args(["--dev", "credential", operation]),
+        gluono_not_set_up(scratch).args(["--dev", "credential", operation]),
         request,
     );
     assert!(output.stderr.is_empty(), "{output:?}");

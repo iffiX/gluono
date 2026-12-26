@@ -25,6 +25,7 @@ function bridge_over(answer) {
       },
       pick_folder: async (start) => { calls.push({ pick_folder: start }); return "/scratch/folder"; },
       open_url: (url) => { calls.push({ open_url: url }); },
+      quit: () => { calls.push({ quit: true }); },
     },
   };
   vm.runInNewContext(BRIDGE, { window });
@@ -76,4 +77,10 @@ test("the folder dialog and the browser go to the host", async () => {
   bridge.open_url("javascript:alert(1)");
   assert.deepStrictEqual(calls, [{ pick_folder: null }, { pick_folder: "/scratch/clones" },
     { open_url: "https://github.com/login/device" }]);
+});
+
+test("quit goes to the host", () => {
+  const { bridge, calls } = bridge_over(() => ({ status: 200, body: DOCUMENT }));
+  bridge.quit();
+  assert.deepStrictEqual(calls, [{ quit: true }]);
 });

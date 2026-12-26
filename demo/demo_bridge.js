@@ -261,41 +261,22 @@ const DEMO_ACTIONS = {
 
 // The plan of an init on an account that is not set up, as the service
 // reads it: a new include, a new Gluono file and a new registration with
-// its start at login. With "upgrade", an account set up by an older
-// Gluono at another path, whose include is gone.
-function demo_init_changes(kind) {
+// its start at login.
+function demo_init_changes() {
   const added = (lines) => lines.map((text) => ({ kind: "added", text }));
-  const removed = (lines) => lines.map((text) => ({ kind: "removed", text }));
-  const helper = (program) => [
-    "[credential \"http://127.0.0.1:23245\"]", "\thelper =", "\thelper = " + program + " credential",
-    "[credential \"https://github.com\"]", "\thelper =", "\thelper = " + program + " credential"];
+  const site = ["[credential \"https://github.com\"]", "\thelper =",
+    "\thelper = /usr/bin/gluono credential", "[url \"https://github.com/\"]",
+    "\tinsteadOf = git@github.com:", "\tinsteadOf = ssh://git@github.com/"];
   const head = (command) => "# Gluono's git configuration. Gluono rewrites this file, and `gluono "
     + command + "` deletes it.";
-  // The two commands of the older Gluono.
-  const [old_init, old_deinit] = ["install", "uninstall"];
   const include = { place: "/home/acme/.gitconfig", lines: added(["", "[include]",
     "\tpath = \"/home/acme/.config/gluono/gluono.gitconfig\""]) };
-  if (kind === "upgrade") {
-    return [include,
-      { place: "/home/acme/.config/gluono/gluono.gitconfig", lines: [
-        ...removed([head(old_deinit)]), ...added([head("deinit")]),
-        ...removed(["\thelper = /home/acme/.local/bin/gluono credential"]),
-        ...added(["\thelper = /usr/bin/gluono credential"]),
-        ...removed(["\thelper = /home/acme/.local/bin/gluono credential"]),
-        ...added(["\thelper = /usr/bin/gluono credential"])] },
-      { place: "/home/acme/.config/systemd/user/gluono.service", lines: [
-        ...removed(["# Gluono's service. `gluono " + old_init + "` writes this file, and `gluono "
-          + old_deinit + "` deletes it."]),
-        ...added(["# Gluono's service. `gluono init` writes this file, and `gluono deinit` deletes it."]),
-        ...removed(["ExecStart=\"/home/acme/.local/bin/gluono\" serve"]),
-        ...added(["ExecStart=\"/usr/bin/gluono\" serve"])] }];
-  }
   return [include,
     { place: "/home/acme/.config/gluono/gluono.gitconfig", lines: added([head("deinit"),
       "[filter \"lfs\"]", "\tclean = git-lfs clean -- %f", "\tsmudge = git-lfs smudge -- %f",
-      "\tprocess = git-lfs filter-process", "\trequired = true", ...helper("/usr/bin/gluono"),
-      "[url \"https://github.com/\"]", "\tinsteadOf = git@github.com:",
-      "\tinsteadOf = ssh://git@github.com/"]) },
+      "\tprocess = git-lfs filter-process", "\trequired = true",
+      "[credential \"http://127.0.0.1:23245\"]", "\thelper =", "\thelper = /usr/bin/gluono credential",
+      ...site]) },
     { place: "/home/acme/.config/systemd/user/gluono.service", lines: added([
       "# Gluono's service. `gluono init` writes this file, and `gluono deinit` deletes it.",
       "[Unit]", "Description=Gluono service on 127.0.0.1", "", "[Service]",
@@ -361,4 +342,5 @@ window.gluono_bridge = {
   },
   pick_folder: async () => null,
   open_url: (url) => window.open(url, "_blank", "noopener"),
+  quit: () => {},
 };

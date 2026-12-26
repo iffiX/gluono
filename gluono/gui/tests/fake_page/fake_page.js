@@ -10,6 +10,7 @@ function report(kind, value) {
 async function run_checks() {
   const host = window.gluono_host;
   await report("host", typeof host);
+  await report("quit", typeof host.quit);
   await report("echo", await host.request("POST", "/api/echo", { x: 1 }));
   await report("get", await host.request("GET", "/api/echo"));
   await report("outside", await host.request("GET", "/index.html"));
