@@ -6,7 +6,7 @@
 #
 #   docker build -f package_machine.Dockerfile --build-arg BASE=<image> [--build-arg DESKTOP=1] -t <tag> .
 #
-# Ubuntu and Fedora get no git: the deb and the rpm, or `gluono install`,
+# Ubuntu and Fedora get no git: the deb and the rpm, or `gluono init`,
 # bring it. Alpine has no package manager Gluono knows, so it gets git and
 # git-lfs here, and coreutils for the lab's sha256sum -c --quiet. A Debian
 # or Ubuntu with DESKTOP=1 gets no ca-certificates, which the deb brings;

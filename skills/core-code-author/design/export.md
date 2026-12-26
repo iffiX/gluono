@@ -88,7 +88,7 @@ is its plan.
    key.
 1. `secrets.json` is written, then `config.json`.
 1. Gluono's git configuration file is rendered again from the sites, when
-   `gluono install` wrote it ([git_setup.md](git_setup.md)).
+   `gluono init` wrote it ([git_setup.md](git_setup.md)).
 1. Each storage written is checked as `storage add` checks one. A storage
    that fails the check stays imported, and its failure is printed.
 

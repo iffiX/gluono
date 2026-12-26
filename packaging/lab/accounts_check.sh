@@ -7,7 +7,7 @@
 # It builds the program on this machine and starts the container
 # glu<NNN>-<variant>-accounts from machine.Dockerfile, with no service
 # manager. Each account writes the site github.com of account lab with the
-# token lab-token, runs `gluono install --yes`, adds its own directory storage
+# token lab-token, runs `gluono init --yes`, adds its own directory storage
 # lab-nas, pushes a repository with configure_push.sh, and clones it again
 # with `gluono repo clone`. The first account's service takes 23245, and the
 # second's moves to 23247 with the rewrite in its git file. The checks print
@@ -129,12 +129,12 @@ as user <<<"git --version; git lfs version"
 if [[ -n "$base" ]]; then
     step "the base program's install and uninstall as user"
     docker cp "$base" "$container:/usr/local/bin/gluono"
-    as user <<<'gluono install --yes > /dev/null'
+    as user <<<'gluono init --yes > /dev/null'
     wait_for_log user " start 127.0.0.1:23245 "
     as user <<'SCRIPT'
 set -euo pipefail
 cp ~/.config/gluono/gluono.gitconfig /tmp/base.gitconfig
-gluono uninstall --yes > /dev/null
+gluono deinit --yes > /dev/null
 for _ in $(seq 1 60); do
     if ! pgrep -u user -x gluono > /dev/null; then
         rm -rf ~/.local/state/gluono
@@ -153,7 +153,7 @@ docker cp "$program" "$container:/usr/local/bin/gluono"
 for account in user second; do
     as "$account" <<'SCRIPT'
 set -euo pipefail
-gluono install --yes > /dev/null
+gluono init --yes > /dev/null
 sed -i 's/"sites": \[\]/"sites": [{ "host": "github.com", "account": "lab", "token": "lab-token" }]/' \
     ~/.config/gluono/secrets.json
 mkdir -p ~/nas
@@ -248,7 +248,7 @@ wait_for_log user " start 127.0.0.1:23245 " 2 && echo "PASS user's restart takes
     || { echo "FAIL user's restart takes 23245"; failed=1; }
 
 step "second uninstalls: its service and its rewrite go, user's service runs on"
-as second <<<'gluono uninstall --yes > /dev/null'
+as second <<<'gluono deinit --yes > /dev/null'
 check "second's git file is gone" \
     "$(as second <<<'test -e ~/.config/gluono/gluono.gitconfig && echo present || echo gone')" "gone"
 check "second's service stopped" \

@@ -128,8 +128,8 @@ the result, and every manager runs through `system/`.
 | The manager restarts the service after a crash and after nothing else: `Restart=on-abnormal`, and `KeepAlive` with `Crashed`. | A service that exits because another copy holds the port is not started again in a loop. |
 | On Windows the service's registration is the account's `Run` value, and no scheduled task (iffi, 2026-12-24). | Microsoft Defender flagged and quarantined `gluono.exe` as `Behavior:Win32/Persistence.A!ml` in 3 of 13 installs from the MSI that registered a scheduled task, and in 0 of 9 that wrote the `Run` value (R024). |
 | On Windows the `Run` value is `"<install folder>\gluonow.exe" serve`, which Windows starts at the account's log on, in its session, as the account, with no time limit. `gluonow.exe` is `gluono.exe` linked for the Windows subsystem, and the pair is named as `python.exe` and `pythonw.exe` are (iffi, 2026-12-24). | A console program started at log on opens a window, and a windowed program started with pipes and no console loses its pipes, so one program cannot be both. A terminal, a script and git, which runs `gluono.exe credential` with pipes, take `gluono.exe`. |
-| On Windows a detached start, the service's and the window program's, is `Start-Process` of the program run by `powershell -NoProfile -NonInteractive`, which exits once the program has started. `system::run_launcher` runs it with `CREATE_NO_WINDOW` and stops it after 30 s. | A program the standard library starts receives a copy of every handle its caller lets a child inherit, the pipe of `gluono install \| more` among them, and the reader of that pipe then waits until the service exits. `Start-Process` starts the program through the shell, which hands it no handle of `powershell`. The standard library's switch for inheritance is unstable in the pinned toolchain, and `gluono` forbids `unsafe`. |
-| On Windows every start of the service starts `gluonow.exe`: the `Run` value at log on, the window program, and `gluono install`. `Platform::service_program` names it beside `gluono.exe`. `gluono serve` typed in a terminal runs `gluono.exe`, with its lines in the terminal. | A service started apart from the log on opens no console either. |
+| On Windows a detached start, the service's and the window program's, is `Start-Process` of the program run by `powershell -NoProfile -NonInteractive`, which exits once the program has started. `system::run_launcher` runs it with `CREATE_NO_WINDOW` and stops it after 30 s. | A program the standard library starts receives a copy of every handle its caller lets a child inherit, the pipe of `gluono init \| more` among them, and the reader of that pipe then waits until the service exits. `Start-Process` starts the program through the shell, which hands it no handle of `powershell`. The standard library's switch for inheritance is unstable in the pinned toolchain, and `gluono` forbids `unsafe`. |
+| On Windows every start of the service starts `gluonow.exe`: the `Run` value at log on, the window program, and `gluono init`. `Platform::service_program` names it beside `gluono.exe`. `gluono serve` typed in a terminal runs `gluono.exe`, with its lines in the terminal. | A service started apart from the log on opens no console either. |
 | `gluonow.exe` prints nothing, whatever its command. What `gluonow.exe serve` prints is in `service.log` as well, its refusal at the start among it ([lfs.md](lfs.md), "The log"). | A windowed program has no standard output or error, as `pythonw.exe` has none. |
 | On Windows every program Gluono runs and reads, git and `reg` among them, runs with `CREATE_NO_WINDOW`. A program run on the person's terminal, the package manager's install, keeps the terminal. | A console program that `gluonow.exe` or the window program starts opens a console window of its own, since neither has a console to lend it. |
 | On Windows the removal stops the `gluono` or `gluonow` process of this account that listens on `127.0.0.1` at the account's port. `netstat -ano` names the listener's process, `tasklist` with the filter `USERNAME eq <domain>\<name>` its program, and `taskkill` ends it. | Windows keeps no handle of what a `Run` value starts, so the listener is the service, whoever started it: the log on, the window program or `gluono serve` in a terminal. Another account's service can listen on the port of an account whose service is stopped. |
@@ -138,7 +138,7 @@ the result, and every manager runs through `system/`.
 
 ## Install and uninstall
 
-`gluono install`, after git setup ([git_setup.md](git_setup.md)):
+`gluono init`, after git setup ([git_setup.md](git_setup.md)):
 
 1. It prints the registration's place and the rendered unit, and whether
    start at login is turned on, from `is_start_at_login` of `config.json`.
@@ -151,7 +151,7 @@ registration. The install starts the service as in the third step, prints
 that it runs now and does not start at login on this machine, with the
 refusal, and exits 0.
 
-`gluono uninstall` prints the registration it removes with the rest, then
+`gluono deinit` prints the registration it removes with the rest, then
 stops the service and removes the registration. A registration it cannot
 reach for `service_manager_missing` stays: the uninstall removes git setup,
 prints the refusal and exits 1. A service that cannot be stopped keeps

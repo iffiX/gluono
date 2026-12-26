@@ -136,7 +136,7 @@ impl GitConfigRenderer {
     pub fn render(&self) -> String {
         let mut text = String::from(
             "# Gluono's git configuration. Gluono rewrites this file, \
-             and `gluono uninstall` deletes it.\n\
+             and `gluono deinit` deletes it.\n\
              [filter \"lfs\"]\n\
              \tclean = git-lfs clean -- %f\n\
              \tsmudge = git-lfs smudge -- %f\n\
@@ -190,7 +190,7 @@ mod tests {
     use crate::config::SiteKind;
 
     const HEAD: &str = "# Gluono's git configuration. Gluono rewrites this file, \
-                        and `gluono uninstall` deletes it.\n\
+                        and `gluono deinit` deletes it.\n\
                         [filter \"lfs\"]\n\
                         \tclean = git-lfs clean -- %f\n\
                         \tsmudge = git-lfs smudge -- %f\n\

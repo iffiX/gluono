@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The service's registration on a CI runner, for real: `gluono install`
+# The service's registration on a CI runner, for real: `gluono init`
 # registers the service, turns its start at login on and starts it, and the
 # reader of its output sees the output's end while the service runs, and
-# `gluono uninstall` stops it and removes it.
+# `gluono deinit` stops it and removes it.
 #
 #   service_check.sh <gluono program>
 #
@@ -27,12 +27,12 @@ wait_for_line() {
 }
 
 echo "== install, its output read through a pipe to its end"
-"$program" install --yes | cat &
+"$program" init --yes | cat &
 reader=$!
 deadline=$((SECONDS + 60))
 while kill -0 "$reader" 2>/dev/null; do
     if ((SECONDS >= deadline)); then
-        echo "the output of gluono install did not end within 60 s" >&2
+        echo "the output of gluono init did not end within 60 s" >&2
         exit 1
     fi
     sleep 1
@@ -43,7 +43,7 @@ wait_for_line '^Registration: .* starts at login$'
 wait_for_line '^Service: .* Gluono '
 
 echo "== uninstall"
-"$program" uninstall --yes
+"$program" deinit --yes
 "$program" settings show
 wait_for_line '^Registration: none$'
 wait_for_line '^Service: .* not listening$'

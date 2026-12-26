@@ -24,7 +24,7 @@ includes it, as its last section:
 | Rule | Reason |
 | --- | --- |
 | The applier writes exactly one thing into the person's file: the include section, at its end. Every other line Gluono needs is in Gluono's file. | The person's file changes twice in the life of an install, at the install and at the uninstall. A site added later rewrites Gluono's file alone. |
-| `gluono repo site add`, `gluono repo site remove`, the service's sign-in and `gluono settings import` render Gluono's file again from the sites after they change them, with the helper's command of the install, and write it only when it exists. A failed write is printed, or logged by the service, and the change of the sites stands. | The file names each site's host, and a machine where `gluono install` never ran keeps no file of Gluono's. |
+| `gluono repo site add`, `gluono repo site remove`, the service's sign-in and `gluono settings import` render Gluono's file again from the sites after they change them, with the helper's command of the install, and write it only when it exists. A failed write is printed, or logged by the service, and the change of the sites stands. | The file names each site's host, and a machine where `gluono init` never ran keeps no file of Gluono's. |
 | A service that moves to a spare port at its start renders Gluono's file again the same way, before it accepts a request ([lfs.md](lfs.md), "Starting and stopping"). | The file names the service's own port. |
 | The include is the person's last section. An install finds it elsewhere and moves it to the end. | git reads an included file at the place of its include. E2 showed that a generic `credential.helper` read after Gluono's lines receives every `store`. That includes the machine key, git's password for the service, and each site's token. |
 | `gluono settings show` warns of a generic helper read after the include. | `git config --global credential.helper store` writes into the person's `[credential]` section when there is one, before the include. With none, it appends a new section after the include. |
@@ -41,7 +41,7 @@ installed Gluono at `/usr/local/bin/gluono`, and a service on 23245
 renders:
 
 ```ini
-# Gluono's git configuration. Gluono rewrites this file, and `gluono uninstall` deletes it.
+# Gluono's git configuration. Gluono rewrites this file, and `gluono deinit` deletes it.
 [filter "lfs"]
 	clean = git-lfs clean -- %f
 	smudge = git-lfs smudge -- %f
@@ -153,7 +153,7 @@ refusal on standard error and exit code 1.
 
 ## Install and uninstall
 
-`gluono install` checks for git and git-lfs, prints what it changes, asks
+`gluono init` checks for git and git-lfs, prints what it changes, asks
 one `[y/N]` question, then changes it. `--yes` changes without asking, and
 `--dry-run` prints and stops.
 
@@ -185,7 +185,7 @@ one `[y/N]` question, then changes it. `--yes` changes without asking, and
 | A system with none of these package managers is rejected with `package_manager_unknown`. Gluono installs no package manager. | Installing a package manager changes far more of a machine than git setup. |
 | `--dev` installs nothing. It names a missing program and goes on. | A checkout changes nothing outside `gluono_dev_root/`. |
 
-`gluono uninstall` prints the section it removes, the file it deletes and
+`gluono deinit` prints the section it removes, the file it deletes and
 the service's registration it removes. The rewrite of the named address goes
 with Gluono's file. It reads a `y` before it changes
 anything, or none with `--yes`, and `--dry-run` prints and stops. It then

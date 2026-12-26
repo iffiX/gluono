@@ -220,7 +220,7 @@ refusal_codes! {
     /// Parameter `action`.
     ActionInvalid => "action_invalid",
     /// The service is not registered with the service manager: it runs
-    /// under `--dev`, or `gluono install` registered nothing.
+    /// under `--dev`, or `gluono init` registered nothing.
     ServiceNotRegistered => "service_not_registered",
     /// A clean moved some objects of its plan and failed on others.
     /// Parameters `count`, the objects not moved, and `name`.

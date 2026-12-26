@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use crate::cli::entry::{Invocation, open_machine, print_error};
-use crate::cli::install::git_config_rewriter;
+use crate::cli::init::git_config_rewriter;
 use crate::cli::settings::describe_config_error;
 use crate::constants::{SERVICE_PURGE_INTERVAL, SERVICE_STOP_GRACE};
 use crate::errors::ServiceStartError;

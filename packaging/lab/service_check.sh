@@ -8,7 +8,7 @@
 #
 # It builds the release program on this machine, starts the lab of round NNN
 # and variant, copies the program into m1 and m2, and on each runs
-# `gluono install --yes`, `gluono storage add` (MinIO as lab-minio, the
+# `gluono init --yes`, `gluono storage add` (MinIO as lab-minio, the
 # directory /srv/git/nas as lab-nas and again as lab-nas-down), waits for
 # the service the install started, and starts it again so that it purges
 # the storages just added. Given a directory of a release's files, it builds nothing:
@@ -167,7 +167,7 @@ set -euo pipefail
 git config --global user.name "Lab User"
 git config --global user.email "user@lab.invalid"
 git config --global init.defaultBranch main
-gluono install --yes > /dev/null
+gluono init --yes > /dev/null
 mkdir -p $NAS
 printf '%s\n' "$LAB_KEY_SECRET" | gluono storage add --yes --kind s3 --provider minio \
     --endpoint http://minio:9000 --bucket gluono --access-key-id "$LAB_KEY_ID" --name lab-minio

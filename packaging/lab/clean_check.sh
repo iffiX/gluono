@@ -100,7 +100,7 @@ git config --global user.email "user@lab.invalid"
 git config --global init.defaultBranch main
 git config --global url."file:///srv/git/".insteadOf https://github.com/
 git config --global protocol.file.allow always
-gluono install --yes > /dev/null
+gluono init --yes > /dev/null
 mkdir -p $NAS
 printf '%s\n' "$LAB_KEY_SECRET" | gluono storage add --yes --kind s3 --provider minio \
     --endpoint http://minio:9000 --bucket gluono --access-key-id "$LAB_KEY_ID" --name lab-minio

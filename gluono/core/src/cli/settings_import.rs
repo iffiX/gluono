@@ -12,7 +12,7 @@ use tokio::task::JoinSet;
 
 use crate::backends::{check_backend, open_backend};
 use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
-use crate::cli::install::rewrite_git_setup;
+use crate::cli::init::rewrite_git_setup;
 use crate::cli::settings_export::read_passphrase;
 use crate::cli::storage::{address_text, block_on, describe_request_error, fail_config};
 use crate::config::{ConfigExport, ConfigImport, MachineConfig, Storage};

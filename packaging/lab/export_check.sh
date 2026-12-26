@@ -15,7 +15,7 @@
 #   age reads    on m1, with the package age: `age -d` opens the export with
 #                the passphrase, and the payload is Gluono's
 #   age writes   on m1: `age -p -a` encrypts that payload again
-#   import       on m2: `gluono install`, `gluono settings import` of m1's export, the
+#   import       on m2: `gluono init`, `gluono settings import` of m1's export, the
 #                service, `repo clone` and the sha256 of each large file;
 #                git's helper line and token for github.com
 #   import age   on m2, under another home: `gluono settings import` of the file age
@@ -110,7 +110,7 @@ step "export: site, storage and a pushed repository on m1"
 on "$m1" <<SCRIPT
 set -euo pipefail
 sh /lab/configure_push.sh site > /dev/null
-gluono install --yes > /dev/null
+gluono init --yes > /dev/null
 sed -i 's/"sites": \[\]/"sites": [{ "host": "github.com", "account": "lab", "token": "$TOKEN" }]/' \
     ~/.config/gluono/secrets.json
 printf '12345678\n' | gluono storage add --yes --kind s3 --provider minio \
@@ -156,7 +156,7 @@ SCRIPT
 step "import: install, import, service and repo clone on m2"
 on "$m2" <<SCRIPT
 set -euo pipefail
-gluono install --yes > /dev/null
+gluono init --yes > /dev/null
 started="\$(date +%s%N)"
 printf '%s\n' "$PASSPHRASE" | gluono settings import /srv/git/m1.age --yes
 echo "import took \$(( (\$(date +%s%N) - started) / 1000000 )) ms"

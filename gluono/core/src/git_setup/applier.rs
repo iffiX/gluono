@@ -427,7 +427,7 @@ impl GitConfigApplier {
     ///
     /// * [`GitConfigFileError::Read`] when the person's file cannot be read.
     /// * [`GitConfigFileError::Write`] when a file cannot be written.
-    pub fn install(&self, rendered: &str) -> Result<(), GitConfigFileError> {
+    pub fn init(&self, rendered: &str) -> Result<(), GitConfigFileError> {
         replace_file(&self.gluono_config, rendered.as_bytes()).map_err(|source| {
             GitConfigFileError::Write {
                 path: self.gluono_config.clone(),
@@ -448,7 +448,7 @@ impl GitConfigApplier {
 
     /// Writes Gluono's own file again when it exists, and returns whether it
     /// did. The person's file is left as it is. A machine where
-    /// `gluono install` never ran gets no file.
+    /// `gluono init` never ran gets no file.
     ///
     /// # Arguments
     ///
@@ -479,7 +479,7 @@ impl GitConfigApplier {
     /// * [`GitConfigFileError::Read`] when the person's file cannot be read.
     /// * [`GitConfigFileError::Write`] when a file cannot be written or
     ///   deleted.
-    pub fn uninstall(&self) -> Result<(), GitConfigFileError> {
+    pub fn deinit(&self) -> Result<(), GitConfigFileError> {
         let write_error = |path: &Path| {
             let path = path.to_path_buf();
             move |source| GitConfigFileError::Write { path, source }
@@ -647,13 +647,13 @@ mod tests {
                 .join(format!("{number}.gitconfig"));
             fs::write(&person, original).unwrap();
             let applier = GitConfigApplier::new(person.clone(), gluono.clone(), GLUONO_FILE);
-            applier.install("[a]\n\tb = c\n").unwrap();
+            applier.init("[a]\n\tb = c\n").unwrap();
             assert_eq!(fs::read(&gluono).unwrap(), b"[a]\n\tb = c\n");
             assert_eq!(applier.include_state().unwrap(), IncludeState::Last);
             let installed = fs::read(&person).unwrap();
-            applier.install("[a]\n\tb = d\n").unwrap();
+            applier.init("[a]\n\tb = d\n").unwrap();
             assert_eq!(fs::read(&person).unwrap(), installed, "a second install");
-            applier.uninstall().unwrap();
+            applier.deinit().unwrap();
             assert_eq!(fs::read(&person).unwrap(), *original);
             assert!(!gluono.exists());
             assert!(!applier.has_gluono_config());
@@ -667,14 +667,14 @@ mod tests {
         let gluono = scratch.path().join("gluono.gitconfig");
         let applier = GitConfigApplier::new(person.clone(), gluono, GLUONO_FILE);
         fs::write(&person, b"[user]\n\tname = Sample\n").unwrap();
-        applier.install("").unwrap();
+        applier.init("").unwrap();
         let mut bytes = fs::read(&person).unwrap();
         bytes.extend_from_slice(b"[credential]\n\thelper = store\n");
         fs::write(&person, &bytes).unwrap();
         assert_eq!(applier.include_state().unwrap(), IncludeState::NotLast);
-        applier.install("").unwrap();
+        applier.init("").unwrap();
         assert_eq!(applier.include_state().unwrap(), IncludeState::Last);
-        applier.uninstall().unwrap();
+        applier.deinit().unwrap();
         assert_eq!(
             fs::read(&person).unwrap(),
             b"[user]\n\tname = Sample\n[credential]\n\thelper = store\n"
@@ -690,7 +690,7 @@ mod tests {
         fs::write(&person, b"[user]\n\tname = Sample\n").unwrap();
         assert!(!applier.rewrite("[a]\n").unwrap());
         assert!(!gluono.exists());
-        applier.install("[a]\n").unwrap();
+        applier.init("[a]\n").unwrap();
         let installed = fs::read(&person).unwrap();
         assert!(applier.rewrite("[b]\n").unwrap());
         assert_eq!(fs::read(&gluono).unwrap(), b"[b]\n");
@@ -718,7 +718,7 @@ mod tests {
                 .unwrap()
         );
         assert!(!gluono.exists());
-        rewriter.applier.install("").unwrap();
+        rewriter.applier.init("").unwrap();
         let installed = fs::read(&person).unwrap();
         assert!(
             rewriter
@@ -742,11 +742,11 @@ mod tests {
         let person = scratch.path().join("home").join(".gitconfig");
         let gluono = scratch.path().join("gluono.gitconfig");
         let applier = GitConfigApplier::new(person.clone(), gluono, GLUONO_FILE);
-        applier.install("").unwrap();
+        applier.init("").unwrap();
         assert_eq!(fs::read(&person).unwrap(), section().as_bytes());
-        applier.uninstall().unwrap();
+        applier.deinit().unwrap();
         assert!(!person.exists());
-        applier.uninstall().unwrap();
+        applier.deinit().unwrap();
     }
 
     #[test]

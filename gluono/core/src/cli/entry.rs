@@ -13,7 +13,7 @@ use crate::cli::repo::{self, RepoCommand};
 use crate::cli::settings::describe_config_error;
 use crate::cli::settings::{self, SettingsCommand};
 use crate::cli::storage::{self, StorageCommand};
-use crate::cli::{credential, gui, install, serve, uninstall};
+use crate::cli::{credential, deinit, gui, init, serve};
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig, ServicePorts};
 use crate::constants::{
     DEV_GIT_CONFIG_FILE_NAME, DEV_ROOT_DIR_NAME, ENV_APPDATA, ENV_CARGO_MANIFEST_DIR, ENV_DEV_ROOT,
@@ -47,14 +47,14 @@ pub fn entry() -> ExitCode {
             Ok(invocation) => credential::run(&invocation, &operation),
             Err(refusal) => print_refusal(&refusal),
         },
-        Command::Install { is_yes, is_dry_run } => {
+        Command::Init { is_yes, is_dry_run } => {
             run_with_invocation(arguments.is_dev, |invocation| {
-                install::run(invocation, is_yes, is_dry_run)
+                init::run(invocation, is_yes, is_dry_run)
             })
         }
-        Command::Uninstall { is_yes, is_dry_run } => {
+        Command::Deinit { is_yes, is_dry_run } => {
             run_with_invocation(arguments.is_dev, |invocation| {
-                uninstall::run(invocation, is_yes, is_dry_run)
+                deinit::run(invocation, is_yes, is_dry_run)
             })
         }
         Command::Repo { command } => run_with_invocation(arguments.is_dev, |invocation| {
@@ -446,7 +446,7 @@ enum Command {
         command: SettingsCommand,
     },
     /// Install git and git-lfs when missing, set git up to use Gluono, and register the service.
-    Install {
+    Init {
         /// Change without asking.
         #[arg(long = "yes")]
         is_yes: bool,
@@ -455,7 +455,7 @@ enum Command {
         is_dry_run: bool,
     },
     /// Remove Gluono's lines from git's configuration, and stop and remove the service.
-    Uninstall {
+    Deinit {
         /// Remove without asking.
         #[arg(long = "yes")]
         is_yes: bool,

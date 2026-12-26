@@ -38,7 +38,7 @@ wait_for() {
     echo "page: $what"
 }
 
-"$target/gluono" --dev install --yes >/dev/null
+"$target/gluono" --dev init --yes >/dev/null
 "$target/gluono" --dev storage add --yes --kind directory --path "$scratch/nas" --name lab-nas >/dev/null
 sed -i 's/"theme": "system"/"theme": "dark"/; s/"language": "system"/"language": "zh-CN"/' "$config"
 wait_for "openbox runs" wmctrl -m

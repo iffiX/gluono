@@ -87,7 +87,7 @@ GitHub's prices and limits were read on 2026-12-23 from [GitHub's pricing calcul
 
 ## Install
 
-Open a terminal and paste the line for your system. The script downloads the package that fits the machine and checks it against the release's `SHA256SUMS`. It then installs the package and runs `gluono install`, which sets up git and starts the service.
+Open a terminal and paste the line for your system. The script downloads the package that fits the machine and checks it against the release's `SHA256SUMS`. It then installs the package and runs `gluono init`, which sets up git and starts the service.
 
 On Linux and macOS:
 
@@ -138,7 +138,7 @@ gluono repo lfs set --storage r2-main --track '*.blend' --push
 | macOS | `Gluono.app` in `/Applications`, and `gluono` in `/usr/local/bin` | the window, the tray, the service at login | one time |
 | Windows | the MSI, for the machine: Gluono in `C:\Program Files\Gluono`, in the Start menu and on the system `Path` | the window, the tray, the service at login | one time |
 
-The deb, the rpm, the macOS app and the Windows MSI are installed one time for the machine. Each further account of that machine runs `gluono install` to set itself up, with no administrator password.
+The deb, the rpm, the macOS app and the Windows MSI are installed one time for the machine. Each further account of that machine runs `gluono init` to set itself up, with no administrator password.
 
 </details>
 
@@ -172,7 +172,7 @@ A package opened by hand installs the programs and does not set up git or the st
 <details>
 <summary><b>Uninstall</b></summary>
 
-Run the install command with `--uninstall`. It prints what `gluono uninstall` removes from git's configuration and reads a `y`. It then removes Gluono's lines, the service and the package.
+Run the install command with `--uninstall`. It prints what `gluono deinit` removes from git's configuration and reads a `y`. It then removes Gluono's lines, the service and the package.
 
 ```bash
 curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh | sh -s -- --uninstall
@@ -184,7 +184,7 @@ curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh |
 
 The uninstall keeps `config.json` and `secrets.json`, git and git-lfs, and a later install finds the same sites and storages. Run the uninstall before you remove the package by hand, so that git's configuration names no missing program.
 
-The deb, the rpm, the macOS app and the Windows MSI are removed for the whole machine. If other accounts of the machine use Gluono, each of them runs `gluono uninstall` first.
+The deb, the rpm, the macOS app and the Windows MSI are removed for the whole machine. If other accounts of the machine use Gluono, each of them runs `gluono deinit` first.
 
 </details>
 

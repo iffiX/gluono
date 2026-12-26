@@ -1,4 +1,4 @@
-//! `gluono install`: installs git and git-lfs when one is missing, writes
+//! `gluono init`: installs git and git-lfs when one is missing, writes
 //! Gluono's git configuration file, includes it from the person's global
 //! git configuration, and registers the service with the system's service
 //! manager. It prints what it changes and asks once before it changes it.
@@ -47,10 +47,9 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
     if !missing.is_empty() {
         if invocation.dev_root.is_some() {
             for program in &missing {
-                print_lines(&[words.word(
-                    "install.dev_program_missing",
-                    &[("program", program.name())],
-                )]);
+                print_lines(&[
+                    words.word("init.dev_program_missing", &[("program", program.name())])
+                ]);
             }
         } else {
             match plan_programs(invocation, &words, &missing) {
@@ -90,15 +89,15 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
         }
     };
     let mut lines = vec![words.word(
-        "install.write_file",
+        "init.write_file",
         &[("path", &applier.gluono_config().display().to_string())],
     )];
     lines.extend(rendered.lines().map(|line| format!("    {line}")));
     let person_path = applier.person_config().display().to_string();
     let include_key = match state {
-        IncludeState::Missing => "install.add_include",
-        IncludeState::NotLast => "install.move_include",
-        IncludeState::Last => "install.include_in_place",
+        IncludeState::Missing => "init.add_include",
+        IncludeState::NotLast => "init.move_include",
+        IncludeState::Last => "init.include_in_place",
     };
     lines.push(words.word(include_key, &[("path", &person_path)]));
     if state != IncludeState::Last {
@@ -110,7 +109,7 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
         );
     }
     let service = if invocation.dev_root.is_some() {
-        lines.push(words.word("install.dev_service", &[]));
+        lines.push(words.word("init.dev_service", &[]));
         None
     } else {
         match service_plan(invocation, &program) {
@@ -132,7 +131,7 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
     if is_dry_run {
         return ExitCode::SUCCESS;
     }
-    if let Err(code) = confirm(&words, &words.word("install.question", &[]), is_yes) {
+    if let Err(code) = confirm(&words, &words.word("init.question", &[]), is_yes) {
         return code;
     }
     if let Some(manager) = &manager
@@ -145,11 +144,11 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
         print_error(&describe_config_error(&words, &error));
         return ExitCode::FAILURE;
     }
-    if let Err(error) = applier.install(&rendered) {
+    if let Err(error) = applier.init(&rendered) {
         print_error(&describe_git_config_error(&words, &error));
         return ExitCode::FAILURE;
     }
-    print_lines(&[words.word("install.done", &[])]);
+    print_lines(&[words.word("init.done", &[])]);
     match service {
         Some(service) => register_service(
             invocation,
@@ -194,15 +193,15 @@ fn describe_service_plan(
 ) -> Vec<String> {
     let place = place_text(&service.place);
     let key = match service.place {
-        ServiceUnitPlace::File(_) => "install.service_file",
-        ServiceUnitPlace::RunValue(_) => "install.service_run_value",
+        ServiceUnitPlace::File(_) => "init.service_file",
+        ServiceUnitPlace::RunValue(_) => "init.service_run_value",
     };
     let mut lines = vec![words.word(key, &[("place", &place)])];
     lines.extend(service.unit.lines().map(|line| format!("    {line}")));
     let start_key = if is_start_at_login {
-        "install.service_start_at_login_on"
+        "init.service_start_at_login_on"
     } else {
-        "install.service_start_at_login_off"
+        "init.service_start_at_login_off"
     };
     lines.push(words.word(start_key, &[]));
     lines
@@ -241,13 +240,13 @@ fn register_service(
     };
     let done_line = |key: &str| match &no_manager {
         Some(refusal) => words.word(
-            "install.service_runs_no_login",
+            "init.service_runs_no_login",
             &[("reason", &words.refusal(refusal))],
         ),
         None => words.word(key, &[]),
     };
     if is_service_running(&invocation.roots.state_root) {
-        print_lines(&[done_line("install.service_running")]);
+        print_lines(&[done_line("init.service_running")]);
         return ExitCode::SUCCESS;
     }
     let is_started_by_manager = match no_manager {
@@ -268,7 +267,7 @@ fn register_service(
     };
     match started {
         Ok(()) => {
-            print_lines(&[done_line("install.service_started")]);
+            print_lines(&[done_line("init.service_started")]);
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -312,11 +311,8 @@ fn plan_programs(
     };
     let command = command_text(&manager.install_command(missing));
     print_lines(&[
-        words.word(
-            "install.programs_missing",
-            &[("programs", &names.join(", "))],
-        ),
-        words.word("install.package_command", &[("command", &command)]),
+        words.word("init.programs_missing", &[("programs", &names.join(", "))]),
+        words.word("init.package_command", &[("command", &command)]),
     ]);
     Ok(manager)
 }
@@ -401,7 +397,7 @@ pub(super) fn git_config_rewriter(
 }
 
 /// Writes Gluono's git configuration file again from the sites, when
-/// `gluono install` wrote it, and returns whether it did. A failure is
+/// `gluono init` wrote it, and returns whether it did. A failure is
 /// printed and returned as the exit code.
 pub(super) fn rewrite_git_setup(
     invocation: &Invocation,

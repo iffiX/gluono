@@ -87,7 +87,7 @@ GitHub 的价格和限制读取于 2026-12-23，来自 [GitHub 价格计算器](
 
 ## 安装
 
-打开终端，粘贴你的系统对应的那一行。脚本下载适合这台机器的安装包，用发布里的 `SHA256SUMS` 校验，然后安装，并运行 `gluono install`。`gluono install` 配置 git 并启动服务。
+打开终端，粘贴你的系统对应的那一行。脚本下载适合这台机器的安装包，用发布里的 `SHA256SUMS` 校验，然后安装，并运行 `gluono init`。`gluono init` 配置 git 并启动服务。
 
 Linux 和 macOS：
 
@@ -138,7 +138,7 @@ gluono repo lfs set --storage r2-main --track '*.blend' --push
 | macOS | `/Applications` 里的 `Gluono.app`，和 `/usr/local/bin` 里的 `gluono` | 窗口、托盘、登录时启动的服务 | 一次 |
 | Windows | MSI，安装给整台机器：程序在 `C:\Program Files\Gluono`，开始菜单和系统的 `Path` 里各有一项 | 窗口、托盘、登录时启动的服务 | 一次 |
 
-deb、rpm、macOS 的应用和 Windows 的 MSI 在一台机器上只安装一次。这台机器的其他账户各自运行 `gluono install` 完成配置，不需要管理员密码。
+deb、rpm、macOS 的应用和 Windows 的 MSI 在一台机器上只安装一次。这台机器的其他账户各自运行 `gluono init` 完成配置，不需要管理员密码。
 
 </details>
 
@@ -172,7 +172,7 @@ macOS 和 Windows 的安装包没有开发者签名。安装命令不经过浏�
 <details>
 <summary><b>卸载</b></summary>
 
-运行安装命令并加上 `--uninstall`。脚本先显示 `gluono uninstall` 要从 git 配置里删除的内容，读到 `y` 之后删除胶子写入的行、服务和安装包。
+运行安装命令并加上 `--uninstall`。脚本先显示 `gluono deinit` 要从 git 配置里删除的内容，读到 `y` 之后删除胶子写入的行、服务和安装包。
 
 ```bash
 curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh | sh -s -- --uninstall
@@ -184,7 +184,7 @@ curl -fsSL https://github.com/iffiX/gluono/releases/latest/download/install.sh |
 
 卸载保留 `config.json`、`secrets.json`、git 和 git-lfs，以后再安装时，托管平台和存储都还在。如果你要手动删除安装包，先运行卸载，这样 git 的配置里就没有指向已删除程序的行。
 
-deb、rpm、macOS 的应用和 Windows 的 MSI 是整台机器共用的，卸载时一起删除。如果这台机器的其他账户也在使用胶子，每个账户都要先运行 `gluono uninstall`。
+deb、rpm、macOS 的应用和 Windows 的 MSI 是整台机器共用的，卸载时一起删除。如果这台机器的其他账户也在使用胶子，每个账户都要先运行 `gluono deinit`。
 
 </details>
 

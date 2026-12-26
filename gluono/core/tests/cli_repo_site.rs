@@ -317,7 +317,7 @@ fn a_site_added_or_removed_after_the_install_rewrites_gluono_s_file_alone() {
 
     let global_config = dev_root.join("gitconfig");
     fs::write(&global_config, b"[user]\n\tname = Sample\n").unwrap();
-    let install = run(scratch.path(), &fake, &["install", "--yes"]);
+    let install = run(scratch.path(), &fake, &["init", "--yes"]);
     assert!(install.status.success(), "{install:?}");
     let installed = fs::read(&global_config).unwrap();
     assert!(

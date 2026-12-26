@@ -1,4 +1,4 @@
-# Gluono's service. `gluono install` writes this file, and `gluono uninstall` deletes it.
+# Gluono's service. `gluono init` writes this file, and `gluono deinit` deletes it.
 [Unit]
 Description=Gluono service on 127.0.0.1
 

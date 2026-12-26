@@ -55,7 +55,7 @@ struct Machine {
     storages: Vec<Value>,
     /// The storages' keys of `secrets.json`.
     keys: Vec<Value>,
-    /// Whether `gluono install` wrote Gluono's git configuration file.
+    /// Whether `gluono init` wrote Gluono's git configuration file.
     is_installed: bool,
 }
 

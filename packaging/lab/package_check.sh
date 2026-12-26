@@ -30,7 +30,7 @@
 # machine_systemd.Dockerfile over it for the systemd systems), built when
 # missing; the container glu<NNN>-package-<system> runs as `user`, and is
 # removed when the check ends. Only the two systemd systems have a service
-# manager. On the others `gluono install` starts the service as a process of
+# manager. On the others `gluono init` starts the service as a process of
 # its own: the check waits for it after each install, and finds no
 # `gluono serve` of `user` after the uninstall. $GLUONO_LAB_CPUSET, when
 # set, is the CPUs the image's build and the container run on.

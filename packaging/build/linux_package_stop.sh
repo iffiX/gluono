@@ -6,7 +6,7 @@
 # /usr/bin is ended with SIGKILL, as the MSI ends the programs on Windows.
 # Then each account's systemd manager stops gluono.service, so that it does
 # not start the old program again: the service starts at the account's next
-# log on, or from `gluono install`.
+# log on, or from `gluono init`.
 WINDOW=/usr/bin/gluono_gui
 PROGRAM=/usr/bin/gluono
 SERVICE=gluono.service

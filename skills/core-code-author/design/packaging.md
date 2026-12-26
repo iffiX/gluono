@@ -68,7 +68,7 @@ settings are `packaging/build/tauri_bundle.json`, merged over
 | The macOS programs and `Gluono.app` are signed ad hoc (`signingIdentity` `-`), with no certificate. | Apple silicon refuses to start native code with no signature at all. |
 | The deb and the rpm depend on `git`, `git-lfs`, the web view and the AppIndicator library. | The package manager installs them in the same transaction as Gluono, under the one `sudo`. |
 | The deb and the rpm depend on `ca-certificates`, the package of the system's root certificates, by that name in both formats. | The service verifies GitHub and every S3 storage over HTTPS with the system's root certificates, and the window's HTTP client reads them when it is built: with none, the window exits at its start. A minimal Debian or Ubuntu has no `ca-certificates` (iffi, 2026-12-24). |
-| The MSI installs for the whole machine, in `C:\Program Files\Gluono`, after one administrator confirmation. | As the deb, the rpm and the dmg: the programs once, and each account's own setup by `gluono install` (iffi, 2026-12-24). |
+| The MSI installs for the whole machine, in `C:\Program Files\Gluono`, after one administrator confirmation. | As the deb, the rpm and the dmg: the programs once, and each account's own setup by `gluono init` (iffi, 2026-12-24). |
 | The MSI comes from Tauri's `msi` target with a WiX source of Gluono's own, `windows_msi.wxs`: the bundler's `main.wxs` with no desktop shortcut, no uninstall shortcut, no launch box on the last page and no start of the window after the install, the Start menu entry in the Start menu itself, the install folder in the system `Path`, and `StopGluonoPrograms`. | The bundler's template has no setting that drops the desktop shortcut. A move of `tauri-cli` compares the new bundler's `main.wxs` with the pinned one's and carries each change into `windows_msi.wxs`. |
 | `StopGluonoPrograms` is a deferred action that runs as the system after `InstallInitialize`, at an install, an upgrade and a removal. It stops every `gluono_gui.exe`, then every `gluonow.exe` and `gluono.exe`, that runs from the install folder, of every account, and looks again until none runs. After 20 rounds it fails the install. It finds them through `Win32_Process`. | Windows refuses to replace a running program's file, and msiexec then leaves the new file for the next restart and exits 3010. Restart Manager, which msiexec runs at `InstallValidate`, logs that it shut down every program that held a file, and the service under the login task runs on (2026-12-24, on the runner and in the VM). |
 | The packages take the icon from `images/icons/` and from nowhere else, by the rule of its [README](../../../images/icons/README.md). `icons.sh` scales the sizes from 32 px up out of `gluono_1024.png` into `gluono/gui/icons/`, gitignored, with `cargo tauri icon` of the pinned `tauri-cli`. | One tool on the three build machines, and one file to replace. |
@@ -111,8 +111,8 @@ block for the second:
 | `GLUONO_VERSION` | The release to install, such as `0.1.0` or `v0.1.0`. The latest release when unset. |
 | `GLUONO_ASSET_DIR` | A directory that holds `SHA256SUMS` and the packages. The script reads them from there and downloads nothing. |
 | `--headless` | `install.sh` alone: the tar on a Linux machine with a desktop. |
-| `--yes` | Passed to `gluono install` and `gluono uninstall`, and answers the uninstall's question. |
-| `--uninstall` | `gluono uninstall --dry-run`, one question, `gluono uninstall --yes`, then the package's removal, which ends every account's programs first ([A running Gluono at an upgrade and a removal](#a-running-gluono-at-an-upgrade-and-a-removal)). |
+| `--yes` | Passed to `gluono init` and `gluono deinit`, and answers the uninstall's question. |
+| `--uninstall` | `gluono deinit --dry-run`, one question, `gluono deinit --yes`, then the package's removal, which ends every account's programs first ([A running Gluono at an upgrade and a removal](#a-running-gluono-at-an-upgrade-and-a-removal)). |
 
 An install runs in this order:
 
@@ -122,18 +122,18 @@ An install runs in this order:
 1. With no `--yes` and no terminal, it stops in one line that names `--yes`.
 1. For the deb, the rpm and the dmg it runs `sudo -v` once, and keeps the ticket fresh while it runs.
 1. It downloads `SHA256SUMS` and the one package, and stops when the package's sha256 differs from its line.
-1. It installs the package, then runs `gluono install` on the terminal, or with `--yes`.
-1. Before the files change, every account's window and service are ended, as the next section's table says, and `gluono install` starts this account's new service. When the service ran under the service manager before the install, `install.sh` restarts it after `gluono install`: `systemctl --user restart` or `launchctl kickstart -k`. On Windows `install.ps1` checks that the installed `gluono.exe --version` names the MSI's version and stops with one line when it does not.
+1. It installs the package, then runs `gluono init` on the terminal, or with `--yes`.
+1. Before the files change, every account's window and service are ended, as the next section's table says, and `gluono init` starts this account's new service. When the service ran under the service manager before the install, `install.sh` restarts it after `gluono init`: `systemctl --user restart` or `launchctl kickstart -k`. On Windows `install.ps1` checks that the installed `gluono.exe --version` names the MSI's version and stops with one line when it does not.
 
 | Rule | Reason |
 | --- | --- |
-| `gluono install` reads its answer from `/dev/tty` under `install.sh`. | Under `curl ... \| sh`, standard input is the script itself. |
+| `gluono init` reads its answer from `/dev/tty` under `install.sh`. | Under `curl ... \| sh`, standard input is the script itself. |
 | A package with a changed byte stops the script before it installs anything. | The package comes over the network and runs with administrator rights. |
 | A deb install whose output names stale package lists runs `apt-get update` once, then the install again. | A machine whose lists are old, or a container with none, finds no version of `git-lfs`. |
-| After the deb or the rpm, `git` and `git-lfs` are marked as installed by the person: `apt-mark manual`, `dnf mark user`. | dnf removes a package's dependencies with the package, and `apt-get autoremove` removes them later. git stays after an uninstall, as `gluono uninstall` leaves it. |
-| The uninstall removes the package when `gluono uninstall` exits non-zero. | The person asked for the removal, and `gluono uninstall` has printed what it could not undo. |
+| After the deb or the rpm, `git` and `git-lfs` are marked as installed by the person: `apt-mark manual`, `dnf mark user`. | dnf removes a package's dependencies with the package, and `apt-get autoremove` removes them later. git stays after an uninstall, as `gluono deinit` leaves it. |
+| The uninstall removes the package when `gluono deinit` exits non-zero. | The person asked for the removal, and `gluono deinit` has printed what it could not undo. |
 | The MSI adds the install folder to the system `Path`, and its removal takes it out. `install.ps1` writes no `Path` of the account, and reads the stored `Path` again into its own window. | `gluono` runs in every account's new terminal, and in the window of the install. |
-| `install.ps1` runs msiexec with `-Verb RunAs`, one confirmation, and `gluono install` as the account after it. On a standard account the confirmation asks for an administrator's name and password. | The MSI writes for the whole machine, and git setup and the service are the account's own. |
+| `install.ps1` runs msiexec with `-Verb RunAs`, one confirmation, and `gluono init` as the account after it. On a standard account the confirmation asks for an administrator's name and password. | The MSI writes for the whole machine, and git setup and the service are the account's own. |
 | msiexec's exit 3010 or 1641, a file left for the next restart, stops `install.ps1` with one line, as every exit but 0 does. Its log is `gluono_msiexec.log` in the account's temporary folder. | A file left for the next restart is an old program still in place. |
 | When the MSI's product code is the one installed, `install.ps1` passes `REINSTALL=ALL REINSTALLMODE=amus`. | Each build has a product code of its own, and a second build replaces the first. The installed build's own MSI changes nothing unless it is told to install its files again. |
 | When the version of the deb or the rpm is the one installed, `install.sh` installs its files again: `apt-get install --reinstall`, `dnf reinstall`. The tar's `gluono` and the dmg's `Gluono.app` are copied over the installed ones at every install. | A second build of a version replaces the first, as on Windows. `apt-get install` and `dnf install` of the installed version change nothing and exit 0. |
@@ -148,14 +148,14 @@ on Windows, `SIGKILL` on Linux and macOS. No window is opened again.
 | | Windows | Linux, deb and rpm | Linux, tar | macOS |
 | --- | --- | --- | --- | --- |
 | Upgrade: this account's window | Ended by `StopGluonoPrograms`. | Ended by `install.sh`, then by the package's script. | None: the tar has no window. | Ended by `install.sh` before it replaces `Gluono.app`. |
-| Upgrade: this account's service | Ended by `StopGluonoPrograms`. `gluono install` starts the new one. | Ended, and its systemd unit stopped, by the package's script. `gluono install` starts the new one. | With systemd it runs on while the file is replaced, and `install.sh` restarts it after `gluono install`. With no service manager `install.sh` ends it, and `gluono install` starts the new one. | Ended, and booted out of launchd, by `install.sh`. `gluono install` starts the new one. |
+| Upgrade: this account's service | Ended by `StopGluonoPrograms`. `gluono init` starts the new one. | Ended, and its systemd unit stopped, by the package's script. `gluono init` starts the new one. | With systemd it runs on while the file is replaced, and `install.sh` restarts it after `gluono init`. With no service manager `install.sh` ends it, and `gluono init` starts the new one. | Ended, and booted out of launchd, by `install.sh`. `gluono init` starts the new one. |
 | Upgrade: another account's window | Ended by `StopGluonoPrograms`. | Ended by the package's script. | Not touched: another account's tar is its own file. | Ended by `install.sh`. |
-| Upgrade: another account's service | Ended by `StopGluonoPrograms`. Its `Run` value starts the new one at its next log on. | Ended, and its unit stopped, by the package's script. Its user manager starts the new one at its next log on. With no service manager, it starts at the account's next `gluono install`. | Not touched. | Ended, and booted out, by `install.sh`. launchd starts the new one at its next log on. |
+| Upgrade: another account's service | Ended by `StopGluonoPrograms`. Its `Run` value starts the new one at its next log on. | Ended, and its unit stopped, by the package's script. Its user manager starts the new one at its next log on. With no service manager, it starts at the account's next `gluono init`. | Not touched. | Ended, and booted out, by `install.sh`. launchd starts the new one at its next log on. |
 | Removal: this account's window | Ended by `StopGluonoPrograms`. | Ended by `install.sh`, then by the package's script. | None. | Ended by `install.sh`. |
-| Removal: this account's service | Stopped and unregistered by `gluono uninstall`. | The same. | The same. | The same. |
+| Removal: this account's service | Stopped and unregistered by `gluono deinit`. | The same. | The same. | The same. |
 | Removal: another account's window | Ended by `StopGluonoPrograms`. | Ended by the package's script. | Not touched. | Ended by `install.sh`. |
 | Removal: another account's service | Ended by `StopGluonoPrograms`. Its `Run` value stays, and finds no program at its next log on. | Ended, and its unit stopped, by the package's script. Its unit stays, and finds no program. | Not touched. | Ended, and booted out, by `install.sh`. Its agent stays, and finds no program. |
-| The package opened by hand | The MSI opened in Explorer: `StopGluonoPrograms` ends every program as above. No `gluono install` runs, so this account's service starts at its next log on. | The deb or the rpm in a software centre, `apt` or `dnf`: the package's script ends every program as above. This account's service starts at its next log on. | Not a package. | `Gluono.app` dragged into Applications: no script of Gluono runs, and nothing is ended. |
+| The package opened by hand | The MSI opened in Explorer: `StopGluonoPrograms` ends every program as above. No `gluono init` runs, so this account's service starts at its next log on. | The deb or the rpm in a software centre, `apt` or `dnf`: the package's script ends every program as above. This account's service starts at its next log on. | Not a package. | `Gluono.app` dragged into Applications: no script of Gluono runs, and nothing is ended. |
 
 | Rule | Reason |
 | --- | --- |
@@ -163,7 +163,7 @@ on Windows, `SIGKILL` on Linux and macOS. No window is opened again.
 | `install.sh` ends this account's window before the package step on Linux and macOS, with the function `--uninstall` uses. | One step of the script on both systems. On Linux the package's script ends it as well. |
 | On macOS `install.sh` ends every account's `gluono_gui`, then `gluono`, of `Gluono.app` as root, and boots each of those accounts' service out of launchd, before it replaces the app and at the removal. | The disk image runs no script of its own: the script copies the app. A booted-out agent starts at the account's next log on, as the `Run` value on Windows. |
 | The tar's service under systemd runs on while its file is replaced, and is restarted after. | The tar is one account's file, replaced by a rename. The running program keeps the old file until the restart, and no other account runs it. |
-| With no service manager, another account's service starts at its next `gluono install`, not at a log on. | Nothing starts a program at a log on with no service manager. |
+| With no service manager, another account's service starts at its next `gluono init`, not at a log on. | Nothing starts a program at a log on with no service manager. |
 | A `Gluono.app` dragged by hand ends nothing. | A copy in the Finder runs no script of Gluono. |
 
 ## What an install writes
@@ -176,7 +176,7 @@ on Windows, `SIGKILL` on Linux and macOS. No window is opened again.
 | macOS | dmg | `/Applications/Gluono.app`, and the link `/usr/local/bin/gluono` to `Gluono.app/Contents/MacOS/gluono` | `sudo`, once |
 | Windows | MSI, through `msiexec /i` | `C:\Program Files\Gluono\gluono_gui.exe`, `gluono.exe`, `gluonow.exe` and `LICENSE`, the Start menu entry `Gluono` of every account, the key `HKLM\Software\gluono\Gluono`, the MSI's entry among the machine's programs, the folder in the system `Path` | one confirmation |
 
-`gluono install` then writes what [files.md](files.md),
+`gluono init` then writes what [files.md](files.md),
 [git_setup.md](git_setup.md) and [window_program.md](window_program.md)
 name: `config.json`, `secrets.json`, `gluono.gitconfig`, the include, and
 the service's registration. On macOS the program's path in the
@@ -185,7 +185,7 @@ registration and in git's helper is the link `/usr/local/bin/gluono`.
 
 | Rule | Reason |
 | --- | --- |
-| The deb, the rpm, the dmg and the MSI are installed once per machine, and each further account runs `gluono install`, with no administrator. The tar installs for one account, and each account runs the install script. | `gluono install` writes the account's own files alone. Each account's service takes its own port, and its `gluono.gitconfig` rewrites 23245 to it ([git_setup.md](git_setup.md)). In a container with the deb installed by one account, a second account with no `sudo` ran `gluono install`, and its service answered on 23247 (2026-12-24). |
+| The deb, the rpm, the dmg and the MSI are installed once per machine, and each further account runs `gluono init`, with no administrator. The tar installs for one account, and each account runs the install script. | `gluono init` writes the account's own files alone. Each account's service takes its own port, and its `gluono.gitconfig` rewrites 23245 to it ([git_setup.md](git_setup.md)). In a container with the deb installed by one account, a second account with no `sudo` ran `gluono init`, and its service answered on 23247 (2026-12-24). |
 
 ## What an uninstall leaves
 

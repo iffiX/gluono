@@ -113,7 +113,7 @@ fn an_export_imported_into_a_new_machine_carries_every_site_and_storage() {
     let target = tempfile::tempdir().unwrap();
     let target_root = config_root(target.path());
     if has_git() {
-        let installed = run(target.path(), &["install", "--yes"], "");
+        let installed = run(target.path(), &["init", "--yes"], "");
         assert!(installed.status.success(), "{installed:?}");
     }
     let before = run(target.path(), &["settings", "show"], "");

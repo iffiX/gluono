@@ -348,7 +348,7 @@ async fn no_key_is_a_401_with_both_challenges_and_a_wrong_key_a_403() {
     );
     assert_eq!(
         response.json_value().await["message"],
-        "Gluono's service needs the machine key. Run gluono install on this machine."
+        "Gluono's service needs the machine key. Run gluono init on this machine."
     );
     for wrong in ["wrong", "", &MACHINE_KEY[1..]] {
         let response = service
@@ -657,8 +657,7 @@ async fn a_refused_upload_still_being_sent_gets_its_whole_answer() {
             None,
             None,
             StatusCode::UNAUTHORIZED,
-            "Gluono's service needs the machine key. Run gluono install on this machine."
-                .to_owned(),
+            "Gluono's service needs the machine key. Run gluono init on this machine.".to_owned(),
         ),
         (
             format!("{prefix}/objects/{oid}?size={length}"),

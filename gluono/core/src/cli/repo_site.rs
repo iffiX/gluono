@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use clap::{Args, Subcommand};
 
 use crate::cli::entry::{Invocation, confirm, error_chain, open_machine, print_error, print_lines};
-use crate::cli::install::rewrite_git_setup;
+use crate::cli::init::rewrite_git_setup;
 use crate::cli::settings::describe_config_error;
 use crate::config::{ConfigReader, MachineConfig};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
@@ -135,7 +135,7 @@ fn add(invocation: &Invocation, words: &Words, kind_name: &str) -> ExitCode {
 }
 
 /// Writes Gluono's git configuration file again from this machine's sites,
-/// when `gluono install` wrote it, and returns the exit code.
+/// when `gluono init` wrote it, and returns the exit code.
 fn rewrite_sites(invocation: &Invocation, words: &Words) -> ExitCode {
     let reader = ConfigReader::new(&invocation.roots.config_root);
     let document = match reader.read_document() {

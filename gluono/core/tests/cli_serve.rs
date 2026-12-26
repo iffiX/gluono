@@ -118,7 +118,7 @@ fn two_roots_take_their_own_ports_and_keep_them() {
     let named = unused_port();
     let spare = [unused_port(), unused_port()];
     for root in [first.path(), second.path()] {
-        gluono_on(root, named, &["install", "--yes"]);
+        gluono_on(root, named, &["init", "--yes"]);
     }
     let installed = gluono_gitconfig(first.path());
     assert!(!installed.contains("insteadOf = http://"), "{installed}");
@@ -252,7 +252,7 @@ fn a_push_through_a_moved_service_sends_the_holder_of_the_named_port_nothing() {
     let spare = unused_port();
     let nas = root.join("nas");
     fs::create_dir_all(&nas).unwrap();
-    gluono_on(root, named, &["install", "--yes"]);
+    gluono_on(root, named, &["init", "--yes"]);
     gluono_on(
         root,
         named,

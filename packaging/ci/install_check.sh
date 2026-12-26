@@ -11,7 +11,7 @@
 # package's, byte for byte, and the service the new gluono. Before each
 # upgrade the window runs; it must end before the new gluono_gui is in
 # place, and none runs after the install. With --second, on Linux with the
-# deb or the rpm, another account runs `gluono install` and its window before
+# deb or the rpm, another account runs `gluono init` and its window before
 # each upgrade and the uninstall: both must end, and its service must not
 # start again. The options,
 # such as --headless, go to install.sh beside --yes. With --push-clone, the
@@ -297,8 +297,8 @@ start_programs() {
     fi
     if [[ -n "$second_applies" ]]; then
         if [[ -z "$(second_service_pids)" ]]; then
-            as_second "$program" install --yes > "$work/second_install" 2>&1 || {
-                echo "$second's gluono install exited with $?" >&2
+            as_second "$program" init --yes > "$work/second_install" 2>&1 || {
+                echo "$second's gluono init exited with $?" >&2
                 cat "$work/second_install" >&2
                 exit 1
             }

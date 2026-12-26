@@ -7,7 +7,7 @@
 # The script finds the system, the architecture and, on Linux, whether the
 # machine has a desktop. It downloads SHA256SUMS and the one package that
 # fits, refuses a package whose checksum differs, installs it, and runs
-# `gluono install` on the terminal.
+# `gluono init` on the terminal.
 #
 #   Linux with a desktop, Debian or Ubuntu    the deb, through apt-get
 #   Linux with a desktop, Fedora              the rpm, through dnf
@@ -21,7 +21,7 @@
 # over another build of the same version replaces its files. Before the
 # files change, every account's window and service of the installed Gluono
 # are ended: by the deb's and the rpm's own scripts, and by this script for
-# the disk image and for this account. gluono install then starts this
+# the disk image and for this account. gluono init then starts this
 # account's service again, and no window is opened.
 #
 # GLUONO_VERSION names a release, such as 0.1.0; the latest when unset.
@@ -29,8 +29,8 @@
 # nothing is downloaded.
 #
 #   --headless    gluono alone, also on a Linux machine with a desktop
-#   --yes         passed on to gluono install and gluono uninstall
-#   --uninstall   gluono uninstall, then this account's window is stopped
+#   --yes         passed on to gluono init and gluono deinit
+#   --uninstall   gluono deinit, then this account's window is stopped
 #                 and the package is removed
 set -eu
 
@@ -41,7 +41,7 @@ MACOS_LINK=/usr/local/bin/gluono
 LINUX_PROGRAM=/usr/bin/gluono
 LINUX_WINDOW=/usr/bin/gluono_gui
 MACOS_WINDOW=$MACOS_APP/Contents/MacOS/gluono_gui
-# The service's registration on each system, as gluono install writes it.
+# The service's registration on each system, as gluono init writes it.
 LINUX_SERVICE=gluono.service
 MACOS_SERVICE=com.gluono.service
 # How long a stopped process has to end, in seconds.
@@ -330,7 +330,7 @@ uninstall() {
     if [ -z "$yes" ] && ! has_terminal; then
         fail "There is no terminal to answer the uninstall. Run the script again with --yes."
     fi
-    "$program" uninstall --dry-run
+    "$program" deinit --dry-run
     for kind in $kinds; do
         case "$kind" in
             macos) echo "Remove $MACOS_APP and $MACOS_LINK" ;;
@@ -352,8 +352,8 @@ uninstall() {
     fi
     trap '[ -z "$keeper" ] || kill "$keeper" 2>/dev/null || true' EXIT
     code=0
-    "$program" uninstall --yes </dev/null || code=$?
-    [ "$code" = 0 ] || echo "gluono uninstall exited with $code; the package is removed all the same." >&2
+    "$program" deinit --yes </dev/null || code=$?
+    [ "$code" = 0 ] || echo "gluono deinit exited with $code; the package is removed all the same." >&2
     for kind in $kinds; do
         window=$(window_of "$kind")
         [ -z "$window" ] || stop_processes "$window"
@@ -424,7 +424,7 @@ main() {
         esac
     fi
     if [ -z "$yes" ] && ! has_terminal; then
-        fail "There is no terminal to answer gluono install. Run the script again with --yes."
+        fail "There is no terminal to answer gluono init. Run the script again with --yes."
     fi
 
     keeper=""
@@ -463,7 +463,7 @@ main() {
     if service_is_running; then
         was_running=1
     elif [ "$system" = Linux ]; then
-        # With no service manager to restart it; gluono install starts the new one.
+        # With no service manager to restart it; gluono init starts the new one.
         stop_processes "$(program_of "$kind")" serve
     fi
     window=$(window_of "$kind")
@@ -494,9 +494,9 @@ main() {
     esac
 
     if [ -n "$yes" ]; then
-        "$program" install --yes </dev/null
+        "$program" init --yes </dev/null
     else
-        "$program" install </dev/tty
+        "$program" init </dev/tty
     fi
     if [ -n "$was_running" ]; then
         restart_service || fail "Gluono's service could not be restarted, and may still run the earlier program."

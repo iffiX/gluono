@@ -109,7 +109,7 @@ fn set_start_at_login_under_dev_is_refused() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
-        "Gluono's service is not registered with the service manager. gluono install registers \
+        "Gluono's service is not registered with the service manager. gluono init registers \
          it.\n"
     );
     let text = fs::read_to_string(scratch.path().join("dev").join("config.json")).unwrap();

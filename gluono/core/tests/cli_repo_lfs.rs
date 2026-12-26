@@ -83,7 +83,7 @@ impl Lab {
         );
         fs::write(dev.join("gitconfig"), global).unwrap();
         let installed = gluono_at(lab.path(), lab.fake.address())
-            .args(["--dev", "install", "--yes"])
+            .args(["--dev", "init", "--yes"])
             .output()
             .unwrap();
         assert!(installed.status.success(), "{installed:?}");

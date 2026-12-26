@@ -7,7 +7,7 @@
 #
 # It builds the release program on this machine, starts the lab of round NNN
 # and variant, copies the program into m1 and m2, and on each writes the
-# site github.com of account lab, runs `gluono install --yes`, stores the
+# site github.com of account lab, runs `gluono init --yes`, stores the
 # site's token lab-token in secrets.json, runs
 # `gluono storage add --yes` (the directory /srv/git/nas as lab-nas), and
 # waits for the service the install started. git reaches https://github.com/lab/<repo>.git at
@@ -99,7 +99,7 @@ git config --global user.email "user@lab.invalid"
 git config --global init.defaultBranch main
 git config --global url."file:///srv/git/".insteadOf https://github.com/lab/
 sh /lab/configure_push.sh site > /dev/null
-gluono install --yes > /dev/null
+gluono init --yes > /dev/null
 sed -i 's/"sites": \[\]/"sites": [{ "host": "github.com", "account": "lab", "token": "lab-token" }]/' \
     ~/.config/gluono/secrets.json
 mkdir -p $NAS

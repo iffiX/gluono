@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A real `gluono install` and `gluono uninstall` on a lab machine, and what
+# A real `gluono init` and `gluono deinit` on a lab machine, and what
 # they leave in the account's home.
 #
 #   install_check.sh <NNN> <plain|systemd> <gluono program>

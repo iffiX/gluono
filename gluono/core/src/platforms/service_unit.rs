@@ -130,7 +130,7 @@ mod tests {
         .render();
         assert_eq!(
             unit,
-            "# Gluono's service. `gluono install` writes this file, and `gluono uninstall` deletes it.\n\
+            "# Gluono's service. `gluono init` writes this file, and `gluono deinit` deletes it.\n\
              [Unit]\n\
              Description=Gluono service on 127.0.0.1\n\
              \n\

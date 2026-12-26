@@ -77,7 +77,7 @@ impl Lab {
             file_address(&remotes)
         );
         fs::write(dev.join("gitconfig"), global).unwrap();
-        lab.run_gluono(lab.path(), &["install", "--yes"]);
+        lab.run_gluono(lab.path(), &["init", "--yes"]);
         let nas = lab.nas().to_str().unwrap().to_owned();
         lab.run_gluono(
             lab.path(),

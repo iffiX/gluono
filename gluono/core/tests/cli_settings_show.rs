@@ -301,7 +301,7 @@ fn after_an_install_git_uses_gluono_for_the_service() {
         return;
     }
     let install = gluono(scratch.path())
-        .args(["--dev", "install", "--yes"])
+        .args(["--dev", "init", "--yes"])
         .output()
         .unwrap();
     assert!(install.status.success(), "{install:?}");
@@ -325,7 +325,7 @@ fn a_generic_helper_after_the_include_is_warned_of() {
     }
     let global_config = scratch.path().join("dev").join("gitconfig");
     let install = gluono(scratch.path())
-        .args(["--dev", "install", "--yes"])
+        .args(["--dev", "init", "--yes"])
         .output()
         .unwrap();
     assert!(install.status.success(), "{install:?}");

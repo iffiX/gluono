@@ -1,4 +1,4 @@
-//! `gluono uninstall`: removes the include of Gluono's git configuration
+//! `gluono deinit`: removes the include of Gluono's git configuration
 //! from the person's global git configuration, deletes Gluono's file, and
 //! stops and removes the service's registration, or stops the service that
 //! runs with none. It prints what it changes and asks once first.
@@ -62,13 +62,13 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
         && service.is_none()
         && !is_service_running
     {
-        print_lines(&[words.word("uninstall.nothing", &[])]);
+        print_lines(&[words.word("deinit.nothing", &[])]);
         return ExitCode::SUCCESS;
     }
     let mut lines = Vec::new();
     if state != IncludeState::Missing {
         lines.push(words.word(
-            "uninstall.remove_include",
+            "deinit.remove_include",
             &[("path", &applier.person_config().display().to_string())],
         ));
         lines.extend(
@@ -80,35 +80,35 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
     }
     if has_gluono_config {
         lines.push(words.word(
-            "uninstall.delete_file",
+            "deinit.delete_file",
             &[("path", &applier.gluono_config().display().to_string())],
         ));
     }
     if let Some(place) = &service {
-        lines.push(words.word("uninstall.remove_service", &[("place", &place_text(place))]));
+        lines.push(words.word("deinit.remove_service", &[("place", &place_text(place))]));
     }
     if is_service_running {
         let address = SocketAddrV4::new(SERVICE_HOST, service_port).to_string();
-        lines.push(words.word("uninstall.stop_service", &[("address", &address)]));
+        lines.push(words.word("deinit.stop_service", &[("address", &address)]));
     }
     print_lines(&lines);
     if is_dry_run {
         return ExitCode::SUCCESS;
     }
-    if let Err(code) = confirm(&words, &words.word("uninstall.question", &[]), is_yes) {
+    if let Err(code) = confirm(&words, &words.word("deinit.question", &[]), is_yes) {
         return code;
     }
-    if let Err(error) = applier.uninstall() {
+    if let Err(error) = applier.deinit() {
         print_error(&describe_git_config_error(&words, &error));
         return ExitCode::FAILURE;
     }
-    print_lines(&[words.word("uninstall.done", &[])]);
+    print_lines(&[words.word("deinit.done", &[])]);
     if service.is_some() {
         if let Err(error) = invocation.platform.unregister_service(service_port) {
             print_error(&describe_registration_error(&words, &error));
             return ExitCode::FAILURE;
         }
-        print_lines(&[words.word("uninstall.service_removed", &[])]);
+        print_lines(&[words.word("deinit.service_removed", &[])]);
     }
     if is_service_running {
         if let Err(error) = invocation.platform.stop_service_process(service_port) {
@@ -118,7 +118,7 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
             ));
             return ExitCode::FAILURE;
         }
-        print_lines(&[words.word("uninstall.service_stopped", &[])]);
+        print_lines(&[words.word("deinit.service_stopped", &[])]);
     }
     if is_service_left {
         ExitCode::FAILURE

@@ -3,9 +3,10 @@
 //! subcommand.
 
 mod credential;
+mod deinit;
 mod entry;
 mod gui;
-mod install;
+mod init;
 mod repo;
 mod repo_clone;
 mod repo_folder;
@@ -31,6 +32,5 @@ mod storage_forget;
 mod storage_list;
 mod storage_purge;
 mod storage_show;
-mod uninstall;
 
 pub use entry::{WindowInvocation, entry, read_window_invocation, spare_ports_text};

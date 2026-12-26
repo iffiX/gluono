@@ -10,7 +10,7 @@
 #   configure_push.sh run lab r009 1 5
 #
 # `site` writes a config.json with the site github.com, account lab, and no
-# token. It runs once on a new machine, before `gluono install --yes` and
+# token. It runs once on a new machine, before `gluono init --yes` and
 # `gluono storage add`, and refuses a config.json that exists. The prefix
 # comes from a remote that names a site's repository, so `run` needs it.
 #
