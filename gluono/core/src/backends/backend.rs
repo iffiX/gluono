@@ -469,6 +469,63 @@ mod tests {
     }
 
     #[test]
+    fn an_sftp_address_keeps_its_fields_and_names_its_storage_after_the_host() {
+        let (address, name) = sftp_address(
+            Some("NAS.local"),
+            Some("backup"),
+            Some(2222),
+            Some("/volume1/gluono/"),
+        )
+        .unwrap();
+        assert_eq!(
+            address,
+            StorageAddress::Sftp(SftpAddress {
+                host: "NAS.local".to_owned(),
+                user: Some("backup".to_owned()),
+                port: Some(2222),
+                path: "/volume1/gluono".to_owned(),
+            })
+        );
+        assert_eq!(name, "sftp-nas-local");
+        let (address, name) = sftp_address(Some("nas"), Some(""), None, Some("/")).unwrap();
+        let StorageAddress::Sftp(address) = address else {
+            panic!("{address:?}");
+        };
+        assert_eq!(
+            (address.user, address.port, address.path.as_str()),
+            (None, None, "/")
+        );
+        assert_eq!(name, "sftp-nas");
+        assert_eq!(
+            sftp_address(Some("::1"), None, None, Some("/x")).unwrap().1,
+            "sftp-1"
+        );
+    }
+
+    #[test]
+    fn an_sftp_field_ssh_would_misread_is_refused() {
+        for (host, user, port, path, field) in [
+            (None, None, None, Some("/x"), "host"),
+            (Some("-oProxyCommand=x"), None, None, Some("/x"), "host"),
+            (Some("nas host"), None, None, Some("/x"), "host"),
+            (Some("user@nas"), None, None, Some("/x"), "host"),
+            (Some("nas"), Some("-l"), None, Some("/x"), "user"),
+            (Some("nas"), Some("a:b"), None, Some("/x"), "user"),
+            (Some("nas"), None, Some(0), Some("/x"), "port"),
+            (Some("nas"), None, None, None, "path"),
+            (Some("nas"), None, None, Some("x/y"), "path"),
+            (Some("nas"), None, None, Some("/x/../y"), "path"),
+        ] {
+            let refusal = sftp_address(host, user, port, path).unwrap_err();
+            assert_eq!(
+                refusal.parameters(),
+                [("field", field.to_owned())],
+                "{refusal:?}"
+            );
+        }
+    }
+
+    #[test]
     fn keys_compare_by_component() {
         let key = |text| ObjectKey::parse(text).unwrap();
         assert_eq!(key("a/x").cmp_by_component(&key("a-b/x")), Ordering::Less);

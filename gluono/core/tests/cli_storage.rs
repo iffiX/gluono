@@ -218,6 +218,59 @@ fn a_relative_path_or_an_s3_flag_on_a_directory_is_refused() {
 }
 
 #[test]
+fn an_sftp_storage_s_fields_are_checked_before_any_connection() {
+    let scratch = tempfile::tempdir().unwrap();
+    let cases: [(&[&str], &str); 6] = [
+        (&["--path", "/srv/gluono"], "needs host"),
+        (&["--host", "nas"], "needs path"),
+        (
+            &["--host=-oProxyCommand=x", "--path", "/srv"],
+            "host is not valid",
+        ),
+        (
+            &["--host", "nas", "--user", "a b", "--path", "/srv"],
+            "user is not valid",
+        ),
+        (
+            &["--host", "nas", "--path", "srv/gluono"],
+            "path is not valid",
+        ),
+        (
+            &["--host", "nas", "--path", "/srv", "--bucket", "b"],
+            "bucket is not valid",
+        ),
+    ];
+    for (arguments, refusal) in cases {
+        let mut all = vec!["storage", "add", "--yes", "--kind", "sftp"];
+        all.extend_from_slice(arguments);
+        let refused = run(scratch.path(), &all, "");
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        assert!(stderr_of(&refused).contains(refusal), "{refused:?}");
+    }
+    let port_on_directory = run(
+        scratch.path(),
+        &[
+            "storage",
+            "add",
+            "--yes",
+            "--kind",
+            "directory",
+            "--path",
+            "/x",
+            "--port",
+            "22",
+        ],
+        "",
+    );
+    assert!(
+        stderr_of(&port_on_directory).contains("port is not valid"),
+        "{port_on_directory:?}"
+    );
+    let listed = run(scratch.path(), &["storage", "list"], "");
+    assert_eq!(stdout_of(&listed), "No storage on this machine.\n");
+}
+
+#[test]
 fn an_unreachable_s3_storage_adds_nothing_and_shows_no_secret() {
     let scratch = tempfile::tempdir().unwrap();
     let secret = "storage-key-sample-value";

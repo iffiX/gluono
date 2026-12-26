@@ -288,7 +288,10 @@ mod tests {
               "address": { "kind": "s3", "provider": "r2",
                            "endpoint": "https://4f2a.r2.cloudflarestorage.com",
                            "bucket": "gluono-main", "region": "auto", "is_path_style": true } },
-            { "name": "lab-nas", "address": { "kind": "directory", "path": "/mnt/nas/gluono" } }
+            { "name": "lab-nas", "address": { "kind": "directory", "path": "/mnt/nas/gluono" } },
+            { "name": "sftp-nas", "address": { "kind": "sftp", "host": "nas", "path": "/srv" } },
+            { "name": "sftp-nas-2", "address": { "kind": "sftp", "host": "nas", "user": "backup",
+                                                  "port": 2222, "path": "/srv" } }
         ]"#;
         let storages: Vec<Storage> = serde_json::from_str(text).unwrap();
         assert_eq!(
@@ -315,6 +318,7 @@ mod tests {
             r#"{ "kind": "s3", "provider": "r2", "endpoint": "https://e", "bucket": "b",
                  "region": "auto", "is_path_style": true, "secret_access_key": "k" }"#,
             r#"{ "kind": "sftp", "path": "/x" }"#,
+            r#"{ "kind": "sftp", "host": "nas", "path": "/x", "password": "p" }"#,
         ] {
             assert!(
                 serde_json::from_str::<StorageAddress>(text).is_err(),
