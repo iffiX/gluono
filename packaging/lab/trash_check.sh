@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
 # The trash suite: a clean of E8's history, a restore, the purge, the list
 # of a clean and of the trash, and the emptying of the trash of
-# gluono/core/tests/lfs_trash.rs against the lab's MinIO, from inside m1,
-# with both addressing styles.
+# gluono/core/tests/lfs_trash.rs against the lab's MinIO, with both
+# addressing styles, and against the lab's OpenSSH server, with the accounts
+# user and limited, from inside m1.
 #
-#   trash_check.sh lab <NNN> [old|new]   against the MinIO of
-#                                        `lab.sh up <NNN> <variant>`, new
-#                                        when none is named
+#   trash_check.sh lab <NNN> [old|new]   against the MinIO and the sftp
+#                                        host of `lab.sh up <NNN>
+#                                        <variant>`, new when none is named
 #
 # Each run writes its objects under a prefix glu010-<random>/atlas of the
-# bucket `gluono`, and deletes them at its end. The purge acts on the whole
-# trash, so the suite runs against the lab alone.
+# bucket `gluono` or of the account's storage, and deletes them at its end.
+# The purge acts on the whole trash, so the suite runs against the lab alone.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECKOUT="$(cd "$HERE/../.." && pwd)"
 
 usage() {
-    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -38,7 +39,7 @@ for line in sys.stdin:
 lab() {
     local round="$1" variant="$2"
     local m1="glu${round}-${variant}-m1"
-    docker inspect "$m1" "glu${round}-${variant}-minio" >/dev/null
+    docker inspect "$m1" "glu${round}-${variant}-minio" "glu${round}-${variant}-sftp" >/dev/null
     step "build"
     docker cp "$(build)" "$m1:/tmp/lfs_trash"
     local style
@@ -47,6 +48,15 @@ lab() {
         docker exec -e GLUONO_TEST_S3_ENDPOINT=http://minio:9000 -e GLUONO_TEST_S3_BUCKET=gluono \
             -e GLUONO_TEST_S3_REGION=us-east-1 -e GLUONO_TEST_S3_PATH_STYLE="$style" \
             -e GLUONO_TEST_S3_ACCESS_KEY_ID=gluono -e GLUONO_TEST_S3_SECRET_ACCESS_KEY=12345678 \
+            "$m1" /tmp/lfs_trash --ignored --nocapture --test-threads=1
+    done
+    local account path
+    for account in user:/srv/gluono limited:/srv/limited; do
+        path="${account#*:}"
+        account="${account%%:*}"
+        step "sftp account $account: clean, restore, purge, list, empty"
+        docker exec -e GLUONO_TEST_SFTP_HOST=sftp -e GLUONO_TEST_SFTP_USER="$account" \
+            -e GLUONO_TEST_SFTP_PATH="$path" \
             "$m1" /tmp/lfs_trash --ignored --nocapture --test-threads=1
     done
     docker exec "$m1" rm -f /tmp/lfs_trash

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # The storage suite: the S3 kind's tests of gluono/core/tests/backends_s3.rs, a
-# signed GET and PUT used by curl, and `gluono storage add`, `list` and
+# signed GET and PUT used by curl, the SFTP kind's tests of
+# gluono/core/tests/backends_sftp.rs, and `gluono storage add`, `list` and
 # `forget` as a built program.
 #
-#   storage_check.sh lab <NNN>   against the MinIO of `lab.sh up <NNN> new`,
-#                                from inside m1, with curl on m2
+#   storage_check.sh lab <NNN>   against the MinIO and the sftp host of
+#                                `lab.sh up <NNN> new`, from inside m1, with
+#                                curl on m2
 #   storage_check.sh env         against the storage the environment names,
 #                                from this machine
 #
@@ -23,9 +25,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECKOUT="$(cd "$HERE/../.." && pwd)"
 SIGNED_PUT_BYTES=200000000
 LAB_BIG_BYTES=5500000000
+SFTP_BIG_BYTES=1073741824
+SFTP_AT_ONCE_BYTES=67108864
 
 usage() {
-    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -33,14 +37,16 @@ step() {
     echo "== $*" >&2
 }
 
-# Prints the path of the built test program of gluono/core/tests/backends_s3.rs.
+# Prints the path of the built test program of a file of gluono/core/tests/,
+# backends_s3 when none is named.
 build() {
+    local test="${1:-backends_s3}"
     (cd "$CHECKOUT" && cargo build -q -p gluono)
-    (cd "$CHECKOUT" && cargo test -q -p gluono --test backends_s3 --no-run --message-format=json) |
-        python3 -I -c 'import json,sys
+    (cd "$CHECKOUT" && cargo test -q -p gluono --test "$test" --no-run --message-format=json) |
+        TEST="$test" python3 -I -c 'import json,os,sys
 for line in sys.stdin:
     m = json.loads(line)
-    if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == "backends_s3":
+    if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == os.environ["TEST"]:
         print(m["executable"])'
 }
 
@@ -121,7 +127,46 @@ $g --dev storage forget --yes glu005-nas
 $g --dev storage list
 rm -rf "$GLUONO_DEV_ROOT" /tmp/glu005-nas
 SCRIPT
-    docker exec "$m1" rm -rf "$shared" /tmp/backends_s3 /tmp/gluono
+    docker exec "$m1" rm -rf "$shared" /tmp/backends_s3
+    docker inspect "$p-sftp" >/dev/null
+    docker cp "$(build backends_sftp)" "$m1:/tmp/backends_sftp"
+    local account path
+    for account in user:/srv/gluono jailed:/data limited:/srv/limited; do
+        path="${account#*:}"
+        account="${account%%:*}"
+        step "sftp account $account at $path: the suite of backends_sftp.rs"
+        docker exec -e GLUONO_TEST_SFTP_HOST=sftp -e GLUONO_TEST_SFTP_USER="$account" \
+            -e GLUONO_TEST_SFTP_PORT= -e GLUONO_TEST_SFTP_PATH="$path" \
+            -e GLUONO_TEST_SFTP_BIG_BYTES="$SFTP_BIG_BYTES" -e GLUONO_TEST_SFTP_AT_ONCE_BYTES="$SFTP_AT_ONCE_BYTES" \
+            "$m1" /tmp/backends_sftp --ignored --nocapture --test-threads=1
+    done
+    step "gluono storage add, list and forget of SFTP storages on m1"
+    docker exec -i "$m1" bash -s <<'SCRIPT'
+set -euo pipefail
+export GLUONO_DEV_ROOT=/tmp/glu032-dev LC_ALL=C
+rm -rf "$GLUONO_DEV_ROOT"
+g=/tmp/gluono
+$g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono
+$g --dev storage add --yes --kind sftp --host sftp --user jailed --path /data --name glu032-jailed
+$g --dev storage add --yes --kind sftp --host sftp --user glu032-nobody --path /srv/gluono --name glu032-nobody && exit 1
+$g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/glu032-missing --name glu032-missing && exit 1
+$g --dev storage add --yes --kind sftp --host sftp --user user --path srv/gluono --name glu032-relative && exit 1
+mv ~/.ssh/known_hosts ~/.ssh/known_hosts.glu032
+$g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name glu032-unknown && exit 1
+ssh-keygen -q -t ed25519 -N "" -f /tmp/glu032-other-host-key
+echo "sftp $(cut -d' ' -f1,2 /tmp/glu032-other-host-key.pub)" > ~/.ssh/known_hosts
+$g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name glu032-changed && exit 1
+rm -f /tmp/glu032-other-host-key /tmp/glu032-other-host-key.pub
+mv ~/.ssh/known_hosts.glu032 ~/.ssh/known_hosts
+$g --dev storage list
+grep -c '"kind": "sftp"' "$GLUONO_DEV_ROOT/config.json"
+grep -c sftp "$GLUONO_DEV_ROOT/secrets.json" && exit 1
+$g --dev storage forget --yes sftp-sftp
+$g --dev storage forget --yes glu032-jailed
+$g --dev storage list
+rm -rf "$GLUONO_DEV_ROOT"
+SCRIPT
+    docker exec "$m1" rm -f /tmp/backends_sftp /tmp/gluono
     step "lab: every case passed"
 }
 

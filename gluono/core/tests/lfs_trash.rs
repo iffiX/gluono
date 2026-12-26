@@ -1,12 +1,14 @@
 //! Drives a clean, a restore, the purge and the emptying of the trash of
-//! `lfs/trash.rs` through the public API against an S3 storage, with the
+//! `lfs/trash.rs` through the public API against a real storage, with the
 //! sets of E8's history on a scratch clone. The tests are ignored in a plain
-//! run: `packaging/lab/trash_check.sh` runs them against the lab's MinIO.
+//! run: `packaging/lab/trash_check.sh` runs them against the lab's MinIO and
+//! the lab's OpenSSH server.
 //!
-//! The storage is read from `GLUONO_TEST_S3_ENDPOINT`, `_BUCKET`, `_REGION`,
-//! `_PATH_STYLE` (`true` or `false`), `_ACCESS_KEY_ID` and
-//! `_SECRET_ACCESS_KEY`. Its trash must hold nothing of another prefix,
-//! since the purge acts on the whole trash.
+//! An SFTP storage is read from `GLUONO_TEST_SFTP_HOST`, `_USER` and
+//! `_PATH`. Without `GLUONO_TEST_SFTP_HOST`, an S3 storage is read from
+//! `GLUONO_TEST_S3_ENDPOINT`, `_BUCKET`, `_REGION`, `_PATH_STYLE` (`true` or
+//! `false`), `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY`. The trash must hold
+//! nothing of another prefix, since the purge acts on the whole trash.
 
 // A test fails by panicking.
 #![allow(
@@ -26,9 +28,9 @@ use bytes::Bytes;
 use fakes::{E8_IN_USE, E8_OBSOLETE, LfsScratch, build_e8_of};
 use gluono::backends::{
     Backend, ObjectBody, ObjectKey, Oid, RepositoryPrefix, S3Backend, S3Provider,
-    list_every_object, object_key, objects_list_prefix, trash_list_prefix,
+    list_every_object, object_key, objects_list_prefix, open_backend, trash_list_prefix,
 };
-use gluono::config::{S3Address, Secret, StorageKey};
+use gluono::config::{S3Address, Secret, SftpAddress, Storage, StorageAddress, StorageKey};
 use gluono::lfs::{
     LfsCleanupInput, LfsCleanupPlan, LfsInUse, LfsObjectMove, LfsTrash, LfsUsage, list_clean,
     list_trash,
@@ -59,6 +61,27 @@ fn s3_backend() -> S3Backend {
     S3Backend::new(&address, &key).unwrap()
 }
 
+/// Returns the storage the environment names: an SFTP storage when
+/// `GLUONO_TEST_SFTP_HOST` is set, else the S3 storage.
+fn storage() -> Box<dyn Backend> {
+    let Ok(host) = std::env::var("GLUONO_TEST_SFTP_HOST") else {
+        return Box::new(s3_backend());
+    };
+    let address = SftpAddress {
+        host,
+        user: std::env::var("GLUONO_TEST_SFTP_USER")
+            .ok()
+            .filter(|user| !user.is_empty()),
+        port: None,
+        path: std::env::var("GLUONO_TEST_SFTP_PATH").unwrap(),
+    };
+    let storage = Storage {
+        name: "glu032-test".to_owned(),
+        address: StorageAddress::Sftp(address),
+    };
+    open_backend(&storage, None).unwrap()
+}
+
 /// Returns every key and size under the prefix and its trash, in key order.
 async fn listing(backend: &dyn Backend, prefix: &RepositoryPrefix) -> Vec<(String, u64)> {
     let mut all = Vec::new();
@@ -80,8 +103,8 @@ fn planned(plan: &LfsCleanupPlan) -> Vec<Oid> {
 }
 
 #[test]
-#[ignore = "needs an S3 storage: packaging/lab/trash_check.sh"]
-fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
+#[ignore = "needs a real storage: packaging/lab/trash_check.sh"]
+fn a_clean_a_restore_and_the_purge_on_a_real_storage() {
     let mut scratch = LfsScratch::new().expect("git is not on the PATH");
     let account = format!("glu010-{:08x}", getrandom::u32().unwrap());
     let repository = format!("{account}/atlas");
@@ -94,8 +117,9 @@ fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
         .build()
         .unwrap();
     runtime.block_on(async {
-        let backend = s3_backend();
-        let foreign: Vec<ObjectKey> = list_every_object(&backend, "_gluono/trash/")
+        let backend = storage();
+        let backend = backend.as_ref();
+        let foreign: Vec<ObjectKey> = list_every_object(backend, "_gluono/trash/")
             .await
             .unwrap()
             .into_iter()
@@ -113,9 +137,9 @@ fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
                 .await
                 .unwrap();
         }
-        let before = listing(&backend, &prefix).await;
+        let before = listing(backend, &prefix).await;
         assert_eq!(before.len(), 12, "{before:?}");
-        let objects = list_every_object(&backend, &objects_list_prefix(&prefix))
+        let objects = list_every_object(backend, &objects_list_prefix(&prefix))
             .await
             .unwrap();
         let input = LfsCleanupInput {
@@ -131,7 +155,7 @@ fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
         expected.sort();
         assert_eq!(planned(&plan), expected);
 
-        let trash = LfsTrash::new(&backend);
+        let trash = LfsTrash::new(backend);
         for cleanup in plan.repositories() {
             for (oid, moved) in trash.move_cleanup(cleanup).await {
                 assert!(
@@ -162,9 +186,9 @@ fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
                 "{restored:?}"
             );
         }
-        assert_eq!(listing(&backend, &prefix).await, before);
+        assert_eq!(listing(backend, &prefix).await, before);
 
-        let objects = list_every_object(&backend, &objects_list_prefix(&prefix))
+        let objects = list_every_object(backend, &objects_list_prefix(&prefix))
             .await
             .unwrap();
         let input = LfsCleanupInput {
@@ -194,7 +218,7 @@ fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
             .await;
         assert_eq!(purged.deleted.len(), 3, "{purged:?}");
         assert!(trash.entries(&prefix).await.unwrap().is_empty());
-        let left = listing(&backend, &prefix).await;
+        let left = listing(backend, &prefix).await;
         assert_eq!(left.len(), 9, "{left:?}");
         for (key, _) in left {
             backend
@@ -202,13 +226,13 @@ fn a_clean_a_restore_and_the_purge_on_an_s3_storage() {
                 .await
                 .unwrap();
         }
-        assert!(listing(&backend, &prefix).await.is_empty());
+        assert!(listing(backend, &prefix).await.is_empty());
     });
 }
 
 #[test]
-#[ignore = "needs an S3 storage: packaging/lab/trash_check.sh"]
-fn a_clean_s_list_and_the_emptying_of_the_trash_on_an_s3_storage() {
+#[ignore = "needs a real storage: packaging/lab/trash_check.sh"]
+fn a_clean_s_list_and_the_emptying_of_the_trash_on_a_real_storage() {
     let mut scratch = LfsScratch::new().expect("git is not on the PATH");
     let account = format!("glu027-{:08x}", getrandom::u32().unwrap());
     let repository = format!("{account}/atlas");
@@ -222,8 +246,9 @@ fn a_clean_s_list_and_the_emptying_of_the_trash_on_an_s3_storage() {
         .build()
         .unwrap();
     runtime.block_on(async {
-        let backend = s3_backend();
-        let trash = LfsTrash::new(&backend);
+        let backend = storage();
+        let backend = backend.as_ref();
+        let trash = LfsTrash::new(backend);
         assert!(
             trash.listing().await.unwrap().entries().is_empty(),
             "the trash is not empty"
@@ -239,7 +264,7 @@ fn a_clean_s_list_and_the_emptying_of_the_trash_on_an_s3_storage() {
                 .await
                 .unwrap();
         }
-        let objects = list_every_object(&backend, &objects_list_prefix(&prefix))
+        let objects = list_every_object(backend, &objects_list_prefix(&prefix))
             .await
             .unwrap();
         let input = LfsCleanupInput {
@@ -319,7 +344,7 @@ fn a_clean_s_list_and_the_emptying_of_the_trash_on_an_s3_storage() {
         assert_eq!(report.deleted.len(), 2, "{report:?}");
         assert_eq!(report.kept, 1, "{report:?}");
         assert!(report.failed.is_empty(), "{report:?}");
-        let left: Vec<String> = list_every_object(&backend, "_gluono/trash/")
+        let left: Vec<String> = list_every_object(backend, "_gluono/trash/")
             .await
             .unwrap()
             .into_iter()
@@ -336,12 +361,12 @@ fn a_clean_s_list_and_the_emptying_of_the_trash_on_an_s3_storage() {
                 .await
                 .unwrap();
         }
-        for (key, _) in listing(&backend, &prefix).await {
+        for (key, _) in listing(backend, &prefix).await {
             backend
                 .delete(&ObjectKey::parse(&key).unwrap())
                 .await
                 .unwrap();
         }
-        assert!(listing(&backend, &prefix).await.is_empty());
+        assert!(listing(backend, &prefix).await.is_empty());
     });
 }
