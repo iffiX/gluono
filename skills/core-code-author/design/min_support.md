@@ -35,10 +35,11 @@ a `Cargo.toml` names directly is a row of this table, with its job.
 | `getrandom` | The system's random bytes, for the machine key. |
 | `quick-xml` | S3's list answers. |
 | `bytes`, `futures-core` | An object's body as a stream of chunks, the type `reqwest` sends and returns and `axum` serves. |
-| `rpassword` | The prompt with no echo for a storage's secret key. |
+| `rpassword` | The prompt with no echo for a storage's secret key, an SFTP password and a key's passphrase. |
+| `russh` 0.67, with its default features off and `aws-lc-rs`, `cipher-aes-ctr`, `cipher-aes-gcm`, `hash-sha1`, `key-ecdsa`, `key-encryption` and `key-rsa` on | The SSH connection of an SFTP storage: the key exchange and ciphers, the host key's check, the sign-in with a password or an Ed25519, ECDSA or RSA key, a key file with a passphrase, and the hashed lines of `known_hosts` ([storage.md](storage.md), "The SFTP kind"). Its cryptography is `aws-lc-rs`, which `rustls` already links. |
 | `tauri` with `tray-icon`, and `tauri-build`, in `gluono_gui` alone | The window, its web view and the tray; the build's command list and the Windows icon. |
 | `tauri-plugin-single-instance`, in `gluono_gui` alone | One running copy of the window program per account. |
-| `tauri-plugin-dialog`, in `gluono_gui` alone | The system's folder dialog. |
+| `tauri-plugin-dialog`, in `gluono_gui` alone | The system's folder and file dialogs. |
 | `tauri-plugin-opener`, in `gluono_gui` alone | An address opened in the system's browser. |
 | `sys-locale`, in `gluono_gui` alone | The system's language for the window's words on systems with no `LANG`. The command line prints English and reads no locale. |
 | `age`, with its default features off and `armor` on | An export's passphrase encryption and its ASCII armor, in the age format the `age` program reads ([export.md](export.md)). |
@@ -50,4 +51,4 @@ a `Cargo.toml` names directly is a row of this table, with its job.
 | Two crates for one job do not appear. | A second crate for a job is a second way to do it, and the code splits between them. |
 | No crate links OpenSSL. `reqwest` is built with its default features off and `rustls` on. | The program then links its own TLS, and one file runs on every Linux distribution. |
 | `Cargo.lock` is committed. | Every build resolves the same versions. |
-| No crate speaks SSH or SFTP. The system's `ssh` makes the connection, and `backends/sftp_packet.rs` writes and reads the SFTP packets the kind sends. | The kind needs 22 packet types and 4 extensions, in two files of the crate, and the person's own `ssh` keeps their keys, agent and configuration in force ([storage.md](storage.md), "The SFTP kind"). |
+| `russh` makes the SSH connection, and `backends/sftp_packet.rs` writes and reads the SFTP packets the kind sends over its channel. | The kind needs 22 packet types and 4 extensions, in two files of the crate. A person names a password or a key file, and no program of the system is needed. |

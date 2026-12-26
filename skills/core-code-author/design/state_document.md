@@ -38,7 +38,7 @@ nothing to show is `null`.
 | `matches[]` | `pattern` (labelled as `patterns` labels it), `files`, `size`: the files of the current version each tracked pattern matches |
 | `usage` | `in_use`, `obsolete`, `trash`: the repository's prefix in its storage, after the storage's last listing |
 | `suggestions[]` | `pattern`, `count`, `size`: the extensions of files over 10 MB no tracked pattern matches ([configure.md](configure.md), "The suggestion") |
-| `storages[]` | `name`, `kind` (`s3`, `directory`), `provider` (an S3 provider's key), `state` (`ok`, `unreachable`, or `null` before the first check), `address`, `size`, `objects`, `trash`, `obsolete`, `prefixes[]`, `clean`, `purge`, `job`, `failure` |
+| `storages[]` | `name`, `kind` (`s3`, `directory`, `sftp`), `provider` (an S3 provider's key), `state` (`ok`, `unreachable`, or `null` before the first check), `address`, `size`, `objects`, `trash`, `obsolete`, `prefixes[]`, `clean`, `purge`, `job`, `failure` |
 | `storages[].prefixes[]` | `prefix`, `size`, `objects`, `trash`, `in_use`, `obsolete`, `files[]` (`path`, `pattern`, `in_use`, `obsolete_count`, `obsolete`), as [cleaning.md](cleaning.md), "The figures", gives them |
 | `storages[].clean` | the plan of a clean, until it moves or the storage is listed again: `repositories[]` (`prefix`, `size`, `objects`, `files[]` of `path`, `count`, `size`, `versions[]`), `refused[]` (`prefix`, `failure`), `size`, `objects` |
 | `storages[].purge` | the trash read to empty it, until it deletes: `repositories[]` as the clean's, `files` `null` for a repository with no local folder here, `size`, `objects` |
@@ -110,13 +110,14 @@ unknown parameter is refused.
 | `plan_purge` | `storage` | starts reading the trash to empty it | `storage_unknown` |
 | `purge_storage` | `storage` | starts deleting for good the objects the reading listed | `storage_unknown`; its job ends in `purge_incomplete` |
 | `forget_storage` | `storage` | removes a storage and its key from this machine | `storage_unknown`, `storage_in_use`, on the row as well |
-| `add_storage` | `provider`; optional `account`, `region`, `endpoint`, `bucket`, `is_path_style`, `path`, `access_key_id`, `secret`, `name` | writes, reads and deletes a test object in the storage, then adds it | `storage_field_missing`, `storage_field_invalid`, `storage_name_taken`, `storage_unreachable`, `storage_refused` |
+| `add_storage` | `provider`; optional `account`, `region`, `endpoint`, `bucket`, `is_path_style`, `path`, `access_key_id`, `secret`, `name`; for SFTP `host`, `user`, `port`, `sign_in` (`password`, `key`), `password`, or `key_file` and `passphrase`, and `host_key`, the fingerprint the person trusted | for SFTP, checks the host's key against `~/.ssh/known_hosts` or `host_key` ([storage.md](storage.md), "The SFTP kind"); writes, reads and deletes a test object in the storage, then adds it | `storage_field_missing`, `storage_field_invalid`, `storage_name_taken`, `storage_unreachable`, `storage_refused`; for SFTP `ssh_host_key_unknown` with `host`, `key_type` and `fingerprint`, which the dialog asks the person to trust, and the other `ssh_*` codes and `sftp_permission_denied` |
+| `trust_host_key` | `storage`, `fingerprint` | reads the SFTP host's key, and when its fingerprint is `fingerprint`, writes it into the storage's address, clears the row's `failure` and starts the refresh of the storage | `storage_unknown`, `storage_field_invalid` for a storage of another kind, `ssh_host_key_changed` when the host shows another key, and the codes of a failed connection |
 | `set_language` | `language` | writes the language into `config.json` | none |
 | `set_theme` | `theme` | writes the theme into `config.json` | none |
 | `set_start_at_login` | `is_on` | writes `is_start_at_login` into `config.json`, then turns the registered service's start at login on or off ([window_program.md](window_program.md), "The service's registration"); a manager that fails puts `config.json` back | `service_not_registered` under `--dev` or with no registration, `service_manager_missing`, `program_unavailable`, on `machine.failure` as well |
 | `check_update` | none | starts the check of the latest release | its job ends in `site_unreachable` |
 | `init` | none | starts the init of this account: reads the plan again, applies it when it equals the plan of the document, and reads the machine again; a plan that changed is put in the document, and nothing is applied | `program_unavailable` when git or git-lfs does not run, on `machine.init.failure` as well; `action_invalid` for a service with no setup; its job ends in the codes of the registration and `config_file_failed` |
-| `export` | `passphrase` | encrypts this machine's sites and storages with their tokens and keys ([export.md](export.md)), and answers the text | `export_empty`, `passphrase_too_short`, `passphrase_lowercase_missing`, `passphrase_uppercase_missing`, `passphrase_digit_missing`, and `service_config_unreadable` when the encryption fails |
+| `export` | `passphrase` | encrypts this machine's sites and storages with their tokens, keys and passwords ([export.md](export.md)), and answers the text | `export_empty`, `passphrase_too_short`, `passphrase_lowercase_missing`, `passphrase_uppercase_missing`, `passphrase_digit_missing`, and `service_config_unreadable` when the encryption fails |
 | `import` | `text`, `passphrase`, `is_replace` | imports the export as `gluono settings import` does with no question, checks each storage it wrote, then starts the refresh of the sites and of those storages | `export_passphrase_wrong`, `export_damaged`, `export_invalid`, `export_newer` |
 
 Every action also returns `action_unknown` for a name of no action and
@@ -156,7 +157,7 @@ its request and is no job: the dialog's button shows the wait.
 | A page's file is sent with `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and the policy `PAGE_CONTENT_SECURITY_POLICY` of `constants.rs`. | A page from an older program is never drawn over a newer service, and the page loads no script from elsewhere. |
 | A refusal returns `{"code": ..., "parameters": {...}}`. Its status is 404 for a thing that does not exist, 502 for a failed storage or site, 500 for a failed file or program, else 422. | The page words the code, and the status tells a test the kind of fault. |
 | An action's body is at most 64 KiB, and an empty body is `{}`. | Every action's parameters are a few short fields. |
-| The log line of an action names its method and path, and the code a job ends in. Its body is never written. | `add_storage` holds a secret key, and `export` and `import` a passphrase. |
+| The log line of an action names its method and path, and the code a job ends in. Its body is never written. | `add_storage` holds a secret key or a password, and `export` and `import` a passphrase. |
 
 ## The stream
 

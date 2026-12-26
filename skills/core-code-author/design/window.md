@@ -34,6 +34,8 @@ through nothing else. The page needs of it:
 - `pick_folder(start)`, which returns a folder the person picks, or
   `null`, from a dialog that opens at `start` when one is given: **克隆**
   gives the last clone's parent folder, **选择本地仓库** gives none;
+- `pick_file()`, which returns a file the person picks, or `null`:
+  **选择** beside an SFTP storage's **密钥文件** calls it;
 - `open_url(url)`, which opens an address in the person's browser.
 
 `gluono/frontend/bridge.js` builds the bridge over `window.gluono_host`, which the
@@ -84,15 +86,15 @@ Every button wears one of four looks:
 
 | Look | For | Gluono's buttons |
 | --- | --- | --- |
-| Accent | a verb that does something | **克隆**, **登录**, **打开浏览器**, **添加** (a storage), **提交**, **测试并添加**, **初始化** (in its dialog) |
-| Bordered | what shows or sets something, and a standalone action | **详情**, **配置 LFS**, **选择本地仓库**, **添加** (a pattern), **打开控制台**, **导出**, **导入**, **↻ 检查更新**, the refresh button |
+| Accent | a verb that does something | **克隆**, **登录**, **打开浏览器**, **添加** (a storage), **提交**, **测试并添加**, **信任** (a host key), **初始化** (in its dialog) |
+| Bordered | what shows or sets something, and a standalone action | **详情**, **配置 LFS**, **选择本地仓库**, **添加** (a pattern), **选择** (a key file), **信任新密钥**, **打开控制台**, **导出**, **导入**, **↻ 检查更新**, the refresh button |
 | Borderless | a minor action beside a main one | **取消**, **退出** (in the init dialog) |
 | Red | what removes | **清理**, **清空回收站**, **忘记**, **移入回收站**, **永久删除** |
 
 One look means one thing on every page. A disabled button of any look is
 drawn at 40% opacity, and nothing else is drawn grey but a block with
-nothing to act on. **提交**, **测试并添加** and **初始化** commit their dialog
-and wear the glow.
+nothing to act on. **提交**, **测试并添加**, **信任** and **初始化** commit
+their dialog and wear the glow.
 
 ## Dialogs
 
@@ -213,6 +215,7 @@ row.
 | State line | **已连接** or **无法连接**, the size, **过时** and its size, **回收站** and its size, parted by ` · ` |
 | Mono line | the address |
 | Reason lines | **`{names}` 正在使用** while a repository with a local folder uses it; **没有过时对象** while **清理** is disabled, and **回收站是空的** while **清空回收站** is |
+| Failure line | the code the storage's last check or job ended in, in red |
 
 | Button | Look | Disabled while |
 | --- | --- | --- |
@@ -220,6 +223,12 @@ row.
 | **清理** | red | the storage holds no obsolete object |
 | **清空回收站** | red | the storage's trash holds nothing |
 | **忘记** | red, pressed twice ([ui_behavior.md](ui_behavior.md)) | a repository with a local folder on this machine uses the storage |
+
+An SFTP storage whose host shows another key, the failure
+`ssh_host_key_changed`, shows **信任新密钥** in place of **清理** and
+**清空回收站**, pressed twice ([ui_behavior.md](ui_behavior.md)). The failure
+line names the host and the new key's fingerprint, and the second press,
+**再按一次信任**, makes the storage accept that key from then on.
 
 **忘记** removes the storage's configuration and key from this machine
 alone, and the storage's objects stay. **清理** opens the clean dialog over
@@ -349,13 +358,18 @@ them, and **打开控制台** at the block's top right where the kind has a cons
 | MinIO | the endpoint, **存储桶**, **Access Key**, **Secret Key** | no |
 | 通用 S3 | the endpoint, **区域**, **存储桶**, **Access Key ID**, **Secret Access Key**, the switch **路径风格地址** | no |
 | **目录** | **路径** | no |
-| **SFTP** | **主机**, **用户**, **端口**, **路径** | no |
+| **SFTP** | **主机**, **用户**, **端口**, **路径**, **登录方式**, then **密码**, or **密钥文件** with **选择** and **口令** | no |
 
 The block's last line is **地址**, the address the fields compose, its label
 over it and the address breaking after a slash. A part between two slashes
 wider than the line breaks at any character. SFTP's address is
 `sftp://<user>@<host>:<port><path>`, the user and the port left out when
-their fields are empty. R2 takes a pair of S3 keys,
+their fields are empty. **登录方式** is a picker of **密码** and **密钥**, and
+the fields under it follow the method: **密码** a secret field, **密钥** a
+path field with **选择** at its right, which opens the system's file dialog,
+and **口令**, a secret field left empty for a key with no passphrase. The
+key file is read when the person presses **测试并添加**, and the storage keeps
+its text. R2 takes a pair of S3 keys,
 never a Cloudflare API token: a token that manages an account is too
 dangerous, and the account is not always the person's own.
 
@@ -363,6 +377,13 @@ dangerous, and the account is not always the person's own.
 or `sftp-<host>` for SFTP,
 with the hint **写入每个仓库的 .lfsconfig，每台机器上必须相同**. The buttons
 are **取消** and **测试并添加**.
+
+When the SFTP host shows a key that `~/.ssh/known_hosts` does not hold, the
+same dialog turns to a second step: one block **主机密钥** with **主机**,
+**类型** and **指纹** as facts, and the buttons **取消**, which goes back to
+the fields, and **信任**, which tests and adds again with that fingerprint
+trusted. A refusal of the add shows as the dialog's answer line under the
+blocks, as for the other kinds.
 
 ### Clean
 

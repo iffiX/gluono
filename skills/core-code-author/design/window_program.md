@@ -61,7 +61,7 @@ The button reaches the service again.
 The program gives the page this object before the page's own scripts run:
 
 ```js
-window.gluono_host = { request(method, path, body), pick_folder(start), open_url(url), quit() };
+window.gluono_host = { request(method, path, body), pick_folder(start), pick_file(), open_url(url), quit() };
 window.gluono_state = function (document) {};
 ```
 
@@ -72,6 +72,8 @@ window.gluono_state = function (document) {};
   a path, or `null`. The dialog opens at `start`, a folder path, when it is
   an existing absolute folder, and at the system's default place for any
   other value.
+- `pick_file` opens the system's file dialog over the window and resolves
+  a path, or `null`. It opens at the system's default place.
 - `open_url` opens an http or https address in the system's browser and
   resolves `null`. Any other address resolves the body of `host_url_refused`.
 - `quit` ends the window program, as the tray's **Quit** does, and the
@@ -82,7 +84,7 @@ window.gluono_state = function (document) {};
 
 | Rule | Reason |
 | --- | --- |
-| The object is defined on the service's origin alone. The script checks `location.origin`, and Tauri's capability `service_page` lets that origin alone call the four commands. | The service's page is the one page trusted with the machine key's use. |
+| The object is defined on the service's origin alone. The script checks `location.origin`, and Tauri's capability `service_page` lets that origin alone call the five commands. | The service's page is the one page trusted with the machine key's use. |
 | `request` takes `GET` with no body and `POST` with a JSON body. The path starts with `/api/`, and still does after the address is resolved: `/api/../x` is refused. Every other call resolves `{status: 0, body: {code: "host_request_refused", parameters: {method, path}}}`. | The page reaches the API and nothing else of the service. |
 | The program reads the machine key from `secrets.json` at each request and sends it as the password of Basic authorization, user `gluono`. A key that cannot be read is left out, and the service returns 401. The program puts the key in no value it returns to the page, and in no log. | A key the page holds is a key any script of the page can read ([files.md](files.md)). |
 | A response body that is not JSON reaches the page as `null`. | The page draws from JSON alone. |

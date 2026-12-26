@@ -45,7 +45,8 @@ service moved to when the port repositories name was held:
     { "name": "lab-nas", "address": { "kind": "directory", "path": "/mnt/nas/gluono" } },
     { "name": "sftp-nas-local",
       "address": { "kind": "sftp", "host": "nas.local", "user": "backup", "port": 2222,
-                   "path": "/volume1/gluono" } }
+                   "path": "/volume1/gluono", "sign_in": "key",
+                   "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA..." } }
   ],
   "repositories": [
     { "host": "github.com", "name": "sample-account/atlas-assets", "folder": "/home/sample/atlas-assets" }
@@ -57,8 +58,10 @@ service moved to when the port repositories name was held:
 }
 ```
 
-`secrets.json` holds the machine key, each site's token and each S3-kind
-storage's key, keyed as `config.json` keys the site or the storage:
+`secrets.json` holds the machine key, each site's token and each storage's
+key, keyed as `config.json` keys the site or the storage. An S3 storage's key
+is its key id and secret, and an SFTP storage's key is its password, or its
+private key file's text and the passphrase when it has one:
 
 ```json
 {
@@ -66,7 +69,10 @@ storage's key, keyed as `config.json` keys the site or the storage:
   "machine_key": "<64-hex-digits>",
   "sites": [{ "host": "github.com", "account": "sample-account", "token": "<token>",
               "refresh_token": "<refresh-token>", "expires_at": 1798000000 }],
-  "storages": [{ "name": "r2-main", "access_key_id": "<key-id>", "secret_access_key": "<secret>" }]
+  "storages": [
+    { "name": "r2-main", "access_key_id": "<key-id>", "secret_access_key": "<secret>" },
+    { "name": "sftp-nas-local", "private_key": "<key file's text>", "passphrase": "<passphrase>" }
+  ]
 }
 ```
 
@@ -82,7 +88,7 @@ storage's key, keyed as `config.json` keys the site or the storage:
 | A site's `scopes` in `config.json` are the scopes its sign-in granted, and absent for a sign-in of Gluono 0.1.0 ([sites.md](sites.md), "Signing in"). A new sign-in replaces them. | They are no secret, and an issue report that draws on `config.json` shows them. |
 | Every change to the sites or the storages takes the lock `config.lock` of the configuration root, and reads both files again inside it. | Without it, a refresh in one process and a write in another lose a token or a storage ([sites.md](sites.md), "The lock"). |
 | A storage's `address` is its kind's. An S3 address keeps the `provider` and the `endpoint`, `region` and `is_path_style` composed from the provider's fields, as [storage.md](storage.md) says. | The S3 kind reads the composed fields alone, and the provider names the fields the window shows. |
-| An SFTP address keeps the `host`, the `path`, and the `user` and the `port` when the person gave them. The `host` can be an alias of the person's `~/.ssh/config`. Its storage has no entry in `secrets.json`. | `ssh` reads the rest of the connection, the key among it, from the person's own configuration ([storage.md](storage.md), "The SFTP kind"). |
+| An SFTP address keeps the `host`, the `user`, the `port`, the `path`, the sign-in method `sign_in`, `password` or `key`, and the `host_key` the person accepted, in the form of a line of `known_hosts` with no host and no comment. Its entry in `secrets.json` holds `password`, or `private_key` and `passphrase` when the key has one. | A public key is no secret, and an issue report that draws on `config.json` shows which key the machine trusts. What signs in stays in the one file to protect ([storage.md](storage.md), "The SFTP kind"). |
 | A `config.json` that holds an SFTP storage fails to read in a Gluono older than 0.2.0, with `config_file_invalid`. | The kind is a variant of `address` that 0.1.x does not know, and the file's `version` stays 1. |
 | `service_port` is absent while the service listens on the port repositories name. The service writes it, inside the lock `config.lock`, when it moves to a spare port ([lfs.md](lfs.md), "Starting and stopping"). | Another account of the machine can hold the port. A machine with one account has a `config.json` with no such field. |
 

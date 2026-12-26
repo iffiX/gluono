@@ -1,7 +1,7 @@
 # Export and import
 
 An export is one text that moves a machine's sites and storages, with
-their tokens and keys, to another machine. A passphrase the person types
+their tokens, keys and passwords, to another machine. A passphrase the person types
 encrypts it in age's format, and an import on the other machine adds what
 that machine lacks. This page gives what an export holds, its format, the
 passphrase's rule, what an import does, the two commands and the two
@@ -25,7 +25,7 @@ encryption: JSON of the parts of `config.json` and `secrets.json` that move.
 
 | Rule | Reason |
 | --- | --- |
-| An export holds every site with its scopes, whether git uses its sign-in when that is off, token, refresh token and expiry, and every storage with its address and its key. | A storage's name is the one thing every machine holds equal ([product.md](product.md)). A site's token signs git in on the new machine with no sign-in. |
+| An export holds every site with its scopes, whether git uses its sign-in when that is off, token, refresh token and expiry, and every storage with its address and its key. An SFTP storage's address carries the host key the person accepted, and its key the password, or the private key's text and its passphrase. | A storage's name is the one thing every machine holds equal ([product.md](product.md)). A site's token signs git in on the new machine with no sign-in, and an SFTP storage connects there with no key file and no question about the host's key. |
 | It holds no machine key, no local folder, no parent folder of a clone, no appearance, no start at login and no service port. | Each of these belongs to one machine. |
 | The payload names its format and its version. A payload of a greater version is refused with `export_newer`, and one of another format with `export_invalid`. | A later Gluono reads an older export, and an older Gluono drops nothing it does not know. |
 | The passphrase and the decrypted payload are held in `Secret` or a type whose `Debug` prints a mask. Neither enters a log, a refusal's parameters or the state document. | The passphrase opens every key the export holds. |
