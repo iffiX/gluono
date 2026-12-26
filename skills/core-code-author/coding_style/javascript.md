@@ -52,7 +52,7 @@ A comment over each function says what it draws or returns, as
 | Rule | Reason |
 | --- | --- |
 | `state` is the last document the bridge gave, and `draw` draws the whole page from `state` and `view` alone. | The service holds the one state, and a second source on the page drifts from it. |
-| `view` holds what is the page's own and nothing else: the open page, the open details, the filter's text, the site kind picked in the add card, each chart's grouping, the armed button and whether the init dialog opened in this run. An open dialog's draft is that dialog's. | These choices change no file and no storage, so the service has nothing to hold for them. |
+| `view` holds what is the page's own and nothing else: the open page, the open details, the filter's text, the site kind picked in the add card, each chart's grouping, the armed button and whether the init dialog is open. An open dialog's draft is that dialog's. | These choices change no file and no storage, so the service has nothing to hold for them. |
 | The page never changes `state`. A press asks the service, and its outcome arrives as the next document. | A guess on the page outlives the fact it was guessed from. |
 | The page keeps no timer but the 5 s of an armed button. | Every other wait is a job, and a job is in the document. |
 | The page draws nothing from a `mousedown` to its `click`. A document that arrives in between is drawn after the `click`. | A draw replaces the button under the pointer, and that button never receives its `click`. |

@@ -87,7 +87,7 @@ GitHub's prices and limits were read on 2026-12-23 from [GitHub's pricing calcul
 
 ## Install
 
-Open a terminal and paste the line for your system. The script downloads the package that fits the machine and checks it against the release's `SHA256SUMS`. It then installs the package and runs `gluono init`, which sets this account's git up to use Gluono and starts this account's service.
+Open a terminal and paste the line for your system. The script downloads the package that fits the machine and checks it against the release's `SHA256SUMS`. It then installs the package. The first time you open the window or run a `gluono` command, Gluono shows the changes that set this account's git up to use Gluono and start this account's service, and asks to apply them. Gluono does nothing else until they are applied. With `sh -s -- --yes`, the script applies them during the install.
 
 On Linux and macOS:
 

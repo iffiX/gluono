@@ -155,14 +155,22 @@ refusal on standard error and exit code 1.
 
 `gluono init` sets this account's git up to use Gluono and starts this
 account's service. The package installs the programs once for the machine,
-and each account runs `gluono init` for itself, or presses **初始化** in the
-window ([window.md](window.md), "Init"). `gluono deinit` removes both for
-this account, and the programs stay installed.
+and each account runs `gluono init` for itself, answers the question a
+`gluono` command asks first, or presses **初始化** in the window
+([window.md](window.md), "Init"). An account that is not set up does not
+use Gluono until it is: git reaches no service. `gluono deinit` removes
+both for this account, and the programs stay installed.
 
 `gluono init` checks for git and git-lfs, prints its plan, asks one
-`[y/N]` question, then applies the plan. `--yes` applies without asking,
-and `--dry-run` prints and stops. A plan with nothing to change prints
-`This account is set up, and nothing changes.` with no question.
+`[y/N]` question, then applies the plan. The plan of an account that is
+not set up opens with `Git of this account does not use Gluono.` `--yes`
+applies without asking, and `--dry-run` prints and stops. A plan with
+nothing to change prints `This account is set up, and nothing changes.`
+with no question. With no terminal on its standard input and no `--yes`,
+an init with a question changes nothing. It starts the service of an
+account that is set up. For an account that is not, it prints
+`Git of this account does not use Gluono.`, and the missing programs when
+one is missing, and exits 1.
 
 1. A program that is missing is named with the one command of the system's
    package manager that installs it, and the command runs first.
@@ -214,7 +222,31 @@ service call both, and `setup_plan.rs` composes the diff as a pure function.
 | The apply writes a place alone when the plan changes it: Gluono's file and the include, then the registration, then the start at login. | Applying writes exactly the lines the person read. On macOS a rewritten registration boots the loaded service out first. |
 | The plan holds paths, the program's path and the service's address. It never holds a token or the machine key. A test of `cli_repo_site.rs` prints a plan after a sign-in, and one of `service_routes.rs` reads it from the state document. Neither finds the token or the machine key in it. | The rendered file names no secret ([The rendered file](#the-rendered-file)), and a plan is printed and shown on screen. |
 | The command line prints each place, then each line after `- ` or `+ `, red or green when the standard output is a terminal. `gluono deinit` prints its plan the same way, every line a `-` line. | One form in the terminal and in the window. |
-| An account is set up when the person's file includes Gluono's file and, on a system with a service manager, the service is registered. | The two steps a package that was installed by hand leaves undone. |
+| An account is set up when the person's file includes Gluono's file and, on a system with a service manager, the service is registered (`InitPlan::is_set_up`). The window and the command line require an init by this rule alone. | The two steps a package that was installed by hand leaves undone. Without the include, git reaches no service (iffi, 2026-12-26: "那我觉得既然必须， 那就应该把y/N关掉强制要求执行", "不然就退出"). |
+| A set-up account whose Gluono files differ from what this version renders asks nothing. The service writes Gluono's file again at each start, from the sites and its ports, when the file exists. The registration's text stays until the next `gluono init`, which prints and applies it. | The two files are Gluono's own, as their first lines say. The program the registration names keeps its path across an upgrade, so its old text starts the new program. |
+
+### The init a command requires
+
+`gluono repo`, `gluono storage` and `gluono settings`, each subcommand,
+require an account that is set up. On an account that is not, on a
+terminal, the command prints `Git of this account does not use Gluono.`,
+the plan and `Make these changes? [y/N]` to the standard error, and reads
+the answer. A `y` applies the plan and starts the service as `gluono init`
+does, and the command then runs. Any other answer refuses with
+`account_not_set_up`, exit 1, and the command does not run. Under `--dev`
+the same holds on the `--dev` root.
+
+| Rule | Reason |
+| --- | --- |
+| The question is asked only when the standard input and the standard error are both a terminal. With no terminal, or with `--yes`, the command refuses with `account_not_set_up` and asks nothing. | A script, a pipe and the install script have no person to answer (iffi, 2026-12-26: "你不应该在dpkg的时候问， 应该是有用户窗口或者命令行的时候问"). `--yes` answers the command's own question, and `gluono init --yes` is a script's way to set an account up. |
+| `init` and `deinit` ask their own question. `serve`, `credential` and `gui` never ask or refuse, nor do `--help` and `--version`. | git and the service manager start `credential` and `serve` with no person to answer, and the window asks in its own dialog. |
+| A missing git or git-lfs refuses with `account_not_set_up`. A plan that cannot be read lets the command run. | `gluono init` names the missing program and the command that installs it. The command reports a place it cannot read. |
+| The requirement is one function of `cli/init.rs`, `require_init`, called before the command, and it reads the same plan as `gluono init` and the window. | The window and the command line decide nothing alone. |
+
+| | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Gluono's file of an older Gluono | written again by the service at its start | the same | the same |
+| The registration's text of an older Gluono | kept until the next `gluono init` | kept: rewriting a loaded registration boots the running service out | kept |
 
 The program the plan names is this program's console form: `gluono.exe`
 beside a `gluonow.exe` that runs the service on Windows

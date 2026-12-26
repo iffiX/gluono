@@ -111,7 +111,7 @@ block for the second:
 | `GLUONO_VERSION` | The release to install, such as `0.1.0` or `v0.1.0`. The latest release when unset. |
 | `GLUONO_ASSET_DIR` | A directory that holds `SHA256SUMS` and the packages. The script reads them from there and downloads nothing. |
 | `--headless` | `install.sh` alone: the tar on a Linux machine with a desktop. |
-| `--yes` | Passed to `gluono init` and `gluono deinit`, and answers the uninstall's question. |
+| `--yes` | Runs `gluono init --yes` after the install, passed to `gluono deinit`, and answers the uninstall's question. |
 | `--uninstall` | `gluono deinit --dry-run`, one question, `gluono deinit --yes`, then the package's removal, which ends every account's programs first ([A running Gluono at an upgrade and a removal](#a-running-gluono-at-an-upgrade-and-a-removal)). |
 
 An install runs in this order:
@@ -119,15 +119,16 @@ An install runs in this order:
 1. The script reads the system and the architecture. A system or an architecture with no package is refused in one line, before anything is downloaded.
 1. On Linux it reads whether a desktop exists. `DISPLAY`, `WAYLAND_DISPLAY` or `XDG_CURRENT_DESKTOP` is set, or `/usr/share/xsessions` or `/usr/share/wayland-sessions` holds a session file.
 1. It picks the package. On an x86_64 Linux with a desktop, `ID` or `ID_LIKE` of `/etc/os-release` naming `debian` or `ubuntu` takes the deb. `ID` `fedora` takes the rpm. Any other Linux takes the tar, macOS the dmg, and Windows the MSI.
-1. With no `--yes` and no terminal, it stops in one line that names `--yes`.
 1. For the deb, the rpm and the dmg it runs `sudo -v` once, and keeps the ticket fresh while it runs.
 1. It downloads `SHA256SUMS` and the one package, and stops when the package's sha256 differs from its line.
-1. It installs the package, then runs `gluono init` on the terminal, or with `--yes`.
-1. Before the files change, every account's window and service are ended, as the next section's table says, and `gluono init` starts this account's new service. When the service ran under the service manager before the install, `install.sh` restarts it after `gluono init`: `systemctl --user restart` or `launchctl kickstart -k`. On Windows `install.ps1` checks that the installed `gluono.exe --version` names the MSI's version and stops with one line when it does not.
+1. It installs the package, then runs `gluono init` with no terminal on its standard input, or `gluono init --yes` with `--yes`. With no terminal, `gluono init` asks nothing and changes nothing: an account that is set up gets its service started, whose start writes Gluono's file of an older version again, and for an account that is not, the init's one line `Git of this account does not use Gluono.` is the script's last line ([git_setup.md](git_setup.md), "Init and deinit").
+1. Before the files change, every account's window and service are ended, as the next section's table says, and `gluono init` starts this account's new service. When the service ran under the service manager before the install, or `gluono init` left an account that is not set up with a registration, `install.sh` starts it after `gluono init`: `systemctl --user restart` or `launchctl kickstart -k`. `install.ps1` starts `gluonow.exe serve` when `gluono init` left an account that is not set up with a `Run` value. On Windows `install.ps1` checks that the installed `gluono.exe --version` names the MSI's version and stops with one line when it does not.
 
 | Rule | Reason |
 | --- | --- |
-| `gluono init` reads its answer from `/dev/tty` under `install.sh`. | Under `curl ... \| sh`, standard input is the script itself. |
+| The install asks no question about this account's git, with a terminal or without one. The person is asked where they use Gluono: by the window, and by a `gluono` command on a terminal ([git_setup.md](git_setup.md), "The init a command requires"). | iffi, 2026-12-26, of a question printed after the package's install: "你不应该在dpkg的时候问， 应该是有用户窗口或者命令行的时候问". |
+| `--yes` sets the account up during the install. | `--yes` is the person's answer given ahead, and a machine set up by a script needs no window. |
+| `gluono init` reads `/dev/null` under `install.sh`, and an empty pipe under `install.ps1`. | Under `curl ... \| sh`, standard input is the script itself, and an init with no terminal asks nothing. |
 | A package with a changed byte stops the script before it installs anything. | The package comes over the network and runs with administrator rights. |
 | A deb install whose output names stale package lists runs `apt-get update` once, then the install again. | A machine whose lists are old, or a container with none, finds no version of `git-lfs`. |
 | After the deb or the rpm, `git` and `git-lfs` are marked as installed by the person: `apt-mark manual`, `dnf mark user`. | dnf removes a package's dependencies with the package, and `apt-get autoremove` removes them later. git stays after an uninstall, as `gluono deinit` leaves it. |
@@ -149,7 +150,7 @@ on Windows, `SIGKILL` on Linux and macOS. No window is opened again.
 | | Windows | Linux, deb and rpm | Linux, tar | macOS |
 | --- | --- | --- | --- | --- |
 | Upgrade: this account's window | Ended by `StopGluonoPrograms`. | Ended by `install.sh`, then by the package's script. | None: the tar has no window. | Ended by `install.sh` before it replaces `Gluono.app`. |
-| Upgrade: this account's service | Ended by `StopGluonoPrograms`. `gluono init` starts the new one. | Ended, and its systemd unit stopped, by the package's script. `gluono init` starts the new one. | With systemd it runs on while the file is replaced, and `install.sh` restarts it after `gluono init`. With no service manager `install.sh` ends it, and `gluono init` starts the new one. | Ended, and booted out of launchd, by `install.sh`. `gluono init` starts the new one. |
+| Upgrade: this account's service | Ended by `StopGluonoPrograms`. `gluono init` starts the new one, or `install.ps1` starts a registered one of an account that is not set up. | Ended, and its systemd unit stopped, by the package's script. `gluono init` starts the new one, or `install.sh` starts a registered one of an account that is not set up. | With systemd it runs on while the file is replaced, and `install.sh` restarts it after `gluono init`. With no service manager `install.sh` ends it, and `gluono init` starts the new one of an account that is set up. An account that is not starts it with `gluono init`, the question of a `gluono` command, or the window. | Ended, and booted out of launchd, by `install.sh`. `gluono init` starts the new one, or `install.sh` starts a registered one of an account that is not set up. |
 | Upgrade: another account's window | Ended by `StopGluonoPrograms`. | Ended by the package's script. | Not touched: another account's tar is its own file. | Ended by `install.sh`. |
 | Upgrade: another account's service | Ended by `StopGluonoPrograms`. Its `Run` value starts the new one at its next log on. | Ended, and its unit stopped, by the package's script. Its user manager starts the new one at its next log on. With no service manager, it starts at the account's next `gluono init`. | Not touched. | Ended, and booted out, by `install.sh`. launchd starts the new one at its next log on. |
 | Removal: this account's window | Ended by `StopGluonoPrograms`. | Ended by `install.sh`, then by the package's script. | None. | Ended by `install.sh`. |
@@ -177,9 +178,9 @@ on Windows, `SIGKILL` on Linux and macOS. No window is opened again.
 | macOS | dmg | `/Applications/Gluono.app`, and the link `/usr/local/bin/gluono` to `Gluono.app/Contents/MacOS/gluono` | `sudo`, once |
 | Windows | MSI, through `msiexec /i` | `C:\Program Files\Gluono\gluono_gui.exe`, `gluono.exe`, `gluonow.exe` and `LICENSE`, the Start menu entry `Gluono` of every account, the key `HKLM\Software\gluono\Gluono`, the MSI's entry among the machine's programs, the folder in the system `Path` | one confirmation |
 
-`gluono init` then writes what [files.md](files.md),
-[git_setup.md](git_setup.md) and [window_program.md](window_program.md)
-name: `config.json`, `secrets.json`, `gluono.gitconfig`, the include, and
+An init, with `--yes` or at the person's answer later, then writes what
+[files.md](files.md), [git_setup.md](git_setup.md) and
+[window_program.md](window_program.md) name: `config.json`, `secrets.json`, `gluono.gitconfig`, the include, and
 the service's registration. On macOS the program's path in the
 registration and in git's helper is the link `/usr/local/bin/gluono`.
 `gluono gui` resolves the link to find `gluono_gui` in `Gluono.app`.
