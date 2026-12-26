@@ -7,7 +7,9 @@
 // pattern with nothing on the site, an lfs.url of its git configuration and
 // another LFS server in its .lfsconfig. ?not_set_up gives an account that is
 // not set up, whose init dialog opens, and ?not_set_up=upgrade one an older
-// Gluono set up at another path. A press looks in
+// Gluono set up at another path. ?configure gives the first repository a
+// configure at its push with numbers and the fifth one at its conversion,
+// and ?configure=long the push with numbers of ten digits. A press looks in
 // the top dialog first, a switch is pressed by its name, and a file of a
 // dialog's list by its path. &fill=1:text types into the top dialog's first
 // field, counted from 1. The scene waits for the page's first document, and
@@ -62,6 +64,17 @@ window.addEventListener("load", () => {
         changes: demo_init_changes(query.get("not_set_up")) };
       DEMO_STATE.machine.credential_helper = "unset";
       DEMO_STATE.machine.is_start_at_login = false;
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("configure")) {
+      const [pushing, , , , converting] = DEMO_STATE.sites[0].repositories;
+      const is_long = query.get("configure") === "long";
+      pushing.job = { kind: "configure", percent: is_long ? 12 : 44, step: "push",
+        transfer: is_long
+          ? { objects: 1234567890, objects_total: 9876543210, bytes: 987.6 * 1024 * GB,
+            rate: 123.4 * GB }
+          : { objects: 4040, objects_total: 8984, bytes: 1.2 * GB, rate: 3.1 * MB } };
+      converting.job = { kind: "configure", percent: null, step: "convert", transfer: null };
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.get("theme")) {
