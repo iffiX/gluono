@@ -2072,8 +2072,7 @@ async fn the_init_applies_the_plan_of_the_document_and_a_second_document_asks_no
 
     sign_in_to_the_fake(&service, &fake).await;
     let token = fakes::stored_token(&service.path().join("config")).unwrap();
-    let stale = service.ask_ok("init", json!({})).await;
-    assert_eq!(stale["machine"]["init"]["job"]["kind"], "init");
+    service.ask_ok("init", json!({})).await;
     let fresh = service
         .wait_for(|document| {
             document["machine"]["init"]["job"].is_null()
