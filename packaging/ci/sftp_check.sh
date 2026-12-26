@@ -51,6 +51,13 @@ case "$(uname -s)" in
         MSYS2_ARG_CONV_EXCL='*' icacls.exe 'C:\ProgramData\ssh\administrators_authorized_keys' \
             /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' >/dev/null
         MSYS2_ARG_CONV_EXCL='*' net.exe user glu032ci "$password" /add >/dev/null
+        # The runner's sshd lets in only the groups its AllowGroups names.
+        MSYS2_ARG_CONV_EXCL='*' net.exe localgroup glu032ssh /add >/dev/null
+        MSYS2_ARG_CONV_EXCL='*' net.exe localgroup glu032ssh glu032ci /add >/dev/null
+        if grep -qi '^AllowGroups' /c/ProgramData/ssh/sshd_config; then
+            sed -i 's/^\(AllowGroups .*\)$/\1 glu032ssh/I' /c/ProgramData/ssh/sshd_config
+            powershell -NoProfile -Command 'Restart-Service sshd'
+        fi
         mkdir -p /c/glu032ci/store /c/glu032ci/readonly
         MSYS2_ARG_CONV_EXCL='*' icacls.exe 'C:\glu032ci\store' /grant 'glu032ci:(OI)(CI)F' >/dev/null
         MSYS2_ARG_CONV_EXCL='*' icacls.exe 'C:\glu032ci\readonly' /inheritance:r \
