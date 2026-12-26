@@ -32,7 +32,7 @@ const DEAD_LFS_URL: &str = "http://127.0.0.1:9/no-lfs-storage-until-gluono";
 const TRACK_BIN: &str = "*.bin filter=lfs diff=lfs merge=lfs -text\n";
 
 /// A scratch machine signed in to the fake's account, with Gluono's git
-/// lines installed, the directory storage `lab-nas` and the service
+/// lines written, the directory storage `lab-nas` and the service
 /// running on a port of its own.
 struct Lab {
     directory: tempfile::TempDir,
