@@ -6,7 +6,7 @@
 
 **Powerful and flexible Git LFS, with any storage you choose**
 
-Large files go to your own S3 storage, such as Cloudflare R2, Amazon S3 or Backblaze B2, to your NAS, or (not finished yet) to your Google Cloud or Baidu Cloud. Wherever you choose. You keep using plain git.
+Large files go to your own S3 storage, such as Cloudflare R2, Amazon S3 or Backblaze B2, to your NAS or a server you reach over SSH, or (not finished yet) to your Google Cloud or Baidu Cloud. Wherever you choose. You keep using plain git.
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -25,7 +25,7 @@ Large files go to your own S3 storage, such as Cloudflare R2, Amazon S3 or Backb
 Gluono is Git LFS with the storage of your choice, for anyone who keeps large files in git: 3D scenes, textures, video, model weights.
 
 - **Plain git**: you run `git add`, `git commit` and `git push`, as before. Gluono adds no command to your day.
-- **Your storage**: a cloud S3 storage such as Cloudflare R2, Amazon S3 or Backblaze B2, or your NAS. You pay the storage's own price, which is a few cents per gigabyte each month on a cloud S3 storage. Gluono itself is free.
+- **Your storage**: a cloud S3 storage such as Cloudflare R2, Amazon S3 or Backblaze B2, your NAS, or a server you reach over SSH. You pay the storage's own price, which is a few cents per gigabyte each month on a cloud S3 storage. Gluono itself is free.
 
 **One command installs it, and it runs on your own machine. You rent no server, and Gluono has no account to register.**
 
@@ -79,7 +79,7 @@ The trash keeps an object for 30 days before it is deleted, and `gluono repo lfs
 | | Gluono | git with GitHub's own LFS | git-annex | DVC |
 | --- | --- | --- | --- | --- |
 | Commands | ✅ git's own | ✅ git's own | ❌ another way of working: `git annex add`, a sync, and files as links into `.git/annex` | ❌ a second layer over git: `dvc add`, `dvc push`, and a `.dvc` file for each data file |
-| Storage and its price | ✅ any storage of yours: a cloud S3 storage, a NAS or a folder, at that storage's price. You add it one time, and each repository picks it from a list. Another machine gets it from one text that **Export** encrypts with your passphrase | ❌ GitHub's alone: 10 GiB free, then $0.07 per GiB each month | ❌ a storage of yours, set up by hand: a special remote that each clone enables by command | ❌ a storage of yours, set up by hand: a remote written by command into each repository, and its keys again on each machine |
+| Storage and its price | ✅ any storage of yours: a cloud S3 storage, a NAS, a folder or a server over SSH, at that storage's price. You add it one time, and each repository picks it from a list. Another machine gets it from one text that **Export** encrypts with your passphrase | ❌ GitHub's alone: 10 GiB free, then $0.07 per GiB each month | ❌ a storage of yours, set up by hand: a special remote that each clone enables by command | ❌ a storage of yours, set up by hand: a remote written by command into each repository, and its keys again on each machine |
 | Upload and download | ✅ your storage's limits | ❌ a file of 2 GB at most on Free and Pro, and 10 GiB of downloads each month, then $0.0875 per GiB | ✅ your storage's limits | ✅ your storage's limits |
 | Sites, editors and CI | ✅ standard LFS pointers, which GitHub, editors and CI already read | ✅ standard LFS pointers | ❌ GitHub and GitLab host no annexed file, every tool needs git-annex, and its Windows port has known problems | ❌ a site shows the `.dvc` files alone, and every tool and CI job installs DVC and runs `dvc pull` |
 | Old versions | ✅ **Clean**, with a trash of 30 days | ❌ they stay until the repository is deleted and created again | ❌ `git annex dropunused` deletes at once, with no trash | ❌ `dvc gc` deletes at once, with no trash |
