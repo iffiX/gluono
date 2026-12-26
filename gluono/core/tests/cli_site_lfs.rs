@@ -312,15 +312,21 @@ fn a_repository_whose_site_holds_an_object_is_site_lfs_and_keeps_it() {
     let contents = "press-kit cover\n".repeat(300);
     let folder = lab.repository("press-kit", &contents);
     lab.git(&folder, &["push", "-q", "-u", "origin", "main"]);
-    let oid = lfs_oid(&contents);
+    assert!(lab.listed("press-kit").contains(" no LFS "));
+    assert_eq!(lab.lfs_requests(), 1);
+    assert!(lab.listed("press-kit").contains(" no LFS "));
+    assert_eq!(lab.lfs_requests(), 1);
+    let back = "press-kit back cover\n".repeat(300);
+    lab.commit_file(&folder, "back.bin", &back);
+    lab.git(&folder, &["push", "-q"]);
     lab.fake
         .state()
         .lfs_held
-        .insert((format!("{FAKE_ACCOUNT}/press-kit"), oid));
+        .insert((format!("{FAKE_ACCOUNT}/press-kit"), lfs_oid(&back)));
     assert!(lab.listed("press-kit").contains(" site LFS "));
-    assert_eq!(lab.lfs_requests(), 1);
+    assert_eq!(lab.lfs_requests(), 2);
     assert!(lab.listed("press-kit").contains(" site LFS "));
-    assert_eq!(lab.lfs_requests(), 1);
+    assert_eq!(lab.lfs_requests(), 2);
     let head = lab.git(&folder, &["rev-parse", "HEAD"]);
     let refused = lab.gluono(&folder, SET_ON_NAS_PUSH);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
@@ -328,11 +334,13 @@ fn a_repository_whose_site_holds_an_object_is_site_lfs_and_keeps_it() {
         stderr_of(&refused),
         "The repository keeps its large files in its site's LFS. Its storage cannot change.\n"
     );
-    assert_eq!(lab.lfs_requests(), 2);
+    assert_eq!(lab.lfs_requests(), 3);
     assert_eq!(lab.git(&folder, &["rev-parse", "HEAD"]), head);
     assert!(!folder.join(".lfsconfig").exists());
     lab.commit_file(&folder, "second.bin", "a second file\n");
     lab.git(&folder, &["push", "-q"]);
+    let shown = stdout_of(&lab.run_gluono(&folder, &["repo", "lfs", "show"]));
+    assert!(shown.contains("LFS: site LFS\n"), "{shown}");
     assert!(lab.listed("press-kit").contains(" site LFS "));
     assert_eq!(lab.lfs_requests(), 3);
 }
