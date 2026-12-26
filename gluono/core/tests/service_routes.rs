@@ -2094,7 +2094,7 @@ async fn the_init_applies_the_plan_of_the_document_and_a_second_document_asks_no
     let done = service
         .wait_for(|document| document["machine"]["init"]["is_done"] == true)
         .await;
-    let gluono_config = service.path().join("config/gluono.gitconfig");
+    let gluono_config = service.path().join("config").join("gluono.gitconfig");
     let written: Vec<String> = fs::read_to_string(&gluono_config)
         .unwrap()
         .lines()
