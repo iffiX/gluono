@@ -203,6 +203,38 @@ impl SftpBackend {
         }
     }
 
+    /// Creates each folder of a path under the root again, reading each
+    /// reply, and returns the status that refused one, such as
+    /// `SSH_FX_PERMISSION_DENIED` under a root the account cannot write.
+    async fn folder_refusal(
+        &self,
+        connection: &SftpConnection,
+        key: &ObjectKey,
+    ) -> Result<(), StorageRequestError> {
+        let components: Vec<&str> = key.components().collect();
+        let mut path = self.root.clone();
+        for component in components.iter().take(components.len().saturating_sub(1)) {
+            path.push('/');
+            path.push_str(component);
+            let made = expect_ok(
+                connection
+                    .request(|id| {
+                        SftpRequest::new(SFTP_PACKET_MKDIR, id)
+                            .string(path.as_bytes())
+                            .no_attributes()
+                            .finish()
+                    })
+                    .await?,
+            );
+            if let Err(refused @ StorageRequestError::SftpStatus { code, .. }) = made
+                && code == SFTP_STATUS_PERMISSION_DENIED
+            {
+                return Err(refused);
+            }
+        }
+        Ok(())
+    }
+
     /// Opens a new temporary file beside a key's file, creating its folders
     /// again after any status, up to [`STORAGE_FOLDER_CREATE_ATTEMPTS`]
     /// times. A delete beside it can remove the folder in between, and a
@@ -237,6 +269,7 @@ impl SftpBackend {
                     if code == SFTP_STATUS_NO_SUCH_FILE =>
                 {
                     self.check_root(connection).await?;
+                    self.folder_refusal(connection, key).await?;
                     return Err(missing(key));
                 }
                 opened => return opened.map(|handle| (path, handle)),
