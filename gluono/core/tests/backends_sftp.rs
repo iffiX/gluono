@@ -258,6 +258,41 @@ async fn the_check_leaves_nothing_in_gluono_s_check_folder() {
     assert!(left.is_empty(), "{left:?}");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a real SFTP server; run by packaging/lab/storage_check.sh"]
+async fn a_put_creates_its_folder_again_when_a_delete_on_another_connection_removed_it() {
+    // Two storages, so the put and the delete reach the server through two
+    // connections and two server processes.
+    let (writer, deleter) = (storage(), storage());
+    let prefix = new_prefix("race");
+    let mut failed = Vec::new();
+    for n in 0..200 {
+        let other = key(&format!("{prefix}a/b/other-{n}"));
+        let new = key(&format!("{prefix}a/b/x-{n}"));
+        writer
+            .put(&other, ObjectBody::from_bytes(Bytes::from_static(b"o")))
+            .await
+            .unwrap();
+        let (put, deleted) = tokio::join!(
+            writer.put(&new, ObjectBody::from_bytes(Bytes::from_static(b"x"))),
+            deleter.delete(&other)
+        );
+        deleted.unwrap();
+        match put {
+            Ok(()) => {
+                assert_eq!(read_all(&*writer, new.as_str(), None).await, b"x");
+                writer.delete(&new).await.unwrap();
+            }
+            Err(error) => failed.push(format!("{n}: {error:?}")),
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{} of 200 puts failed: {failed:#?}",
+        failed.len()
+    );
+}
+
 #[tokio::test]
 #[ignore = "needs a real SFTP server; run by packaging/lab/storage_check.sh"]
 async fn a_refused_account_and_an_unknown_host_are_named() {
