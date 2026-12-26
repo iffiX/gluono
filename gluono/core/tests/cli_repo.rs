@@ -374,15 +374,13 @@ fn a_repository_with_a_local_folder_is_read_from_the_folder() {
 #[test]
 fn with_the_network_gone_the_last_list_is_printed_from_the_cache() {
     let scratch = tempfile::tempdir().unwrap();
-    let gone = {
-        let fake = FakeGithub::start();
-        add_site_files(&fake);
-        sign_in(scratch.path(), &fake, 8 * 3600);
-        let online = run(scratch.path(), fake.address(), &["repo", "list"]);
-        assert!(online.status.success(), "{online:?}");
-        fake.address().to_owned()
-    };
-    let offline = run(scratch.path(), &gone, &["repo", "list"]);
+    let fake = FakeGithub::start();
+    add_site_files(&fake);
+    sign_in(scratch.path(), &fake, 8 * 3600);
+    let online = run(scratch.path(), fake.address(), &["repo", "list"]);
+    assert!(online.status.success(), "{online:?}");
+    fake.state().is_offline = true;
+    let offline = run(scratch.path(), fake.address(), &["repo", "list"]);
     assert_eq!(offline.status.code(), Some(1), "{offline:?}");
     assert!(
         stderr_of(&offline).starts_with("The request to github.com failed: "),
@@ -403,12 +401,10 @@ fn with_the_network_gone_the_last_list_is_printed_from_the_cache() {
 #[test]
 fn with_the_network_gone_and_no_cache_the_site_says_so() {
     let scratch = tempfile::tempdir().unwrap();
-    let gone = {
-        let fake = FakeGithub::start();
-        sign_in(scratch.path(), &fake, 8 * 3600);
-        fake.address().to_owned()
-    };
-    let output = run(scratch.path(), &gone, &["repo", "list"]);
+    let fake = FakeGithub::start();
+    sign_in(scratch.path(), &fake, 8 * 3600);
+    fake.state().is_offline = true;
+    let output = run(scratch.path(), fake.address(), &["repo", "list"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(
         stdout_of(&output),
@@ -525,15 +521,13 @@ fn a_token_the_site_rejects_signs_out_and_the_last_list_is_printed_with_no_reque
 #[test]
 fn an_unreachable_site_stays_signed_in() {
     let scratch = tempfile::tempdir().unwrap();
-    let gone = {
-        let fake = FakeGithub::start();
-        sign_in(scratch.path(), &fake, 8 * 3600);
-        fake.address().to_owned()
-    };
-    let output = run(scratch.path(), &gone, &["repo", "list"]);
+    let fake = FakeGithub::start();
+    sign_in(scratch.path(), &fake, 8 * 3600);
+    fake.state().is_offline = true;
+    let output = run(scratch.path(), fake.address(), &["repo", "list"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(stored_token(&scratch.path().join("dev")).is_some());
-    let list = run(scratch.path(), &gone, &["repo", "site", "list"]);
+    let list = run(scratch.path(), fake.address(), &["repo", "site", "list"]);
     assert_eq!(stdout_of(&list), "github.com · fake-account · signed in\n");
 }
 
@@ -585,7 +579,7 @@ fn no_token_is_in_any_output_log_cache_or_document() {
     ));
     let issued = fake.state().issued.clone();
     let address = fake.address().to_owned();
-    drop(fake);
+    fake.state().is_offline = true;
     outputs.push(run(scratch.path(), &address, &["repo", "list"]));
     let before_removal = files_except_secrets(scratch.path());
     outputs.push(run(

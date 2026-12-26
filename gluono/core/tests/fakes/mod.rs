@@ -213,6 +213,9 @@ pub struct FakeState {
     pub is_lfs_failing: bool,
     /// Whether a request to the site's LFS answers 401.
     pub is_lfs_unauthorized: bool,
+    /// Whether the fake closes each connection with no answer, as a site
+    /// the network does not reach. Its port stays its own.
+    pub is_offline: bool,
     counter: usize,
     pushes: usize,
 }
@@ -299,6 +302,7 @@ impl FakeGithub {
             lfs_held: BTreeSet::new(),
             is_lfs_failing: false,
             is_lfs_unauthorized: false,
+            is_offline: false,
             counter: 0,
             pushes: 0,
         }));
@@ -315,6 +319,9 @@ impl FakeGithub {
                         return;
                     }
                     let Ok(stream) = stream else { continue };
+                    if state.lock().unwrap().is_offline {
+                        continue;
+                    }
                     let state = Arc::clone(&state);
                     let address = address.clone();
                     let handle = thread::spawn(move || serve(stream, &state, &address));

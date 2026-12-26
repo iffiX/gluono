@@ -808,7 +808,7 @@ async fn an_unreachable_site_keeps_its_sign_in_and_shows_its_failure() {
     };
     let service = Service::start(&fake, machine).await;
     service.wait_for(is_listed).await;
-    drop(fake);
+    fake.state().is_offline = true;
     service.ask_ok("refresh_repositories", json!({})).await;
     let failed = service
         .wait_for(|document| is_listed(document) && !document["sites"][0]["failure"].is_null())

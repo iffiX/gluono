@@ -175,10 +175,9 @@ fn a_refused_refresh_drops_the_token_and_nothing_retries() {
 #[test]
 fn a_failed_refresh_keeps_a_token_that_has_not_ended() {
     let scratch = tempfile::tempdir().unwrap();
-    let gone = {
-        let fake = FakeGithub::start();
-        fake.address().to_owned()
-    };
+    let fake = FakeGithub::start();
+    fake.state().is_offline = true;
+    let gone = fake.address().to_owned();
     write_signed_in(
         scratch.path(),
         "ending-token",
