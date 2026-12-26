@@ -30,6 +30,9 @@ $GluonoAsset = '^([0-9a-f]{64}) [ *]?(gluono_[0-9][^_ ]*_windows_x86_64\.msi)$'
 $GluonoUninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
 # msiexec's log of the last install or removal.
 $GluonoMsiexecLog = Join-Path ([IO.Path]::GetTempPath()) 'gluono_msiexec.log'
+# The subcommand that removes this account's setup in a Gluono older than
+# 0.1.1, which has no deinit.
+$GluonoOldDeinit = 'uninstall'
 # What msiexec answers when a file is left for the next restart.
 $GluonoRestartCodes = @(1641, 3010)
 
@@ -168,7 +171,10 @@ function Uninstall-Gluono {
         throw 'There is no terminal to answer the uninstall. Run the script again with --yes.'
     }
     $program = Join-Path $product.Folder 'gluono.exe'
-    & $program deinit --dry-run
+    $deinit = 'deinit'
+    & $program deinit --help *> $null
+    if ($LASTEXITCODE -ne 0) { $deinit = $GluonoOldDeinit }
+    & $program $deinit --dry-run
     Write-Output "Remove the programs in $($product.Folder) for every account of this machine, and the folder from the system Path"
     if (-not $Yes) {
         $answer = Read-Host 'Remove Gluono? [y/N]'
@@ -177,9 +183,9 @@ function Uninstall-Gluono {
             return
         }
     }
-    & $program deinit --yes
+    & $program $deinit --yes
     if ($LASTEXITCODE -ne 0) {
-        Write-Warning "gluono deinit exited with $LASTEXITCODE; the programs are removed all the same."
+        Write-Warning "gluono $deinit exited with $LASTEXITCODE; the programs are removed all the same."
     }
     Write-Output "Removing Gluono; Windows asks for an administrator's confirmation."
     Invoke-GluonoMsiexec -Arguments @('/x', $product.Code) -Done 'removed'

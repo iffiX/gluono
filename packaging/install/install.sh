@@ -44,6 +44,9 @@ MACOS_WINDOW=$MACOS_APP/Contents/MacOS/gluono_gui
 # The service's registration on each system, as gluono init writes it.
 LINUX_SERVICE=gluono.service
 MACOS_SERVICE=com.gluono.service
+# The subcommand that removes this account's setup in a Gluono older than
+# 0.1.1, which has no deinit.
+OLD_DEINIT=uninstall
 # How long a stopped process has to end, in seconds.
 PROCESS_STOP_WAIT_S=10
 # How long apt-get waits for another program to release its lock, in seconds.
@@ -322,6 +325,12 @@ window_of() {
     esac
 }
 
+# The subcommand of an installed gluono that removes this account's setup:
+# deinit, or the older name when that gluono has no deinit.
+deinit_of() {
+    if "$1" deinit --help >/dev/null 2>&1; then echo deinit; else echo "$OLD_DEINIT"; fi
+}
+
 uninstall() {
     kinds=$(installed_kinds)
     [ -n "$kinds" ] || fail "Gluono is not installed here."
@@ -330,7 +339,8 @@ uninstall() {
     if [ -z "$yes" ] && ! has_terminal; then
         fail "There is no terminal to answer the uninstall. Run the script again with --yes."
     fi
-    "$program" deinit --dry-run
+    deinit=$(deinit_of "$program")
+    "$program" "$deinit" --dry-run
     for kind in $kinds; do
         case "$kind" in
             macos) echo "Remove $MACOS_APP and $MACOS_LINK" ;;
@@ -352,8 +362,8 @@ uninstall() {
     fi
     trap '[ -z "$keeper" ] || kill "$keeper" 2>/dev/null || true' EXIT
     code=0
-    "$program" deinit --yes </dev/null || code=$?
-    [ "$code" = 0 ] || echo "gluono deinit exited with $code; the package is removed all the same." >&2
+    "$program" "$deinit" --yes </dev/null || code=$?
+    [ "$code" = 0 ] || echo "gluono $deinit exited with $code; the package is removed all the same." >&2
     for kind in $kinds; do
         window=$(window_of "$kind")
         [ -z "$window" ] || stop_processes "$window"
