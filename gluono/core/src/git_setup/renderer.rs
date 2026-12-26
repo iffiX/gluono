@@ -23,10 +23,28 @@ pub fn site_url(host: &str) -> String {
 }
 
 /// Returns every address Gluono's helper serves for the sites and the port
-/// this account's service listens on: the service's, then each site's host
-/// once.
+/// this account's service listens on: the service's, then the host of each
+/// site that git uses once.
 pub fn credential_urls(sites: &[Site], service_port: u16) -> Vec<String> {
-    urls_of(&unique_hosts(sites), service_port)
+    urls_of(&git_hosts(sites), service_port)
+}
+
+/// Returns the settings that give one of Gluono's own git runs Gluono's
+/// credential helper for every site's HTTPS address, whether git uses the
+/// site's sign-in or not: an empty helper, then the helper, for each host
+/// once, as `(key, value)`.
+///
+/// # Arguments
+///
+/// * `helper_command` - The command of [`helper_command`].
+pub fn site_helper_settings(sites: &[Site], helper_command: &str) -> Vec<(String, String)> {
+    let mut settings = Vec::new();
+    for host in unique_hosts(sites.iter()) {
+        let key = format!("credential.{}.helper", site_url(&host));
+        settings.push((key.clone(), String::new()));
+        settings.push((key, helper_command.to_owned()));
+    }
+    settings
 }
 
 /// Returns the command git runs as Gluono's credential helper, as git's
@@ -63,7 +81,7 @@ pub fn config_value(value: &str) -> String {
 }
 
 /// Returns the hosts of the sites, each once, in the sites' order.
-fn unique_hosts(sites: &[Site]) -> Vec<String> {
+fn unique_hosts<'a>(sites: impl Iterator<Item = &'a Site>) -> Vec<String> {
     let mut hosts: Vec<String> = Vec::new();
     for site in sites {
         if !hosts.contains(&site.host) {
@@ -71,6 +89,13 @@ fn unique_hosts(sites: &[Site]) -> Vec<String> {
         }
     }
     hosts
+}
+
+/// Returns the hosts of the sites whose sign-in git uses, each once, in the
+/// sites' order: the one place that decides which sites Gluono's file
+/// names.
+fn git_hosts(sites: &[Site]) -> Vec<String> {
+    unique_hosts(sites.iter().filter(|site| site.is_used_by_git))
 }
 
 /// Returns the service's address, then each host's.
@@ -114,13 +139,14 @@ impl GitConfigRenderer {
     /// # Arguments
     ///
     /// * `sites` - The sites of the configuration document. Two sites of one
-    ///   host give one host.
+    ///   host give one host, and a site whose sign-in git does not use gives
+    ///   none.
     /// * `helper_command` - The command of [`helper_command`].
     /// * `service_ports` - The port repositories name and this account's
     ///   own. The file rewrites the first to the second when they differ.
     pub fn new(sites: &[Site], helper_command: String, service_ports: ServicePorts) -> Self {
         Self {
-            site_hosts: unique_hosts(sites),
+            site_hosts: git_hosts(sites),
             helper_command,
             service_ports,
         }
@@ -203,6 +229,7 @@ mod tests {
             host: host.to_owned(),
             account: account.to_owned(),
             scopes: None,
+            is_used_by_git: true,
         }
     }
 
@@ -212,6 +239,55 @@ mod tests {
             helper_command("/usr/local/bin/gluono", None),
             ServicePorts::unmoved(23245),
         )
+    }
+
+    #[test]
+    fn a_site_git_does_not_use_gives_no_line_and_its_settings_still_give_the_helper() {
+        let off = Site {
+            is_used_by_git: false,
+            ..site("github.com", "sample")
+        };
+        let on = site("git.example.org", "other");
+        let text = renderer(&[off.clone(), on.clone()]).render();
+        assert!(!text.contains("github.com"), "{text}");
+        assert!(
+            text.contains("[credential \"https://git.example.org\"]"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\tinsteadOf = git@git.example.org:\n"),
+            "{text}"
+        );
+        assert_eq!(
+            renderer(std::slice::from_ref(&off)).render(),
+            renderer(&[]).render()
+        );
+        assert_eq!(
+            credential_urls(&[off.clone(), on.clone()], 23245),
+            ["http://127.0.0.1:23245", "https://git.example.org"]
+        );
+        let helper = helper_command("/usr/bin/gluono", None);
+        assert_eq!(
+            site_helper_settings(&[off, on], &helper),
+            [
+                (
+                    "credential.https://github.com.helper".to_owned(),
+                    String::new()
+                ),
+                (
+                    "credential.https://github.com.helper".to_owned(),
+                    helper.clone()
+                ),
+                (
+                    "credential.https://git.example.org.helper".to_owned(),
+                    String::new()
+                ),
+                (
+                    "credential.https://git.example.org.helper".to_owned(),
+                    helper
+                ),
+            ]
+        );
     }
 
     #[test]

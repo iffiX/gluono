@@ -17,7 +17,8 @@ pub use applier::{
 };
 pub use credential_helper::{GitCredential, GitCredentialHelper, GitCredentialRequest};
 pub use renderer::{
-    GitConfigRenderer, config_value, credential_urls, helper_command, service_url, site_url,
+    GitConfigRenderer, config_value, credential_urls, helper_command, service_url,
+    site_helper_settings, site_url,
 };
 pub use setup_plan::{
     PlanChange, PlanLine, PlanLineKind, PlanTarget, file_change, line_diff, start_at_login_word,

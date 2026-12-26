@@ -159,6 +159,7 @@ mod tests {
                 host: "github.com".to_owned(),
                 account: "sample-account".to_owned(),
                 scopes: None,
+                is_used_by_git: true,
             }],
             storages: vec![
                 Storage {

@@ -3,17 +3,19 @@
 //! local clone. It also reads, commits, pushes and clones a repository.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::constants::{
     ENV_GIT_AUTHOR_EMAIL, ENV_GIT_AUTHOR_NAME, ENV_GIT_COMMITTER_EMAIL, ENV_GIT_COMMITTER_NAME,
 };
 use crate::constants::{
-    ENV_GIT_CONFIG_GLOBAL, ENV_GIT_TERMINAL_PROMPT, SYSTEM_GIT_CONFIG_ABSENT_CODE,
-    SYSTEM_GIT_NOT_REPOSITORY_CODE, SYSTEM_GIT_PROGRAM, SYSTEM_PROGRAM_TIMEOUT,
+    ENV_GIT_CONFIG_GLOBAL, ENV_GIT_CONFIG_PARAMETERS, ENV_GIT_TERMINAL_PROMPT,
+    SYSTEM_GIT_CONFIG_ABSENT_CODE, SYSTEM_GIT_NOT_REPOSITORY_CODE, SYSTEM_GIT_PROGRAM,
+    SYSTEM_PROGRAM_TIMEOUT,
 };
 use crate::constants::{
     ENV_GIT_INDEX_FILE, ENV_GIT_LFS_FORCE_PROGRESS, ENV_GIT_LITERAL_PATHSPECS,
@@ -82,9 +84,15 @@ fn parse_config_entries(stdout: &str) -> Option<Vec<GitConfigEntry>> {
 ///
 /// * `global_config` - The file git reads as its global configuration, set
 ///   under `--dev`.
-fn git_environment(global_config: Option<&OsStr>) -> Vec<(&'static str, &OsStr)> {
+/// * `parameters` - The settings of this run, as `GIT_CONFIG_PARAMETERS`
+///   holds them, or `None`.
+fn git_environment<'a>(
+    global_config: Option<&'a OsStr>,
+    parameters: Option<&'a OsStr>,
+) -> Vec<(&'static str, &'a OsStr)> {
     let mut environment = vec![(ENV_GIT_TERMINAL_PROMPT, OsStr::new("0"))];
     environment.extend(global_config.map(|path| (ENV_GIT_CONFIG_GLOBAL, path)));
+    environment.extend(parameters.map(|text| (ENV_GIT_CONFIG_PARAMETERS, text)));
     environment
 }
 
@@ -397,10 +405,23 @@ fn index_file(index: &Path) -> (&'static str, &OsStr) {
     (ENV_GIT_INDEX_FILE, index.as_os_str())
 }
 
+/// Returns a setting as `GIT_CONFIG_PARAMETERS` holds it: `key=value` in
+/// single quotes, a single quote and an exclamation mark closed, escaped
+/// and opened again, as git's own quoting writes them.
+fn config_parameter(key: &str, value: &str) -> String {
+    let text = format!("{key}={value}")
+        .replace('\'', "'\\''")
+        .replace('!', "'\\!'");
+    format!("'{text}'")
+}
+
 /// The driver of the git program.
 #[derive(Debug, Clone)]
 pub struct GitOperator {
     global_config: Option<PathBuf>,
+    /// The settings every run takes, as `GIT_CONFIG_PARAMETERS` holds them,
+    /// shared by the driver's clones.
+    parameters: Arc<Mutex<Option<OsString>>>,
 }
 
 impl GitOperator {
@@ -411,7 +432,38 @@ impl GitOperator {
     /// * `global_config` - The file git reads as its global configuration in
     ///   place of the person's, set under `--dev`.
     pub fn new(global_config: Option<PathBuf>) -> Self {
-        Self { global_config }
+        Self {
+            global_config,
+            parameters: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// Sets the settings every run of this driver and its clones takes, in
+    /// place of those set before, as `git -c` gives them: after every file
+    /// of git's configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - Each setting as `(key, value)`, in order.
+    pub fn set_settings(&self, settings: &[(String, String)]) {
+        let text = (!settings.is_empty()).then(|| {
+            let quoted: Vec<String> = settings
+                .iter()
+                .map(|(key, value)| config_parameter(key, value))
+                .collect();
+            OsString::from(quoted.join(" "))
+        });
+        if let Ok(mut parameters) = self.parameters.lock() {
+            *parameters = text;
+        }
+    }
+
+    /// Returns the settings every run takes, or `None`.
+    fn parameters(&self) -> Option<OsString> {
+        self.parameters
+            .lock()
+            .ok()
+            .and_then(|parameters| parameters.clone())
     }
 
     /// Returns git's version, as `2.43.0`.
@@ -1696,7 +1748,8 @@ impl GitOperator {
             folder.as_os_str(),
         ];
         let global_config = self.global_config.as_deref().map(Path::as_os_str);
-        let environment = git_environment(global_config);
+        let parameters = self.parameters();
+        let environment = git_environment(global_config, parameters.as_deref());
         let mut shown = 0_u8;
         let mut on_piece = |piece: &str| {
             if let Some(percent) = clone_percent(piece).filter(|percent| *percent > shown) {
@@ -1735,7 +1788,8 @@ impl GitOperator {
         all.extend_from_slice(arguments);
         let never = AtomicBool::new(false);
         let global_config = self.global_config.as_deref().map(Path::as_os_str);
-        let mut environment = git_environment(global_config);
+        let parameters = self.parameters();
+        let mut environment = git_environment(global_config, parameters.as_deref());
         environment.push((ENV_GIT_LFS_FORCE_PROGRESS, OsStr::new("1")));
         match run_program_streamed(SYSTEM_GIT_PROGRAM, &all, &environment, on_piece, &never)? {
             Some(output) => succeeded(command, output).map(|_| ()),
@@ -1767,10 +1821,11 @@ impl GitOperator {
         let mut all = vec![OsStr::new("-C"), folder.as_os_str()];
         all.extend(arguments.iter().map(OsStr::new));
         let global_config = self.global_config.as_deref().map(Path::as_os_str);
+        let parameters = self.parameters();
         run_program(
             SYSTEM_GIT_PROGRAM,
             &all,
-            &git_environment(global_config),
+            &git_environment(global_config, parameters.as_deref()),
             timeout,
         )
     }
@@ -1793,7 +1848,8 @@ impl GitOperator {
         let mut all = vec![OsStr::new("-C"), folder.as_os_str()];
         all.extend(arguments.iter().map(AsRef::as_ref));
         let global_config = self.global_config.as_deref().map(Path::as_os_str);
-        let mut variables = git_environment(global_config);
+        let parameters = self.parameters();
+        let mut variables = git_environment(global_config, parameters.as_deref());
         variables.extend_from_slice(environment);
         run_program_with_input(SYSTEM_GIT_PROGRAM, &all, &variables, input, timeout)
     }
@@ -1811,16 +1867,12 @@ impl GitOperator {
     }
 
     fn run_arguments(&self, arguments: &[&OsStr]) -> Result<ProgramOutput, ProgramRunError> {
-        let mut environment: Vec<(&str, &OsStr)> = vec![(ENV_GIT_TERMINAL_PROMPT, OsStr::new("0"))];
-        environment.extend(
-            self.global_config
-                .iter()
-                .map(|path| (ENV_GIT_CONFIG_GLOBAL, path.as_os_str())),
-        );
+        let global_config = self.global_config.as_deref().map(Path::as_os_str);
+        let parameters = self.parameters();
         run_program(
             SYSTEM_GIT_PROGRAM,
             arguments,
-            &environment,
+            &git_environment(global_config, parameters.as_deref()),
             SYSTEM_PROGRAM_TIMEOUT,
         )
     }
@@ -1996,6 +2048,39 @@ mod tests {
             git.credential_helpers(url).unwrap(),
             vec!["gluono credential".to_owned()]
         );
+    }
+
+    #[test]
+    fn the_settings_of_a_driver_reach_git_after_its_files_and_quote_any_value() {
+        let scratch = tempfile::tempdir().unwrap();
+        let global_config = scratch.path().join("gitconfig");
+        let git = GitOperator::new(Some(global_config.clone()));
+        if matches!(git.version(), Err(ProgramRunError::NotInstalled { .. })) {
+            return;
+        }
+        std::fs::write(
+            &global_config,
+            "[credential \"https://github.com\"]\n\thelper = store\n",
+        )
+        .unwrap();
+        let key = "credential.https://github.com.helper";
+        let helper = "!GLUONO_DEV_ROOT=/it's\\ here /usr/bin/gluono --dev credential";
+        let clone = git.clone();
+        git.set_settings(&[
+            (key.to_owned(), String::new()),
+            (key.to_owned(), helper.to_owned()),
+        ]);
+        let read = |git: &GitOperator| {
+            git.run(&["config", "--get-all", key])
+                .unwrap()
+                .into_success(SYSTEM_GIT_PROGRAM)
+                .unwrap()
+                .stdout
+        };
+        assert_eq!(read(&clone), format!("store\n\n{helper}\n"));
+        assert_eq!(effective_helpers(&read(&git)), vec![helper.to_owned()]);
+        git.set_settings(&[]);
+        assert_eq!(read(&git), "store\n");
     }
 
     #[test]

@@ -22,7 +22,7 @@ use crate::constants::{
 use crate::errors::{
     LfsConfigureError, Refusal, RepositoryLfsError, SiteRequestError, SiteTokenError,
 };
-use crate::git_setup::{GitConfigApplier, InitPlan, credential_helpers_for};
+use crate::git_setup::{GitConfigApplier, InitPlan, credential_helpers_for, site_helper_settings};
 use crate::lfs::{
     LfsAttributeFiles, LfsConfigureApplier, LfsConfigurePlan, LfsObjectMove, LfsTrash,
     count_pattern_matches, is_gluono_identity, local_clones_of, plan_storage_clean,
@@ -660,8 +660,9 @@ async fn sign_in(store: &Arc<ControlStore>, kind: SiteKind) -> Result<(), Refusa
 }
 
 /// Writes Gluono's git configuration file again from this machine's sites,
-/// when `gluono init` wrote it. A file that cannot be read or written is
-/// logged, and the change of the sites stands.
+/// when `gluono init` wrote it, and gives the service's own git Gluono's
+/// credential helper for every site's HTTPS address. A file that cannot be
+/// read or written is logged, and the change of the sites stands.
 pub(super) fn rewrite_git_setup(store: &ControlStore) {
     let environment = &store.environment;
     let Some(setup) = &environment.account_setup else {
@@ -673,6 +674,9 @@ pub(super) fn rewrite_git_setup(store: &ControlStore) {
         .map_err(|error| error_chain(&error))
         .and_then(|document| {
             let sites = document.map(|document| document.sites).unwrap_or_default();
+            environment
+                .git
+                .set_settings(&site_helper_settings(&sites, &rewriter.helper_command));
             rewriter
                 .rewrite(
                     &sites,

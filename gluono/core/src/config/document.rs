@@ -118,6 +118,23 @@ pub struct Site {
     /// that stored none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scopes: Option<Vec<String>>,
+    /// Whether git uses this sign-in: Gluono's git configuration file gives
+    /// git Gluono's credential helper for the site's HTTPS address and the
+    /// HTTPS address in place of its SSH ones. Absent means on.
+    #[serde(default = "is_on", skip_serializing_if = "is_on_value")]
+    pub is_used_by_git: bool,
+}
+
+/// The default of a switch that is on unless the file says otherwise.
+fn is_on() -> bool {
+    true
+}
+
+/// Returns whether a switch is on, which a file leaves out.
+// serde passes the field by reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_on_value(value: &bool) -> bool {
+    *value
 }
 
 /// A kind of git hosting service.
@@ -285,6 +302,26 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn a_site_without_the_switch_is_used_by_git_and_only_off_is_written() {
+        let site: Site =
+            serde_json::from_str(r#"{ "kind": "github", "host": "github.com", "account": "a" }"#)
+                .unwrap();
+        assert!(site.is_used_by_git);
+        assert!(
+            !serde_json::to_string(&site)
+                .unwrap()
+                .contains("is_used_by_git")
+        );
+        let off = Site {
+            is_used_by_git: false,
+            ..site
+        };
+        let text = serde_json::to_string(&off).unwrap();
+        assert!(text.contains("\"is_used_by_git\":false"), "{text}");
+        assert_eq!(serde_json::from_str::<Site>(&text).unwrap(), off);
     }
 
     #[test]

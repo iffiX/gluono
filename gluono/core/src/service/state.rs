@@ -47,6 +47,7 @@ pub(super) fn compose_state(inputs: &ControlInputs<'_>) -> ControlState {
                     account: site.account.clone(),
                     state: site_state(inputs.secrets, site),
                     is_workflow_scope_missing: is_workflow_scope_missing(inputs.secrets, site),
+                    is_used_by_git: site.is_used_by_git,
                     fetched_at: held.and_then(|held| held.fetched_at),
                     repositories: held
                         .map(|held| {
@@ -473,6 +474,8 @@ pub struct ControlSite {
     /// Whether the signed-in site's token lacks the scope a push of a
     /// workflow file needs.
     pub is_workflow_scope_missing: bool,
+    /// Whether git uses the site's sign-in.
+    pub is_used_by_git: bool,
     /// When the site answered last, in seconds since the Unix epoch.
     pub fetched_at: Option<u64>,
     /// The repositories, in the site's order.
@@ -776,6 +779,7 @@ mod tests {
                 host: "github.com".to_owned(),
                 account: "sample-account".to_owned(),
                 scopes: Some(vec!["repo".to_owned(), "workflow".to_owned()]),
+                is_used_by_git: true,
             }],
             storages: vec![
                 Storage {

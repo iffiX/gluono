@@ -28,6 +28,7 @@ pub fn site_of_sign_in(kind: SiteKind, account: SiteAccount, grant: &SiteTokenGr
         host: site_kind_host(kind).to_owned(),
         account: account.name,
         scopes: grant.scopes.clone().or(account.scopes),
+        is_used_by_git: true,
     }
 }
 
@@ -69,11 +70,53 @@ pub fn add_site(
         .iter_mut()
         .find(|known| known.host == site.host)
     {
-        Some(known) => *known = site,
+        Some(known) => {
+            *known = SiteEntry {
+                is_used_by_git: known.is_used_by_git,
+                ..site
+            }
+        }
         None => machine.document.sites.push(site),
     }
     writer.write_document(&machine.document)?;
     Ok(())
+}
+
+/// Sets whether git uses a site's sign-in, and returns whether the host is
+/// a site of this machine. The caller writes Gluono's git configuration
+/// file again from the sites.
+///
+/// # Arguments
+///
+/// * `platform` - Creates the files owner-only.
+/// * `host` - The site's host.
+/// * `is_used_by_git` - Whether git uses the sign-in.
+///
+/// # Errors
+///
+/// * [`SiteTokenError::Config`] when a file cannot be read or written.
+/// * [`SiteTokenError::Lock`] when the lock cannot be taken.
+pub fn set_site_used_by_git(
+    config_root: &Path,
+    platform: &dyn Platform,
+    host: &str,
+    is_used_by_git: bool,
+) -> Result<bool, SiteTokenError> {
+    let lock = ConfigLock::acquire(config_root).map_err(SiteTokenError::Lock)?;
+    let reader = ConfigReader::new(config_root);
+    let writer = ConfigWriter::new(config_root, platform);
+    let mut machine = MachineConfig::open_in_lock(&reader, &writer, &lock)?;
+    let Some(site) = machine
+        .document
+        .sites
+        .iter_mut()
+        .find(|site| site.host == host)
+    else {
+        return Ok(false);
+    };
+    site.is_used_by_git = is_used_by_git;
+    writer.write_document(&machine.document)?;
+    Ok(true)
 }
 
 /// Removes a site and its token from this machine, and returns the site, or
@@ -216,6 +259,7 @@ mod tests {
             host: "github.com".to_owned(),
             account: account.to_owned(),
             scopes: None,
+            is_used_by_git: true,
         }
     }
 
@@ -251,6 +295,30 @@ mod tests {
         assert!(secrets.sites[0].expires_at.is_some());
         assert_eq!(site_state(&secrets, &site("second")), SiteState::Ok);
         assert!(platforms::is_owner_only(&root.join("secrets.json")));
+    }
+
+    #[test]
+    fn git_s_use_of_a_site_is_set_and_kept_across_a_new_sign_in() {
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path();
+        let platform = platform();
+        assert!(!set_site_used_by_git(root, platform.as_ref(), "github.com", false).unwrap());
+        add_site(root, platform.as_ref(), site("first"), grant("token-one")).unwrap();
+        assert!(set_site_used_by_git(root, platform.as_ref(), "github.com", false).unwrap());
+        let read = || {
+            ConfigReader::new(root)
+                .read_document()
+                .unwrap()
+                .unwrap()
+                .sites
+        };
+        assert!(!read()[0].is_used_by_git);
+        add_site(root, platform.as_ref(), site("second"), grant("token-two")).unwrap();
+        assert_eq!(read()[0].account, "second");
+        assert!(!read()[0].is_used_by_git);
+        assert!(set_site_used_by_git(root, platform.as_ref(), "github.com", true).unwrap());
+        assert_eq!(read(), vec![site("second")]);
+        assert!(!set_site_used_by_git(root, platform.as_ref(), "git.example.org", false).unwrap());
     }
 
     #[test]

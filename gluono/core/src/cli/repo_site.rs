@@ -1,6 +1,7 @@
-//! `gluono repo site list`, `add` and `remove`: lists the sites, signs in
-//! to a site through the browser with a one-time code, and removes one from
-//! this machine. An add and a remove write Gluono's git configuration file
+//! `gluono repo site list`, `add`, `remove` and `git`: lists the sites,
+//! signs in to a site through the browser with a one-time code, removes one
+//! from this machine, and sets whether git uses a site's sign-in. An add, a
+//! remove and a change of git's use write Gluono's git configuration file
 //! again.
 
 use std::process::ExitCode;
@@ -13,8 +14,8 @@ use crate::cli::settings::describe_config_error;
 use crate::config::{ConfigReader, MachineConfig};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
 use crate::sites::{
-    SiteCache, SiteState, add_site, is_workflow_scope_missing, remove_site, site_kind_host,
-    site_kind_of, site_of, site_of_sign_in, site_state,
+    SiteCache, SiteState, add_site, is_workflow_scope_missing, remove_site, set_site_used_by_git,
+    site_kind_host, site_kind_of, site_of, site_of_sign_in, site_state,
 };
 use crate::words::Words;
 
@@ -30,7 +31,64 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoSiteArguments) -> Exi
         RepoSiteCommand::Remove { host, is_yes } => {
             remove(invocation, &machine, &words, host, *is_yes)
         }
+        RepoSiteCommand::Git {
+            host,
+            state,
+            is_yes,
+        } => set_git(invocation, &machine, &words, host, state == "on", *is_yes),
     }
+}
+
+/// Sets whether git uses a site's sign-in after the person confirms, and
+/// writes Gluono's git configuration file again.
+fn set_git(
+    invocation: &Invocation,
+    machine: &MachineConfig,
+    words: &Words,
+    host: &str,
+    is_used_by_git: bool,
+    is_yes: bool,
+) -> ExitCode {
+    let Some(site) = machine.document.sites.iter().find(|site| site.host == host) else {
+        print_error(&words.refusal(&Refusal::site_unknown(host)));
+        return ExitCode::FAILURE;
+    };
+    let state = if is_used_by_git { "on" } else { "off" };
+    let question = words.word(
+        "site.git_question",
+        &[
+            ("host", &site.host),
+            ("account", &site.account),
+            ("state", state),
+        ],
+    );
+    if let Err(code) = confirm(words, &question, is_yes) {
+        return code;
+    }
+    let config_root = &invocation.roots.config_root;
+    match set_site_used_by_git(
+        config_root,
+        invocation.platform.as_ref(),
+        host,
+        is_used_by_git,
+    ) {
+        Ok(true) => {}
+        Ok(false) => {
+            print_error(&words.refusal(&Refusal::site_unknown(host)));
+            return ExitCode::FAILURE;
+        }
+        Err(error) => {
+            print_error(&describe_site_error(words, host, &error));
+            return ExitCode::FAILURE;
+        }
+    }
+    let key = if is_used_by_git {
+        "site.git_on"
+    } else {
+        "site.git_off"
+    };
+    print_lines(&[words.word(key, &[("host", &site.host), ("account", &site.account)])]);
+    rewrite_sites(invocation, words)
 }
 
 /// Describes a failure to keep a site's token or to reach the site.
@@ -169,7 +227,12 @@ fn list(machine: &MachineConfig, words: &Words) -> ExitCode {
                 SiteState::Ok => "site.line_ok",
                 SiteState::SignInExpired => "site.line_sign_in_expired",
             };
-            words.word(key, &[("host", &site.host), ("account", &site.account)])
+            let line = words.word(key, &[("host", &site.host), ("account", &site.account)]);
+            if site.is_used_by_git {
+                line
+            } else {
+                words.word("site.line_git_off", &[("line", &line)])
+            }
         })
         .collect();
     print_lines(&lines);
@@ -250,6 +313,17 @@ enum RepoSiteCommand {
         /// The site's host, as github.com.
         host: String,
         /// Remove without asking.
+        #[arg(long = "yes")]
+        is_yes: bool,
+    },
+    /// Set whether git uses a site's sign-in: on, or off for your own SSH keys and credential helper.
+    Git {
+        /// The site's host, as github.com.
+        host: String,
+        /// on or off.
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+        /// Change without asking.
         #[arg(long = "yes")]
         is_yes: bool,
     },

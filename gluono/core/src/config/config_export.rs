@@ -226,6 +226,7 @@ mod tests {
                 host: "github.com".to_owned(),
                 account: "sample-account".to_owned(),
                 scopes: None,
+                is_used_by_git: true,
             }],
             storages: vec![
                 Storage {
@@ -324,6 +325,16 @@ mod tests {
         }
         let opened = ConfigExport::open(&text, &Secret::new(PASSPHRASE.to_owned())).unwrap();
         assert_eq!(opened, export);
+    }
+
+    #[test]
+    fn a_sealed_export_carries_a_site_git_does_not_use() {
+        let mut machine = sample_machine();
+        machine.document.sites[0].is_used_by_git = false;
+        let export = ConfigExport::of_machine(&machine);
+        let text = export.seal(&passphrase(), Some(WORK_FACTOR)).unwrap();
+        let opened = ConfigExport::open(&text, &Secret::new(PASSPHRASE.to_owned())).unwrap();
+        assert!(!opened.sites[0].is_used_by_git);
     }
 
     #[test]

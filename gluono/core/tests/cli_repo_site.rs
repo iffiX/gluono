@@ -18,8 +18,8 @@ use std::path::Path;
 use std::process::{Output, Stdio};
 
 use fakes::{
-    DeviceAnswer, FakeGithub, git, gluono_at, has_git, machine_key, run_with_input, stored_token,
-    write_signed_in,
+    DeviceAnswer, FAKE_ACCOUNT, FakeGithub, git, gluono_at, has_git, machine_key, run_with_input,
+    stdout_lines, stored_token, write_signed_in,
 };
 
 fn run(scratch: &Path, fake: &FakeGithub, arguments: &[&str]) -> Output {
@@ -368,6 +368,93 @@ fn a_site_added_or_removed_after_the_init_rewrites_gluono_s_file_alone() {
             .contains("github.com")
     );
     assert!(helper_origins(scratch.path(), &global_config, "https://github.com").is_empty());
+}
+
+#[test]
+fn git_s_use_of_a_sign_in_is_switched_off_and_on_and_the_list_says_so() {
+    let scratch = tempfile::tempdir().unwrap();
+    if !has_git() {
+        return;
+    }
+    let fake = FakeGithub::start();
+    let dev_root = scratch.path().join("dev");
+    let global_config = dev_root.join("gitconfig");
+    let gluono_config = dev_root.join("gluono.gitconfig");
+    fake.state().device_answers.push_back(DeviceAnswer::Grant);
+    assert!(
+        run(scratch.path(), &fake, &["repo", "site", "add", "github"])
+            .status
+            .success()
+    );
+    let init = run(scratch.path(), &fake, &["init", "--yes"]);
+    assert!(init.status.success(), "{init:?}");
+    let after_init = fs::read(&global_config).unwrap();
+    assert_eq!(
+        helper_origins(scratch.path(), &global_config, "https://github.com").len(),
+        2
+    );
+
+    let declined = answer(
+        scratch.path(),
+        &fake,
+        &["repo", "site", "git", "github.com", "off"],
+        "n\n",
+    );
+    assert_eq!(declined.status.code(), Some(1), "{declined:?}");
+    assert_eq!(
+        stdout_of(&declined),
+        format!(
+            "Turn git's use of the sign-in of github.com ({FAKE_ACCOUNT}) off? [y/N] Nothing was changed.\n"
+        )
+    );
+    assert_eq!(sites_in_config(&dev_root)[0].get("is_used_by_git"), None);
+
+    let off = run(
+        scratch.path(),
+        &fake,
+        &["repo", "site", "git", "github.com", "off", "--yes"],
+    );
+    assert!(off.status.success(), "{off:?}");
+    assert_eq!(
+        stdout_of(&off),
+        format!("git does not use the sign-in of github.com ({FAKE_ACCOUNT}).\n")
+    );
+    assert_eq!(sites_in_config(&dev_root)[0]["is_used_by_git"], false);
+    assert!(helper_origins(scratch.path(), &global_config, "https://github.com").is_empty());
+    assert!(
+        !fs::read_to_string(&gluono_config)
+            .unwrap()
+            .contains("github.com")
+    );
+    assert_eq!(fs::read(&global_config).unwrap(), after_init);
+    let list = run(scratch.path(), &fake, &["repo", "site", "list"]);
+    assert!(
+        stdout_of(&list).ends_with(" · git does not use this sign-in\n"),
+        "{list:?}"
+    );
+    let plan = run(scratch.path(), &fake, &["init", "--dry-run"]);
+    assert_eq!(
+        stdout_lines(&plan)[0],
+        "This account is set up, and nothing changes."
+    );
+
+    let on = run(
+        scratch.path(),
+        &fake,
+        &["repo", "site", "git", "github.com", "on", "--yes"],
+    );
+    assert!(on.status.success(), "{on:?}");
+    assert_eq!(sites_in_config(&dev_root)[0].get("is_used_by_git"), None);
+    assert_eq!(
+        helper_origins(scratch.path(), &global_config, "https://github.com").len(),
+        2
+    );
+    let unknown = run(
+        scratch.path(),
+        &fake,
+        &["repo", "site", "git", "gitlab.com", "off", "--yes"],
+    );
+    assert_eq!(unknown.status.code(), Some(1), "{unknown:?}");
 }
 
 #[test]

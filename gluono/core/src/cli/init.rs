@@ -26,6 +26,7 @@ use crate::constants::{
 use crate::errors::{AccountSetupError, ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::git_setup::{
     AccountSetup, GitConfigRewriter, InitPlan, PlanChange, PlanLineKind, helper_command,
+    site_helper_settings,
 };
 use crate::service::is_service_running;
 use crate::system::{
@@ -480,6 +481,20 @@ pub(super) fn account_setup(
         print_error(&words.refusal(&refusal));
         ExitCode::FAILURE
     })
+}
+
+/// Returns the driver of git for a run of Gluono's own that reaches a site:
+/// it gives git Gluono's credential helper for every site's HTTPS address,
+/// whether git uses the site's sign-in or not. A helper that cannot be named
+/// leaves the driver as git is configured.
+pub(super) fn site_git(invocation: &Invocation, sites: &[Site]) -> GitOperator {
+    let git = GitOperator::new(invocation.git_global_config.clone());
+    if let Ok(program) = this_program(invocation)
+        && let Ok(helper) = helper_command_of(invocation, &program)
+    {
+        git.set_settings(&site_helper_settings(sites, &helper));
+    }
+    git
 }
 
 /// Returns this program's console form, the one git runs as its helper.

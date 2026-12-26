@@ -128,6 +128,7 @@ mod tests {
             host: "github.com".to_owned(),
             account: account.to_owned(),
             scopes: None,
+            is_used_by_git: true,
         }
     }
 
@@ -161,6 +162,25 @@ mod tests {
             },
             secrets,
         }
+    }
+
+    #[test]
+    fn a_site_git_does_not_use_moves_with_its_switch_off() {
+        let off = Site {
+            is_used_by_git: false,
+            ..site("first")
+        };
+        let source = machine(
+            vec![off.clone()],
+            Vec::new(),
+            vec![token("first", "token-one")],
+        );
+        let export = ConfigExport::of_machine(&source);
+        let json = serde_json::to_string(&export.sites).unwrap();
+        assert!(json.contains("\"is_used_by_git\":false"), "{json}");
+        let mut target = machine(Vec::new(), Vec::new(), Vec::new());
+        ConfigImport::plan(&target, &export, false).apply(&mut target, &export);
+        assert_eq!(target.document.sites, vec![off]);
     }
 
     #[test]

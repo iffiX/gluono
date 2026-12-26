@@ -14,6 +14,7 @@ use clap::Args;
 use crate::cli::entry::{
     Invocation, confirm, error_chain, is_progress_shown, open_machine, print_error, print_lines,
 };
+use crate::cli::init::site_git;
 use crate::cli::repo::{check_site_signed_in, repository_site};
 use crate::cli::repo_lfs::{current_folder, print_git_error};
 use crate::cli::settings::describe_config_error;
@@ -21,7 +22,6 @@ use crate::cli::storage::block_on;
 use crate::errors::RepositoryCloneError;
 use crate::platforms::StopSignal;
 use crate::sites::{clone_repository, https_clone_address};
-use crate::system::GitOperator;
 use crate::words::Words;
 
 /// Asks, then clones the repository and records its folder. A site whose
@@ -63,7 +63,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoCloneArguments) -> Ex
     let cloning = (
         invocation.roots.config_root.clone(),
         Arc::clone(&invocation.platform),
-        GitOperator::new(invocation.git_global_config.clone()),
+        site_git(invocation, &machine.document.sites),
         Arc::clone(&cancel),
         words.clone(),
         repository.to_owned(),

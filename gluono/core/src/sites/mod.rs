@@ -32,7 +32,7 @@ pub use site_lfs::{
 };
 pub use site_registry::{
     SiteState, add_site, check_signed_in, is_workflow_scope_missing, remove_site,
-    site_of_repository, site_of_sign_in, site_state,
+    set_site_used_by_git, site_of_repository, site_of_sign_in, site_state,
 };
 pub use site_token::{
     check_rejected_token, site_token_after_rejection, site_token_for_host, usable_site_token,

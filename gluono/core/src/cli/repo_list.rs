@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
+use crate::cli::init::site_git;
 use crate::cli::repo_site::describe_site_error;
 use crate::constants::{SITES_CACHE_AGE_IN_DAYS_FROM, SITES_CACHE_AGE_IN_HOURS_FROM};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
@@ -16,7 +17,6 @@ use crate::sites::{
     ListedRepository, RepositoryListing, SiteState, fetch_site, is_workflow_scope_missing,
     list_repositories, site_kind_name, site_of, site_state,
 };
-use crate::system::GitOperator;
 use crate::words::Words;
 
 /// Prints the repositories of every site. It exits 1 when a site's list
@@ -42,7 +42,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let git = GitOperator::new(invocation.git_global_config.clone());
+    let git = site_git(invocation, &document.sites);
     let mut is_failed = false;
     for site in &document.sites {
         let local_folders: Vec<(String, PathBuf)> = document

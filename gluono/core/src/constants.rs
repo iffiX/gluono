@@ -551,6 +551,10 @@ pub const ENV_GIT_CONFIG_GLOBAL: &str = "GIT_CONFIG_GLOBAL";
 /// Whether git may prompt on the terminal. Every git Gluono runs gets `0`.
 pub const ENV_GIT_TERMINAL_PROMPT: &str = "GIT_TERMINAL_PROMPT";
 
+/// The variable through which git takes settings for one run, as `git -c`
+/// passes them to the programs it starts.
+pub const ENV_GIT_CONFIG_PARAMETERS: &str = "GIT_CONFIG_PARAMETERS";
+
 /// The index file git reads and writes in place of the repository's own.
 pub const ENV_GIT_INDEX_FILE: &str = "GIT_INDEX_FILE";
 

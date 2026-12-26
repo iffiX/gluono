@@ -363,6 +363,7 @@ mod tests {
             host: "github.com".to_owned(),
             account: "sample".to_owned(),
             scopes: None,
+            is_used_by_git: true,
         }]
     }
 

@@ -20,7 +20,7 @@ use crate::config::{
     ConfigExport, ConfigImport, ConfigReader, ConfigWriter, ExportPassphrase, LanguageSetting,
     MachineConfig, Secret, Storage, StorageAddress, StorageKey, Theme,
 };
-use crate::errors::Refusal;
+use crate::errors::{Refusal, SiteTokenError};
 use crate::lfs::{LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice};
 use crate::service::failure_codes::{
     config_refusal, lfs_refusal, local_folder_refusal, storage_refusal,
@@ -37,8 +37,8 @@ use crate::service::start_at_login::apply_start_at_login;
 use crate::service::state_model::repository_key;
 use crate::service::state_store::ControlStore;
 use crate::sites::{
-    SiteObjectsRequest, check_signed_in, choose_local_folder, local_folder_of, site_kind_of,
-    site_objects_of_plan,
+    SiteObjectsRequest, check_signed_in, choose_local_folder, local_folder_of,
+    set_site_used_by_git, site_kind_of, site_objects_of_plan,
 };
 
 /// What an action answers.
@@ -143,6 +143,10 @@ async fn run_document_action(
         "set_start_at_login" => {
             let StartAtLoginParameters { is_on } = parse(action, body)?;
             set_start_at_login(store, is_on).await
+        }
+        "set_site_used_by_git" => {
+            let SiteGitParameters { host, is_on } = parse(action, body)?;
+            set_site_git(store, host, is_on).await
         }
         "check_update" => {
             start_update_check(store).await;
@@ -622,6 +626,27 @@ async fn set_start_at_login(store: &Arc<ControlStore>, is_on: bool) -> Result<()
     }
 }
 
+/// Sets whether git uses a site's sign-in in `config.json`, then writes
+/// Gluono's git configuration file again from the sites.
+async fn set_site_git(store: &Arc<ControlStore>, host: String, is_on: bool) -> Result<(), Refusal> {
+    let setting = Arc::clone(store);
+    tokio::task::spawn_blocking(move || {
+        let environment = &setting.environment;
+        let config_root = &environment.config_root;
+        match set_site_used_by_git(config_root, environment.platform.as_ref(), &host, is_on) {
+            Ok(true) => {
+                rewrite_git_setup(&setting);
+                Ok(())
+            }
+            Ok(false) => Err(Refusal::site_unknown(&host)),
+            Err(SiteTokenError::Config(error)) => Err(config_refusal(&error)),
+            Err(_) => Err(Refusal::config_file_failed(config_root)),
+        }
+    })
+    .await
+    .map_err(|_| Refusal::action_invalid("set_site_used_by_git"))?
+}
+
 /// Changes the language or the theme in `config.json`.
 async fn change_appearance(
     store: &Arc<ControlStore>,
@@ -778,6 +803,16 @@ struct LanguageParameters {
 struct ThemeParameters {
     /// The theme.
     theme: Theme,
+}
+
+/// The parameters of a change of whether git uses a site's sign-in.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SiteGitParameters {
+    /// The site's host.
+    host: String,
+    /// Whether git uses the sign-in.
+    is_on: bool,
 }
 
 /// The parameters of a change of start at login.

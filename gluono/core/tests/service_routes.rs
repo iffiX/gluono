@@ -651,6 +651,61 @@ async fn the_service_writes_the_git_file_an_older_gluono_wrote_again_at_its_star
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn git_s_use_of_a_sign_in_is_switched_off_and_on_and_the_git_file_follows() {
+    let fake = FakeGithub::start();
+    let machine = Machine {
+        token: Some(fake.state().grant()),
+        is_initialized: true,
+        ..Machine::default()
+    };
+    let service = Service::start(&fake, machine).await;
+    let gluono_config = service.path().join("config/gluono.gitconfig");
+    let site_lines = || {
+        let text = fs::read_to_string(&gluono_config).unwrap();
+        (
+            text.contains("[credential \"https://github.com\"]"),
+            text.contains("insteadOf = git@github.com:"),
+        )
+    };
+    assert_eq!(site_lines(), (true, true));
+    let shown = service.state().await;
+    assert_eq!(shown["sites"][0]["is_used_by_git"], true, "{shown}");
+    service
+        .ask_ok(
+            "set_site_used_by_git",
+            json!({ "host": "github.com", "is_on": false }),
+        )
+        .await;
+    assert_eq!(site_lines(), (false, false));
+    let off = service
+        .wait_for(|document| document["sites"][0]["is_used_by_git"] == false)
+        .await;
+    assert_eq!(off["sites"][0]["state"], "ok");
+    let config = fs::read_to_string(service.path().join("config/config.json")).unwrap();
+    assert!(config.contains("\"is_used_by_git\": false"), "{config}");
+    service
+        .ask_ok(
+            "set_site_used_by_git",
+            json!({ "host": "github.com", "is_on": true }),
+        )
+        .await;
+    assert_eq!(site_lines(), (true, true));
+    let config = fs::read_to_string(service.path().join("config/config.json")).unwrap();
+    assert!(!config.contains("is_used_by_git"), "{config}");
+    assert_eq!(
+        service
+            .ask_refused(
+                "set_site_used_by_git",
+                json!({ "host": "gitlab.com", "is_on": false }),
+                StatusCode::NOT_FOUND,
+            )
+            .await,
+        "site_unknown"
+    );
+    service.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_sign_in_after_the_init_rewrites_gluono_s_git_file_alone() {
     let fake = FakeGithub::start();
     let machine = Machine {

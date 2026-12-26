@@ -6,10 +6,10 @@ use std::process::ExitCode;
 use clap::Args;
 
 use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
+use crate::cli::init::site_git;
 use crate::cli::repo_lfs_clean::clean_storage;
 use crate::errors::Refusal;
 use crate::lfs::local_clones_of;
-use crate::system::GitOperator;
 
 /// Plans the clean of the storage's repositories, asks, then moves.
 pub(super) fn run(invocation: &Invocation, arguments: &StorageCleanArguments) -> ExitCode {
@@ -26,7 +26,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageCleanArguments) ->
         print_lines(&[words.word("clean.no_folder", &[("name", &storage.name)])]);
         return ExitCode::SUCCESS;
     }
-    let git = GitOperator::new(invocation.git_global_config.clone());
+    let git = site_git(invocation, &machine.document.sites);
     clean_storage(
         &words,
         &machine,

@@ -10,6 +10,7 @@ use clap::Args;
 
 use crate::backends::{RepositoryPrefix, open_backend};
 use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_lines};
+use crate::cli::init::site_git;
 use crate::cli::repo_lfs::{
     command_folder, describe_move_error, describe_program_error, open_local_clone,
 };
@@ -30,7 +31,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsCleanArguments) ->
         Ok(opened) => opened,
         Err(code) => return code,
     };
-    let git = GitOperator::new(invocation.git_global_config.clone());
+    let git = site_git(invocation, &machine.document.sites);
     let current = match command_folder(&machine, &words, arguments.repository.as_deref()) {
         Ok(folder) => folder,
         Err(code) => return code,

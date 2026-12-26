@@ -14,6 +14,7 @@ use crate::backends::RepositoryPrefix;
 use crate::cli::entry::{
     Invocation, confirm, is_progress_shown, open_machine, print_error, print_lines,
 };
+use crate::cli::init::site_git;
 use crate::cli::repo::describe_local_folder_error;
 use crate::cli::repo_lfs::{check_folder_signed_in, command_folder, print_lfs_error, table_lines};
 use crate::constants::{
@@ -43,7 +44,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
         Err(code) => return code,
     };
     let folder = folder.as_path();
-    let git = GitOperator::new(invocation.git_global_config.clone());
+    let git = site_git(invocation, &machine.document.sites);
     let applier = match LfsConfigureApplier::new(&git, folder) {
         Ok(applier) => applier,
         Err(error) => return fail(&words, &error),
