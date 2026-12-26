@@ -884,6 +884,7 @@ mod tests {
             Fault::CopyRacedOnDirectory,
             Fault::CopyRacedOnS3,
             Fault::DeleteHeld,
+            Fault::DeleteHeldOnSftp,
             Fault::DeleteRaced,
         ] {
             let scratch = tempfile::tempdir().unwrap();
@@ -984,12 +985,16 @@ mod tests {
         /// this copy reads it, and the copy fails as the directory kind's
         /// does: an error of the file system.
         CopyRacedOnDirectory,
-        /// The same, and the copy fails as the S3 kind's does: a 404 of
-        /// `NoSuchKey`, the object missing.
+        /// The same, and the copy fails as the S3 kind's does with a 404 of
+        /// `NoSuchKey`, and the SFTP kind's with a source it cannot open:
+        /// the object missing.
         CopyRacedOnS3,
         /// Another move of the object still reads the source, and one delete
         /// is refused as Windows refuses it.
         DeleteHeld,
+        /// The same, and the delete is refused as the SFTP kind refuses it on
+        /// Windows' OpenSSH server: a status of `SSH_FX_PERMISSION_DENIED`.
+        DeleteHeldOnSftp,
         /// Another move deletes the source while this delete is refused.
         DeleteRaced,
     }
@@ -1069,6 +1074,14 @@ mod tests {
                     Fault::DeleteHeld => {
                         self.heal();
                         Err(refused())
+                    }
+                    Fault::DeleteHeldOnSftp => {
+                        self.heal();
+                        Err(StorageRequestError::SftpStatus {
+                            code: crate::constants::SFTP_STATUS_PERMISSION_DENIED,
+                            name: "SSH_FX_PERMISSION_DENIED",
+                            message: "Permission denied".to_owned(),
+                        })
                     }
                     Fault::DeleteRaced => {
                         self.heal();
