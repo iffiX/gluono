@@ -5,7 +5,9 @@
 // every repository with a local folder a git with no identity, and ?push_due
 // a branch with commits to push. ?lfs_settings gives field-notes a tracked
 // pattern with nothing on the site, an lfs.url of its git configuration and
-// another LFS server in its .lfsconfig. A press looks in
+// another LFS server in its .lfsconfig. ?not_set_up gives an account that is
+// not set up, whose init dialog opens, and ?not_set_up=upgrade one an older
+// Gluono set up at another path. A press looks in
 // the top dialog first, a switch is pressed by its name, and a file of a
 // dialog's list by its path. &fill=1:text types into the top dialog's first
 // field, counted from 1. The scene waits for the page's first document, and
@@ -53,6 +55,13 @@ window.addEventListener("load", () => {
       notes.patterns = ["*.pdf"];
       notes.lfs_settings = [{ key: "lfs.url", value: "https://lfs.example.com/acme/field-notes" }];
       notes.lfs_server = "https://git.example.com/acme/field-notes.git/info/lfs";
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("not_set_up")) {
+      DEMO_STATE.machine.init = { is_done: false, missing: [], job: null, failure: null,
+        changes: demo_init_changes(query.get("not_set_up")) };
+      DEMO_STATE.machine.credential_helper = "unset";
+      DEMO_STATE.machine.is_start_at_login = false;
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.get("theme")) {

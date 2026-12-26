@@ -22,7 +22,7 @@ use crate::constants::{
 use crate::errors::{
     LfsConfigureError, Refusal, RepositoryLfsError, SiteRequestError, SiteTokenError,
 };
-use crate::git_setup::{GitConfigApplier, credential_helpers_for};
+use crate::git_setup::{GitConfigApplier, InitPlan, credential_helpers_for};
 use crate::lfs::{
     LfsAttributeFiles, LfsConfigureApplier, LfsConfigurePlan, LfsObjectMove, LfsTrash,
     count_pattern_matches, is_gluono_identity, local_clones_of, plan_storage_clean,
@@ -30,8 +30,8 @@ use crate::lfs::{
 };
 use crate::lfs::{list_clean, list_trash, read_in_use};
 use crate::service::failure_codes::{
-    clone_refusal, config_refusal, lfs_refusal, site_request_refusal, site_token_refusal,
-    storage_refusal, usage_refusal,
+    clone_refusal, config_refusal, lfs_refusal, setup_refusal, site_request_refusal,
+    site_token_refusal, storage_refusal, usage_refusal,
 };
 use crate::service::service_log::error_chain;
 use crate::service::start_at_login::read_start_at_login;
@@ -46,6 +46,7 @@ use crate::sites::{
     SiteState, add_site, clone_repository, fetch_site, https_clone_address, list_repositories,
     site_kind_host, site_of, site_of_sign_in, site_state,
 };
+use crate::system::GitProgram;
 
 /// Returns the seconds since the Unix epoch.
 fn unix_now() -> u64 {
@@ -104,19 +105,144 @@ pub(super) fn start_machine_probe(store: &Arc<ControlStore>) {
                 helper_owner(environment),
                 read_start_at_login(environment.platform.as_ref(), environment.is_dev)
                     .unwrap_or(false),
+                read_init_plan(&reading),
             )
         })
         .await;
-        if let Ok((git, git_lfs, helper, is_start_at_login)) = probed {
+        if let Ok((git, git_lfs, helper, is_start_at_login, plan)) = probed {
             probing.change(|model| {
                 model.machine.git = git;
                 model.machine.git_lfs = git_lfs;
                 model.machine.credential_helper = helper;
                 model.machine.is_start_at_login = is_start_at_login;
+                model.machine.init_plan = plan.ok().flatten();
             });
             probing.publish().await;
         }
     });
+}
+
+/// Reads what an init changes for this account, with the sites, the ports
+/// and the start at login of `config.json`. `Ok(None)` when the service has
+/// no setup. A failure is logged as well.
+///
+/// # Errors
+///
+/// Returns the refusal of a configuration or a place that cannot be read.
+fn read_init_plan(store: &ControlStore) -> Result<Option<InitPlan>, Refusal> {
+    let environment = &store.environment;
+    let Some(setup) = &environment.account_setup else {
+        return Ok(None);
+    };
+    let read = ConfigReader::new(&environment.config_root)
+        .read_document()
+        .map_err(|error| config_refusal(&error))
+        .and_then(|document| {
+            let document = document.unwrap_or_default();
+            setup
+                .read_init_plan(
+                    environment.platform.as_ref(),
+                    &document.sites,
+                    ServicePorts {
+                        named: environment.named_port,
+                        own: environment.port,
+                    },
+                    document.is_start_at_login,
+                )
+                .map_err(|error| {
+                    store.log.write(&format!("failure {}", error_chain(&error)));
+                    setup_refusal(&error)
+                })
+        });
+    read.map(Some)
+}
+
+/// Starts the init of this account: it reads the plan again and applies it
+/// when it is the plan of the document, then reads the machine again. A
+/// plan that changed since the document is put in the document, and
+/// nothing is applied. It is dropped while an init runs.
+///
+/// # Errors
+///
+/// * A [`Refusal`] with the code `program_unavailable` when git or git-lfs
+///   does not run, which the machine's init records as well.
+/// * A [`Refusal`] with the code `action_invalid` when the service has no
+///   setup to apply.
+pub(super) async fn start_init(store: &Arc<ControlStore>) -> Result<(), Refusal> {
+    let Some(setup) = store.environment.account_setup.clone() else {
+        return Err(Refusal::action_invalid("init"));
+    };
+    let started = store.change(|model| {
+        let machine = &mut model.machine;
+        if machine.init_job.is_some() {
+            return Ok(false);
+        }
+        machine.init_failure = None;
+        let missing = [
+            (GitProgram::Git, machine.git.is_none()),
+            (GitProgram::GitLfs, machine.git_lfs.is_none()),
+        ]
+        .into_iter()
+        .find(|(_, is_missing)| *is_missing);
+        if let Some((program, _)) = missing {
+            let refusal = Refusal::program_unavailable(program.name());
+            machine.init_failure = Some(refusal.clone());
+            return Err(refusal);
+        }
+        machine.init_job = Some(JobKind::Init);
+        Ok(true)
+    });
+    let is_started = match started {
+        Ok(is_started) => is_started,
+        Err(refusal) => {
+            store.publish().await;
+            return Err(refusal);
+        }
+    };
+    if !is_started {
+        return Ok(());
+    }
+    store.publish().await;
+    let initializing = Arc::clone(store);
+    store.spawn(async move {
+        let applying = Arc::clone(&initializing);
+        let applied = tokio::task::spawn_blocking(move || {
+            let read = read_init_plan(&applying)?;
+            let shown = applying.change(|model| model.machine.init_plan.clone());
+            let (Some(plan), Some(shown)) = (read, shown) else {
+                return Ok(None);
+            };
+            if plan.changes != shown.changes {
+                return Ok(Some(plan));
+            }
+            setup
+                .apply_init(applying.environment.platform.as_ref(), &plan)
+                .map_err(|error| {
+                    applying
+                        .log
+                        .write(&format!("failure {}", error_chain(&error)));
+                    setup_refusal(&error)
+                })?;
+            read_init_plan(&applying)
+        })
+        .await
+        .unwrap_or_else(|_| Err(Refusal::action_invalid("init")));
+        initializing.change(|model| {
+            let machine = &mut model.machine;
+            machine.init_job = None;
+            match applied {
+                Ok(plan) => {
+                    if plan.is_some() {
+                        machine.init_plan = plan;
+                    }
+                }
+                Err(refusal) => machine.init_failure = Some(refusal),
+            }
+        });
+        initializing.publish().await;
+        start_machine_probe(&initializing);
+    });
+    Ok(())
 }
 
 /// Returns whose credential helper git runs for the service's address:

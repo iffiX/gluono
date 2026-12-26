@@ -454,11 +454,8 @@ mod tests {
         setup.apply_init(platform.as_ref(), &plan).unwrap();
         let gluono = scratch.path().join("gluono.gitconfig");
         let text = fs::read_to_string(&gluono).unwrap();
-        fs::write(
-            &gluono,
-            text.replace("`gluono deinit`", "`gluono uninstall`"),
-        )
-        .unwrap();
+        let older = format!("`gluono {}`", "uninstall");
+        fs::write(&gluono, text.replace("`gluono deinit`", &older)).unwrap();
         let plan = setup
             .read_init_plan(platform.as_ref(), &sites(), ports, false)
             .unwrap();

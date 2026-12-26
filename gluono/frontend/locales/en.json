@@ -275,5 +275,10 @@
   "trash.empty": "The trash is empty",
   "trash.note": "The deletion cannot be undone.",
   "trash.objects": "{count} objects",
-  "trash.title": "Empty trash"
+  "trash.title": "Empty trash",
+  "button.init": "Initialize",
+  "init.title": "Initialize",
+  "init.not_set_up": "Git of this account does not use Gluono.",
+  "init.question": "Apply the changes below to initialize Gluono?",
+  "job.init": "Initializing"
 }

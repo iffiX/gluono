@@ -2034,3 +2034,86 @@ async fn the_credential_helper_is_gluono_s_own_another_or_unset() {
         service.stop().await;
     }
 }
+
+/// Returns the lines of a place of an init's plan as `-text` and `+text`.
+fn plan_lines_of(change: &Value) -> Vec<String> {
+    change["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| {
+            let sign = if line["kind"] == "removed" { "-" } else { "+" };
+            format!("{sign}{}", line["text"].as_str().unwrap())
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_init_applies_the_plan_of_the_document_and_a_second_document_asks_nothing() {
+    if !has_git_lfs() {
+        return;
+    }
+    let fake = FakeGithub::start();
+    let service = Service::start(&fake, Machine::default()).await;
+    let person_config = service.path().join("gitconfig");
+    fs::write(&person_config, b"[user]\n\tname = Sample\n").unwrap();
+    service.state().await;
+    let shown = service
+        .wait_for(|document| document["machine"]["init"].is_object())
+        .await;
+    let init = &shown["machine"]["init"];
+    assert_eq!(init["is_done"], false, "{init}");
+    assert_eq!(init["missing"], json!([]), "{init}");
+    assert_eq!(init["changes"].as_array().unwrap().len(), 2, "{init}");
+    assert_eq!(
+        init["changes"][0]["place"],
+        person_config.display().to_string()
+    );
+
+    sign_in_to_the_fake(&service, &fake).await;
+    let token = fakes::stored_token(&service.path().join("config")).unwrap();
+    let stale = service.ask_ok("init", json!({})).await;
+    assert_eq!(stale["machine"]["init"]["job"]["kind"], "init");
+    let fresh = service
+        .wait_for(|document| {
+            document["machine"]["init"]["job"].is_null()
+                && document["machine"]["init"]
+                    .to_string()
+                    .contains("github.com")
+        })
+        .await;
+    assert_eq!(fresh["machine"]["init"]["is_done"], false);
+    assert_eq!(
+        fs::read(&person_config).unwrap(),
+        b"[user]\n\tname = Sample\n"
+    );
+    let text = fresh["machine"]["init"].to_string();
+    assert!(!text.contains(&token), "{text}");
+    assert!(!text.contains(MACHINE_KEY), "{text}");
+
+    service.ask_ok("init", json!({})).await;
+    let done = service
+        .wait_for(|document| document["machine"]["init"]["is_done"] == true)
+        .await;
+    let gluono_config = service.path().join("config/gluono.gitconfig");
+    let written: Vec<String> = fs::read_to_string(&gluono_config)
+        .unwrap()
+        .lines()
+        .map(|line| format!("+{line}"))
+        .collect();
+    assert_eq!(
+        plan_lines_of(&fresh["machine"]["init"]["changes"][1]),
+        written
+    );
+    assert_eq!(
+        plan_lines_of(&fresh["machine"]["init"]["changes"][0]),
+        [
+            "+".to_owned(),
+            "+[include]".to_owned(),
+            format!("+\tpath = \"{}\"", gluono_config.to_string_lossy()),
+        ]
+    );
+    assert_eq!(done["machine"]["init"]["changes"], json!([]));
+    assert!(done["machine"]["init"]["failure"].is_null());
+    service.stop().await;
+}

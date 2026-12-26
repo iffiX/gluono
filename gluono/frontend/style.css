@@ -20,6 +20,8 @@
   --color-shadow: rgb(0 0 0 / 90%);
   --color-series-1: #338ced;
   --color-series-2: #e76624;
+  --color-diff-added: var(--color-ok);
+  --color-diff-removed: var(--color-error);
   --color-scheme: dark;
   --shadow-commit: 0 0 20px -8px var(--color-accent);
 }
@@ -43,6 +45,8 @@
   --color-shadow: rgb(15 23 42 / 22%);
   --color-series-1: #338ced;
   --color-series-2: #e76624;
+  --color-diff-added: var(--color-ok);
+  --color-diff-removed: var(--color-error);
   --color-scheme: light;
   --shadow-commit:
     0 6px 16px -8px color-mix(in srgb, var(--color-accent) 55%, transparent),
@@ -419,3 +423,16 @@ button.version_file[aria-expanded="true"]::before { content: "▾"; }
 .version_lines { display: grid; grid-template-columns: auto minmax(0, auto) 1fr;
                  gap: 2px 12px; padding: 0 0 6px 20px; color: var(--color-text-muted);
                  font-family: var(--font-mono); font-size: 12px; }
+/* The plan of an init: each place's lines as a diff, an added line green
+   and a removed one red, each on a faint wash of its colour. A long line
+   wraps. */
+.diff { display: flex; flex-direction: column; font-family: var(--font-mono);
+        font-size: 12px; line-height: 1.55; tab-size: 2; }
+.diff_line { display: flex; gap: 8px; padding: 0 6px; white-space: pre-wrap;
+             overflow-wrap: anywhere; }
+.diff_line > span:first-child { flex: none; width: 8px; }
+.diff_line > span:last-child { min-width: 0; }
+.diff_line.added { color: var(--color-diff-added);
+                   background: color-mix(in srgb, var(--color-diff-added) 9%, transparent); }
+.diff_line.removed { color: var(--color-diff-removed);
+                     background: color-mix(in srgb, var(--color-diff-removed) 9%, transparent); }

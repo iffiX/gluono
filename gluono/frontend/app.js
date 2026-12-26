@@ -59,7 +59,7 @@ const HELPER_WORDS = { gluono: "settings.helper_gluono", other: "settings.helper
 const DARK_SCHEME = window.matchMedia("(prefers-color-scheme: dark)");
 
 const view = { page: "repositories", storage: null, repository: null, filter: "",
-  site_kind: "github", grouping: {}, armed: null };
+  site_kind: "github", grouping: {}, armed: null, is_init_asked: false };
 
 // A destructive button arms on its first press and acts on a second press
 // within 5 s; a press anywhere else disarms it.
@@ -117,6 +117,16 @@ function present(next) {
   apply_appearance();
   is_draw_owed = true;
   settle();
+  ask_init();
+}
+
+// Opens the init dialog once in this run of the page, at the first
+// document of an account that is not set up.
+function ask_init() {
+  const init = state.machine.init;
+  if (view.is_init_asked || !init || init.is_done) return;
+  view.is_init_asked = true;
+  init_dialog();
 }
 
 // The window program calls this with every document of the stream.
@@ -1230,7 +1240,12 @@ function settings_page() {
         ["git", machine.git || word("settings.missing")],
         ["git-lfs", machine.git_lfs || word("settings.missing")],
         ["settings.helper", word(HELPER_WORDS[machine.credential_helper] || "settings.helper_unset")],
-      ])),
+      ]),
+      machine.init && !machine.init.is_done
+        ? h(".row", null, h("span.reason.warn", { style: "flex:1" }, word("init.not_set_up")),
+          machine.init.job ? job_button("bordered", "button.init", machine.init.job)
+            : button("bordered", "button.init", init_dialog))
+        : null),
     card(word("settings.update"), null,
       facts(update_facts), newer,
       update_lines(update),
@@ -1253,6 +1268,44 @@ function settings_page() {
             button("bordered", "button.export", export_dialog),
             button("bordered", "button.import", import_dialog))))),
   ];
+}
+
+// A place of an init's plan: the place on one line, then its lines as a
+// diff, `-` for a removed line and `+` for an added one.
+function plan_block(change) {
+  return h(".block", null, path_line(".block_title", change.place),
+    h(".diff", null, change.lines.map((line) => h(".diff_line." + line.kind, null,
+      h("span", null, line.kind === "removed" ? "-" : "+"), h("span", null, line.text)))));
+}
+
+// Init, top to bottom: the two lines that ask, then one block per place
+// the init changes. It follows every document and closes once the account
+// is set up.
+function init_dialog() {
+  const draft = { answer: null };
+  dialog(word("init.title"), "", (close, redraw) => {
+    const init = state.machine.init;
+    if (!init || init.is_done) return null;
+    async function apply() {
+      draft.answer = await ask("init");
+      redraw();
+    }
+    const failure = init.failure || draft.answer;
+    return {
+      body: [
+        h(".reason", null, h("div", null, word("init.not_set_up")),
+          h("div", null, word("init.question"))),
+        ...init.changes.map(plan_block),
+        ...init.missing.map((program) =>
+          h(".err", null, failure_word({ code: "program_unavailable", parameters: { program } }))),
+        failure ? h(".err", null, failure_word(failure)) : null,
+      ],
+      actions: [button("ghost", "button.cancel", close),
+        init.job ? job_button("commit", "button.init", init.job)
+          : button("commit", "button.init", apply,
+            { disabled: init.missing.length > 0 || init.changes.length === 0 })],
+    };
+  }, true);
 }
 
 // Asks the service for an action whose answer is no document: the answer,

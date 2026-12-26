@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::config::SiteKind;
 use crate::errors::Refusal;
+use crate::git_setup::InitPlan;
 use crate::lfs::{LfsCleanupPlan, LfsPatternMatch, LfsStorageFigures, LfsSuggestion};
 use crate::lfs::{LfsTrashListing, LfsVersionList};
 use crate::sites::CachedRepository;
@@ -49,6 +50,13 @@ pub(super) struct MachineModel {
     pub(super) is_start_at_login: bool,
     /// The failure of the last change of a setting.
     pub(super) failure: Option<Refusal>,
+    /// What an init changes for this account, or `None` before the probe
+    /// or when it cannot be read.
+    pub(super) init_plan: Option<InitPlan>,
+    /// The init running.
+    pub(super) init_job: Option<JobKind>,
+    /// The failure of the last init.
+    pub(super) init_failure: Option<Refusal>,
 }
 
 /// Whose credential helper git runs for the service's address.
@@ -193,4 +201,6 @@ pub enum JobKind {
     Purge,
     /// Checking for a newer release.
     CheckUpdate,
+    /// Applying the plan of an init to this account.
+    Init,
 }

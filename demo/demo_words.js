@@ -279,7 +279,12 @@ document.getElementById("words").textContent = JSON.stringify({
   "trash.empty": "The trash is empty",
   "trash.note": "The deletion cannot be undone.",
   "trash.objects": "{count} objects",
-  "trash.title": "Empty trash"
+  "trash.title": "Empty trash",
+  "button.init": "Initialize",
+  "init.title": "Initialize",
+  "init.not_set_up": "Git of this account does not use Gluono.",
+  "init.question": "Apply the changes below to initialize Gluono?",
+  "job.init": "Initializing"
  },
  "zh-CN": {
   "add_site.kind": "类型",
@@ -558,6 +563,11 @@ document.getElementById("words").textContent = JSON.stringify({
   "trash.empty": "回收站是空的",
   "trash.note": "删除后不能恢复。",
   "trash.objects": "{count} 个对象",
-  "trash.title": "清空回收站"
+  "trash.title": "清空回收站",
+  "button.init": "初始化",
+  "init.title": "初始化",
+  "init.not_set_up": "此账户的 git 尚未使用 Gluono。",
+  "init.question": "同意执行以下变更来初始化 Gluono 吗？",
+  "job.init": "正在初始化"
  }
 });

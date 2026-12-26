@@ -15,6 +15,7 @@ use crate::config::{
 };
 use crate::constants::{GLUONO_VERSION, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME};
 use crate::errors::Refusal;
+use crate::git_setup::PlanChange;
 use crate::lfs::LfsVersionList;
 use crate::lfs::{LfsPatternMatch, LfsPrefixFigures, LfsState, LfsSuggestion, TrackedPattern};
 use crate::service::state_model::{
@@ -24,6 +25,7 @@ use crate::sites::{
     SiteState, is_workflow_scope_missing, local_folder_of, site_kind_host, site_kind_label,
     site_kind_name, site_state,
 };
+use crate::system::GitProgram;
 
 /// Returns the document of the configuration and of what the service
 /// holds.
@@ -118,6 +120,20 @@ fn compose_machine(inputs: &ControlInputs<'_>) -> ControlMachine {
             failure: update.failure.as_ref().map(ControlFailure::of),
         },
         failure: held.failure.as_ref().map(ControlFailure::of),
+        init: held.init_plan.as_ref().map(|plan| ControlInit {
+            is_done: plan.is_set_up,
+            changes: plan.changes.clone(),
+            missing: [
+                (GitProgram::Git, held.git.is_none()),
+                (GitProgram::GitLfs, held.git_lfs.is_none()),
+            ]
+            .into_iter()
+            .filter(|(_, is_missing)| *is_missing)
+            .map(|(program, _)| program.name())
+            .collect(),
+            job: held.init_job.map(ControlJob::of),
+            failure: held.init_failure.as_ref().map(ControlFailure::of),
+        }),
         commit_name: LFS_COMMIT_NAME,
         commit_email: LFS_COMMIT_EMAIL,
     }
@@ -387,12 +403,30 @@ pub struct ControlMachine {
     pub update: ControlUpdate,
     /// The failure of the last change of a setting.
     pub failure: Option<ControlFailure>,
+    /// What an init changes for this account, or `None` before the probe.
+    pub init: Option<ControlInit>,
     /// The name a configure's commits carry when git has no identity the
     /// person configured.
     pub commit_name: &'static str,
     /// The email a configure's commits carry when git has no identity the
     /// person configured.
     pub commit_email: &'static str,
+}
+
+/// What an init changes for this account, and the init running.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlInit {
+    /// Whether this account is set up, by the rule of
+    /// [`InitPlan::is_set_up`](crate::git_setup::InitPlan::is_set_up).
+    pub is_done: bool,
+    /// Each place the init changes, with the lines it removes and adds.
+    pub changes: Vec<PlanChange>,
+    /// The programs git setup needs that do not run: `git`, `git-lfs`.
+    pub missing: Vec<&'static str>,
+    /// The init running.
+    pub job: Option<ControlJob>,
+    /// The failure of the last init.
+    pub failure: Option<ControlFailure>,
 }
 
 /// The last update check.

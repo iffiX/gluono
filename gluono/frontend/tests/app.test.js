@@ -128,8 +128,15 @@ class FakeNode {
 
   setAttribute(name, value) { this.attributes[name] = String(value); }
   hasAttribute(name) { return name in this.attributes; }
-  append(...nodes) { this.children.push(...nodes); }
+  append(...nodes) {
+    for (const node of nodes) node.parent = this;
+    this.children.push(...nodes);
+  }
   replaceChildren(...nodes) { this.children = nodes; }
+  get isConnected() { return Boolean(this.parent && this.parent.children.includes(this)); }
+  remove() {
+    if (this.parent) this.parent.children = this.parent.children.filter((node) => node !== this);
+  }
 
   // Every element under this one, depth first.
   descendants() {
@@ -604,4 +611,99 @@ test("the dialog that empties the trash lists files with a local folder and coun
     repositories: [] } }, "purge_dialog");
   assert.ok(empty.text.startsWith("trash.empty"), empty.text);
   assert.ok(empty.buttons[1].hasAttribute("disabled"));
+});
+
+// A document of an account whose init is or is not done, with a plan of
+// one place: a new include in the person's file.
+function init_document(is_done, revision = 1) {
+  return { revision, machine: { language: "en", theme: "dark", version: "0.1.1", port: 23245,
+    config_dir: "/home/sample/.config/gluono", git: "2.43.0", git_lfs: "3.4.1",
+    credential_helper: "unset", is_start_at_login: false, failure: null,
+    update: { checked_at: null, latest: null, address: null, is_newer: false, job: null,
+      failure: null },
+    init: { is_done, missing: [], job: null, failure: null, changes: is_done ? [] : [
+      { place: "/home/sample/.gitconfig", lines: [{ kind: "added", text: "[include]" },
+        { kind: "removed", text: "\tpath = old" }] }] } },
+    sites: [], storages: [], sign_in: null };
+}
+
+// Loads the page with a .wrap that holds the dialogs and a bridge that
+// records each action, and returns both.
+function load_init_page() {
+  const page = load_page();
+  const wrap = new FakeNode("div");
+  page.document.querySelector = (selector) => (selector === ".wrap" ? wrap : null);
+  const asked = [];
+  page.window.gluono_bridge.ask = async (action, parameters) => {
+    asked.push([action, parameters]);
+    return null;
+  };
+  return { page, wrap, asked };
+}
+
+// The buttons of a dialog by their words.
+function dialog_button(overlay, key) {
+  return overlay.descendants().find((node) => node.tagName === "BUTTON"
+    && node.textContent === key);
+}
+
+test("the init dialog opens at the first document of an account not set up, with the plan's diff", () => {
+  const { page, wrap } = load_init_page();
+  page.window.gluono_state(init_document(false));
+  assert.strictEqual(wrap.children.length, 1);
+  const overlay = wrap.children[0];
+  const nodes = overlay.descendants();
+  assert.ok(overlay.textContent.startsWith("init.title"), overlay.textContent);
+  assert.ok(overlay.textContent.includes("init.not_set_up"));
+  assert.ok(overlay.textContent.includes("init.question"));
+  const lines = nodes.filter((node) => node.classList.contains("diff_line"));
+  assert.deepStrictEqual(lines.map((node) => [node.className, node.textContent]),
+    [["diff_line added", "+[include]"], ["diff_line removed", "-\tpath = old"]]);
+  assert.ok(nodes.some((node) => node.attributes.title === "/home/sample/.gitconfig"));
+  const apply = dialog_button(overlay, "button.init");
+  assert.ok(apply.className.includes("commit"));
+  assert.ok(!apply.hasAttribute("disabled"));
+  assert.ok(dialog_button(overlay, "button.cancel").className.includes("ghost"));
+});
+
+test("an account that is set up sees no init dialog and no Settings line", () => {
+  const { page, wrap } = load_init_page();
+  page.window.gluono_state(init_document(true));
+  assert.strictEqual(wrap.children.length, 0);
+  const settings = page.settings_page();
+  assert.ok(!settings.some((card) => card.textContent.includes("init.not_set_up")));
+});
+
+test("Cancel closes the init dialog for this run, and Settings opens it again", () => {
+  const { page, wrap } = load_init_page();
+  page.window.gluono_state(init_document(false));
+  dialog_button(wrap.children[0], "button.cancel").onclick();
+  assert.strictEqual(wrap.children.length, 0);
+  page.window.gluono_state(init_document(false, 2));
+  assert.strictEqual(wrap.children.length, 0);
+  const about = page.settings_page()[0];
+  assert.ok(about.textContent.includes("init.not_set_up"));
+  const open = about.descendants().find((node) => node.tagName === "BUTTON"
+    && node.textContent === "button.init");
+  assert.ok(open.className.includes("bordered"));
+  open.onclick();
+  assert.strictEqual(wrap.children.length, 1);
+});
+
+test("the init button asks the service for the action init", async () => {
+  const { page, wrap, asked } = load_init_page();
+  page.window.gluono_state(init_document(false));
+  await dialog_button(wrap.children[0], "button.init").onclick();
+  assert.strictEqual(JSON.stringify(asked), JSON.stringify([["init", {}]]));
+});
+
+test("a missing git-lfs disables the init button and names the program", () => {
+  const { page, wrap } = load_init_page();
+  const document = init_document(false);
+  document.machine.init.missing = ["git-lfs"];
+  page.window.gluono_state(document);
+  const overlay = wrap.children[0];
+  assert.ok(dialog_button(overlay, "button.init").hasAttribute("disabled"));
+  assert.ok(overlay.descendants().some((node) => node.classList.contains("err")
+    && node.textContent === "code.program_unavailable"));
 });

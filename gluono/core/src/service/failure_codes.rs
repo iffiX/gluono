@@ -7,9 +7,10 @@ use std::path::Path;
 use crate::config::SiteKind;
 use crate::constants::{CONFIG_LOCK_FILE_NAME, SECRETS_FILE_NAME};
 use crate::errors::{
-    ConfigFileError, GitCommandError, GitLfsRequestError, LocalFolderError, ProgramRunError,
-    Refusal, RepositoryCloneError, RepositoryLfsError, ServiceRegistrationError, SiteRequestError,
-    SiteTokenError, StorageRequestError, UsageReadError,
+    AccountSetupError, ConfigFileError, GitCommandError, GitConfigFileError, GitLfsRequestError,
+    LocalFolderError, ProgramRunError, Refusal, RepositoryCloneError, RepositoryLfsError,
+    ServiceRegistrationError, SiteRequestError, SiteTokenError, StorageRequestError,
+    UsageReadError,
 };
 use crate::sites::{site_kind_host, site_kind_name};
 
@@ -49,6 +50,17 @@ pub(super) fn config_refusal(error: &ConfigFileError) -> Refusal {
             Refusal::config_file_failed(path)
         }
         ConfigFileError::MachineKey(_) => Refusal::config_file_failed(Path::new(SECRETS_FILE_NAME)),
+    }
+}
+
+/// Returns the refusal of an init's plan that could not be read or applied.
+pub(super) fn setup_refusal(error: &AccountSetupError) -> Refusal {
+    match error {
+        AccountSetupError::Refused(refusal) => refusal.clone(),
+        AccountSetupError::GitConfig(
+            GitConfigFileError::Read { path, .. } | GitConfigFileError::Write { path, .. },
+        ) => Refusal::config_file_failed(path),
+        AccountSetupError::Registration(error) => registration_refusal(error),
     }
 }
 

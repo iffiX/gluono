@@ -25,6 +25,7 @@ use crate::lfs::{LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsS
 use crate::service::failure_codes::{
     config_refusal, lfs_refusal, local_folder_refusal, storage_refusal,
 };
+use crate::service::jobs::start_init;
 use crate::service::jobs::{
     cancel_sign_in, read_local_clone, read_machine, refresh_storage_of_folder, rewrite_git_setup,
     start_clean, start_clone, start_configure, start_plan_clean, start_refresh_repositories,
@@ -147,6 +148,7 @@ async fn run_document_action(
             start_update_check(store).await;
             Ok(())
         }
+        "init" => start_init(store).await,
         _ => Err(Refusal::action_unknown(action)),
     }
 }
