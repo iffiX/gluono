@@ -334,7 +334,7 @@ mod tests {
     fn dev_setup(scratch: &Path) -> AccountSetup {
         let person = scratch.join("gitconfig");
         let gluono = scratch.join("gluono.gitconfig");
-        let gluono_text = gluono.display().to_string();
+        let gluono_text = path_text(&gluono);
         AccountSetup {
             rewriter: GitConfigRewriter {
                 applier: GitConfigApplier::new(person, gluono, &gluono_text),
@@ -342,6 +342,12 @@ mod tests {
             },
             program: None,
         }
+    }
+
+    /// Returns a path as git's configuration names it, with forward
+    /// slashes.
+    fn path_text(path: &Path) -> String {
+        path.display().to_string().replace('\\', "/")
     }
 
     fn sites() -> Vec<Site> {
@@ -406,7 +412,7 @@ mod tests {
         assert_eq!(places.len(), 2);
         assert_eq!(places[0].0, person.display().to_string());
         let gluono = scratch.path().join("gluono.gitconfig");
-        let section: Vec<String> = crate::git_setup::include_section(&gluono.display().to_string())
+        let section: Vec<String> = crate::git_setup::include_section(&path_text(&gluono))
             .lines()
             .map(|line| format!("+{line}"))
             .collect();
@@ -430,7 +436,7 @@ mod tests {
             fs::read_to_string(&person).unwrap(),
             format!(
                 "[user]\n\tname = Sample\n\n[include]\n\tpath = \"{}\"\n",
-                gluono.display()
+                path_text(&gluono)
             )
         );
         let again = setup
