@@ -27,7 +27,7 @@ Beside that table:
 | Field name | a noun | **存储桶**, **提交说明** |
 | Button | a verb, or the verb and its object | **克隆**, **配置 LFS**, **移入回收站** |
 | Hint under a field | what the field takes or a consequence the person decides on, one line | **提交后不能更改**, **在浏览器打开的页面里输入**, **替换 .lfsconfig 中的 LFS 服务器 `{address}`** |
-| Switch line | what is true while it is on | **同名的托管平台和存储换成导出里的** |
+| Switch line | what is true while it is on | **同名的托管平台和存储换成导出里的**, **git 使用此登录** |
 | Disabled reason | why, in one line, in place of a switch's line or on the row's reason line | **没有过时对象**, **`{names}` 正在使用** |
 | State word | the state, one or two words | **已连接**, **无法连接**, **等待授权**, **未使用 LFS** |
 | Warning line | what an action needs before it works, one line | **推送工作流文件要重新登录** |

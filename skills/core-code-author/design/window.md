@@ -170,6 +170,17 @@ the amber line **推送工作流文件要重新登录** under it (iffi, 2026-12-
 | The line is a line of the card, and no row has a reason line for it. | One reason for the site, said once where **登录** is. |
 | A sign-in that ends with the scope removes the line and **登录**. | The service composes the field from `config.json` after the sign-in. |
 
+Every site card has git's switch at the right end of its title row, on
+the line of the site's name and the account (iffi, 2026-12-26: "你那个开关做成那个slider button放github那个标题行的右边吧"):
+the page's slider, with its name **git 使用此登录** left of it in the muted
+12 px of a field's label.
+
+| Rule | Reason |
+| --- | --- |
+| The slider is the title row's last item. **登录**, with **登录已失效** before it when the sign-in ended, takes the line under the title row, at its right. | The title row keeps the switch in one place on every card, and the site's name, the account and the slider with its name leave no room for **登录** at 440 px. |
+| The account is cut with an ellipsis first; the site's name, the slider and its name are never cut. | The account is the longest part, and its whole text is the title of its line. |
+| A press asks `set_site_used_by_git` with the site's host and the switch turned over. The slider follows the document. | The switch is the service's, as every setting ([state_document.md](state_document.md)). |
+
 The last card is **添加托管平台**: a **类型** picker of site kinds, each with
 its host as the detail, and **登录** at the card's bottom right, which opens
 the sign-in dialog.

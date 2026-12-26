@@ -32,7 +32,7 @@ nothing to show is `null`.
 | `machine.init` | `null` before the first probe; else `is_done` (the account is set up, by the rule of [git_setup.md](git_setup.md), "The plan"), `changes[]`, `missing` (`git`, `git-lfs`: the programs that do not run), `job`, `failure` |
 | `machine.init.changes[]` | `place`, `lines[]` of `kind` (`removed`, `added`) and `text`: the plan of an init, as `gluono init` prints it |
 | `machine.update` | `checked_at`, `latest`, `address` (the release's page), `is_newer`, `job`, `failure` |
-| `sites[]` | `kind`, `label`, `host`, `account`, `state` (`ok`, `sign_in_expired`), `is_workflow_scope_missing`, `fetched_at`, `repositories[]`, `job`, `failure` |
+| `sites[]` | `kind`, `label`, `host`, `account`, `state` (`ok`, `sign_in_expired`), `is_workflow_scope_missing`, `is_used_by_git`, `fetched_at`, `repositories[]`, `job`, `failure` |
 | `sites[].repositories[]` | `name`, `full_name` (`owner/name`), `is_public`, `lfs` (`none`, `site`, `storage`, `unknown`), `storage`, `prefix`, `folder`, `patterns` (every attributes file's, the top folder's `.gitattributes` first, each labelled as [sites.md](sites.md) shows it: `*.png`, `*.bin (assets/)`), `pattern_files` (the file of each label of `patterns` that is not the top folder's, as `{"*.bin (assets/)": "assets/.gitattributes"}`), `matches[]`, `usage`, `suggestions[]`, `is_gluono_identity`, `is_push_due`, `lfs_settings[]`, `lfs_server`, `job`, `failure` |
 | `lfs_settings[]` | `key`, `value`: each setting of the local folder's git configuration that gives git-lfs an address, its password masked as `***` ([configure.md](configure.md), "The plan") |
 | `matches[]` | `pattern` (labelled as `patterns` labels it), `files`, `size`: the files of the current version each tracked pattern matches |

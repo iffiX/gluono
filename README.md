@@ -35,7 +35,7 @@ A repository of Blender scenes passes GitHub's 10 GiB of free LFS in a few commi
 
 ## Git setup
 
-The install command installs git and git-lfs through your system's package manager when one of them is missing. You sign in to GitHub in the browser with a one-time code, and git then uses that sign-in for every repository of that GitHub account.
+The install command installs git and git-lfs through your system's package manager when one of them is missing. You sign in to GitHub in the browser with a one-time code, and git then uses that sign-in for every repository of that GitHub account. The switch **git uses this sign-in** on the GitHub card, or `gluono repo site git github.com off`, leaves GitHub to your own SSH keys and credential helper.
 
 Gluono also rewrites the site's SSH addresses to HTTPS. A `git@github.com:` address then works on a machine that has no SSH key.
 

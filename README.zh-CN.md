@@ -35,7 +35,7 @@
 
 ## 配置 git
 
-安装命令通过系统的包管理器安装缺少的 git 和 git-lfs。你在浏览器里用一次性验证码登录 GitHub，之后这个 GitHub 账户的每个仓库，git 都使用这次登录。
+安装命令通过系统的包管理器安装缺少的 git 和 git-lfs。你在浏览器里用一次性验证码登录 GitHub，之后这个 GitHub 账户的每个仓库，git 都使用这次登录。关掉 GitHub 卡片上的开关**git 使用此登录**，或者运行 `gluono repo site git github.com off`，GitHub 就交给你自己的 SSH 密钥和凭据助手。
 
 胶子还把托管平台的 SSH 地址改写成 HTTPS。没有 SSH 密钥的机器也能使用 `git@github.com:` 开头的地址。
 

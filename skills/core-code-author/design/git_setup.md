@@ -225,6 +225,30 @@ service call both, and `setup_plan.rs` composes the diff as a pure function.
 | An account is set up when the person's file includes Gluono's file and, on a system with a service manager, the service is registered (`InitPlan::is_set_up`). The window and the command line require an init by this rule alone. | The two steps a package that was installed by hand leaves undone. Without the include, git reaches no service (iffi, 2026-12-26: "那我觉得既然必须， 那就应该把y/N关掉强制要求执行", "不然就退出"). |
 | A set-up account whose Gluono files differ from what this version renders asks nothing. The service writes Gluono's file again at each start, from the sites and its ports, when the file exists. The registration's text stays until the next `gluono init`, which prints and applies it. | The two files are Gluono's own, as their first lines say. The program the registration names keeps its path across an upgrade, so its old text starts the new program. |
 
+### A site's part
+
+A site's part of Gluono's file, the `[credential "https://<host>"]` helper
+lines and the `[url "https://<host>/"]` `insteadOf` lines, is rendered only
+for a site whose switch `is_used_by_git` is on ([sites.md](sites.md),
+"Whether git uses the sign-in"). `git_hosts` of `git_setup/renderer.rs` is
+the one place that picks those sites, and the init's plan and its dialog
+show a site's lines by the same rule. The filter, the service's helper and
+the rewrite of a moved service's address are rendered whatever the
+switches say: they are what an init requires.
+
+| A run of git | With the switch on | With the switch off |
+| --- | --- | --- |
+| The person's git, an HTTPS address of the site | Gluono's helper, from Gluono's file | the person's helpers, as if Gluono were not there |
+| The person's git, an SSH address of the site | rewritten to HTTPS, then Gluono's helper | SSH with the person's keys |
+| Gluono's own git (clone, configure's fetch and push, the site LFS check, a clean's fetch), an HTTPS address | Gluono's helper, from Gluono's file and from `GIT_CONFIG_PARAMETERS` | Gluono's helper, from `GIT_CONFIG_PARAMETERS` |
+| Gluono's own git, an SSH address | rewritten to HTTPS | SSH with the person's keys, else git's own failure |
+| LFS through a storage of Gluono's | the service's helper | the same |
+
+The service writes Gluono's file again, and sets its own git's
+`GIT_CONFIG_PARAMETERS` from the sites, at its start, at a sign-in, at an
+import and at a change of the switch. The command line sets them for each
+run that reaches a site.
+
 ### The init a command requires
 
 `gluono repo`, `gluono storage` and `gluono settings`, each subcommand,

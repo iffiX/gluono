@@ -128,6 +128,27 @@ keeps its token and stays `ok`, and its failure is `site_unreachable`.
 | On the command line, every command of its repositories is refused with `sign_in_expired` before anything is read or written: `gluono repo clone`, `gluono repo folder`, and each of `gluono repo lfs show`, `set`, `clean`, `versions` and `restore`, with or without `--push` or `--dry-run`. A command run in a folder takes the site of the folder's recorded repository, else of its first remote on a site's host. | The window greys the site's rows and leaves nothing of them to press, and the command line matches it. |
 | `gluono repo list`, `gluono repo site list`, `add` and `remove`, and every command under `gluono storage` and `gluono settings` still run. A folder whose remotes name no site of this machine is no signed-out site's. | They name no repository of the site, and `gluono repo site add` is the way back in. |
 
+## Whether git uses the sign-in
+
+A site has the switch `is_used_by_git` in `config.json`, on unless the file
+says `false` (iffi, 2026-12-26: "如果只是说gluono要不要替换用户的credential，我觉得这个是可选的", "可以，默认开").
+While it is on, Gluono's git configuration file gives git Gluono's
+credential helper for the site's HTTPS address and the HTTPS address in
+place of the site's SSH ones ([git_setup.md](git_setup.md)). While it is
+off, the file names the site nowhere, and the person's own SSH keys and
+credential helper serve the host. `set_site_used_by_git` of
+`sites/site_registry.rs` sets it, and the service and the command line
+both call it, then render Gluono's file again.
+
+| Rule | Reason |
+| --- | --- |
+| The switch is on for a new site and for a configuration written before it. A file writes the field only when it is off. | The two required parts of an init stay, and a site that says nothing keeps 0.1.0's behaviour. |
+| A new sign-in of the site keeps the switch. | The person set it for the host, and a sign-in replaces the token alone. |
+| LFS through Gluono's storages is the same either way. | It goes through the service's address, whose helper is required. |
+| Gluono's own git runs, a clone, a configure's fetch and push, the check of the site's LFS and the fetch of a clean, get Gluono's helper for every site's HTTPS address with the switch on or off, through `GIT_CONFIG_PARAMETERS` (`site_helper_settings` of `git_setup/renderer.rs`). An SSH address is not rewritten for them while the switch is off: it uses the person's SSH keys, and a machine with none fails with git's own words. | Gluono's own runs keep working with the switch off, and otherwise go where the person's git would go. |
+| The window's card has the slider **git 使用此登录** at the right end of its title row. `gluono repo site git <host> on|off` sets it after one question, and `gluono repo site list` ends the site's line with `git does not use this sign-in` while it is off. | One switch in both places. |
+| The line **推送工作流文件要重新登录** shows with the switch off too. | A configure's push is Gluono's own run, which uses the sign-in whether git does or not. |
+
 ## A sign-in without the workflow scope
 
 A signed-in site lacks the workflow scope when its stored scopes lack
