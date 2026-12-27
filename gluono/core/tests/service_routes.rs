@@ -1994,10 +1994,24 @@ async fn a_clone_of_an_empty_repository_with_no_identity_is_configured_as_gluono
 
     run_git(&root, &folder, &["config", "user.name", "Lab"]);
     run_git(&root, &folder, &["config", "user.email", "lab@lab.invalid"]);
+    run_git(
+        &root,
+        &folder,
+        &["commit", "-q", "--allow-empty", "-m", "plain git"],
+    );
     service.ask_ok("refresh_repositories", json!({})).await;
-    service
+    let refreshed = service
         .wait_for(|document| row(document, "fake-account/atlas")["is_gluono_identity"] == false)
         .await;
+    assert_eq!(row(&refreshed, "fake-account/atlas")["is_push_due"], false);
+    let target = json!({ "host": "github.com", "repository": "fake-account/atlas" });
+    let read = service.ask_ok("read_push_due", target.clone()).await;
+    assert_eq!(row(&read, "fake-account/atlas")["is_push_due"], true);
+    let unknown = json!({ "host": "github.com", "repository": "fake-account/lantern" });
+    let code = service
+        .ask_refused("read_push_due", unknown, StatusCode::NOT_FOUND)
+        .await;
+    assert_eq!(code, "repository_unknown");
     service.stop().await;
 }
 

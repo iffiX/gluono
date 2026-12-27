@@ -28,9 +28,10 @@ use crate::service::failure_codes::{
 };
 use crate::service::jobs::start_init;
 use crate::service::jobs::{
-    cancel_sign_in, read_local_clone, read_machine, refresh_storage_of_folder, rewrite_git_setup,
-    start_clean, start_clone, start_configure, start_plan_clean, start_refresh_repositories,
-    start_refresh_storage, start_refresh_storages, start_sign_in, start_update_check,
+    cancel_sign_in, read_local_clone, read_machine, read_push_due, refresh_storage_of_folder,
+    rewrite_git_setup, start_clean, start_clone, start_configure, start_plan_clean,
+    start_refresh_repositories, start_refresh_storage, start_refresh_storages, start_sign_in,
+    start_update_check,
 };
 use crate::service::jobs::{start_plan_purge, start_purge};
 use crate::service::service_log::error_chain;
@@ -97,6 +98,7 @@ async fn run_document_action(
         "choose_local_folder" => choose_folder(store, parse(action, body)?).await,
         "clone_repository" => clone(store, parse(action, body)?).await,
         "configure_lfs" => configure(store, parse(action, body)?).await,
+        "read_push_due" => push_due(store, parse(action, body)?).await,
         "sign_in" => {
             let SignInParameters { kind } = parse(action, body)?;
             let kind = site_kind_of(&kind).ok_or_else(|| Refusal::site_kind_unknown(&kind))?;
@@ -267,6 +269,27 @@ async fn clone(store: &Arc<ControlStore>, parameters: CloneParameters) -> Result
         parameters.parent,
     )
     .await;
+    Ok(())
+}
+
+/// Reads again whether a push of a repository's local folder has commits to
+/// send.
+async fn push_due(
+    store: &Arc<ControlStore>,
+    parameters: RepositoryParameters,
+) -> Result<(), Refusal> {
+    let machine = read_machine(store).await?;
+    let folder = local_folder_of(
+        &machine.document.repositories,
+        &parameters.host,
+        &parameters.repository,
+    )
+    .map(Path::to_path_buf)
+    .ok_or_else(Refusal::repository_unknown)?;
+    if !folder.is_dir() {
+        return Err(Refusal::folder_missing(&folder));
+    }
+    read_push_due(store, &parameters.host, &parameters.repository, &folder).await;
     Ok(())
 }
 
@@ -780,6 +803,16 @@ struct CloneParameters {
     repository: String,
     /// The folder the clone's folder goes into.
     parent: PathBuf,
+}
+
+/// The parameters of an action on a repository.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RepositoryParameters {
+    /// The site's host.
+    host: String,
+    /// The repository, as `owner/name`.
+    repository: String,
 }
 
 /// The parameters of a configure, as the dialog's draft holds them.

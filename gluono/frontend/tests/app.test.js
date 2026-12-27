@@ -171,7 +171,7 @@ function load_page() {
   const window = {
     addEventListener: () => {},
     matchMedia: () => ({ matches: true, addEventListener: () => {} }),
-    gluono_bridge: { state: async () => null },
+    gluono_bridge: { state: async () => null, ask: async () => null },
   };
   const context = { window, document, setTimeout, clearTimeout, console };
   vm.runInNewContext(APP, context);
@@ -557,6 +557,39 @@ test("the commit button takes a press with a change, or with the push on and a p
       }
     }
   }
+});
+
+test("the configure dialog reads whether a push is due when it opens", async () => {
+  const page = load_page();
+  const wrap = new FakeNode("div");
+  page.document.querySelector = (selector) => (selector === ".wrap" ? wrap : null);
+  const asked = [];
+  // The service's answer: the document with the repository's push due.
+  const answer = (revision) => {
+    const site = sample_site("ok");
+    site.repositories[1].is_push_due = revision > 1;
+    return { revision, machine: { language: "en", theme: "dark", commit_name: "Gluono",
+      commit_email: "gluono@noreply.invalid" }, sites: [site], storages: [], sign_in: null };
+  };
+  let answered = null;
+  page.window.gluono_bridge.ask = (action, parameters) => {
+    asked.push([action, parameters]);
+    return new Promise((resolve) => { answered = () => resolve(answer(2)); });
+  };
+  page.window.gluono_state(answer(1));
+  page.configure_dialog({ host: "github.com", account: "fake-account" }, { name: "lantern",
+    full_name: "fake-account/lantern", is_public: false, lfs: "storage", storage: "lab-nas",
+    folder: "/work/lantern", patterns: ["*.png"], pattern_files: {}, suggestions: [],
+    is_push_due: false, job: null, failure: null });
+  const overlay = wrap.children[0];
+  const block = () => overlay.descendants().find((node) => node.classList.contains("greyed")
+    || node.classList.contains("push_only"));
+  assert.strictEqual(JSON.stringify(asked), JSON.stringify([["read_push_due",
+    { host: "github.com", repository: "fake-account/lantern" }]]));
+  assert.strictEqual(block().className, "block greyed");
+  answered();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.strictEqual(block().className, "block push_only");
 });
 
 test("every field of the page is drawn with no letter changed as it is typed", () => {

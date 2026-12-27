@@ -394,8 +394,8 @@ pub(super) async fn read_local_clones(store: &Arc<ControlStore>, document: &Conf
 }
 
 /// Reads again what each tracked pattern of a local clone matches, its
-/// suggestion, whose identity a configure's commits carry, whether a push is
-/// due, and the LFS addresses a configure to a storage removes or replaces.
+/// suggestion, whose identity a configure's commits carry, and the LFS
+/// addresses a configure to a storage removes or replaces.
 pub(super) async fn read_local_clone(
     store: &Arc<ControlStore>,
     host: &str,
@@ -404,7 +404,6 @@ pub(super) async fn read_local_clone(
 ) {
     let reading = Arc::clone(store);
     let folder = folder.to_path_buf();
-    let repository = (host.to_owned(), full_name.to_owned());
     let read = tokio::task::spawn_blocking(move || {
         let environment = &reading.environment;
         if !folder.is_dir() {
@@ -412,18 +411,13 @@ pub(super) async fn read_local_clone(
         }
         let git = &environment.git;
         let files = LfsAttributeFiles::read(git, &folder).ok()?;
-        let applier = LfsConfigureApplier::new(git, &folder);
-        let committed = applier
-            .as_ref()
+        let committed = LfsConfigureApplier::new(git, &folder)
             .ok()
             .and_then(|applier| applier.committed_files().ok());
         Some(RepositoryModel {
             matches: count_pattern_matches(git, &folder, &files).unwrap_or_default(),
             suggestions: scan_suggestions(git, &folder).unwrap_or_default(),
             is_gluono_identity: is_gluono_identity(git, &folder).unwrap_or(false),
-            is_push_due: applier
-                .and_then(|applier| applier.is_push_due(Some((&repository.0, &repository.1))))
-                .unwrap_or(false),
             lfs_settings: committed
                 .iter()
                 .flat_map(|committed| &committed.address_settings)
@@ -451,12 +445,39 @@ pub(super) async fn read_local_clone(
             held.matches = read.matches;
             held.suggestions = read.suggestions;
             held.is_gluono_identity = read.is_gluono_identity;
-            held.is_push_due = read.is_push_due;
             held.lfs_settings = read.lfs_settings;
             held.lfs_server = read.lfs_server;
             held.leftover_files = read.leftover_files;
         });
     }
+}
+
+/// Reads again whether a push of a local clone's branch has commits to
+/// send. A folder that is gone or no clone has none.
+pub(super) async fn read_push_due(
+    store: &Arc<ControlStore>,
+    host: &str,
+    full_name: &str,
+    folder: &Path,
+) {
+    let reading = Arc::clone(store);
+    let folder = folder.to_path_buf();
+    let repository = (host.to_owned(), full_name.to_owned());
+    let is_push_due = tokio::task::spawn_blocking(move || {
+        folder.is_dir()
+            && LfsConfigureApplier::new(&reading.environment.git, &folder)
+                .and_then(|applier| applier.is_push_due(Some((&repository.0, &repository.1))))
+                .unwrap_or(false)
+    })
+    .await
+    .unwrap_or(false);
+    store.change(|model| {
+        model
+            .repositories
+            .entry(repository_key(host, full_name))
+            .or_default()
+            .is_push_due = is_push_due;
+    });
 }
 
 /// Returns the storages a refresh probes: those of a kind this Gluono
@@ -784,6 +805,7 @@ pub(super) async fn start_clone(
         };
         if let Some(folder) = &folder {
             read_local_clone(&cloning, &host, &full_name, folder).await;
+            read_push_due(&cloning, &host, &full_name, folder).await;
         }
         cloning.change(|model| {
             model.repositories.entry(key).or_default().job = None;
@@ -852,6 +874,7 @@ pub(super) async fn start_configure(
         .await
         .unwrap_or(Ok(Vec::new()));
         read_local_clone(&configuring, &host, &full_name, &folder).await;
+        read_push_due(&configuring, &host, &full_name, &folder).await;
         configuring.change(|model| {
             let held = model.repositories.entry(key).or_default();
             held.job = None;

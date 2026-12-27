@@ -730,20 +730,22 @@ function configure_dialog(site, repository) {
   const draft = { storage: chosen,
     patterns: [...before.map((pattern) => ({ pattern })), ...found],
     pattern_input: "", message: null, is_convert: true, is_push: false,
-    is_sending: false, answer: null };
+    is_push_due: Boolean(repository.is_push_due), is_sending: false, answer: null };
+  const target = { host: site.host, repository: repository.full_name };
+  let redraw_dialog = null;
   dialog(word("configure.title"), repository.folder, (close, redraw) => {
+    redraw_dialog = redraw;
     const patterns = draft.patterns.map((item) => item.pattern);
     const files = configure_files(is_new, draft, repository);
     const is_changed = is_new ? draft.patterns.length > 0
       : files.length > 0 || Boolean((repository.leftover_files || []).length);
-    const is_ready = is_changed || (draft.is_push && Boolean(repository.is_push_due));
+    const is_ready = is_changed || (draft.is_push && draft.is_push_due);
     const message = draft.message != null ? draft.message : default_message(draft, before);
     async function commit() {
       draft.is_sending = true;
       draft.answer = null;
       redraw();
-      const answer = await ask("configure_lfs", { host: site.host,
-        repository: repository.full_name,
+      const answer = await ask("configure_lfs", { ...target,
         storage: draft.storage === SITE_LFS ? null : draft.storage,
         is_site_lfs: draft.storage === SITE_LFS, patterns, is_convert: draft.is_convert,
         is_push: draft.is_push, message });
@@ -768,7 +770,7 @@ function configure_dialog(site, repository) {
             : word("configure.patterns_hint")),
           ...patterns_editor(draft, redraw)),
         commit_block(draft, redraw, files.length ? files : [".gitattributes"], message,
-          !is_changed, identity_line(repository), Boolean(repository.is_push_due),
+          !is_changed, identity_line(repository), draft.is_push_due,
           leftover_line(repository)),
         answer_line(draft.answer),
       ],
@@ -781,6 +783,24 @@ function configure_dialog(site, repository) {
       is_dirty: is_ready,
     };
   });
+  read_push_due(target, (is_push_due) => {
+    if (is_push_due === draft.is_push_due) return;
+    draft.is_push_due = is_push_due;
+    redraw_dialog();
+  });
+}
+
+// Asks the service to read again whether a push of a repository's local
+// folder has commits to send, draws the document it answers, and passes
+// the repository's answer on.
+async function read_push_due(target, on_read) {
+  const answer = await ask_answer("read_push_due", target);
+  if (!answer || answer.code || !answer.sites) return;
+  present(answer);
+  const site = answer.sites.find((item) => item.host === target.host);
+  const repository = site && site.repositories
+    .find((item) => item.full_name === target.repository);
+  if (repository) on_read(Boolean(repository.is_push_due));
 }
 
 // Label and value pairs, read only: the names muted at the left, the values
