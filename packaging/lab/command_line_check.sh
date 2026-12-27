@@ -412,7 +412,7 @@ stop_in_hook '*.killed' TERM
 check "the stopped run left its change" "$(git status --porcelain=v1 .gitattributes)" "M  .gitattributes"
 check "and its record" "$(ls .git/gluono-configure.json)" ".git/gluono-configure.json"
 gluono repo lfs set --track '*.other' --yes > /tmp/killed.txt
-grep -q 'Puts back what a stopped configure left: .gitattributes.' /tmp/killed.txt \
+grep -q 'The last configure was interrupted. This run first restores: .gitattributes.' /tmp/killed.txt \
     && echo "PASS the plan names the leftover" || { echo "FAIL the plan"; cat /tmp/killed.txt; failed=1; }
 check "one commit" "$(git rev-list --count "$head"..HEAD)" "1"
 check "the other pattern alone" "$(git show HEAD:.gitattributes | grep -c 'killed\|other')" "1"
@@ -427,7 +427,7 @@ else
 fi
 rm .git/index.lock
 gluono repo lfs set --track '*.third' --yes > /tmp/killed.txt
-grep -q 'Puts back what a stopped configure left' /tmp/killed.txt \
+grep -q 'The last configure was interrupted. This run first restores' /tmp/killed.txt \
     && echo "PASS the plan names the leftover" || { echo "FAIL the plan"; cat /tmp/killed.txt; failed=1; }
 check "one commit" "$(git rev-list --count "$head"..HEAD)" "1"
 check "the third pattern alone" "$(git show HEAD:.gitattributes | grep -c 'again\|third')" "1"
