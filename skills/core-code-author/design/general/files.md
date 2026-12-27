@@ -37,7 +37,10 @@ The state root holds `service.lock`, the lock the running service holds for
 its life ([lfs.md](../repository/lfs.md), "Starting and stopping"). The file is empty, and
 the system releases the lock when the service's process ends. Rust's
 `File::try_lock` takes it on the three systems alike, so `platforms/` has no
-part of it.
+part of it. It also holds `window_hidden` while an upgrade runs: the empty
+file of a window that was hidden when the install's request to quit
+reached it, which the window deletes at its next start
+([packaging.md](packaging.md), "A running Gluono at an upgrade and a removal").
 
 The cache root holds `webview/`, the data the window's web view keeps
 ([window_program.md](../ui/window_program.md)). On macOS the system's WebKit
@@ -53,6 +56,16 @@ manager reads it ([window_program.md](../ui/window_program.md)). `--dev` writes 
 | Linux | `$XDG_CONFIG_HOME/systemd/user/gluono.service`, else `~/.config/systemd/user/gluono.service` |
 | macOS | `~/Library/LaunchAgents/com.gluono.service.plist` |
 | Windows | the value `Gluono` of `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, and its start at log on in the value `Gluono` of `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run` |
+
+An install over an installed Gluono records, outside the roots, the
+programs it starts again, and deletes the record when they start or at a
+removal:
+
+| System | Record |
+| --- | --- |
+| Linux, deb and rpm | `/run/gluono/`, root's alone: `service_<uid>` and `window_<uid>` |
+| macOS | none: the variables of `install.sh` |
+| Windows | the scheduled task `gluono_return_<SID>` of each account |
 
 ## The programs
 
