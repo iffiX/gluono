@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
-use std::io;
+use std::io::{self, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -17,18 +17,19 @@ use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 use tokio::signal::windows::{CtrlC, CtrlClose, ctrl_c, ctrl_close};
 
 use crate::constants::{
-    ENV_USERPROFILE, GLUONO_COMMAND, PLATFORM_CACHE_DIR_NAME, PLATFORM_QUIT_MESSAGE_MAX_BYTES,
-    PLATFORM_QUIT_PIPE_PREFIX, PLATFORM_QUIT_READ_TIMEOUT, PLATFORM_STATE_DIR_NAME,
-    PLATFORM_TITLE_DIR_NAME, SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME, SERVICE_STARTUP_APPROVED_KEY,
-    SERVICE_STARTUP_DISABLED_DATA, SERVICE_STARTUP_ENABLED_DATA, SERVICE_SUBCOMMAND,
-    SERVICE_WINDOWLESS_PROGRAM_NAME, SYSTEM_LAUNCHER_TIMEOUT, SYSTEM_NETSTAT_PROGRAM,
-    SYSTEM_POWERSHELL_PROGRAM, SYSTEM_REG_PROGRAM, SYSTEM_TASKKILL_PROGRAM, SYSTEM_WHOAMI_PROGRAM,
-    SYSTEM_WINDOWS_DETACHED_FLAGS, SYSTEM_WINDOWS_NO_WINDOW_FLAG,
+    ENV_USERPROFILE, GLUONO_COMMAND, PLATFORM_CACHE_DIR_NAME, PLATFORM_QUIT_CONNECT_WAIT,
+    PLATFORM_QUIT_MESSAGE, PLATFORM_QUIT_MESSAGE_MAX_BYTES, PLATFORM_QUIT_PIPE_PREFIX,
+    PLATFORM_QUIT_READ_TIMEOUT, PLATFORM_STATE_DIR_NAME, PLATFORM_TITLE_DIR_NAME,
+    PLATFORM_WINDOWS_PIPE_BUSY_ERROR, SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME,
+    SERVICE_STARTUP_APPROVED_KEY, SERVICE_STARTUP_DISABLED_DATA, SERVICE_STARTUP_ENABLED_DATA,
+    SERVICE_SUBCOMMAND, SERVICE_WINDOWLESS_PROGRAM_NAME, SYSTEM_LAUNCHER_TIMEOUT,
+    SYSTEM_NETSTAT_PROGRAM, SYSTEM_POWERSHELL_PROGRAM, SYSTEM_REG_PROGRAM, SYSTEM_TASKKILL_PROGRAM,
+    SYSTEM_WHOAMI_PROGRAM, SYSTEM_WINDOWS_DETACHED_FLAGS, SYSTEM_WINDOWS_NO_WINDOW_FLAG,
 };
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::platforms::{
-    Platform, PlatformEnvironment, QuitReason, Roots, ServiceRegistration, ServiceUnitPlace,
-    ServiceUnitRenderer,
+    Platform, PlatformEnvironment, QuitDelivery, QuitReason, Roots, ServiceRegistration,
+    ServiceUnitPlace, ServiceUnitRenderer,
 };
 use crate::system::{
     NetstatOperator, PackageManagerKind, PowershellOperator, RegOperator, TaskkillOperator,
@@ -350,6 +351,13 @@ impl Platform for WindowsPlatform {
         Ok(())
     }
 
+    fn request_quit(&self, process: u32) -> QuitDelivery {
+        send_quit_message(
+            &format!("{PLATFORM_QUIT_PIPE_PREFIX}{process}"),
+            PLATFORM_QUIT_MESSAGE.as_bytes(),
+        )
+    }
+
     fn open_files(&self, files: &[PathBuf]) -> BTreeSet<PathBuf> {
         files
             .iter()
@@ -486,6 +494,40 @@ impl QuitRequests {
                 return reason;
             }
         }
+    }
+}
+
+/// Writes a message into a request pipe. A pipe whose instance is busy
+/// with another request is tried again for a moment.
+fn send_quit_message(name: &str, message: &[u8]) -> QuitDelivery {
+    let deadline = std::time::Instant::now() + PLATFORM_QUIT_CONNECT_WAIT;
+    loop {
+        match OpenOptions::new().write(true).open(name) {
+            Ok(mut pipe) => {
+                return match pipe.write_all(message) {
+                    Ok(()) => QuitDelivery::Asked,
+                    Err(_) => QuitDelivery::Unreachable,
+                };
+            }
+            Err(error)
+                if error.raw_os_error() == Some(PLATFORM_WINDOWS_PIPE_BUSY_ERROR)
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(error) => return open_failure_delivery(&error),
+        }
+    }
+}
+
+/// Returns what a pipe that cannot be opened makes of a request: the pipe
+/// of another account's program refuses this account, and no pipe is a
+/// program that takes no request.
+fn open_failure_delivery(error: &io::Error) -> QuitDelivery {
+    if error.kind() == io::ErrorKind::PermissionDenied {
+        QuitDelivery::NotMine
+    } else {
+        QuitDelivery::Unreachable
     }
 }
 
@@ -902,6 +944,34 @@ exit /b 0\r
             "{error:?}"
         );
         assert!(!fake.join("run").exists());
+    }
+
+    #[tokio::test]
+    async fn a_request_to_quit_is_written_into_its_pipe() {
+        let name = format!("{PLATFORM_QUIT_PIPE_PREFIX}{}_delivery", std::process::id());
+        let mut server = quit_pipe(&name, true).unwrap();
+        let sender = tokio::task::spawn_blocking({
+            let name = name.clone();
+            move || send_quit_message(&name, PLATFORM_QUIT_MESSAGE.as_bytes())
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(10), server.connect())
+            .await
+            .unwrap()
+            .unwrap();
+        let message = read_quit_message(&mut server).await;
+        assert_eq!(QuitReason::from_message(&message), Some(QuitReason::Quit));
+        assert_eq!(sender.await.unwrap(), QuitDelivery::Asked);
+    }
+
+    #[test]
+    fn a_process_with_no_pipe_is_unreachable_and_a_refused_pipe_not_mine() {
+        let scratch = tempfile::tempdir().unwrap();
+        let platform = WindowsPlatform::new(environment_of(scratch.path()));
+        assert_eq!(platform.request_quit(u32::MAX), QuitDelivery::Unreachable);
+        let refused = io::Error::from(io::ErrorKind::PermissionDenied);
+        assert_eq!(open_failure_delivery(&refused), QuitDelivery::NotMine);
+        let absent = io::Error::from(io::ErrorKind::NotFound);
+        assert_eq!(open_failure_delivery(&absent), QuitDelivery::Unreachable);
     }
 
     #[tokio::test]

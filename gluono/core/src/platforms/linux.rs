@@ -16,7 +16,7 @@ use crate::constants::{
 };
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::platforms::{
-    Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
+    Platform, PlatformEnvironment, QuitDelivery, Roots, ServiceRegistration, ServiceUnitPlace,
     ServiceUnitRenderer, unix,
 };
 use crate::system::{KillOperator, PackageManagerKind, SystemctlOperator};
@@ -318,6 +318,10 @@ impl Platform for LinuxPlatform {
             }
         }
         Ok(())
+    }
+
+    fn request_quit(&self, process: u32) -> QuitDelivery {
+        unix::request_quit(&self.kill, process)
     }
 
     fn open_files(&self, files: &[PathBuf]) -> BTreeSet<PathBuf> {

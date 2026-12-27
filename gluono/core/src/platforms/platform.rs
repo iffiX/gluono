@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
-use crate::platforms::{Roots, ServiceRegistration, ServiceUnitPlace};
+use crate::platforms::{QuitDelivery, Roots, ServiceRegistration, ServiceUnitPlace};
 use crate::system::PackageManagerKind;
 
 /// What differs between Linux, macOS and Windows.
@@ -191,6 +191,13 @@ pub trait Platform: Send + Sync {
     /// Returns the [`ProgramRunError`] of a program that lists the listeners,
     /// names a process or ends it, and failed.
     fn stop_service_process(&self, port: u16) -> Result<(), ProgramRunError>;
+
+    /// Sends a process the request to quit a removal sends: `SIGTERM` on
+    /// Linux and macOS, the word `quit` on its pipe on Windows. The pipe of
+    /// another account's process refuses this account, which is
+    /// [`QuitDelivery::NotMine`]. On Linux and macOS a signal that cannot
+    /// be sent is [`QuitDelivery::Unreachable`].
+    fn request_quit(&self, process: u32) -> QuitDelivery;
 
     /// Returns each of the files that a running process holds open. A file
     /// whose state cannot be learned counts as open.

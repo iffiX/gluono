@@ -38,6 +38,17 @@ pub const SERVICE_SPARE_PORTS: [u16; 8] = [23247, 23248, 23249, 23250, 23251, 23
 /// for each account.
 pub const SERVICE_LOCK_FILE_NAME: &str = "service.lock";
 
+/// The record of the running service's process id in the state root,
+/// written by the holder of the lock.
+pub const SERVICE_PROCESS_FILE_NAME: &str = "service.pid";
+
+/// How long `gluono deinit` waits for the service it asked to quit: the
+/// service's own grace for running requests, and 5 s to exit.
+pub const SERVICE_QUIT_WAIT: Duration = Duration::from_secs(35);
+
+/// The pause between two checks of whether an asked service has ended.
+pub const SERVICE_QUIT_STEP: Duration = Duration::from_millis(100);
+
 /// How long a starting service tries to take its lock. A check of the lock
 /// holds it for an instant.
 pub const SERVICE_LOCK_WAIT: Duration = Duration::from_secs(2);
@@ -630,6 +641,13 @@ pub const PLATFORM_QUIT_MESSAGE_MAX_BYTES: u64 = 16;
 
 /// How long a connection to the pipe has to send its message and close.
 pub const PLATFORM_QUIT_READ_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// Windows' error of a pipe whose every instance is busy, `ERROR_PIPE_BUSY`.
+pub const PLATFORM_WINDOWS_PIPE_BUSY_ERROR: i32 = 231;
+
+/// How long a request to quit waits for a pipe whose instance is busy
+/// with another request.
+pub const PLATFORM_QUIT_CONNECT_WAIT: Duration = Duration::from_millis(500);
 
 // --- words ---
 

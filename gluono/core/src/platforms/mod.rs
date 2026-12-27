@@ -39,7 +39,7 @@ pub use linux::LinuxPlatform;
 #[cfg(target_os = "macos")]
 pub use macos::MacosPlatform;
 pub use platform::Platform;
-pub use quit_request::QuitReason;
+pub use quit_request::{QuitDelivery, QuitReason};
 pub use roots::Roots;
 pub use service_unit::{ServiceRegistration, ServiceUnitPlace, ServiceUnitRenderer};
 #[cfg(any(target_os = "linux", target_os = "macos"))]

@@ -30,7 +30,7 @@ use gluono::config::SiteKind;
 use gluono::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use gluono::git_setup::{AccountSetup, GitConfigApplier, GitConfigRewriter};
 use gluono::platforms::{
-    Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
+    Platform, PlatformEnvironment, QuitDelivery, Roots, ServiceRegistration, ServiceUnitPlace,
 };
 use gluono::service::{ControlServer, ControlServerOptions};
 use gluono::sites::{SiteAddressBook, SiteAddresses};
@@ -373,6 +373,10 @@ impl Platform for FakeManagerPlatform {
 
     fn stop_service_process(&self, _port: u16) -> Result<(), ProgramRunError> {
         Ok(())
+    }
+
+    fn request_quit(&self, _process: u32) -> QuitDelivery {
+        QuitDelivery::Unreachable
     }
 
     fn start_detached(

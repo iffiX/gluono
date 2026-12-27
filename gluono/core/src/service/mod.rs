@@ -18,6 +18,7 @@ mod service_config;
 mod service_lock;
 mod service_log;
 mod service_probe;
+mod service_quit;
 mod start_at_login;
 mod state;
 mod state_model;
@@ -26,8 +27,9 @@ mod trash_purge;
 mod update_check;
 
 pub use server::{ControlServer, ControlServerOptions};
-pub use service_lock::{ServiceLock, is_service_running};
+pub use service_lock::{ServiceLock, is_service_running, read_service_process};
 pub use service_probe::{ServiceProbe, probe_service};
+pub use service_quit::{ServiceQuit, ask_service_to_quit};
 pub use start_at_login::{apply_start_at_login, read_start_at_login};
 pub use state::ControlState;
 pub use update_check::{GluonoRelease, is_newer_version, latest_release};

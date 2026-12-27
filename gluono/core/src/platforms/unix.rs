@@ -15,8 +15,17 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 use crate::constants::PLATFORM_OWNER_ONLY_MODE;
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::git_setup::replace_file;
-use crate::platforms::QuitReason;
+use crate::platforms::{QuitDelivery, QuitReason};
+use crate::system::KillOperator;
 use crate::system::program::spawn_detached;
+
+/// Sends a process `SIGTERM`, the request to quit a removal sends.
+pub fn request_quit(kill: &KillOperator, process: u32) -> QuitDelivery {
+    match kill.terminate(process) {
+        Ok(()) => QuitDelivery::Asked,
+        Err(_) => QuitDelivery::Unreachable,
+    }
+}
 
 /// Creates a new file of mode 600.
 ///

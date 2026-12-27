@@ -1,13 +1,14 @@
-//! The lock a running service holds, `service.lock` of the state root. One
-//! service runs for each account. The system releases the lock when its
-//! process ends, however it ends.
+//! The lock a running service holds, `service.lock` of the state root, and
+//! the record of its process id, `service.pid`. One service runs for each
+//! account. The system releases the lock when its process ends, however it
+//! ends.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::constants::SERVICE_LOCK_FILE_NAME;
+use crate::constants::{SERVICE_LOCK_FILE_NAME, SERVICE_PROCESS_FILE_NAME};
 
 /// Returns whether a service of this account holds its lock. A lock that
 /// cannot be checked counts as free.
@@ -31,16 +32,33 @@ pub fn is_service_running(state_root: &Path) -> bool {
     }
 }
 
-/// The lock of a running service. Dropping it releases the lock.
+/// Returns the process id the holder of the lock recorded, or `None` when
+/// no record can be read.
+///
+/// # Arguments
+///
+/// * `state_root` - The state root of the account.
+pub fn read_service_process(state_root: &Path) -> Option<u32> {
+    fs::read_to_string(state_root.join(SERVICE_PROCESS_FILE_NAME))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// The lock of a running service. Dropping it deletes the record of the
+/// process id and releases the lock.
 #[derive(Debug)]
 pub struct ServiceLock {
     file: File,
+    record: PathBuf,
 }
 
 impl ServiceLock {
     /// Takes the lock of a state root, and tries again every step until the
-    /// wait ends. The root and the lock file are created when they do not
-    /// exist. It blocks its thread.
+    /// wait ends, then records this process's id beside it. The root and
+    /// the lock file are created when they do not exist. It blocks its
+    /// thread.
     ///
     /// # Arguments
     ///
@@ -64,7 +82,13 @@ impl ServiceLock {
         let deadline = Instant::now() + wait;
         loop {
             match file.try_lock() {
-                Ok(()) => return Ok(Self { file }),
+                Ok(()) => {
+                    let record = state_root.join(SERVICE_PROCESS_FILE_NAME);
+                    // A record that cannot be written leaves `gluono deinit`
+                    // its stop without a request.
+                    let _ = fs::write(&record, std::process::id().to_string());
+                    return Ok(Self { file, record });
+                }
                 Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
                     std::thread::sleep(step);
                 }
@@ -77,6 +101,9 @@ impl ServiceLock {
 
 impl Drop for ServiceLock {
     fn drop(&mut self) {
+        // A record left behind names a process that holds no lock, and no
+        // reader reads it then.
+        let _ = fs::remove_file(&self.record);
         // Closing the file releases the lock as well.
         let _ = self.file.unlock();
     }
@@ -106,8 +133,10 @@ mod tests {
         assert!(is_service_running(&root));
         let error = ServiceLock::acquire(&root, Duration::from_millis(50), STEP).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(read_service_process(&root), Some(std::process::id()));
         drop(first);
         assert!(!is_service_running(&root));
+        assert_eq!(read_service_process(&root), None);
         let second = ServiceLock::acquire(&root, Duration::ZERO, STEP).unwrap();
         assert!(is_service_running(&root));
         drop(second);

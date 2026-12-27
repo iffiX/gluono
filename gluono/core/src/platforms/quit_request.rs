@@ -1,5 +1,6 @@
-//! The reason of a request to quit that an install sends to a running
-//! Gluono program, and its message on the pipe of Windows.
+//! The reason of a request to quit that an install or `gluono deinit`
+//! sends to a running Gluono program, its message on the pipe of Windows,
+//! and what became of a request sent.
 
 use crate::constants::{PLATFORM_QUIT_MESSAGE, PLATFORM_QUIT_UPGRADE_MESSAGE};
 
@@ -25,6 +26,19 @@ impl QuitReason {
             None
         }
     }
+}
+
+/// What became of a request to quit sent to a process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuitDelivery {
+    /// The process received the request.
+    Asked,
+    /// The process belongs to another account, which refuses this one the
+    /// request.
+    NotMine,
+    /// The process does not exist, or takes no request, as a program of
+    /// Gluono 0.1.x.
+    Unreachable,
 }
 
 #[cfg(test)]
