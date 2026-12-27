@@ -2,7 +2,7 @@
 # one distribution with curl and sudo, one user named `user` whom sudo lets
 # in with no password, a second account `second`, /srv/git for the push and
 # clone, and no Gluono. With DESKTOP=1 it also has Xvfb, the display the
-# window is started on.
+# window is started on, and the tools that read whether a window is shown.
 #
 #   docker build -f package_machine.Dockerfile --build-arg BASE=<image> [--build-arg DESKTOP=1] -t <tag> .
 #
@@ -18,14 +18,14 @@ RUN set -e; \
     if command -v apt-get >/dev/null; then \
         apt-get update; \
         extra=ca-certificates; \
-        [ -z "$DESKTOP" ] || extra=xvfb; \
-        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl sudo "$extra"; \
+        [ -z "$DESKTOP" ] || extra="xvfb xdotool x11-utils"; \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl sudo $extra; \
         rm -rf /var/lib/apt/lists/*; \
         userdel -r ubuntu 2>/dev/null || true; \
         useradd -m -u 1000 -s /bin/bash user; \
         useradd -m -u 1001 -s /bin/bash second; \
     elif command -v dnf >/dev/null; then \
-        dnf install -y sudo findutils ${DESKTOP:+xorg-x11-server-Xvfb}; \
+        dnf install -y sudo findutils procps-ng ${DESKTOP:+xorg-x11-server-Xvfb xdotool xwininfo}; \
         dnf clean all; \
         useradd -m -u 1000 -s /bin/bash user; \
         useradd -m -u 1001 -s /bin/bash second; \

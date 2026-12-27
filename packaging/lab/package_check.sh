@@ -20,6 +20,7 @@
 #   fedora-rpm           Fedora 45 with a desktop: the rpm
 #   ubuntu2204-deb-systemd  Ubuntu 22.04 with a desktop, booted with systemd
 #                        and a user manager for each account: the deb
+#   fedora-rpm-systemd   Fedora 45 with a desktop, booted the same: the rpm
 #   ubuntu2204-tar       Ubuntu 22.04 with no desktop: the headless tar
 #   ubuntu2204-systemd   the same, booted with systemd and a user manager
 #   alpine-tar           Alpine 3.25: the headless tar
@@ -29,9 +30,10 @@
 # glu<NNN>-package:<system> (package_machine.Dockerfile, and
 # machine_systemd.Dockerfile over it for the systemd systems), built when
 # missing; the container glu<NNN>-package-<system> runs as `user`, and is
-# removed when the check ends. Only the two systemd systems have a service
-# manager. On the others `gluono init` starts the service as a process of
-# its own: the check waits for it after each install, and finds no
+# removed when the check ends. Only the systemd systems have a service
+# manager, and only there does an upgrade start an account's service and
+# window again. On the others `gluono init` starts the service as a process
+# of its own: the check waits for it after each install, and finds no
 # `gluono serve` of `user` after the uninstall. $GLUONO_LAB_CPUSET, when
 # set, is the CPUs the image's build and the container run on.
 set -euo pipefail
@@ -40,7 +42,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECKOUT="$(cd "$HERE/../.." && pwd)"
 
 usage() {
-    sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -55,7 +57,7 @@ case "$system" in
     ubuntu2204-deb | ubuntu2204-deb-systemd) base=ubuntu:22.04 ;;
     ubuntu2604-deb) base=ubuntu:26.04 ;;
     debian12-deb) base=debian:12 ;;
-    fedora-rpm) base=fedora:45 ;;
+    fedora-rpm | fedora-rpm-systemd) base=fedora:45 ;;
     ubuntu2204-tar | ubuntu2204-systemd) base=ubuntu:22.04 desktop=() ;;
     alpine-tar) base=alpine:3.25 desktop=() ;;
     *) usage ;;
@@ -82,7 +84,7 @@ docker rm -f "$container" >/dev/null 2>&1 || true
 trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
 if [[ "$system" == *-systemd ]]; then
     under="${system%-systemd}"
-    [[ "$under" == *-deb ]] || under=ubuntu2204-tar
+    [[ "$under" == *-deb || "$under" == *-rpm ]] || under=ubuntu2204-tar
     build_image "glu${round}-package:$under" -f "$HERE/package_machine.Dockerfile" \
         --build-arg "BASE=$base" ${desktop[@]+--build-arg DESKTOP=1}
     build_image "$image" -f "$HERE/machine_systemd.Dockerfile" \
