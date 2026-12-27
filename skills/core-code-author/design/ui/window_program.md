@@ -139,7 +139,7 @@ the result, and every manager runs through `system/`.
 | On Windows every start of the service starts `gluonow.exe`: the `Run` value at log on, the window program, and `gluono init`. `Platform::service_program` names it beside `gluono.exe`. `gluono serve` typed in a terminal runs `gluono.exe`, with its lines in the terminal. A service that `gluono init` or `gluono serve` starts in a session of OpenSSH's server ends when the session closes, and the `Run` value starts it at the account's next log on. | A service started apart from the log on opens no console either. OpenSSH's server ends every process of a session at its close. |
 | `gluonow.exe` prints nothing, whatever its command. What `gluonow.exe serve` prints is in `service.log` as well, its refusal at the start among it ([lfs.md](../repository/lfs.md), "The log"). | A windowed program has no standard output or error, as `pythonw.exe` has none. |
 | On Windows every program Gluono runs and reads, git and `reg` among them, runs with `CREATE_NO_WINDOW`. A program run on the person's terminal, the package manager's install, keeps the terminal. | A console program that `gluonow.exe` or the window program starts opens a console window of its own, since neither has a console to lend it. |
-| On Windows the removal stops the `gluono` or `gluonow` process of this account that listens on `127.0.0.1` at the account's port. `netstat -ano` names the listener's process, a query of PowerShell names its program and its owner's SID from `Win32_Process`, the owner must be the SID `whoami /user` reads from this process's token, and `taskkill` ends it. In a session of OpenSSH's server of an account outside Administrators, Windows refuses the query, and the removal of the registration ends with the service still running. | Windows keeps no handle of what a `Run` value starts, so the listener is the service, whoever started it: the log on, the window program or `gluono serve` in a terminal. Another account's service can listen on the port of an account whose service is stopped. The account's name from `USERDOMAIN` and `USERNAME` is wrong in a session of OpenSSH's server, and a filter by that name matches no process. Windows lets such a session query no process through WMI, and `tasklist` and `taskkill` use WMI too. |
+| On Windows a service that did not quit at `gluono deinit`'s request is stopped with the registration's removal: the `gluono` or `gluonow` process of this account that listens on `127.0.0.1` at the account's port. `netstat -ano` names the listener's process, a query of PowerShell names its program and its owner's SID from `Win32_Process`, the owner must be the SID `whoami /user` reads from this process's token, and `taskkill` ends it. In a session of OpenSSH's server of an account outside Administrators, Windows refuses the query, and that service keeps running. | Windows keeps no handle of what a `Run` value starts, so the listener is the service, whoever started it: the log on, the window program or `gluono serve` in a terminal. Another account's service can listen on the port of an account whose service is stopped. The account's name from `USERDOMAIN` and `USERNAME` is wrong in a session of OpenSSH's server, and a filter by that name matches no process. Windows lets such a session query no process through WMI, and `tasklist` and `taskkill` use WMI too. |
 | An account with no session of its service manager, systemd's user manager or launchd's GUI domain, gets no registration. `gluono init` starts the service once, a start at login set on is refused with `service_manager_missing`, and after a restart nothing starts the service until the person runs `gluono serve`. | A container, a system without systemd, an account entered by `su` or ssh alone has no such session, and git setup works with the service started by hand. |
 | `--dev` registers nothing. | A checkout changes nothing outside `gluono_dev_root/` ([development.md](../general/development.md)). |
 
@@ -168,14 +168,24 @@ registration. The init starts the service as in the third step, prints
 that it runs now and does not start at login on this machine, with the
 refusal, and exits 0.
 
-`gluono deinit` prints the registration it removes with the rest, then
-stops the service and removes the registration. A registration it cannot
+`gluono deinit` prints the registration it removes with the rest. When
+this account's service holds its lock, the deinit first sends the process
+the lock's holder recorded in `service.pid` ([files.md](../general/files.md))
+the request to quit a removal sends ([packaging.md](../general/packaging.md),
+"A running Gluono at an upgrade and a removal"): `SIGTERM` on Linux and
+macOS, the word `quit` on the pipe `\\.\pipe\gluono_quit_<pid>` on Windows.
+It waits up to 35 s for the lock's release, the service's own 30 s for
+running requests and 5 s to exit ([lfs.md](../repository/lfs.md), "Starting
+and stopping"). A pipe that refuses this account is another account's
+service, which is not asked. Then it stops what did not quit and removes the
+registration. The deinit asks no window to quit: the window program keeps
+running and finds no service. A registration it cannot
 reach for `service_manager_missing` stays: the deinit removes git setup,
 prints the refusal and exits 1. A service that cannot be stopped keeps
 running, and its registration is removed all the same: the deinit prints
 `failure.service_stop` and exits 1. With no registration, the deinit
-stops the service when this account's service holds its lock
-([files.md](../general/files.md)). It ends the `gluono` of this account that listens
+asks the service the same way when this account's service holds its lock,
+and when it did not quit it ends the `gluono` of this account that listens
 on `127.0.0.1` at the account's port: on Linux the one whose socket
 `/proc/net/tcp` names and whose `status` has this account's user id, on
 macOS the one `lsof -u <uid>` names, each ended by the shell's `kill`. A service it cannot stop prints

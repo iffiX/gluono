@@ -37,7 +37,11 @@ The state root holds `service.lock`, the lock the running service holds for
 its life ([lfs.md](../repository/lfs.md), "Starting and stopping"). The file is empty, and
 the system releases the lock when the service's process ends. Rust's
 `File::try_lock` takes it on the three systems alike, so `platforms/` has no
-part of it. It also holds `window_hidden` while an upgrade runs: the empty
+part of it. Beside it, `service.pid` holds the process id of the lock's
+holder, written after the lock is taken and deleted before it is released:
+the process `gluono deinit` asks to quit ([window_program.md](../ui/window_program.md),
+"Init and deinit"). Windows lets no other process read a locked file, so the
+id is in a file of its own. It also holds `window_hidden` while an upgrade runs: the empty
 file of a window that was hidden when the install's request to quit
 reached it, which the window deletes at its next start
 ([packaging.md](packaging.md), "A running Gluono at an upgrade and a removal").
