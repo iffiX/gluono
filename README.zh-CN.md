@@ -6,7 +6,7 @@
 
 **强大又灵活的 Git LFS，存储由你选**
 
-大文件存进你自己的 S3 存储，比如 Cloudflare R2、Amazon S3、Backblaze B2，也可以存进你的 NAS 或用 SSH 连接的服务器，谷歌云和百度云还没有做完。存到哪里由你定，git 照常用。
+大文件存进你自己的 S3 存储，比如 Cloudflare R2、Amazon S3、Backblaze B2，也可以存进你的 NAS、用 SSH 连接的服务器，或者你的谷歌云盘。存到哪里由你定，git 照常用。
 
 [English](README.md) · **简体中文**
 
@@ -25,7 +25,7 @@
 胶子（Gluono）是存储由你选的 Git LFS，给在 git 里存大文件的人用，比如 3D 场景、贴图、视频和模型权重。
 
 - **只用 git**：你照常运行 `git add`、`git commit` 和 `git push`，胶子不增加日常命令。
-- **你的存储**：云端的 S3 存储，比如 Cloudflare R2、Amazon S3、Backblaze B2，你的 NAS，或者用 SSH 连接的服务器。费用按存储自己的价格算，云端 S3 存储每 GB 每月几美分。胶子本身免费。
+- **你的存储**：云端的 S3 存储，比如 Cloudflare R2、Amazon S3、Backblaze B2，你的 NAS，用 SSH 连接的服务器，或者你谷歌云盘里的一个文件夹。费用按存储自己的价格算，云端 S3 存储每 GB 每月几美分。胶子本身免费。
 
 **一条命令安装，运行在你自己的机器上，不用租服务器，胶子也没有要注册的账号。**
 
@@ -35,9 +35,9 @@
 
 ## 配置 git
 
-安装命令通过系统的包管理器安装缺少的 git 和 git-lfs。你在浏览器里用一次性验证码登录 GitHub，之后这个 GitHub 账户的每个仓库，git 都使用这次登录。关掉 GitHub 卡片上的开关**git 使用此登录**，或者运行 `gluono repo site git github.com off`，GitHub 就交给你自己的 SSH 密钥和凭据助手。
+安装命令通过系统的包管理器安装缺少的 git 和 git-lfs。你在浏览器里用一次性验证码登录 GitHub 或 GitLab，之后这个账户的每个仓库，git 都使用这次登录。关掉托管平台卡片上的开关**git 使用此登录**，或者运行 `gluono repo site git github.com off`，这个平台就交给你自己的 SSH 密钥和凭据助手。
 
-胶子还把托管平台的 SSH 地址改写成 HTTPS。没有 SSH 密钥的机器也能使用 `git@github.com:` 开头的地址。
+胶子还把托管平台的 SSH 地址改写成 HTTPS。没有 SSH 密钥的机器也能使用 `git@github.com:` 或 `git@gitlab.com:` 开头的地址。
 
 ## 大文件
 
@@ -52,6 +52,7 @@
 | S3 | Cloudflare R2、Amazon S3、Backblaze B2、腾讯云 COS、阿里云 OSS、MinIO，以及其他提供 S3 接口的服务 |
 | 目录 | 磁盘上的一个文件夹，或者挂载好的 NAS |
 | SFTP | 服务器或 NAS 上的一个文件夹，用密码或密钥登录 |
+| 谷歌云盘 | 你谷歌云盘里的一个文件夹，用一次性验证码登录 |
 
 <img src="images/readme/warehouse_hall.webp" width="100%" alt="胶子在红色仓库里抛接大文件；轨道从两个 git 仓库经过他，通往 S3、R2、B2、NAS、SSH 和共享文件夹" />
 
@@ -79,9 +80,9 @@ Git LFS 完整保存文件的每个版本，所以每次修改都会让存储变
 | | 胶子 | git 加 GitHub 自带的 LFS | git-annex | DVC |
 | --- | --- | --- | --- | --- |
 | 命令 | ✅ 只有 git 的 | ✅ 只有 git 的 | ❌ 另一套做法：`git annex add`，再同步，文件变成指向 `.git/annex` 的链接 | ❌ 在 git 上再加一层：`dvc add`、`dvc push`，每个数据文件配一个 `.dvc` 文件 |
-| 存储和价格 | ✅ 你自己的任意存储：云端 S3 存储、NAS、文件夹或用 SSH 连接的服务器，价格是存储自己的。添加一次，每个仓库从列表里选。换到另一台机器时，复制一段**导出**用你的口令加密的文字 | ❌ 只能用 GitHub 的：前 10 GiB 免费，之后每 GiB 每月 $0.07 | ❌ 能用你自己的存储，但要手动配置：每个克隆都要用命令启用一个 special remote | ❌ 能用你自己的存储，但要手动配置：每个仓库用命令写入一个 remote，每台机器再配一次密钥 |
+| 存储和价格 | ✅ 你自己的任意存储：云端 S3 存储、NAS、文件夹、用 SSH 连接的服务器或谷歌云盘，价格是存储自己的。添加一次，每个仓库从列表里选。换到另一台机器时，复制一段**导出**用你的口令加密的文字 | ❌ 只能用 GitHub 的：前 10 GiB 免费，之后每 GiB 每月 $0.07 | ❌ 能用你自己的存储，但要手动配置：每个克隆都要用命令启用一个 special remote | ❌ 能用你自己的存储，但要手动配置：每个仓库用命令写入一个 remote，每台机器再配一次密钥 |
 | 上传和下载 | ✅ 限制是存储自己的 | ❌ Free 和 Pro 单个文件最大 2 GB；每月下载前 10 GiB 免费，之后每 GiB $0.0875 | ✅ 限制是存储自己的 | ✅ 限制是存储自己的 |
-| 托管平台和编辑器 | ✅ 标准的 LFS 指针，GitHub 和编辑器本来就能读 | ✅ 标准的 LFS 指针 | ❌ GitHub 和 GitLab 都不存放 annex 的文件，每个工具都要安装 git-annex，Windows 版有已知问题 | ❌ 托管平台上只有 `.dvc` 文件，每个工具都要安装 DVC 并运行 `dvc pull` |
+| 托管平台和编辑器 | ✅ 标准的 LFS 指针，GitHub、GitLab 和编辑器本来就能读 | ✅ 标准的 LFS 指针 | ❌ GitHub 和 GitLab 都不存放 annex 的文件，每个工具都要安装 git-annex，Windows 版有已知问题 | ❌ 托管平台上只有 `.dvc` 文件，每个工具都要安装 DVC 并运行 `dvc pull` |
 | 旧版本 | ✅ **清理**，回收站保留 30 天 | ❌ 一直保留，删除仓库再重建才会清除 | ❌ `git annex dropunused` 直接删除，没有回收站 | ❌ `dvc gc` 直接删除，没有回收站 |
 
 GitHub 的价格和限制读取于 2026-12-23，来自 [GitHub 价格计算器](https://github.com/pricing/calculator)和 GitHub 的页面 [About Git Large File Storage](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage)。
@@ -104,7 +105,7 @@ irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1 | iex
 
 安装之后，从程序列表打开窗口，或者运行 `gluono gui`：
 
-1. 登录 GitHub。选择**登录**，或者运行 `gluono repo site add github`，然后在 GitHub 的页面输入一次性验证码。
+1. 登录 GitHub 或 GitLab。选择**登录**，或者运行 `gluono repo site add github` 或 `gluono repo site add gitlab`，然后在平台的页面输入一次性验证码。
 1. 添加存储。在**存储**页选择**添加**，或者运行 `gluono storage add`。胶子先写入、读取并删除一个测试对象，然后保存这个存储。
 1. 配置仓库。在仓库那一行选择**配置 LFS**，或者在仓库的文件夹里运行 `gluono repo lfs set`。然后用 `git push` 推送。
 
@@ -202,14 +203,14 @@ deb、rpm、macOS 的应用和 Windows 的 MSI 是整台机器共用的，卸载
 GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/<account>/<repository>.git
 ```
 
-`<account>` 和 `<repository>` 是仓库在 GitHub 上的账户名和仓库名。
+`<account>` 和 `<repository>` 是仓库在 GitHub 上的账户名和仓库名。GitLab 上用项目的路径，比如 `<group>/<project>`。
 
 </details>
 
 <details>
 <summary><b>你的另一台机器</b></summary>
 
-安装胶子，登录 GitHub，再用相同的名称添加同一个存储。然后在仓库那一行选择**克隆**，或者运行 `gluono repo clone`，参数是 `<account>/<repository>` 形式的仓库。直接运行 `git clone` 也可以。
+安装胶子，登录托管平台，再用相同的名称添加同一个存储。然后在仓库那一行选择**克隆**，或者运行 `gluono repo clone`，参数是 `<account>/<repository>` 形式的仓库。直接运行 `git clone` 也可以。
 
 仓库的 `.lfsconfig` 记录的是存储的名称，所以克隆这个仓库的每台机器都要有同名的存储。在第一台机器上**导出**，在第二台机器上**导入**，托管平台和存储就会连同名称和密钥一起添加好。
 
@@ -232,6 +233,13 @@ GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/<account>/<repository>.git
 <summary><b>已经使用平台 LFS 的仓库</b></summary>
 
 这样的仓库保持不变。托管平台自带的 LFS 里有它的对象时，窗口把它显示为**平台 LFS**，胶子不改动它。有跟踪规则、对象却从没传到平台 LFS 的仓库显示为**未使用 LFS**，可以选存储。
+
+</details>
+
+<details>
+<summary><b>为什么胶子关掉了我 GitLab 项目的 LFS？</b></summary>
+
+项目自己的 LFS 开着时，GitLab 会拒绝推送它的 LFS 里没有对应文件的 LFS 指针。项目选择存储时，计划里会显示**关闭此项目在 GitLab 上的 LFS**，你确认后胶子才关闭它。胶子从不把它打开。
 
 </details>
 
@@ -261,7 +269,7 @@ git-annex 是另一套做法：它有自己的命令，文件变成指向 `.git/
 
 ## 报告问题和许愿
 
-胶子保管着你的存储密钥和 GitHub 登录，一个人查不完所有问题，欢迎用任何 AI 工具猛猛地扫描这个仓库。
+胶子保管着你的存储密钥和托管平台的登录，一个人查不完所有问题，欢迎用任何 AI 工具猛猛地扫描这个仓库。
 
 - 安全问题：[私下报告](https://github.com/iffiX/gluono/security/advisories/new)，不要开公开的 issue，处理流程见 [SECURITY.md](SECURITY.md)。非常感谢每一位私下报告的人。
 - 其他问题：[问题反馈](https://github.com/iffiX/gluono/issues/new?template=bug_report.yml)

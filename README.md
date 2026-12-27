@@ -6,7 +6,7 @@
 
 **Powerful and flexible Git LFS, with any storage you choose**
 
-Large files go to your own S3 storage, such as Cloudflare R2, Amazon S3 or Backblaze B2, to your NAS or a server you reach over SSH, or (not finished yet) to your Google Cloud or Baidu Cloud. Wherever you choose. You keep using plain git.
+Large files go to your own S3 storage, such as Cloudflare R2, Amazon S3 or Backblaze B2, to your NAS or a server you reach over SSH, or to your Google Drive. Wherever you choose. You keep using plain git.
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -25,7 +25,7 @@ Large files go to your own S3 storage, such as Cloudflare R2, Amazon S3 or Backb
 Gluono is Git LFS with the storage of your choice, for anyone who keeps large files in git: 3D scenes, textures, video, model weights.
 
 - **Plain git**: you run `git add`, `git commit` and `git push`, as before. Gluono adds no command to your day.
-- **Your storage**: a cloud S3 storage such as Cloudflare R2, Amazon S3 or Backblaze B2, your NAS, or a server you reach over SSH. You pay the storage's own price, which is a few cents per gigabyte each month on a cloud S3 storage. Gluono itself is free.
+- **Your storage**: a cloud S3 storage such as Cloudflare R2, Amazon S3 or Backblaze B2, your NAS, a server you reach over SSH, or a folder of your Google Drive. You pay the storage's own price, which is a few cents per gigabyte each month on a cloud S3 storage. Gluono itself is free.
 
 **One command installs it, and it runs on your own machine. You rent no server, and Gluono has no account to register.**
 
@@ -35,9 +35,9 @@ A repository of Blender scenes passes GitHub's 10 GiB of free LFS in a few commi
 
 ## Git setup
 
-The install command installs git and git-lfs through your system's package manager when one of them is missing. You sign in to GitHub in the browser with a one-time code, and git then uses that sign-in for every repository of that GitHub account. The switch **git uses this sign-in** on the GitHub card, or `gluono repo site git github.com off`, leaves GitHub to your own SSH keys and credential helper.
+The install command installs git and git-lfs through your system's package manager when one of them is missing. You sign in to GitHub or GitLab in the browser with a one-time code, and git then uses that sign-in for every repository of that account. The switch **git uses this sign-in** on the site's card, or `gluono repo site git github.com off`, leaves that site to your own SSH keys and credential helper.
 
-Gluono also rewrites the site's SSH addresses to HTTPS. A `git@github.com:` address then works on a machine that has no SSH key.
+Gluono also rewrites the site's SSH addresses to HTTPS. A `git@github.com:` or `git@gitlab.com:` address then works on a machine that has no SSH key.
 
 ## Large files
 
@@ -52,6 +52,7 @@ A storage is one of these kinds:
 | S3 | Cloudflare R2, Amazon S3, Backblaze B2, Tencent COS, Alibaba OSS, MinIO, and any other service with an S3 API |
 | Directory | a folder on a disk or on a mounted NAS |
 | SFTP | a folder on a server or a NAS, signed in with a password or a key |
+| Google Drive | a folder of your Google Drive, signed in with a one-time code |
 
 <img src="images/readme/warehouse_hall.webp" width="100%" alt="Gluono juggles large files in his red warehouse; tracks run from two git repositories through him to S3, R2, B2, NAS, SSH and shared-folder storage" />
 
@@ -79,9 +80,9 @@ The trash keeps an object for 30 days before it is deleted, and `gluono repo lfs
 | | Gluono | git with GitHub's own LFS | git-annex | DVC |
 | --- | --- | --- | --- | --- |
 | Commands | ✅ git's own | ✅ git's own | ❌ another way of working: `git annex add`, a sync, and files as links into `.git/annex` | ❌ a second layer over git: `dvc add`, `dvc push`, and a `.dvc` file for each data file |
-| Storage and its price | ✅ any storage of yours: a cloud S3 storage, a NAS, a folder or a server over SSH, at that storage's price. You add it one time, and each repository picks it from a list. Another machine gets it from one text that **Export** encrypts with your passphrase | ❌ GitHub's alone: 10 GiB free, then $0.07 per GiB each month | ❌ a storage of yours, set up by hand: a special remote that each clone enables by command | ❌ a storage of yours, set up by hand: a remote written by command into each repository, and its keys again on each machine |
+| Storage and its price | ✅ any storage of yours: a cloud S3 storage, a NAS, a folder, a server over SSH or Google Drive, at that storage's price. You add it one time, and each repository picks it from a list. Another machine gets it from one text that **Export** encrypts with your passphrase | ❌ GitHub's alone: 10 GiB free, then $0.07 per GiB each month | ❌ a storage of yours, set up by hand: a special remote that each clone enables by command | ❌ a storage of yours, set up by hand: a remote written by command into each repository, and its keys again on each machine |
 | Upload and download | ✅ your storage's limits | ❌ a file of 2 GB at most on Free and Pro, and 10 GiB of downloads each month, then $0.0875 per GiB | ✅ your storage's limits | ✅ your storage's limits |
-| Sites and editors | ✅ standard LFS pointers, which GitHub and editors already read | ✅ standard LFS pointers | ❌ GitHub and GitLab host no annexed file, every tool needs git-annex, and its Windows port has known problems | ❌ a site shows the `.dvc` files alone, and every tool installs DVC and runs `dvc pull` |
+| Sites and editors | ✅ standard LFS pointers, which GitHub, GitLab and editors already read | ✅ standard LFS pointers | ❌ GitHub and GitLab host no annexed file, every tool needs git-annex, and its Windows port has known problems | ❌ a site shows the `.dvc` files alone, and every tool installs DVC and runs `dvc pull` |
 | Old versions | ✅ **Clean**, with a trash of 30 days | ❌ they stay until the repository is deleted and created again | ❌ `git annex dropunused` deletes at once, with no trash | ❌ `dvc gc` deletes at once, with no trash |
 
 GitHub's prices and limits were read on 2026-12-23 from [GitHub's pricing calculator](https://github.com/pricing/calculator) and from GitHub's page [About Git Large File Storage](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage).
@@ -104,7 +105,7 @@ irm https://github.com/iffiX/gluono/releases/latest/download/install.ps1 | iex
 
 After the install, open the window from the list of programs, or run `gluono gui`:
 
-1. Sign in to GitHub. Select **Sign in**, or run `gluono repo site add github`, and enter the one-time code on GitHub's page.
+1. Sign in to GitHub or GitLab. Select **Sign in**, or run `gluono repo site add github` or `gluono repo site add gitlab`, and enter the one-time code on the site's page.
 1. Add a storage. On **Storages**, select **Add**, or run `gluono storage add`. Gluono writes, reads and deletes a test object before it saves the storage.
 1. Configure a repository. Select **Configure LFS** on its row, or run `gluono repo lfs set` in its folder. Then push with `git push`.
 
@@ -202,14 +203,14 @@ To clone such a repository there with every large file left as a pointer, set `G
 GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/<account>/<repository>.git
 ```
 
-`<account>` and `<repository>` are the repository's account and name on GitHub.
+`<account>` and `<repository>` are the repository's account and name on GitHub. On GitLab, use the project's path, as `<group>/<project>`.
 
 </details>
 
 <details>
 <summary><b>A second machine of yours</b></summary>
 
-Install Gluono, sign in to GitHub, and add the same storage under the same name. Then select **Clone** on the repository's row, or run `gluono repo clone` with the repository as `<account>/<repository>`. A plain `git clone` works too.
+Install Gluono, sign in to the site, and add the same storage under the same name. Then select **Clone** on the repository's row, or run `gluono repo clone` with the repository as `<account>/<repository>`. A plain `git clone` works too.
 
 A storage's name is what a repository's `.lfsconfig` records, so every machine that clones the repository needs a storage of that name. **Export** on the first machine and **Import** on the second add the sites and the storages with their names and keys.
 
@@ -232,6 +233,13 @@ The large files themselves are in your storage, under `<account>/<repository>` o
 <summary><b>A repository already on its site's LFS</b></summary>
 
 It stays there. When its site's own LFS holds its objects, the window shows it as **Site LFS**, and Gluono changes nothing in it. Tracked patterns whose objects never reached the site's LFS show as **No LFS**, and such a repository takes a storage.
+
+</details>
+
+<details>
+<summary><b>Why did Gluono turn off LFS in my GitLab project?</b></summary>
+
+While a project's LFS is on, GitLab refuses a push of an LFS pointer whose file its own LFS does not hold. When a project takes a storage, the plan shows **Turns off this project's LFS on GitLab**, and Gluono turns it off after you confirm. Gluono never turns it on.
 
 </details>
 
@@ -261,7 +269,7 @@ Gluono is built on these projects:
 
 ## Reporting problems and wishes
 
-Gluono holds your storage keys and your GitHub sign-in, and one person cannot find every problem in it. Scan this repository as hard as you like with any AI tool.
+Gluono holds your storage keys and your site sign-ins, and one person cannot find every problem in it. Scan this repository as hard as you like with any AI tool.
 
 - Security problems: [report privately](https://github.com/iffiX/gluono/security/advisories/new), not in a public issue; [SECURITY.md](SECURITY.md) has the process. Thank you to everyone who reports privately.
 - Other problems: [bug report](https://github.com/iffiX/gluono/issues/new?template=bug_report.yml)
