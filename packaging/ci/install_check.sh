@@ -24,6 +24,8 @@
 # uninstall nothing answers, and on Linux no `gluono serve` of the account
 # runs. On macOS, and on Linux with $DISPLAY set, the window program beside
 # gluono is started before the uninstall and runs no more after it. The
+# release's gluono is checked for the Google client by client_check.sh,
+# which reads $GLUONO_GOOGLE_CLIENT_REQUIRED. The
 # check changes the machine's programs, its git configuration and its
 # service manager, and runs on a CI runner or in a lab container alone.
 set -euo pipefail
@@ -55,6 +57,7 @@ if [[ "${1:-}" == --push-clone ]]; then
     shift
 fi
 options=("$@")
+HERE="$(cd "$(dirname "$0")" && pwd)"
 SERVICE_WAIT=30
 WINDOW_WAIT=10
 
@@ -454,6 +457,10 @@ after="$(kept_files)"
 echo "$after"
 [[ "$before" == "$after" ]] || { echo "config.json or secrets.json changed" >&2; exit 1; }
 registered
+took
+
+step "the Google client of the installed gluono"
+"$HERE/client_check.sh" "$program"
 took
 
 if [[ -n "$window" || -n "$second_applies" ]]; then

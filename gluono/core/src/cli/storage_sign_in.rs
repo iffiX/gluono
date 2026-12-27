@@ -6,14 +6,19 @@ use std::process::ExitCode;
 use clap::Args;
 
 use crate::backends::{GoogleClient, GoogleEndpoints, GoogleOauth, google_drive_key_again};
-use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
+use crate::cli::entry::{Invocation, open_machine, print_error, print_lines, print_refusal};
 use crate::cli::storage::{block_on, describe_request_error, fail_config};
 use crate::config::{StorageAddress, StorageKey};
 use crate::errors::{Refusal, StorageRequestError};
 
 /// Prints the one-time code and the address, waits for the person, and
-/// writes the storage's new key.
+/// writes the storage's new key. A build without the Google client refuses
+/// before it reads the configuration.
 pub(super) fn run(invocation: &Invocation, arguments: &StorageSignInArguments) -> ExitCode {
+    let client = match GoogleClient::compiled_or_refused() {
+        Ok(client) => client,
+        Err(refusal) => return print_refusal(&refusal),
+    };
     let (mut machine, reader, writer, words) = match open_machine(invocation) {
         Ok(opened) => opened,
         Err(code) => return code,
@@ -29,10 +34,6 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageSignInArguments) -
     };
     let StorageAddress::GoogleDrive(address) = &storage.address else {
         return refuse(Refusal::storage_field_invalid("kind"));
-    };
-    let client = match GoogleClient::compiled_or_refused() {
-        Ok(client) => client,
-        Err(refusal) => return refuse(refusal),
     };
     let endpoints = GoogleEndpoints::google();
     let signed_in = block_on(async {

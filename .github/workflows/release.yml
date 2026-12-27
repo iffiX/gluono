@@ -4,6 +4,12 @@ name: release
 # Windows and macOS, and keeps the files as the run's artifacts. A pushed tag
 # v<version> does the same, then publishes the GitHub Release. A branch push
 # starts nothing here.
+#
+# The repository's secrets GLUONO_GOOGLE_CLIENT_ID and
+# GLUONO_GOOGLE_CLIENT_SECRET reach the steps that build a package's gluono
+# and gluono_gui, and no other step. Without them a package has no Google
+# client: a manual run says so and passes, and a tagged run fails its client
+# checks.
 on:
   workflow_dispatch:
   push:
@@ -33,16 +39,38 @@ jobs:
           key: linux-image-${{ hashFiles('rust-toolchain.toml', 'packaging/build/linux.Dockerfile', 'packaging/build/tauri_cli.sh') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
+          # The programs and the crates' own files hold the Google client,
+          # and stay out of the cache.
           path: |
             target
             !target/x86_64-unknown-linux-gnu/release/bundle
+            !target/x86_64-unknown-linux-gnu/release/gluono
+            !target/x86_64-unknown-linux-gnu/release/gluono_gui
+            !target/x86_64-unknown-linux-gnu/release/deps/*gluono*
           key: linux-target-${{ hashFiles('rust-toolchain.toml', 'packaging/build/linux.Dockerfile', 'packaging/build/tauri_cli.sh') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: linux-target-${{ hashFiles('rust-toolchain.toml', 'packaging/build/linux.Dockerfile', 'packaging/build/tauri_cli.sh') }}-
       - name: Load the build machine's image
         if: steps.image_cache.outputs.cache-hit == 'true'
         run: zstd -dc linux_image.tar.zst | docker load
       - name: Build the deb and the rpm on Ubuntu 22.04
+        env:
+          GLUONO_GOOGLE_CLIENT_ID: ${{ secrets.GLUONO_GOOGLE_CLIENT_ID }}
+          GLUONO_GOOGLE_CLIENT_SECRET: ${{ secrets.GLUONO_GOOGLE_CLIENT_SECRET }}
         run: packaging/build/build_linux.sh dist
+      # Each package's own gluono, unpacked from the package itself.
+      - name: Check the Google client of the deb's and the rpm's gluono
+        env:
+          GLUONO_GOOGLE_CLIENT_REQUIRED: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          command -v rpm2cpio > /dev/null || sudo apt-get install -y --no-install-recommends rpm2cpio
+          scratch="$RUNNER_TEMP/package_client"
+          mkdir -p "$scratch/deb" "$scratch/rpm"
+          dpkg-deb -x dist/gluono_*_linux_x86_64.deb "$scratch/deb"
+          (cd "$scratch/rpm" && rpm2cpio "$GITHUB_WORKSPACE"/dist/gluono_*_linux_x86_64.rpm | cpio -idm --quiet)
+          for format in deb rpm; do
+            echo "the $format's gluono:"
+            packaging/ci/client_check.sh "$scratch/$format/usr/bin/gluono" --dev "$scratch/check_$format"
+          done
       - name: Keep the build machine's image
         if: steps.image_cache.outputs.cache-hit != 'true'
         run: docker save "${{ steps.image.outputs.name }}" | zstd -T0 -3 -q -o linux_image.tar.zst
@@ -69,6 +97,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Build gluono linked statically
+        env:
+          GLUONO_GOOGLE_CLIENT_ID: ${{ secrets.GLUONO_GOOGLE_CLIENT_ID }}
+          GLUONO_GOOGLE_CLIENT_SECRET: ${{ secrets.GLUONO_GOOGLE_CLIENT_SECRET }}
         run: packaging/build/build_static.sh dist
       # The program starts on the oldest supported Ubuntu and on Alpine.
       - name: Run the program on Ubuntu 22.04 and on Alpine
@@ -79,6 +110,10 @@ jobs:
           for image in ubuntu:22.04 alpine:3.22; do
             docker run --rm -v "$PWD/program:/program:ro" "$image" /program/gluono --version
           done
+      - name: Check the program's Google client
+        env:
+          GLUONO_GOOGLE_CLIENT_REQUIRED: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        run: packaging/ci/client_check.sh program/gluono --dev "$RUNNER_TEMP/client_check"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux-static-${{ matrix.arch }}
@@ -99,6 +134,9 @@ jobs:
       - name: Install the Tauri command line
         run: packaging/build/tauri_cli.sh
       - name: Build the disk image
+        env:
+          GLUONO_GOOGLE_CLIENT_ID: ${{ secrets.GLUONO_GOOGLE_CLIENT_ID }}
+          GLUONO_GOOGLE_CLIENT_SECRET: ${{ secrets.GLUONO_GOOGLE_CLIENT_SECRET }}
         run: packaging/build/build_macos.sh dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -151,6 +189,9 @@ jobs:
       - name: Install the Tauri command line
         run: packaging/build/tauri_cli.sh
       - name: Build the MSI
+        env:
+          GLUONO_GOOGLE_CLIENT_ID: ${{ secrets.GLUONO_GOOGLE_CLIENT_ID }}
+          GLUONO_GOOGLE_CLIENT_SECRET: ${{ secrets.GLUONO_GOOGLE_CLIENT_SECRET }}
         run: packaging/build/build_windows.sh dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -249,11 +290,15 @@ jobs:
           path: other_build
       - name: Install, upgrade and uninstall on macOS
         if: runner.os == 'macOS'
+        env:
+          GLUONO_GOOGLE_CLIENT_REQUIRED: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
         run: |
           (cd other_build && shasum -a 256 gluono_*_macos_universal.dmg > SHA256SUMS)
           packaging/ci/install_check.sh release --other other_build
       - name: Install, upgrade and uninstall on Windows
         if: runner.os == 'Windows'
+        env:
+          GLUONO_GOOGLE_CLIENT_REQUIRED: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
         shell: pwsh
         run: packaging/ci/install_check.ps1 release other_build
 

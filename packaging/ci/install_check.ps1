@@ -3,7 +3,9 @@
 # install, an MSI with a changed byte refused, an install, an upgrade over itself
 # without --yes and with no terminal, an upgrade from another build with this account's service, the window and
 # a second account's service running, an uninstall, and what each one
-# leaves.
+# leaves. The release's gluono is checked for the Google client: with
+# $env:GLUONO_GOOGLE_CLIENT_REQUIRED set to true, as a tagged release sets it,
+# a program without it fails the check.
 #
 #   install_check.ps1 <directory of the release's files> <directory of another build's MSI>
 #
@@ -271,6 +273,23 @@ $newPid = Get-ServicePid
 Write-Output "service process: $servicePid, then $newPid"
 if (-not $newPid -or $newPid -eq $servicePid) { throw 'the upgrade left the old service running, or started none' }
 if ((Get-PathEntries).Count -ne 1) { throw 'the system Path names the folder more than once after the upgrade' }
+Write-Took
+
+# The answer to a sign-in of a storage that does not exist tells the Google
+# client, as client_check.sh reads it, and prints neither of its values.
+Write-Step "the Google client of the installed gluono"
+$storage = 'gluono-check-no-such-storage'
+$answer = & { $ErrorActionPreference = 'Continue'; & $Program storage sign-in $storage 2>&1 | Out-String }
+if ($answer -match 'has no client of the Google app') {
+    if ($env:GLUONO_GOOGLE_CLIENT_REQUIRED -eq 'true') {
+        throw 'the program has no Google client, and a tagged release needs one: the repository''s secrets GLUONO_GOOGLE_CLIENT_ID and GLUONO_GOOGLE_CLIENT_SECRET did not reach the build'
+    }
+    Write-Output 'the program has no Google client: this run had no secrets GLUONO_GOOGLE_CLIENT_ID and GLUONO_GOOGLE_CLIENT_SECRET, and its Google Drive storages refuse with drive_client_missing'
+} elseif ($answer -match "has no storage named $storage") {
+    Write-Output 'the program has the Google client'
+} else {
+    throw "unexpected answer of storage sign-in: $answer"
+}
 Write-Took
 
 Write-Step "upgrade from another build, with the service, the window and $SecondName's service running"

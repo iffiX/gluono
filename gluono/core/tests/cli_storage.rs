@@ -360,6 +360,23 @@ fn a_google_drive_storage_s_flags_are_checked_before_its_sign_in() {
 }
 
 #[test]
+fn a_sign_in_again_names_a_build_without_the_google_client_before_the_storage() {
+    let scratch = tempfile::tempdir().unwrap();
+    let refused = run(
+        scratch.path(),
+        &["storage", "sign-in", "gluono-check-no-such-storage"],
+        "",
+    );
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    let has_client = gluono::backends::GoogleClient::compiled().is_some();
+    assert_eq!(
+        stderr_of(&refused).contains("has no client of the Google app"),
+        !has_client,
+        "{refused:?}"
+    );
+}
+
+#[test]
 fn an_unreachable_s3_storage_adds_nothing_and_shows_no_secret() {
     let scratch = tempfile::tempdir().unwrap();
     let secret = "storage-key-sample-value";
