@@ -23,7 +23,7 @@ README.zh-CN.md        The same page in Chinese.
 SECURITY.md            The private report, its handling, the known
                        limitations, in English and Chinese.
 PRIVACY.md             What Gluono keeps and where, what it contacts, and
-                       how it uses Google user data.
+                       how it uses Google user data, in English and Chinese.
 Cargo.toml             The workspace: the two crates, the shared lints, the
                        release profile, and the version of a release.
 .github/workflows/     ci.yml the gates on every push, release.yml the
