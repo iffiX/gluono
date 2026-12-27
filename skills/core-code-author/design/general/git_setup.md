@@ -134,7 +134,7 @@ attribute.
 | Request | Output on standard output |
 | --- | --- |
 | `get`, `protocol=http`, `host=127.0.0.1:<port>` of the account's service, the port `config.json` records or else 23245 | `username=gluono` and `password=<machine key>` |
-| `get`, `protocol=https`, `host=<site host>` | `username=<account>` and `password=<token>` of the site whose account is the request's `username`. Without a `username`, of the first site on that host in `secrets.json`. A token that ends within 30 minutes is refreshed first ([sites.md](../repository/sites.md)). |
+| `get`, `protocol=https`, `host=<site host>` | `username=<account>` on GitHub and `username=oauth2` on GitLab, and `password=<token>`, of the site whose account or git user is the request's `username`. Without a `username`, of the first site on that host in `secrets.json`. A token that ends within 30 minutes is refreshed first ([sites.md](../repository/sites.md)). |
 | `get` for a site whose sign-in expired, or whose refresh failed after its token ended | nothing, and the reason in one line on standard error |
 | `get` for any other address, a host with another port among them | nothing |
 | `store`, `erase` and any other operation | nothing |

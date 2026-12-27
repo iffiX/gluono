@@ -191,9 +191,12 @@ the only contract between the two, and a change to it breaks every
 repository published through the Worker.
 
 ```text
-<account>/<repository>/<oid 1-2>/<oid 3-4>/<oid>    an object
-_gluono/trash/<account>/<repository>/<oid>          an object in the trash
+<prefix>/<oid 1-2>/<oid 3-4>/<oid>                  an object
+_gluono/trash/<prefix>/<oid>                        an object in the trash
 _gluono/check/<random number>                       the object storage add checks a storage with
+
+<prefix> = <account>/<repository>                   a repository of GitHub
+         | <host>/<group>/.../<project>             a project of any other site
 ```
 
 | Rule | Reason |
@@ -201,10 +204,10 @@ _gluono/check/<random number>                       the object storage add check
 | `_gluono/` is the one name Gluono reserves at the top of a storage. Everything Gluono keeps in a storage for itself lies under it, each kind of thing in a folder of its own: the trash in `trash/`, the check object in `check/`. | A person who opens the storage sees their repositories and one folder that is Gluono's. |
 | Anything a later version keeps in a storage for itself is one more folder under `_gluono/`, never a key of its own at the top. The change that adds it adds its line to the layout above and its builder to `object_layout.rs`. | Everything Gluono manages in a storage, now or later, goes under that one folder. |
 | An `Oid` is 64 lowercase hex digits, checked before any key is built. | An oid comes from git-lfs's request, and a checked oid contains no `/` or `..`. |
-| A `RepositoryPrefix` is two names of ASCII letters, digits, `-`, `_` and `.`, neither `.` nor `..`. Its account is never `_gluono`. | The prefix comes from a site's account and repository, and `_gluono` is the one name Gluono reserves at the top. `_trash` is an ordinary account. |
+| A `RepositoryPrefix` is names of ASCII letters, digits, `-`, `_` and `.`, neither `.` nor `..`, each at most 100 characters. A prefix of two parts is GitHub's, and its first is never `_gluono`. One of three parts or more starts with the host of a site kind other than GitHub, `gitlab.com`, and the path after it has two to 21 parts. `RepositoryPrefix::parse` decides it. | The prefix comes from a site's path, and `_gluono` is the one name Gluono reserves at the top. `_trash` is an ordinary account. GitHub's prefixes stay as Gluono 0.1 wrote them, and the host keeps a GitLab project apart from a GitHub repository of the same path. |
 | The state of the trash lives in the storage alone: which objects it holds, and since when, as each object's `stored_at`. No machine keeps a record of it. | Every Gluono that reaches the storage reads the same trash. |
 | A directory storage removes the folders it empties, `_gluono/` and its folders among them, up to its root and never the root. | An S3 storage has no folders, so on every kind `_gluono/` exists while it holds something. |
-| `oid_of_key` reads an oid back only from a key of exactly the layout's shape. | A clean lists a prefix and acts on the objects of the layout alone, never on a stray key. |
+| `oid_of_key` reads an oid back only from a key of exactly the layout's shape. `place_of_key` reads a key from its end: the oid, then its two folders, then the prefix, which must parse whole. | A clean lists a prefix and acts on the objects of the layout alone, never on a stray key. A prefix's depth is known only once the oid's three parts are taken off. |
 | The layout only grows. An existing key never changes its meaning, and a new thing gets a new folder under `_gluono/`. No marker object names a layout. | A Gluono reads every key an earlier one wrote as that one meant it. |
 | Gluono reads, counts, moves and deletes only the keys of the layout. A key outside it, as `other/y` of another program, is in no figure, no clean, no trash and no purge. A listing of the whole storage sees its name and nothing more. | Another program's files in the storage are not Gluono's to count or to delete. |
 | A reorganization of the layout comes only when the user asks for it, in a release that raises a version part: the major version once it is 1 or more, the minor version while the major version is 0. That release includes the step that brings a storage of the older layout over, in `lfs/layout_upgrade.rs`. The reading of older configuration shapes is the same rule ([misc/config.md](../../misc/config.md), "Reorganizing a shape"). | A patch release then never meets a layout it does not know. |

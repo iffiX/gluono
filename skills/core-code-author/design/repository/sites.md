@@ -13,27 +13,34 @@ a site and its token are in [misc/config.md](../../misc/config.md).
 ## The interface
 
 A site kind is one file of `gluono/core/src/sites/` that implements the trait
-`Site` of `site.rs`. 0.1.0 has the kind `github`, in `github.rs`.
+`Site` of `site.rs`. The kinds are `github`, in `github.rs`, and `gitlab`,
+in `gitlab.rs`, for gitlab.com alone. `site_http.rs` holds what both send
+alike: the question to a site's LFS, the next page of a listing, the
+scopes and the rate headers.
 
 | Method | Returns |
 | --- | --- |
-| `host` | The host, `github.com`. |
+| `host` | The host, `github.com` or `gitlab.com`. |
 | `revoke_address` | The site's page where the person revokes Gluono's access. |
 | `start_sign_in` | The one-time code and the page where the person enters it. |
 | `finish_sign_in` | The token, after polling until the person enters the code. |
 | `refresh` | A new token for a refresh token. |
 | `account` | The account's name, and the scopes the site names for the token. |
-| `repositories` | The account's repositories, each with its name and whether it is public. |
-| `tree` | The files of a repository's default branch, every folder's, each with its blob's id and size, and whether the site cut the listing short. |
+| `repositories` | The account's repositories, each with its path, whether it is public, its revision, and whether the site refuses a push of a pointer its own LFS lacks. |
+| `tree` | The files of a repository's default branch, every folder's, each with its blob's id, its size or whether the site names it an LFS pointer, and whether the site cut the listing short. |
 | `blob` | The text of one blob of a repository, by its id. |
 | `lfs_holds_any` | Whether the site's LFS holds at least one of a list of LFS objects of a repository. |
+| `is_lfs_check_on` | Whether the site refuses a push that adds a pointer whose object its own LFS lacks: a GitLab project's `lfs_enabled`, and `false` on GitHub. |
+| `turn_off_lfs` | Turns that check off: `PUT /projects/:id` with `lfs_enabled=false` on GitLab, nothing on GitHub. |
 
 | Rule | Reason |
 | --- | --- |
 | `site.rs` holds the one table from a kind's name to its host and its implementation. No other file names a kind. | A kind is added by adding a file ([repository_tree.md](../general/repository_tree.md)). |
 | A machine has one site per host. A second sign-in on a host replaces the first. | git's credential protocol names a host, and Gluono returns one token for it. |
 | Signing out is `gluono repo site remove`. It drops the site and its token on this machine, then prints the site's page that revokes Gluono's access. | Revoking an OAuth app's grant needs its client secret, and Gluono has none. |
-| A kind's API and web addresses are constants of `constants.rs`. Under `--dev`, `GLUONO_DEV_GITHUB_API_ADDRESS` and `GLUONO_DEV_GITHUB_WEB_ADDRESS` replace them. | A test of the built program runs against the fake GitHub of `gluono/core/tests/fakes/`, and an installed Gluono reads neither variable. |
+| A kind's API and web addresses are constants of `constants.rs`. Under `--dev`, `GLUONO_DEV_GITHUB_API_ADDRESS` and `GLUONO_DEV_GITHUB_WEB_ADDRESS` replace GitHub's, and `GLUONO_DEV_GITLAB_API_ADDRESS` and `GLUONO_DEV_GITLAB_WEB_ADDRESS` GitLab's. | A test of the built program runs against the fake GitHub and the fake GitLab of `gluono/core/tests/fakes/`, and an installed Gluono reads none of the variables. |
+| A repository's path on GitHub is `<account>/<name>`, two parts. On GitLab it is the project's full path, its groups then its name, of two parts up to 21: a group nests 20 deep. `site_kind_takes_path` of `site.rs` tells the counts each kind takes, and every command, route, row and file takes such a path. | GitLab's subgroups put a project any number of groups deep. |
+| A command that names a repository takes its path, or its host then its path, as `gitlab.com/acme/atlas`. The host names the site. Without it, the site is one whose kind takes that many parts, the one whose account is the path's first part, else the first. `site_of_repository` of `site_registry.rs` decides it. | `acme/atlas` can be a repository of each of two sites, and the host tells them apart. |
 
 ## Signing in
 
@@ -54,6 +61,14 @@ app has no client secret.
 1. The site enters `config.json` with its scopes, and its token enters
    `secrets.json`.
 
+GitLab's sign-in is its device flow, through the OAuth application Gluono
+of gitlab.com, a public application with no secret. Its id is
+`GITLAB_CLIENT_ID` of `constants.rs`. Gluono posts the id and the scopes
+`api read_user read_repository write_repository` to
+`/oauth/authorize_device`, polls `/oauth/token` as above, and names the
+account with `GET /api/v4/user`. The scope `api` lets the plan turn a
+project's LFS off, and the other three let git clone and push.
+
 The scope `repo` is the narrowest one with which an OAuth app clones and
 pushes a private repository. GitHub rejects a push of a commit that adds or
 changes a file under `.github/workflows/` from an OAuth token without the
@@ -64,6 +79,7 @@ workflow files are then pushed like any other file.
 | --- | --- |
 | A site's scopes are the token answer's `scope`, else the `X-OAuth-Scopes` header of `GET /user`. GitHub separates them with commas. | They are what GitHub granted. The person can grant fewer than Gluono posts. |
 | A sign-in that stores no scopes leaves `scopes` out of the site in `config.json`. | Gluono 0.1.0 stored none. |
+| GitLab's scopes are the token answer's `scope`, separated by blanks. | That answer is the one place GitLab names them. |
 
 ## The token's life
 
@@ -80,11 +96,17 @@ rejects it.
 | `refresh_token` | The token that renews `token`. Absent for a token that does not expire. |
 | `expires_at` | When `token` ends, in seconds since the Unix epoch. Absent for a token that does not expire. |
 
+GitLab's access token lasts 2 hours and always comes with a refresh token.
+A refresh sends no secret, returns a new pair, and revokes the old pair at
+once. A refused refresh, `invalid_grant`, ends the sign-in as GitHub's
+`bad_refresh_token` does. git and GitLab's LFS sign in with the user
+`oauth2` and the token as the password.
+
 | Rule | Reason |
 | --- | --- |
 | A token is refreshed when it ends within 30 minutes, before Gluono returns it. A git operation that fails is never the trigger. | A refresh ends the old token at once. A token renewed mid-push breaks the push. |
-| A refresh replaces both tokens. | GitHub ends the old access token and the old refresh token at the refresh. A sign-in against GitHub showed it. |
-| A refused refresh drops the token and keeps the site in `config.json`. Its state becomes `sign_in_expired`, and nothing retries until `gluono repo site add` signs in again. | `bad_refresh_token` is final: the refresh token is past its 182 days, or the person revoked the app. |
+| A refresh replaces both tokens. | GitHub and GitLab end the old access token and the old refresh token at the refresh. A sign-in against each showed it. |
+| A refused refresh drops the token and keeps the site in `config.json`. Its state becomes `sign_in_expired`, and nothing retries until `gluono repo site add` signs in again. | `bad_refresh_token` and `invalid_grant` are final: the refresh token is past its life, was used once already, or the person revoked the app. |
 | A refresh that fails to reach GitHub drops nothing. It returns the current token while that token has not ended, and the request's error after. | A network fault says nothing about the token. |
 | When the API rejects a token, Gluono reads the secrets again in the lock. A different stored token is used. Else a stored refresh token renews it, and without one the token is dropped. | Another process can refresh between the read and the request. |
 | When git finds a site's token rejected, it runs `gluono credential erase` with it. Gluono sends `GET /user` with that token, and a rejection there follows the row above. A token that is no longer the stored one sends no request. | A revoked token fails first at a clone or a push, and the erase is the one call git makes to the helper then. |
@@ -94,8 +116,9 @@ rejects it.
 A refresh runs inside a lock that works between processes. The service, the
 command line and git's credential helper can each need a token at one
 moment. Two refreshes with one refresh token leave the site with no valid
-token. GitHub refuses the second, and the first one's answer can still be
-unwritten.
+token. GitHub and GitLab refuse the second, and the first one's answer can
+still be unwritten. GitLab's refresh comes due every 2 hours and revokes
+the old pair at once, so its refresh runs under this same lock.
 
 The lock is the file `config.lock` in the configuration root, held through
 `File::lock` of Rust's standard library. It takes `flock` on Linux and
@@ -151,8 +174,10 @@ both call it, then render Gluono's file again.
 
 ## A sign-in without the workflow scope
 
-A signed-in site lacks the workflow scope when its stored scopes lack
-`workflow`, or when it stored none, as a sign-in of Gluono 0.1.0 did. The
+A signed-in GitHub site lacks the workflow scope when its stored scopes
+lack `workflow`, or when it stored none, as a sign-in of Gluono 0.1.0 did.
+A kind with no such scope, GitLab, never lacks it: `site_kind_workflow_scope`
+of `site.rs` names the scope of each kind. The
 one function that tells is `is_workflow_scope_missing` of
 `sites/site_registry.rs`. The service and the command line both call it.
 
@@ -207,14 +232,15 @@ plan all call it.
 | Rule | Reason |
 | --- | --- |
 | The site's branches of a local clone are the remote-tracking branches of each remote whose address names the repository. A clone with none has no LFS, with no request. | A clone with no branch of the site has put nothing in the site's LFS. |
-| The question is git-lfs's batch request, a `download` of the objects to `https://github.com/<owner>/<name>.git/info/lfs/objects/batch`, with the token as the password of the user `x-access-token`. An object the answer gives an action and no error is held. | It is the request git-lfs itself sends before a download. |
+| The question is git-lfs's batch request, a `download` of the objects to `https://<host>/<path>.git/info/lfs/objects/batch`, with the token as the password of the user `x-access-token` on GitHub and `oauth2` on GitLab. An object the answer gives an action and no error is held. | It is the request git-lfs itself sends before a download. |
+| A 404 of GitLab's endpoint, a project whose LFS is off, holds none. | GitLab answers that page for no project LFS, and the objects of a project with its LFS off are not served. |
 | A request names at most 100 objects, `SITES_LFS_OBJECTS_PER_REQUEST`, and the requests stop at the first object held. The answer's addresses are read for their presence alone, and never printed, logged or stored. | One held object settles the state. An action's address is signed and lets anyone download the object. |
 | A 401 of the LFS endpoint is a failed request, and no token is renewed or dropped for it. | Only the API tells that the site rejected a token ("The token's life"), and a token that does not expire is gone once dropped. |
 | A refresh sends one request per local clone, about the first 100 objects of its branch tips, when no stored answer applies. Tips whose trees hold no LFS pointer store that the site holds none, with no request. `site_lfs.json` of the cache root stores the answer with the tips and the object held. | A refresh has a bound per repository, and the tips are what a clone checks out. |
 | A stored answer that the site holds an object names that object, and the listing applies it at any tips of that folder and repository. A refresh whose tips moved lists the pointers of the tips' trees. With the object among them it stores the answer again with the new tips and sends no request. Without it, it asks as with no answer. One that it holds none applies at its own tips alone. | A push of the person's own keeps site LFS with no request, and a push can add the first object. Once every branch that used LFS objects is deleted, the site holds objects no branch uses, and the repository takes a storage. |
 | The listing of the state sends no request. Without a stored answer that applies, the state is unknown, and `gluono repo lfs show` prints `LFS state unknown`. | The window draws the state many times a refresh, and `gluono repo lfs show` stays offline. |
 | A plan that gives such a repository a storage checks exactly: it fetches each remote of the site, then sends every object the site's branches reach. A fetch or a request that fails refuses the plan with `site_unreachable` and the host, before anything is written ([configure.md](configure.md), "The plan"). | A storage chosen on a guess leaves the site's objects behind for good. |
-| A repository with no local folder and tracked patterns reads one file of its default branch. It is the first of 126 to 145 bytes, the sizes of an LFS pointer, that is no attributes file and no `.lfsconfig`. No such file gives no LFS. A file that is no pointer, or a request that fails, gives site LFS, and a pointer is checked with one request. | A pointer in the tree is the one sign of an upload that one request checks. Reading every pointer of a tree has no bound. |
+| A repository with no local folder and tracked patterns reads one file of its default branch. It is the first of 126 to 145 bytes, the sizes of an LFS pointer, or the first GitLab names a pointer, that is no attributes file and no `.lfsconfig`. No such file gives no LFS. A file that is no pointer, or a request that fails, gives site LFS, and a pointer is checked with one request. | A pointer in the tree is the one sign of an upload that one request checks. Reading every pointer of a tree has no bound. |
 
 ### What a refresh costs
 
@@ -236,19 +262,41 @@ Otherwise it costs none. GitHub answers a cut listing when the tree passes
 GitHub allows a signed-in account 5,000 requests an hour, and 900 points a
 minute, one point a `GET`.
 
+On GitLab, the listing costs two requests per 100 projects: the REST page
+of `GET /projects` with `membership=true` and `min_access_level=30`, and
+one GraphQL query of the head commit of each project's default branch. A
+project's revision is its default branch and that commit, never
+`last_activity_at`, which GitLab updates at most once an hour. A project
+with no local folder that changed costs one GraphQL request per 100 files
+of its tree, with each file's size left out and each pointer named, and
+the same requests as on GitHub after it. A tree of more than 20 pages,
+2,000 files, is read as cut short.
+
+| 100 projects with no folder, each with a top `.gitattributes`, 10 with `.lfsconfig`, 90 with a pointer | Requests |
+| --- | --- |
+| The first refresh | 392 |
+| A refresh with no project changed | 2 |
+
+A run of the fake GitLab with 20 such projects counted 80 and 2. GitLab
+allows an account 100 API requests a minute. One process sends at most
+90 a minute, `GITLAB_REQUESTS_PER_MINUTE`, and waits for the minute's
+reset while the answers' `ratelimit-remaining` is 10 or less. The first
+refresh above, with 302 of its requests to the API, takes three to four
+minutes. A 429 refuses the refresh with `site_rate_limited`.
+
 ## The local folder
 
 A repository's local folder is a folder the person points at, with the
-window's **选择本地仓库** or `gluono repo folder <account>/<name> <folder>`.
+window's **选择本地仓库** or `gluono repo folder <path> <folder>`.
 Gluono checks it with git and records it in `config.json` under
-`repositories`. The command line takes the site whose account is the
-repository's account, else the first site.
+`repositories`. The command line takes the site as "The interface" gives
+it.
 
 | Check | Refusal code |
 | --- | --- |
 | The folder exists. | `folder_missing` |
 | It is the top folder of a git working tree. | `folder_not_repository` |
-| A remote's address is the repository: the HTTPS, `ssh://` or `git@host:` form, with or without `.git`, compared without case. | `folder_remote_mismatch` |
+| A remote's address is the repository: the HTTPS, `ssh://` or `git@host:` form, with or without `.git`, compared without case. A GitLab address names a path of two parts or more. | `folder_remote_mismatch` |
 
 A recorded folder that is gone from disk keeps its record in `config.json`.
 
@@ -269,7 +317,7 @@ and no token.
 | `gluono repo list` prints a site whose sign-in ended on the line of `gluono repo site list`, then its cached list with its age, and exits 1. Its error line names `gluono repo site add`. | The person sees the last list and the command that brings the site back, and a script sees the state. |
 | A fetch that fails prints its error and the cached list with its age, or a line that nothing is cached. `gluono repo list` then exits 1. | A start with no network still shows the last list, and a script still sees the failure. |
 | A local folder's state is read again on every listing, cache or not. | It costs one git process and the attributes files, and no request. |
-| A repository's revision is the moment of its last push and its default branch, both from the listing. A revision equal to the one its cached state was read at keeps that state, unknown among them, at no request. A repository read from its local folder has no revision in the cache. | A push to any branch moves the moment, so an equal pair means the default branch did not change. |
+| A repository's revision is the moment of its last push and its default branch on GitHub, and its default branch and the branch's head commit on GitLab, all from the listing. A revision equal to the one its cached state was read at keeps that state, unknown among them, at no request. A repository read from its local folder has no revision in the cache. | A push to any branch moves the moment, so an equal pair means the default branch did not change. |
 | A cache file holds `gluono`, the version of the Gluono that wrote it, as `config.json` does ([config.md](../../misc/config.md)). A file another version wrote is fetched again. | Another version may need a field the file lacks. A cache costs only requests to fetch again, so no older shape is read. |
 | The answers of the sites' LFS are `site_lfs.json` of the cache root, one per local folder with its host, repository, tips and object held. It holds `gluono` as the site cache does, and a file another version wrote holds no answer. | A lost answer costs one request at the next refresh. |
 | A folder is stored in its canonical form, through every symbolic link and with the long names of Windows. An answer is found under that form or under the path as written, and a path that cannot be made canonical is kept as written. `canonical_folder` of `sites/local_folder.rs` makes the form, and the lookup of a repository from its folder uses it too. | A refresh names a clone by the path `config.json` records, and a command run inside the clone names it by the folder it runs in. On macOS `/var` is `/private/var`, and on Windows a temporary folder has a short name. |

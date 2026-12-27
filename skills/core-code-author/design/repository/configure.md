@@ -2,7 +2,7 @@
 
 Configuring a repository's LFS is the action the window calls **配置 LFS**
 and the command line runs as `gluono repo lfs set`, in the local clone or
-with `<account>/<name>` for the repository's recorded local folder. It
+with the repository's path for its recorded local folder. It
 writes `.lfsconfig` and the attributes files whose patterns change, and
 commits those files alone. A second commit then converts the files already
 committed, and a push follows when the person asks. This page also covers
@@ -77,8 +77,8 @@ as it was before that run.
 | A removal that leaves a file with no line writes it empty. The top file, a sub-folder's file and `.git/info/attributes` alike. | One rule for every attributes file, and the file stays where the person put it. |
 | A pattern of another attributes file counts toward the repository's state. With no `.lfsconfig` of Gluono's and a site's LFS that holds an object, it makes site LFS, and a storage is then refused with `site_lfs_fixed`. | Its files are already in the site's LFS. |
 | A storage for tracked patterns with no `.lfsconfig` of Gluono's checks the site's LFS after a fetch ([sites.md](sites.md), "Whether the site's LFS holds the objects"). A held object refuses it with `site_lfs_fixed`. None held gives the storage, and a failed fetch or request refuses it with `site_unreachable`. `site_objects_of_plan` of `sites/site_lfs.rs` checks for `gluono repo lfs set` and `configure_lfs` alike. | The plan stays a pure function of what it is given, and a guess is never the base of a storage. |
-| `.lfsconfig` names the storage as `[lfs]`, then `url = http://127.0.0.1:<port>/s/<storage>/<account>/<repository>`. | The address shape is settled in [product.md](../general/product.md). The port is 23246 under `--dev`. |
-| The prefix is the owner and the name of the repository on its site. It comes from the folder recorded in `config.json`, else from the first remote that names a repository on a site's host. | A repository's prefix is fixed by its site ([storage.md](../storage/storage.md)). A clone the person never pointed at still has its remote. |
+| `.lfsconfig` names the storage as `[lfs]`, then `url = http://127.0.0.1:<port>/s/<storage>/<prefix>`. | The address shape is settled in [product.md](../general/product.md). The port is 23246 under `--dev`. |
+| The prefix is the repository's path on its site: `<account>/<name>` on GitHub, and on any other site its host, then the path, as `gitlab.com/<group>/<subgroup>/<project>`. `repository_prefix` of `sites/site.rs` makes it. It comes from the folder recorded in `config.json`, else from the first remote that names a repository on a site's host. | A repository's prefix is fixed by its site ([storage.md](../storage/storage.md)). A GitHub repository and a GitLab project of one path keep two places, and GitHub's prefixes stay as Gluono 0.1 wrote them. A clone the person never pointed at still has its remote. |
 | A storage is refused with `repository_unknown` when there is no prefix. Site LFS is chosen with or without one. | Only `.lfsconfig` holds the prefix. |
 | Site LFS chosen for a repository with no LFS writes `.gitattributes` alone. | A repository with no `.lfsconfig` uses its site's LFS ([product.md](../general/product.md)). |
 | An existing `.lfsconfig` keeps its bytes but the `url` and `pushurl` lines of its `[lfs]` section, and the `[lfs]` section is appended in its line ending. The address of another server it held is named by the plan as the one it replaces. | The person's other settings stay. A `pushurl` of another server wins over a `url` for every push. |
@@ -86,7 +86,25 @@ as it was before that run.
 | Any of those settings in the global or system git configuration refuses a storage with `lfs_setting_outside`, its key and its scope as parameters. | It is the person's for every repository, and Gluono writes the clone's configuration alone. |
 | A storage this machine does not have is refused with `storage_unknown`. | The first push to it fails. |
 | A pattern that is empty, holds a line end, starts with `#` or `!`, or ends with `/` is refused with `pattern_invalid`. | git reads such a line as a comment, rejects it, or matches no file with it. |
+| A repository of a site whose LFS refuses a push of a pointer its own LFS lacks, GitLab's with the project's LFS on, gets the plan's line that turns that LFS off when it is on a storage after the plan ("Turning off a GitLab project's LFS"). | Every push of a configure to a storage adds such pointers. |
 | The first message is `LFS: track <patterns> in <storage>`, `LFS: untrack <patterns>` with each removed pattern as it is labelled when patterns only go, or `LFS: store large files in <storage>`. The storage is the one the repository has after. The person's message replaces it. The second message is `LFS: convert the committed files of <patterns>`. | The window starts the message as `LFS: track <patterns> in <storage>` ([window.md](../ui/window.md)). |
+
+### Turning off a GitLab project's LFS
+
+GitLab refuses a push that adds an LFS pointer whose object the project's
+own LFS lacks, while the project's LFS is on. A configure to a storage
+pushes exactly such pointers, so the project's LFS goes off first.
+`site_lfs_check_of_plan` of `sites/site_lfs.rs` tells whether the plan turns
+it off, and `turn_off_site_lfs` turns it off. `gluono repo lfs set` and the
+service's `configure_lfs` call both.
+
+| Rule | Reason |
+| --- | --- |
+| The plan turns the project's LFS off when the repository is on a storage after the plan and the site reads the project's LFS as on, `lfs_enabled` of `GET /projects/:id`. The plan's line is `First turns off the LFS of <path> on <host>.`, and the dialog's amber line is **关闭此项目在 GitLab 上的 LFS**. | The person confirms a change on the site as a change in the clone. |
+| It is `PUT /projects/:id` with `lfs_enabled=false`, after the person confirms and before the first commit. The service sends it when it takes `configure_lfs`, before the job starts. | A refusal then leaves no commit, and the push that follows meets no check. |
+| A refusal of GitLab, a 403 for an account below the Maintainer role, refuses the configure with `site_lfs_off_refused`, its host and its path as parameters, and nothing is written. Any other failure refuses it with `site_unreachable`. | The person reads who can turn it off. |
+| Gluono never turns a project's LFS on. A project whose own LFS holds an object is site LFS, and a storage is refused with `site_lfs_fixed` before the line is reached. | Turning it off leaves the site's objects, and the rule of site LFS keeps them where they are. |
+| GitHub has no such check, and its plans have no such line. | GitHub takes a push of a pointer whose object its LFS lacks. |
 
 ### Rewriting an attributes file
 
@@ -303,14 +321,14 @@ total size.
 
 Cloning puts a repository of a site into a new folder under a parent the
 person picks. The window's **克隆** runs it, and so does
-`gluono repo clone <account>/<name> [--into <parent>]`, whose parent is the
+`gluono repo clone <path> [--into <parent>]`, whose parent is the
 current folder when `--into` is not given. The command prints the percentage,
 then the download's line, on a terminal alone.
 
 | Rule | Reason |
 | --- | --- |
-| The address is `https://<host>/<owner>/<name>.git`. git's credential helper is Gluono, as git setup writes it. | A machine without an SSH key clones from a site ([git_setup.md](../general/git_setup.md)). |
-| The new folder is the repository's name. A folder that exists is refused with `folder_exists`, and a parent that is no folder with `folder_missing`. | A clone into an existing folder mixes two trees. |
+| The address is `https://<host>/<path>.git`. git's credential helper is Gluono, as git setup writes it. | A machine without an SSH key clones from a site ([git_setup.md](../general/git_setup.md)). |
+| The new folder is the last part of the repository's path. A folder that exists is refused with `folder_exists`, and a parent that is no folder with `folder_missing`. | A clone into an existing folder mixes two trees. |
 | git runs as `git clone --progress` with `GIT_LFS_SKIP_SMUDGE=1`, and writes the pointers of the LFS files. Receiving objects maps to 0 to 75 percent, resolving deltas to 75 to 85, and updating files or filtering content to 85 to 100. The percentage only grows. | git prints a percentage for each phase, and the window's **克隆** button shows one number. Under git 2.34.1, git-lfs 3.0.2 printed no line for the 2,000 files it downloaded inside the clone. The button stayed at 75% to the end. |
 | A clone whose attributes files track a pattern then runs `git lfs pull` as a step of its own, with `GIT_LFS_FORCE_PROGRESS=1`. Its progress line is read as an upload's is ("What a running configure shows"). The job's `step` is `clone`, then `download` with its `transfer`, and the row and the command line show them as they show a configure's. | git-lfs prints how far its download is, as it prints an upload's. A clone with no tracked pattern starts no git-lfs. |
 | A cancel stops git or git-lfs. A clone that fails or is cancelled in either step has its folder removed, and nothing is recorded. | The person's parent folder keeps no half clone, and a clone with no LFS files is half a clone. A program git started can write a moment longer, so the removal is tried again for up to 2 s. |

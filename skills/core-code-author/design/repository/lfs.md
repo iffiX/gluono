@@ -17,7 +17,7 @@ the service are in [storage.md](../storage/storage.md).
 ## The routes
 
 The base of every LFS route is the address a repository's `.lfsconfig` names,
-`http://127.0.0.1:23245/s/<storage>/<account>/<repository>`. An account whose
+`http://127.0.0.1:23245/s/<storage>/<prefix>`. An account whose
 service moved to another port has Gluono's git file rewrite that address to
 its own port ([git_setup.md](../general/git_setup.md)), and git-lfs sends every request
 there.
@@ -27,7 +27,7 @@ there.
 | `POST <base>/objects/batch` | Returns the actions or the error of each object of a batch request. |
 | `PUT <base>/objects/<oid>?size=<size>` | Writes an upload the service relays into the storage. |
 | `GET <base>/objects/<oid>` | Reads an object the service relays, whole or one range. |
-| `POST <base>/verify` | Checks the size of an object after its upload. |
+| `POST <base>/objects/verify` | Checks the size of an object after its upload. |
 | `GET /api/version` | Returns `{"name": "gluono", "version": "<version>"}`. |
 
 | Rule | Reason |
@@ -37,7 +37,30 @@ there.
 | A path of no route returns 404 with no body. | git-lfs sends `POST <base>/locks/verify` before a push. After a 404 it writes `locksverify = false` into the repository's `.git/config` and pushes (E1). |
 | `/api/version` and the page's files are the routes without the machine key ([state_document.md](../ui/state_document.md), "Routes"). | `gluono settings show` and the window tell Gluono's service from another program on the port by it. |
 | `service/server.rs` merges the routes of each file of `service/` into one router. | A route of the page is then one more file beside `lfs_routes.rs`. |
-| The address in a repository's `.lfsconfig` never changes: the port 23245, the path's shape `/s/<storage>/<account>/<repository>` and the storage's name in it. A later Gluono serves every address an earlier one wrote, and a new route is a new path beside these. | The address is committed in every configured repository's history, and a clone of an old commit names it as it was. |
+| The address in a repository's `.lfsconfig` never changes: the port 23245, the path's shape `/s/<storage>/<prefix>` and the storage's name in it. A later Gluono serves every address an earlier one wrote, and a new route is a new path beside these. | The address is committed in every configured repository's history, and a clone of an old commit names it as it was. |
+
+### Telling the prefix from the route
+
+A prefix has two parts or more, and its parts can be any plain name, as
+`objects`, `info`, `lfs`, `locks` or `s`. `LFS_ROUTE`, `/s/{*path}`, takes
+every path under `/s/`, and `lfs_route` of `service/lfs_routes.rs` reads it
+from its end:
+
+1. The first part is the storage's name.
+1. The last two parts are the route: `objects/batch` and `objects/verify`
+   for a `POST`, `objects/<oid>` for a `PUT` or a `GET`. Every part between
+   the storage and those two is the prefix.
+1. A `POST` whose last part is `verify` after a prefix of two parts, as
+   `<storage>/<account>/<repository>/verify`, is the verify of an earlier
+   Gluono, and answers as `objects/verify` does.
+1. Any other path, and a prefix of fewer than two parts, is no route: 404
+   with no body.
+
+| Rule | Reason |
+| --- | --- |
+| Each part is percent-decoded alone. A decoded `/` is `prefix_invalid`. | A path is split at its literal `/`, and a decoded one moves a part. |
+| The verify of a batch's answer is `<base>/objects/verify`. | git-lfs adds nothing to a verify's `href`, and a route that ends in two fixed parts tells it from a prefix part named `verify`. Earlier Gluonos wrote `<base>/verify` into no file, but a push in flight across an update holds one. |
+| `locks/verify` and every other path of git-lfs's locks API, at any depth, is no route. | `locks` is no `objects`, so the last two parts name no route, and git-lfs pushes after the 404 as before. |
 
 ## Who can call
 
@@ -97,7 +120,7 @@ one it saw refused.
 | --- | --- |
 | The storage's name is a storage name ([storage.md](../storage/storage.md), "Adding and forgetting"). | `storage_name_invalid`, 422 or 400 |
 | The storage is configured on this machine. | `storage_unknown`, 404 |
-| The prefix's account and repository are plain names, and the account is no `_gluono`. | `prefix_invalid`, 422 or 400 |
+| The prefix is a prefix of [storage.md](../storage/storage.md), "The object layout": two plain names, the first no `_gluono`, or a host of a site kind other than GitHub, then two to 21 plain names. | `prefix_invalid`, 422 or 400 |
 | An oid is 64 lowercase hex digits. | `oid_invalid`, 422 or 400 |
 | A relayed upload's body is the size its address names, and a `Content-Length` equals it. | `upload_length_mismatch`, 400 |
 | A relayed upload's SHA-256 is its oid. | `upload_hash_mismatch`, 400 |

@@ -45,7 +45,8 @@ gluono/                The program's parts, side by side.
                        storages, config_import.rs its import,
                        export_passphrase.rs the passphrase's rule.
       sites/           The site kinds behind the trait of site.rs, github.rs
-                       the one kind; site_registry.rs the sites of this
+                       and gitlab.rs, site_http.rs what both send alike;
+                       site_registry.rs the sites of this
                        machine, site_token.rs a token kept usable,
                        site_cache.rs what each site returned,
                        repository_listing.rs a site's repositories,

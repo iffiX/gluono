@@ -165,8 +165,8 @@ their fields.
 | --- | --- | --- |
 | `gluono` | the version of the Gluono that last wrote the file | 0.2.0 |
 | `sites[]` | the sites, in the order they were added | 0.1.0 |
-| `sites[].kind` | the site's kind: `github` | 0.1.0 |
-| `sites[].host` | the site's host, as `github.com` | 0.1.0 |
+| `sites[].kind` | the site's kind: `github`; `gitlab` since 0.2.0 | 0.1.0 |
+| `sites[].host` | the site's host, as `github.com` or `gitlab.com` | 0.1.0 |
 | `sites[].account` | the account's name on the host | 0.1.0 |
 | `sites[].scopes` | the scopes the sign-in granted, absent for a sign-in of Gluono 0.1.0 | 0.1.1 |
 | `sites[].is_used_by_git` | whether git uses the site's sign-in; absent means on, and only off is written | 0.1.1 |
@@ -190,7 +190,7 @@ their fields.
 | `storages[].address.folder_id` | of `google_drive`: the folder's id | 0.2.0 |
 | `repositories[]` | the repositories with a local folder on this machine | 0.1.0 |
 | `repositories[].host` | the host of the repository's site | 0.1.0 |
-| `repositories[].name` | the repository, as `owner/name` | 0.1.0 |
+| `repositories[].name` | the repository's path on its site: `owner/name` on GitHub, `group/subgroup/project` of two parts or more on GitLab | 0.1.0 |
 | `repositories[].folder` | the local clone's folder, as it was given; another spelling of the same folder matches it | 0.1.0 |
 | `clone_parent` | the parent folder of the last clone, absent before the first | 0.1.0 |
 | `appearance.language` | `system`, `en` or `zh-CN` | 0.1.0 |

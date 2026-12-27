@@ -75,7 +75,7 @@ shares the repository's refs.
 | The clone is shallow. | `clean_shallow` | Its older commits are missing, so the obsolete set is a guess. |
 | The clone is partial: `extensions.partialClone`, or a remote with `promisor` or `partialclonefilter`. | `clean_partial_clone` | A pointer of a tip can be missing, and its object then looks obsolete through an older pointer. |
 | The git directory has `info/grafts`, or a ref is under `refs/replace/`. | `clean_history_replaced` | Both change what git walks, and the sets then differ from those of every other clone. |
-| No remote's address names the prefix's `<account>/<repository>`, whatever its host. | `clean_remote_missing` | A fork or a copy that names another repository's prefix does not know that repository's branches. |
+| No remote's address names the prefix's path, the prefix without a host at its start, whatever its host. | `clean_remote_missing` | A fork or a copy that names another repository's prefix does not know that repository's branches. |
 | A remote of the prefix's repository leaves branches out of `git fetch --all`. Its refspec names one branch, as `git clone --single-branch` writes it, or is negative, or has a destination outside `refs/remotes/` and `refs/heads/`. Or the remote has `skipFetchAll`. | `clean_remote_incomplete` | A branch that is never fetched is a branch the sets do not know. |
 
 `gluono storage clean` and the window's clean plan every repository of a
@@ -228,10 +228,10 @@ its pointer (`file_versions.rs`). A commit's time is in the local time zone,
 
 | Command | Does |
 | --- | --- |
-| `gluono repo lfs clean [<account>/<name>]` | In a local clone, or in the local folder recorded for the repository named: fetches, prints the plan by file and by version with sizes and the total, asks `[y/N]`, moves. `--yes` moves without asking, `--dry-run` moves nothing. |
+| `gluono repo lfs clean [<path>]` | In a local clone, or in the local folder recorded for the repository named: fetches, prints the plan by file and by version with sizes and the total, asks `[y/N]`, moves. `--yes` moves without asking, `--dry-run` moves nothing. |
 | `gluono repo lfs versions <path>` | In a local clone: each version of a file with its commit, the commit's time and size. Each is in use, obsolete, in the trash or not in the storage. |
 | `gluono repo lfs restore <oid>` | In a local clone: asks `[y/N]`, then moves an object out of the trash. A path and a commit in place of the oid name the version of that file in that commit. `--yes` moves without asking. |
 | `gluono storage clean <name>` | Plans every repository of the storage with a local folder here, asks once, moves. It takes `--yes` and `--dry-run` too. |
 | `gluono storage purge <name>` | Lists the storage's trash by repository, by file and by version with the total, asks `[y/N]`, deletes the listed objects for good. `--yes` deletes without asking, `--dry-run` deletes nothing. |
 | `gluono storage show <name>` | The window's storage details: the kind, the address, the state and the objects, then per repository in use, obsolete and trash, or the total and the trash without a local folder here. The files follow, by pattern or with `--by file` by file, largest first. |
-| `gluono repo lfs show [<account>/<name>]` | In a local clone, or in the local folder recorded for the repository named, after its LFS state: the repository's in use, obsolete and trash in its storage, as the window's repository details. A repository on its site's LFS prints none. |
+| `gluono repo lfs show [<path>]` | In a local clone, or in the local folder recorded for the repository named, after its LFS state: the repository's in use, obsolete and trash in its storage, as the window's repository details. A repository on its site's LFS prints none. |

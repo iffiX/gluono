@@ -131,7 +131,7 @@ its account beside it in mono, and one row per repository.
 | Line | Shows |
 | --- | --- |
 | Dot | green while the repository uses LFS, its site's or a storage, grey while it uses none |
-| Title | the name, and **公开** or **私有** |
+| Title | the name, the repository's path without the account's own namespace, as `atlas` or `acme-studio/renders/turntables`, and **公开** or **私有**. A long name is cut with an ellipsis and never wraps, and its whole text is the title of its line. |
 | State line | the LFS state: **未使用 LFS**, **平台 LFS** or **存储 `{name}`** |
 | Mono line | the local folder, or **未选择本地仓库** |
 
@@ -168,7 +168,7 @@ A site whose sign-in expired, `state` `sign_in_expired`, shows the red line
 
 A signed-in site whose sign-in lacks the workflow scope has
 `is_workflow_scope_missing`. Its card shows the amber line
-**推送工作流文件要重新登录** under the title row:
+**推送工作流文件要重新登录** under the title row. A GitLab site never shows it:
 
 | Rule | Reason |
 | --- | --- |
@@ -187,8 +187,8 @@ the page's slider, with its name **git 使用此登录** left of it in the muted
 | The account is cut with an ellipsis first; the site's name, the slider and its name are never cut. | The account is the longest part, and its whole text is the title of its line. |
 | A press asks `set_site_used_by_git` with the site's host and the switch turned over. The slider follows the document. | The switch is the service's, as every setting ([state_document.md](state_document.md)). |
 
-The last card is **添加托管平台**: a **类型** picker of site kinds, each with
-its host as the detail, and **登录** at the card's bottom right, which opens
+The last card is **添加托管平台**: a **类型** picker of site kinds, GitHub
+and GitLab, each with its host as the detail, and **登录** at the card's bottom right, which opens
 the sign-in dialog. A sign-in to a host already listed replaces that site's
 token and scopes, and adds no second card.
 
@@ -196,7 +196,7 @@ token and scopes, and adds no second card.
 
 **仓库详情** is read only and has no button. Its cards, top to bottom:
 
-1. **仓库**, with `{account}/{name}` beside the title: **托管平台**,
+1. **仓库**, with the repository's path on its site beside the title: **托管平台**,
    **本地仓库**, **存储**, one fact per row.
 1. **占用**: **在用**, **过时**, **回收站**. A repository with no usage in the
    document has no such card.
@@ -214,7 +214,7 @@ row.
 | Title | the name, and its kind as a badge |
 | State line | **已连接** or **无法连接**, the size, **过时** and its size, **回收站** and its size, parted by ` · ` |
 | Mono line | the address, a Google Drive storage's `<account>/<folder>` |
-| Reason lines | **`{names}` 正在使用** while a repository with a local folder uses it; **没有过时对象** while **清理** is disabled, and **回收站是空的** while **清空回收站** is |
+| Reason lines | **`{names}` 正在使用** while a repository with a local folder uses it, one name for each prefix; **没有过时对象** while **清理** is disabled, and **回收站是空的** while **清空回收站** is |
 | Failure line | the code the storage's last check or job ended in, in red |
 
 | Button | Look | Disabled while |
@@ -250,7 +250,7 @@ dialog.
 beside the title: **类型**, **地址**, **状态** and **对象**.
 
 One card per repository in the storage follows, titled **仓库** with
-`{account}/{name}` beside it. It shows **在用**, **过时** and **回收站**, then
+its prefix beside it. It shows **在用**, **过时** and **回收站**, then
 a chart of the files, which a repository with no local folder lacks:
 
 - the tabs **按规则** and **按文件**, **按规则** first;
@@ -316,7 +316,7 @@ site.
 
 | Block | Shows |
 | --- | --- |
-| **存储** | a picker of **平台 LFS** and each storage, its kind as the detail. For an unconfigured repository the person picks one, under the hint **提交后不能更改**. A configured repository's picker is disabled on its storage, under **已提交，不能更改**. While an unconfigured repository has a storage picked, amber lines follow the hint. Each of the document's `lfs_settings` gives **从本地仓库的 git 配置中删除 `{key}` = `{value}`**, and its `lfs_server` gives **替换 .lfsconfig 中的 LFS 服务器 `{address}`**. |
+| **存储** | a picker of **平台 LFS** and each storage, its kind as the detail. For an unconfigured repository the person picks one, under the hint **提交后不能更改**. A configured repository's picker is disabled on its storage, under **已提交，不能更改**. While an unconfigured repository has a storage picked, amber lines follow the hint. Each of the document's `lfs_settings` gives **从本地仓库的 git 配置中删除 `{key}` = `{value}`**, and its `lfs_server` gives **替换 .lfsconfig 中的 LFS 服务器 `{address}`**. While a storage is picked, or the repository is on one, a repository whose `is_site_lfs_check_on` is true gets the amber line **关闭此项目在 `{site}` 上的 LFS**, `{site}` the site's label ([configure.md](../repository/configure.md), "Turning off a GitLab project's LFS"). |
 | **跟踪规则** | **大于 10 MB 的文件有 `{count}` 种扩展名，已加入** when the scan found any, else **符合规则的文件由 LFS 保存**. Each pattern is a chip with ×, a suggested one with its count and size; **没有规则** while there is none. A field, `*.psd 或 assets/**`, and **添加** add one. |
 | **提交** | **文件**, the files the plan writes; **提交说明**, filled with a message the person can edit; the switch **转换已有文件**, on; the switch **提交后推送**, off. When the repository's `is_gluono_identity` is true, the line **git 未设置姓名和邮箱，本次提交使用 Gluono <gluono@noreply.invalid>** follows in amber, its name and email from `machine.commit_name` and `machine.commit_email`. When the repository's `leftover_index_lock` is set, the line **删除中断的配置留下的 git 锁 `{file}`** follows **文件** in amber. When its `leftover_files` is not empty, the line **上次配置被中断，本次会先还原这些文件：`{files}`** follows in amber. Either line lets **提交** take a press with no other change. |
 

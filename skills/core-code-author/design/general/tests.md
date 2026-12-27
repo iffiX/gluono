@@ -27,6 +27,10 @@ Its tests against a real account are ignored in a plain run, and
 `packaging/lab/storage_check.sh drive` and `trash_check.sh drive` run them
 with a client and a sign-in the environment names.
 
+The tests of the GitLab kind are in `gluono/core/tests/sites_gitlab.rs` and
+`cli_repo_gitlab.rs`, against the fake of gitlab.com's sign-in, REST and
+GraphQL API and project LFS in `gluono/core/tests/fakes/gitlab.rs`.
+
 No test of the first three blocks writes outside its scratch directory,
 reads the developer's git configuration, or connects to an address other
 than loopback. The developer's own repositories and storages stay out of
