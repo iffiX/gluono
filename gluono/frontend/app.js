@@ -616,7 +616,6 @@ function repositories_page() {
 // without the workflow scope shows the amber line under the title. A new
 // sign-in is the Add a site card's.
 function site_card(site) {
-  if (site.is_kind_unknown) return unknown_site_card(site);
   const is_signed_out = site.state === "sign_in_expired";
   const is_busy = Boolean(site.job);
   const git_switch = toggle(word("site.git_use"), site.is_used_by_git, null,
@@ -634,17 +633,6 @@ function site_card(site) {
       site.repositories
         .filter((repository) => repository.name.includes(view.filter))
         .map((repository) => repository_row(site, repository, is_busy))));
-}
-
-// A site of a kind this Gluono does not know: its kind as the file writes
-// it and its account on the title line, the line that it needs a newer
-// Gluono, and no switch and no row.
-function unknown_site_card(site) {
-  return h(".card", null,
-    h(".card_header.site_header", null,
-      h("h2", null, site.label,
-        h("span.title_sub.cut", { title: site.account }, h("span", null, site.account)))),
-    h(".reason", null, word("site.kind_unknown")));
 }
 
 // A repository's row: two buttons with no local folder, two others with one.
@@ -768,9 +756,8 @@ function replaced_lines(is_shown, repository) {
 // storage.
 function configure_dialog(site, repository) {
   const is_new = repository.lfs === "none";
-  const storages = state.storages.filter((item) => !item.is_kind_unknown);
   const chosen = repository.lfs === "storage" ? repository.storage
-    : repository.lfs === "site" || !storages.length ? SITE_LFS : storages[0].name;
+    : repository.lfs === "site" || !state.storages.length ? SITE_LFS : state.storages[0].name;
   const before = repository.patterns || [];
   const found = (repository.suggestions || [])
     .filter((item) => !before.includes(item.pattern));
@@ -806,7 +793,7 @@ function configure_dialog(site, repository) {
       body: [
         block(word("configure.storage"),
           picker([{ key: SITE_LFS, name: word("lfs.site") },
-            ...storages.map((item) => ({ key: item.name, name: item.name,
+            ...state.storages.map((item) => ({ key: item.name, name: item.name,
               detail: word("kind." + item.kind) }))],
           draft.storage, (key) => { draft.storage = key; redraw(); }, !is_new),
           h(".reason", null,
@@ -910,21 +897,9 @@ function storage_dot(storage) {
   return tone + (storage.job ? ".pulse" : "");
 }
 
-// A storage of a kind this Gluono does not know: its name, its kind as the
-// file writes it, the line that it needs a newer Gluono, and no button.
-function unknown_storage_row(storage) {
-  return row({
-    dot: "off",
-    title: storage.name,
-    badges: [{ text: storage.kind }],
-    note: word("storage.kind_unknown"),
-  });
-}
-
 function storages_page() {
   return [h(".card", null,
     ...state.storages.map((storage) => {
-      if (storage.is_kind_unknown) return unknown_storage_row(storage);
       const obsolete = storage.obsolete;
       const users = users_of(storage);
       const is_armed = view.armed === "forget:" + storage.name;
@@ -1708,10 +1683,7 @@ function export_dialog() {
         body: [block(word("export.text"), text,
           h(".row", null, h("span.reason", { style: "flex:1" }, word("export.holds",
             { sites: draft.result.sites, storages: draft.result.storages })),
-          button("bordered", draft.is_copied ? "button.copied" : "button.copy", copy)),
-          draft.result.left_out
-            ? h(".reason", null, word("export.left_out", { count: draft.result.left_out }))
-            : null)],
+          button("bordered", draft.is_copied ? "button.copied" : "button.copy", copy)))],
         actions: [button("ghost", "button.close", close)],
       };
     }
@@ -1784,9 +1756,6 @@ function import_dialog() {
         body: [
           ...groups.map(([title, sites, storages]) =>
             block(word(title), import_figures(sites, storages))),
-          result.unknown_kind_count
-            ? h(".reason", null, word("import.kind_unknown", { count: result.unknown_kind_count }))
-            : null,
           ...result.unreachable.map((name) =>
             h(".err", null, failure_word({ code: "storage_unreachable", parameters: { name } }))),
         ],
