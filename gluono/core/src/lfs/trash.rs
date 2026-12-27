@@ -819,6 +819,29 @@ mod tests {
         assert_eq!(left, expected);
     }
 
+    #[tokio::test]
+    async fn a_clean_and_an_emptying_leave_keys_outside_the_layout_as_they_are() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = DirectoryBackend::new(scratch.path());
+        let foreign = ["_gluono/future/x", "other/y"];
+        for key in foreign {
+            put(&storage, &ObjectKey::parse(key).unwrap(), 3).await;
+        }
+        for n in [1, 2] {
+            put(&storage, &object_key(&prefix(), &oid(n)), 10).await;
+        }
+        clean(&storage, &[1, 2]).await;
+        let trash = LfsTrash::new(&storage);
+        let listing = trash.listing().await.unwrap();
+        assert_eq!(listing.entries().len(), 2);
+        let report = trash.empty(&listing, &LfsInUse::default()).await;
+        assert_eq!(report.deleted.len(), 2);
+        assert_eq!(listing_of(&storage).await, foreign);
+        for key in foreign {
+            assert_eq!(std::fs::read(scratch.path().join(key)).unwrap().len(), 3);
+        }
+    }
+
     /// Returns every key of a storage.
     async fn listing_of(backend: &dyn Backend) -> Vec<String> {
         listing(backend)

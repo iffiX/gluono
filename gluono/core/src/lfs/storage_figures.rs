@@ -45,9 +45,10 @@ pub struct LfsLocalRepository<'a> {
 /// A storage's figures.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct LfsStorageFigures {
-    /// The bytes of every object, the trash's among them.
+    /// The bytes of every object at a key of the layout, the trash's among
+    /// them.
     pub size: u64,
-    /// The number of objects, the trash's among them.
+    /// The number of objects at a key of the layout, the trash's among them.
     pub objects: u64,
     /// The bytes in the trash.
     pub trash: u64,
@@ -68,11 +69,11 @@ impl LfsStorageFigures {
         let mut figures = Self::default();
         let mut by_prefix: BTreeMap<String, PrefixListing> = BTreeMap::new();
         for object in listing {
-            figures.size += object.size;
-            figures.objects += 1;
             let Some((prefix, oid, is_trash)) = layout_place(object) else {
                 continue;
             };
+            figures.size += object.size;
+            figures.objects += 1;
             let place = by_prefix.entry(prefix.as_str().to_owned()).or_default();
             if is_trash {
                 figures.trash += object.size;
@@ -276,8 +277,8 @@ mod tests {
                 patterns: &patterns,
             }],
         );
-        assert_eq!(figures.size, 328);
-        assert_eq!(figures.objects, 7);
+        assert_eq!(figures.size, 327);
+        assert_eq!(figures.objects, 6);
         assert_eq!(figures.trash, 50);
         let local = &figures.prefixes[0];
         assert_eq!(local.prefix, "acme/atlas");
@@ -307,6 +308,32 @@ mod tests {
         assert_eq!((remote.size, remote.objects, remote.trash), (100, 1, 0));
         assert_eq!((remote.in_use, remote.obsolete), (None, None));
         assert!(remote.files.is_empty());
+    }
+
+    #[test]
+    fn a_key_outside_the_layout_counts_in_no_figure() {
+        let atlas = RepositoryPrefix::new("acme", "atlas").unwrap();
+        let listing = [
+            at(object_key(&atlas, &oid(1)), 10),
+            at(trash_key(&atlas, &oid(2)), 20),
+            at(ObjectKey::parse("_gluono/future/x").unwrap(), 1000),
+            at(
+                ObjectKey::parse("_gluono/check/0123456789abcdef").unwrap(),
+                2000,
+            ),
+            at(ObjectKey::parse("other/y").unwrap(), 4000),
+            at(ObjectKey::parse("other/y/z").unwrap(), 8000),
+        ];
+        let figures = LfsStorageFigures::new(&listing, &[]);
+        assert_eq!((figures.size, figures.objects, figures.trash), (30, 2, 20));
+        assert_eq!(
+            figures
+                .prefixes
+                .iter()
+                .map(|prefix| prefix.prefix.as_str())
+                .collect::<Vec<_>>(),
+            ["acme/atlas"]
+        );
     }
 
     #[test]

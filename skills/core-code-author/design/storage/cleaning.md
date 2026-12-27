@@ -191,7 +191,7 @@ for the service and for the command line alike:
 
 | Figure | Is |
 | --- | --- |
-| A storage's size and objects | the bytes and the number of every object, the trash's among them |
+| A storage's size and objects | the bytes and the number of every object at a key of the layout, the trash's among them; a key outside the layout counts in no figure ([storage.md](storage.md), "The object layout") |
 | A storage's trash | the bytes of the trash keys of the layout |
 | A prefix's size and objects | the bytes and the number of its objects at their keys |
 | A prefix's trash | the bytes of its trash keys |

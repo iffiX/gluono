@@ -10,7 +10,7 @@ kind speaks SFTP version 3 over an SSH connection that Gluono opens itself,
 signed in with a password or a private key.
 
 The fields of a storage in `config.json` and its key in `secrets.json` are
-in [files.md](../general/files.md). Why the product has storages at all is in
+in [misc/config.md](../../misc/config.md). Why the product has storages at all is in
 [product.md](../general/product.md).
 
 ## The interface
@@ -73,7 +73,7 @@ repeats of its requests are in "Requests, timeouts and retries".
 An address is a host, a user, a port that defaults to 22, a path, the name
 of the sign-in method and the host's public key. The password or the
 private key is the storage's key in `secrets.json`
-([files.md](../general/files.md)).
+([misc/config.md](../../misc/config.md)).
 
 | Rule | Reason |
 | --- | --- |
@@ -159,6 +159,9 @@ _gluono/check/<random number>                       the object storage add check
 | The state of the trash lives in the storage alone: which objects it holds, and since when, as each object's `stored_at`. No machine keeps a record of it. | Every Gluono that reaches the storage reads the same trash. |
 | A directory storage removes the folders it empties, `_gluono/` and its folders among them, up to its root and never the root. | An S3 storage has no folders, so on every kind `_gluono/` exists while it holds something. |
 | `oid_of_key` reads an oid back only from a key of exactly the layout's shape. | A clean lists a prefix and acts on the objects of the layout alone, never on a stray key. |
+| The layout only grows (iffi, 2026-12-26). An existing key never changes its meaning, and a new thing gets a new folder under `_gluono/`. No marker object names a layout. | Machines of several Gluono versions share one storage, and each reads the keys it knows the same way. |
+| Gluono reads, counts, moves and deletes only the keys of the layout. A key outside it, as `_gluono/future/x` of a later Gluono or `other/y` of another program, is in no figure, no clean, no trash and no purge. A listing of the whole storage sees its name and nothing more. | A later Gluono's folder and another program's files stay as they are under every older Gluono. |
+| A reorganization of the layout comes only when iffi asks for it, in a release that raises a version part: the major version once it is 1 or more, the minor version while the major version is 0. That release includes the step that brings a storage of the older layout over, in `lfs/layout_upgrade.rs`. The reading of older configuration shapes is the same rule ([misc/config.md](../../misc/config.md), "Reorganizing a shape"). | A patch release then never meets a layout it does not know. |
 
 ## The moment an object was stored
 
@@ -224,5 +227,5 @@ its own. The caller passes the lifetime.
 | `storage add` puts, stats, gets and deletes `_gluono/check/` and a random number of 16 hex digits, and writes the storage only when all four passed. Two checks of one storage at once then use two objects. | A storage that cannot do all four fails the first push of every repository on it. |
 | The check lists `_gluono/check/` before its put. After its put, stat, get and delete passed, it deletes each listed check object stored a day or more before the check's object. Both moments are the storage's `stored_at`. A failed list or delete of these fails no add. | A check killed between its put and its delete leaves its object, and nothing else deletes it. A younger object is another machine's check in flight, and the machine's clock can differ from the storage's. |
 | `storage add` writes `secrets.json`, then `config.json`. `forget` writes them in the other order. | A crash between the two writes then leaves a key without a storage, which nothing reads, and never a storage without its key. |
-| `storage add` and `storage forget` take the configuration lock and read both files again inside it before they write ([files.md](../general/files.md)). | Two processes that add a storage at once, or a token refresh beside an add, then lose nothing. |
+| `storage add` and `storage forget` take the configuration lock and read both files again inside it before they write ([misc/config.md](../../misc/config.md), "Writing"). | Two processes that add a storage at once, or a token refresh beside an add, then lose nothing. |
 | `storage forget` removes the storage and its key from this machine and changes nothing in the storage. It is refused while the `.lfsconfig` of a repository's local folder names the storage. | A forgotten storage's objects stay for every other machine. A repository on this machine fails its next push without the storage. |
