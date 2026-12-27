@@ -271,7 +271,7 @@ Gluono holds your storage keys and your GitHub sign-in, and one person cannot fi
 
 <table>
 <tr>
-<td width="50%"><img src="images/readme/series_neutrino.webp" width="100%" alt="The mascot leans on a neon globe, pulling down its sunglasses with a wink" /><br /><img src="images/readme/series_neutrino_icon.svg" width="40" align="left" hspace="10" alt="" /><a href="https://github.com/iffiX/neutrino"><b>Neutrino</b></a><br />Personal network access and AI workflows</td>
+<td width="50%"><img src="images/readme/series_neutrino.webp" width="100%" alt="The mascot leans on a neon globe, pulling down its sunglasses with a wink" /><br /><img src="images/readme/series_neutrino_icon.svg" width="40" align="left" hspace="10" alt="" /><a href="https://github.com/iffiX/neutrino"><b>Neutrino</b></a><br />Network access and app deployment</td>
 <td width="50%"><img src="images/readme/series_gluono.webp" width="100%" alt="A red wolf beside a storage dial of git, S3, R2, B2, NAS, SSH and sharing" /><br /><img src="images/icons/gluono.svg" width="40" align="left" hspace="10" alt="" /><a href="https://github.com/iffiX/gluono"><b>Gluono</b></a><br />Large file storage and version control</td>
 </tr>
 </table>

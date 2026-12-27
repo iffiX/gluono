@@ -271,7 +271,7 @@ git-annex 是另一套做法：它有自己的命令，文件变成指向 `.git/
 
 <table>
 <tr>
-<td width="50%"><img src="images/readme/series_neutrino.webp" width="100%" alt="小狼靠着霓虹地球，拉下墨镜眨眼" /><br /><img src="images/readme/series_neutrino_icon.svg" width="40" align="left" hspace="10" alt="" /><a href="https://github.com/iffiX/neutrino"><b>微子</b></a><br />个人网络访问和 AI 工作流</td>
+<td width="50%"><img src="images/readme/series_neutrino.webp" width="100%" alt="小狼靠着霓虹地球，拉下墨镜眨眼" /><br /><img src="images/readme/series_neutrino_icon.svg" width="40" align="left" hspace="10" alt="" /><a href="https://github.com/iffiX/neutrino"><b>微子</b></a><br />网络访问与应用部署</td>
 <td width="50%"><img src="images/readme/series_gluono.webp" width="100%" alt="红色小狼站在存储转盘旁，转盘上是 git、S3、R2、B2、NAS、SSH 和分享" /><br /><img src="images/icons/gluono.svg" width="40" align="left" hspace="10" alt="" /><a href="https://github.com/iffiX/gluono"><b>胶子</b></a><br />大文件存储与版本控制</td>
 </tr>
 </table>
