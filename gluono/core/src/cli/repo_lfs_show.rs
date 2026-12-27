@@ -164,6 +164,6 @@ fn describe_storage_usage(
 /// The command line of `gluono repo lfs show`.
 #[derive(Args)]
 pub(super) struct RepoLfsShowArguments {
-    /// The repository, as <account>/<name>, read from its local folder. Default: the repository you are in.
+    /// The repository, as <account>/<name> or <group>/<subgroup>/<project>, read from its local folder. Default: the repository you are in.
     repository: Option<String>,
 }

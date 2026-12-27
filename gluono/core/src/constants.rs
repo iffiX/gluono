@@ -180,12 +180,11 @@ pub const GITHUB_WORKFLOW_REFUSAL_START: &str = "to create or update workflow `"
 /// The part of GitHub's push refusal after the workflow file's path.
 pub const GITHUB_WORKFLOW_REFUSAL_END: &str = "` without `workflow` scope";
 
-/// The path after `<owner>/<name>` of a repository's LFS Batch API on
-/// GitHub's web address.
-pub const GITHUB_LFS_BATCH_PATH: &str = ".git/info/lfs/objects/batch";
-
 /// The user name of a request to GitHub's LFS with a token as the password.
 pub const GITHUB_LFS_USER: &str = "x-access-token";
+
+/// The headers of GitHub's requests left and of its limit's reset.
+pub const GITHUB_RATE_LIMIT_HEADERS: (&str, &str) = ("x-ratelimit-remaining", "x-ratelimit-reset");
 
 /// The REST API version every request names.
 pub const GITHUB_API_VERSION: &str = "2022-11-28";
@@ -197,12 +196,94 @@ pub const GITHUB_REPOSITORIES_PER_PAGE: u32 = 100;
 /// branch.
 pub const GITHUB_TREE_REF: &str = "HEAD";
 
-/// The mode of a tree entry that is a symbolic link. git reads no
-/// `.gitattributes` through a link.
-pub const GITHUB_LINK_MODE: &str = "120000";
+/// The application id of the OAuth application Gluono signs in to GitLab
+/// with. It is no secret.
+pub const GITLAB_CLIENT_ID: &str =
+    "7baa91ade5e7c41e59b9881e0d81fcf105eb08e81803c561496f1772ff80b861"; // gitleaks:allow
+
+/// The GitLab kind's name on the command line and in `config.json`.
+pub const GITLAB_KIND_NAME: &str = "gitlab";
+
+/// The GitLab kind's name the window shows.
+pub const GITLAB_LABEL: &str = "GitLab";
+
+/// GitLab's host.
+pub const GITLAB_HOST: &str = "gitlab.com";
+
+/// The base address of GitLab's REST API and of its GraphQL API.
+pub const GITLAB_API_ADDRESS: &str = "https://gitlab.com/api";
+
+/// The base address of GitLab's web pages and of its OAuth endpoints.
+pub const GITLAB_WEB_ADDRESS: &str = "https://gitlab.com";
+
+/// The OAuth scopes Gluono asks GitLab for, space-separated. `api` turns a
+/// project's LFS off. `read_repository` and `write_repository` clone and
+/// push.
+pub const GITLAB_SCOPE: &str = "api read_user read_repository write_repository";
+
+/// The user name of git and of GitLab's LFS with a token as the password.
+pub const GITLAB_GIT_USER: &str = "oauth2";
+
+/// The headers of GitLab's requests left and of its limit's reset.
+pub const GITLAB_RATE_LIMIT_HEADERS: (&str, &str) = ("ratelimit-remaining", "ratelimit-reset");
+
+/// The projects asked for in one page of `GET /projects`.
+pub const GITLAB_PROJECTS_PER_PAGE: u32 = 100;
+
+/// The least access level of a project the listing names: Developer, who
+/// pushes.
+pub const GITLAB_PROJECT_ACCESS_MIN: u32 = 30;
+
+/// The blobs of one page of a project's tree in GraphQL.
+pub const GITLAB_TREE_PAGE_SIZE: u32 = 100;
+
+/// The pages of a project's tree read at most. A longer tree is read as
+/// cut short.
+pub const GITLAB_TREE_PAGES_MAX: usize = 20;
+
+/// The requests left in GitLab's minute below which the next request waits
+/// for the minute's reset.
+pub const GITLAB_RATE_RESERVE: u64 = 10;
+
+/// The longest wait for GitLab's minute to reset.
+pub const GITLAB_RATE_WAIT_MAX: Duration = Duration::from_secs(60);
+
+/// The API requests one process sends GitLab in a minute at most, under
+/// the 100 GitLab allows an account.
+pub const GITLAB_REQUESTS_PER_MINUTE: usize = 90;
+
+/// The seconds of GitLab's rate window.
+pub const GITLAB_RATE_WINDOW_SECONDS: u64 = 60;
+
+/// GitLab's GraphQL query of the head commit of each default branch of a
+/// page of projects.
+pub const GITLAB_HEADS_QUERY: &str = "query($ids: [ID!], $first: Int) { projects(ids: $ids, \
+     first: $first) { nodes { id repository { tree { lastCommit { sha } } } } } }";
+
+/// GitLab's GraphQL query of a page of the blobs of a project's default
+/// branch, every folder's.
+pub const GITLAB_TREE_QUERY: &str = "query($path: ID!, $after: String, $first: Int) { \
+     project(fullPath: $path) { repository { tree(recursive: true) { blobs(first: $first, \
+     after: $after) { pageInfo { endCursor hasNextPage } nodes { path sha mode lfsOid } } } } } }";
+
+/// The global id GitLab's GraphQL API names a project by, before the
+/// project's number.
+pub const GITLAB_PROJECT_GID_PREFIX: &str = "gid://gitlab/Project/";
+
+/// The site's page where a person revokes an OAuth application's access,
+/// under GitLab's web address.
+pub const GITLAB_APPLICATIONS_PATH: &str = "/-/user_settings/applications";
 
 /// The grant type of a device sign-in's token request.
-pub const GITHUB_DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
+pub const SITES_DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
+
+/// The path after a repository's path of its LFS Batch API on a site's
+/// web address.
+pub const SITES_LFS_BATCH_PATH: &str = ".git/info/lfs/objects/batch";
+
+/// The mode of a tree entry that is a symbolic link. git reads no
+/// `.gitattributes` through a link.
+pub const SITES_LINK_MODE: &str = "120000";
 
 /// How long before its end a token is refreshed.
 pub const SITES_TOKEN_REFRESH_MARGIN: Duration = Duration::from_secs(30 * 60);
@@ -300,14 +381,18 @@ pub const LFS_BATCH_STAT_CONCURRENCY: usize = 16;
 /// The largest batch request body, in bytes.
 pub const LFS_BATCH_BODY_MAX: usize = 2 * 1024 * 1024;
 
-/// The route of a batch request.
-pub const LFS_BATCH_ROUTE: &str = "/s/{storage}/{account}/{repository}/objects/batch";
+/// The route of every LFS request: `/s/<storage>/<prefix>/objects/...`.
+/// The handlers read the storage, the prefix and the target from the path.
+pub const LFS_ROUTE: &str = "/s/{*path}";
 
-/// The route of an object the service relays.
-pub const LFS_OBJECT_ROUTE: &str = "/s/{storage}/{account}/{repository}/objects/{oid}";
+/// The part of an LFS route's path before its last part.
+pub const LFS_OBJECTS_NAME: &str = "objects";
 
-/// The route of the check after an upload.
-pub const LFS_VERIFY_ROUTE: &str = "/s/{storage}/{account}/{repository}/verify";
+/// The last part of a batch request's path.
+pub const LFS_BATCH_NAME: &str = "batch";
+
+/// The last part of the path of the check after an upload.
+pub const LFS_VERIFY_NAME: &str = "verify";
 
 /// The attributes of a `.gitattributes` line that tracks a pattern, as
 /// `git lfs track` writes them.
@@ -655,6 +740,12 @@ pub const ENV_DEV_GITHUB_API_ADDRESS: &str = "GLUONO_DEV_GITHUB_API_ADDRESS";
 /// The base address of GitHub's web pages under `--dev`, for a test's fake.
 pub const ENV_DEV_GITHUB_WEB_ADDRESS: &str = "GLUONO_DEV_GITHUB_WEB_ADDRESS";
 
+/// The base address of GitLab's API under `--dev`, for a test's fake.
+pub const ENV_DEV_GITLAB_API_ADDRESS: &str = "GLUONO_DEV_GITLAB_API_ADDRESS";
+
+/// The base address of GitLab's web pages under `--dev`, for a test's fake.
+pub const ENV_DEV_GITLAB_WEB_ADDRESS: &str = "GLUONO_DEV_GITLAB_WEB_ADDRESS";
+
 /// The port repositories name under `--dev`, for a test. `0` lets the
 /// system pick the service's port, and repositories name that one.
 pub const ENV_DEV_SERVICE_PORT: &str = "GLUONO_DEV_SERVICE_PORT";
@@ -875,6 +966,9 @@ pub const STORAGE_NAME_LENGTH_MAX: usize = 63;
 /// keeps in a storage for itself lies under it, each kind of thing in a
 /// folder of its own.
 pub const STORAGE_OWN_DIR_NAME: &str = "_gluono";
+
+/// The longest part of a repository's prefix, in characters.
+pub const PREFIX_PART_LENGTH_MAX: usize = 100;
 
 /// The folder of the trash under [`STORAGE_OWN_DIR_NAME`].
 pub const STORAGE_TRASH_DIR_NAME: &str = "trash";

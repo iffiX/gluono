@@ -381,6 +381,10 @@ pub struct LfsConfigurePlan {
     /// What a configure run the system stopped left, which the run removes
     /// before its writes, or `None`.
     pub leftover: Option<LfsConfigureLeftover>,
+    /// Whether the run turns the repository's own LFS off on its site before
+    /// its writes. The repository has a storage after, and its site refuses
+    /// a push that adds a pointer whose object its own LFS lacks.
+    pub is_site_lfs_off: bool,
 }
 
 impl LfsConfigurePlan {
@@ -400,6 +404,24 @@ impl LfsConfigurePlan {
             && committed.state(named_port).is_site_lfs_read()
     }
 
+    /// Returns whether a plan of a choice leaves the repository on a
+    /// storage: a storage chosen, or the storage the repository has kept.
+    ///
+    /// # Arguments
+    ///
+    /// * `named_port` - The port repositories name, 23246 under `--dev`.
+    pub fn has_storage_after(
+        committed: &LfsCommittedFiles,
+        choice: &LfsConfigureChoice,
+        named_port: u16,
+    ) -> bool {
+        match &choice.storage {
+            Some(LfsStorageChoice::Storage(_)) => true,
+            Some(LfsStorageChoice::SiteLfs) => false,
+            None => matches!(committed.state(named_port), LfsState::Storage { .. }),
+        }
+    }
+
     /// Returns the plan for a repository's committed files and the
     /// person's choice.
     ///
@@ -408,8 +430,8 @@ impl LfsConfigurePlan {
     /// * `committed` - The two files of the commit at HEAD and the other
     ///   attributes files.
     /// * `choice` - What the person chose.
-    /// * `prefix` - The repository's prefix, `<account>/<repository>` of its
-    ///   site, or `None` when the folder is no clone of a site's repository.
+    /// * `prefix` - The repository's prefix in a storage, or `None` when the
+    ///   folder is no clone of a site's repository.
     /// * `storages` - The names of this machine's storages.
     /// * `named_port` - The port repositories name, 23246 under `--dev`.
     /// * `is_site_holding` - Whether the site's LFS holds an object of the
@@ -592,7 +614,23 @@ impl LfsConfigurePlan {
             replaced_address,
             is_upload_site_objects,
             leftover: committed.leftover.clone(),
+            is_site_lfs_off: false,
         })
+    }
+
+    /// Returns the plan with the repository's own LFS turned off on its
+    /// site when the plan leaves it on a storage and the site refuses a
+    /// push that adds a pointer whose object its own LFS lacks.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_site_lfs_check_on` - What [`crate::sites::site_lfs_check_of_plan`]
+    ///   returned.
+    #[must_use]
+    pub fn with_site_lfs_check(mut self, is_site_lfs_check_on: bool) -> Self {
+        self.is_site_lfs_off =
+            is_site_lfs_check_on && matches!(self.storage, Some(LfsStorageChoice::Storage(_)));
+        self
     }
 
     /// Returns the plan's file of a name.

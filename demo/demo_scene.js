@@ -1,7 +1,8 @@
 // A scene from the address: ?page=storages opens a page, and &press=详情
 // presses the first button with that word, so a screenshot shows a dialog.
-// ?signed_out adds a site whose sign-in expired, and ?workflow_missing gives
-// the first site a sign-in without the workflow scope. ?git_off turns git's
+// ?signed_out adds a GitLab site whose sign-in expired, and
+// ?workflow_missing gives the first site a sign-in without the workflow
+// scope. ?git_off turns git's
 // use of every site's sign-in off, and ?long_account gives the first site an
 // account name of 38 characters. ?no_identity gives
 // every repository with a local folder a git with no identity, and ?push_due
@@ -21,6 +22,8 @@
 // host's key, and ?sftp_answer=<code> refuses it with that code.
 // ?drive adds a storage on a Google Drive, and ?drive=expired one whose
 // sign-in ended; ?drive_sign_in=done makes a Google sign-in end at once.
+// ?gitlab adds a site on GitLab after the GitHub one, with a path of five
+// long parts and a project whose LFS on GitLab a configure turns off.
 // ?language=en-US shows the page in that language. A press
 // looks in the top dialog first, a switch is pressed by its name, and a file
 // of a dialog's list by its path. &pick=SFTP picks that row of the top
@@ -134,6 +137,11 @@ window.addEventListener("load", () => {
         ? { ...DEMO_DRIVE_STORAGE, state: "unreachable", failure: { code: "drive_sign_in_expired",
           parameters: { name: DEMO_DRIVE_STORAGE.name } } }
         : DEMO_DRIVE_STORAGE);
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("gitlab")) {
+      DEMO_STATE.sites.splice(1, 0, DEMO_GITLAB_SITE);
+      DEMO_STATE.storages[0].prefixes.push(DEMO_GITLAB_PREFIX);
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.get("theme")) {

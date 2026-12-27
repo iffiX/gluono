@@ -95,10 +95,14 @@ pub struct CachedSite {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CachedRepository {
-    /// The repository, as `owner/name`.
+    /// The repository, as its path on the site.
     pub name: String,
     /// Whether anyone can read the repository.
     pub is_public: bool,
+    /// Whether the site refuses a push that adds a pointer whose object its
+    /// own LFS lacks.
+    #[serde(default)]
+    pub is_lfs_check_on: bool,
     /// The LFS state read from the site, or `None` for a repository whose
     /// state was read from its local folder or could not be read whole.
     pub lfs_state: Option<LfsState>,
@@ -128,6 +132,7 @@ mod tests {
             account: "sample-account".to_owned(),
             fetched_at: 1_800_000_000,
             repositories: vec![CachedRepository {
+                is_lfs_check_on: false,
                 name: "sample-account/atlas".to_owned(),
                 is_public: false,
                 lfs_state: Some(LfsState::SiteLfs {
@@ -136,6 +141,7 @@ mod tests {
                 revision: Some(SiteRevision {
                     pushed_at: Some("2026-12-24T08:00:00Z".to_owned()),
                     default_branch: Some("main".to_owned()),
+                    head: None,
                 }),
             }],
         }

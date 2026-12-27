@@ -3,82 +3,30 @@
 //! branch with one tree listing, over GitHub's OAuth endpoints and its REST
 //! API.
 
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, LINK, RETRY_AFTER};
+use reqwest::header::{ACCEPT, LINK, RETRY_AFTER};
 use reqwest::{Client, Response, StatusCode};
 use serde::Deserialize;
-use serde::de::{DeserializeOwned, IgnoredAny};
 
 use crate::backends::Oid;
 use crate::config::Secret;
 use crate::constants::{
-    GITHUB_API_VERSION, GITHUB_CLIENT_ID, GITHUB_DEVICE_GRANT_TYPE, GITHUB_HOST, GITHUB_KIND_NAME,
-    GITHUB_LFS_BATCH_PATH, GITHUB_LFS_USER, GITHUB_LINK_MODE, GITHUB_REPOSITORIES_PER_PAGE,
-    GITHUB_SCOPE, GITHUB_TREE_REF, GITHUB_WORKFLOW_REFUSAL_END, GITHUB_WORKFLOW_REFUSAL_START,
-    GLUONO_COMMAND, GLUONO_VERSION, LFS_MEDIA_TYPE, LFS_TRANSFER_BASIC,
-    SITES_LFS_OBJECTS_PER_REQUEST, SITES_REQUEST_TIMEOUT, SITES_SLOW_DOWN_STEP,
+    GITHUB_API_VERSION, GITHUB_CLIENT_ID, GITHUB_HOST, GITHUB_KIND_NAME, GITHUB_LFS_USER,
+    GITHUB_RATE_LIMIT_HEADERS, GITHUB_REPOSITORIES_PER_PAGE, GITHUB_SCOPE, GITHUB_TREE_REF,
+    GITHUB_WORKFLOW_REFUSAL_END, GITHUB_WORKFLOW_REFUSAL_START, GLUONO_COMMAND, GLUONO_VERSION,
+    SITES_DEVICE_GRANT_TYPE, SITES_LFS_BATCH_PATH, SITES_LINK_MODE, SITES_REQUEST_TIMEOUT,
 };
 use crate::errors::{Refusal, SiteRequestError};
 use crate::lfs::LfsPointer;
+use crate::sites::site_http::{
+    SiteLfsQuestion, ask_site_lfs, granted_scopes, header_text, next_page_address,
+    next_poll_interval, rate_limit_minutes, read_json, unix_now,
+};
 use crate::sites::{
     Site, SiteAccount, SiteAddresses, SiteDeviceLogin, SiteFuture, SiteRepository, SiteRevision,
     SiteTokenGrant, SiteTree, SiteTreeFile,
 };
-
-/// Returns the wait between two polls after a `slow_down` answer: the
-/// interval the answer names, else the last one and five seconds more.
-fn next_poll_interval(current: Duration, named_seconds: Option<u64>) -> Duration {
-    match named_seconds {
-        Some(seconds) => Duration::from_secs(seconds).max(current),
-        None => current.saturating_add(SITES_SLOW_DOWN_STEP),
-    }
-}
-
-/// Returns the minutes until a rate limit resets, at least 1, or `None` when
-/// the answer is no rate limit.
-///
-/// # Arguments
-///
-/// * `remaining` - `x-ratelimit-remaining`.
-/// * `reset` - `x-ratelimit-reset`, in seconds since the Unix epoch.
-/// * `retry_after` - `retry-after`, in seconds.
-/// * `now` - The current time, in seconds since the Unix epoch.
-fn rate_limit_minutes(
-    remaining: Option<&str>,
-    reset: Option<&str>,
-    retry_after: Option<&str>,
-    now: u64,
-) -> Option<u64> {
-    let seconds = if remaining == Some("0") {
-        reset?.trim().parse::<u64>().ok()?.saturating_sub(now)
-    } else {
-        retry_after?.trim().parse::<u64>().ok()?
-    };
-    Some(seconds.div_ceil(60).max(1))
-}
-
-/// Returns the address of the `rel="next"` entry of a `Link` header.
-fn next_page_address(link: &str) -> Option<String> {
-    link.split(',').find_map(|entry| {
-        let (address, parameters) = entry.split_once(';')?;
-        let is_next = parameters
-            .split(';')
-            .any(|parameter| parameter.trim() == "rel=\"next\"");
-        let address = address.trim().strip_prefix('<')?.strip_suffix('>')?;
-        is_next.then(|| address.to_owned())
-    })
-}
-
-/// Returns the scopes of a token answer's `scope` or of `X-OAuth-Scopes`.
-/// GitHub separates them with commas, and the header adds a space after
-/// each.
-fn granted_scopes(text: &str) -> Vec<String> {
-    text.split([',', ' '])
-        .filter(|scope| !scope.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
 
 /// Returns the workflow file of GitHub's refusal of a push by a token
 /// without the scope `workflow`, or `None` for any other output of git.
@@ -95,31 +43,6 @@ pub(crate) fn refused_workflow_file(output: &str) -> Option<String> {
         let (file, _) = rest.split_once(GITHUB_WORKFLOW_REFUSAL_END)?;
         Some(file.to_owned())
     })
-}
-
-/// Returns a header's text, or `None` when it is absent or not text.
-fn header_text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
-    headers.get(name).and_then(|value| value.to_str().ok())
-}
-
-/// Returns the seconds since the Unix epoch.
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
-}
-
-/// Returns an answer's body as JSON of a type.
-///
-/// # Errors
-///
-/// * [`SiteRequestError::UnexpectedAnswer`] when the body is no JSON of the
-///   type.
-/// * [`SiteRequestError::Request`] when the body did not arrive.
-async fn read_json<T: DeserializeOwned>(response: Response) -> Result<T, SiteRequestError> {
-    let status = response.status().as_u16();
-    let bytes = response.bytes().await?;
-    serde_json::from_slice(&bytes).map_err(|_| SiteRequestError::UnexpectedAnswer { status })
 }
 
 /// GitHub, signed in to through the OAuth application Gluono.
@@ -203,8 +126,8 @@ impl GithubSite {
             StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => {
                 let headers = response.headers();
                 let minutes = rate_limit_minutes(
-                    header_text(headers, "x-ratelimit-remaining"),
-                    header_text(headers, "x-ratelimit-reset"),
+                    header_text(headers, GITHUB_RATE_LIMIT_HEADERS.0),
+                    header_text(headers, GITHUB_RATE_LIMIT_HEADERS.1),
                     header_text(headers, RETRY_AFTER.as_str()),
                     unix_now(),
                 );
@@ -280,7 +203,7 @@ impl GithubSite {
                     &[
                         ("client_id", GITHUB_CLIENT_ID),
                         ("device_code", login.device_code.expose()),
-                        ("grant_type", GITHUB_DEVICE_GRANT_TYPE),
+                        ("grant_type", SITES_DEVICE_GRANT_TYPE),
                     ],
                 )
                 .await?;
@@ -353,7 +276,9 @@ impl GithubSite {
                 revision: SiteRevision {
                     pushed_at: repository.pushed_at,
                     default_branch: repository.default_branch,
+                    head: None,
                 },
+                is_lfs_check_on: false,
             }));
             match next {
                 Some(next) => address = next,
@@ -382,11 +307,12 @@ impl GithubSite {
                     files: answer
                         .tree
                         .into_iter()
-                        .filter(|entry| entry.kind == "blob" && entry.mode != GITHUB_LINK_MODE)
+                        .filter(|entry| entry.kind == "blob" && entry.mode != SITES_LINK_MODE)
                         .map(|entry| SiteTreeFile {
                             path: entry.path,
                             id: entry.sha,
                             size: entry.size,
+                            is_lfs_pointer: false,
                         })
                         .collect(),
                     is_truncated: answer.truncated,
@@ -396,77 +322,6 @@ impl GithubSite {
                 status: status.as_u16(),
             }),
         }
-    }
-
-    /// Asks the repository's LFS Batch API for a download of objects, and
-    /// returns the first of them it holds. An action's address is never
-    /// read into a value.
-    async fn ask_lfs(
-        &self,
-        token: &Secret,
-        repository: &str,
-        objects: &[LfsPointer],
-    ) -> Result<Option<Oid>, SiteRequestError> {
-        let address = format!("{}/{repository}{GITHUB_LFS_BATCH_PATH}", self.web);
-        for chunk in objects.chunks(SITES_LFS_OBJECTS_PER_REQUEST) {
-            let body = serde_json::json!({
-                "operation": "download",
-                "transfers": [LFS_TRANSFER_BASIC],
-                "objects": chunk
-                    .iter()
-                    .map(|pointer| serde_json::json!({
-                        "oid": pointer.oid.as_str(),
-                        "size": pointer.size,
-                    }))
-                    .collect::<Vec<_>>(),
-            });
-            let response = self
-                .client
-                .post(&address)
-                .basic_auth(GITHUB_LFS_USER, Some(token.expose()))
-                .header(ACCEPT, LFS_MEDIA_TYPE)
-                .header(CONTENT_TYPE, LFS_MEDIA_TYPE)
-                .body(body.to_string())
-                .send()
-                .await?;
-            let status = response.status();
-            // A 401 of the LFS endpoint is a failed request: only the API
-            // tells that the site rejected a token.
-            if !status.is_success() {
-                let headers = response.headers();
-                let minutes = rate_limit_minutes(
-                    header_text(headers, "x-ratelimit-remaining"),
-                    header_text(headers, "x-ratelimit-reset"),
-                    header_text(headers, RETRY_AFTER.as_str()),
-                    unix_now(),
-                );
-                return Err(match minutes {
-                    Some(minutes)
-                        if status == StatusCode::FORBIDDEN
-                            || status == StatusCode::TOO_MANY_REQUESTS =>
-                    {
-                        Refusal::site_rate_limited(GITHUB_HOST, minutes).into()
-                    }
-                    _ => SiteRequestError::UnexpectedAnswer {
-                        status: status.as_u16(),
-                    },
-                });
-            }
-            let answer: LfsBatchAnswer = read_json(response).await?;
-            let held = answer
-                .objects
-                .iter()
-                .filter(|object| object.actions.is_some() && object.error.is_none())
-                .find_map(|object| {
-                    chunk
-                        .iter()
-                        .find(|pointer| object.oid.as_deref() == Some(pointer.oid.as_str()))
-                });
-            if let Some(pointer) = held {
-                return Ok(Some(pointer.oid.clone()));
-            }
-        }
-        Ok(None)
     }
 
     async fn fetch_blob(
@@ -548,7 +403,32 @@ impl Site for GithubSite {
         repository: &'a str,
         objects: &'a [LfsPointer],
     ) -> SiteFuture<'a, Result<Option<Oid>, SiteRequestError>> {
-        Box::pin(self.ask_lfs(token, repository, objects))
+        Box::pin(ask_site_lfs(SiteLfsQuestion {
+            client: &self.client,
+            address: format!("{}/{repository}{SITES_LFS_BATCH_PATH}", self.web),
+            user: GITHUB_LFS_USER,
+            token,
+            objects,
+            host: GITHUB_HOST,
+            rate_limit_headers: GITHUB_RATE_LIMIT_HEADERS,
+            is_missing_none: false,
+        }))
+    }
+
+    fn is_lfs_check_on<'a>(
+        &'a self,
+        _token: &'a Secret,
+        _repository: &'a str,
+    ) -> SiteFuture<'a, Result<bool, SiteRequestError>> {
+        Box::pin(async { Ok(false) })
+    }
+
+    fn turn_off_lfs<'a>(
+        &'a self,
+        _token: &'a Secret,
+        _repository: &'a str,
+    ) -> SiteFuture<'a, Result<(), SiteRequestError>> {
+        Box::pin(async { Ok(()) })
     }
 
     fn blob<'a>(
@@ -559,25 +439,6 @@ impl Site for GithubSite {
     ) -> SiteFuture<'a, Result<String, SiteRequestError>> {
         Box::pin(self.fetch_blob(token, repository, id))
     }
-}
-
-/// The fields of an LFS Batch API answer Gluono reads.
-#[derive(Deserialize)]
-struct LfsBatchAnswer {
-    #[serde(default)]
-    objects: Vec<LfsBatchObjectAnswer>,
-}
-
-/// The fields of an object of an LFS Batch API answer Gluono reads. The
-/// actions and the error are skipped unread.
-#[derive(Deserialize)]
-struct LfsBatchObjectAnswer {
-    #[serde(default)]
-    oid: Option<String>,
-    #[serde(default)]
-    actions: Option<IgnoredAny>,
-    #[serde(default)]
-    error: Option<IgnoredAny>,
 }
 
 /// An answer of GitHub's OAuth endpoints: a device code, a token, or an
@@ -646,27 +507,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn slow_down_takes_the_named_interval_else_five_seconds_more() {
-        let five = Duration::from_secs(5);
-        assert_eq!(next_poll_interval(five, Some(10)), Duration::from_secs(10));
-        assert_eq!(next_poll_interval(five, None), Duration::from_secs(10));
-        assert_eq!(next_poll_interval(five, Some(1)), five);
-    }
-
-    #[test]
-    fn a_rate_limit_counts_minutes_to_its_reset() {
-        assert_eq!(
-            rate_limit_minutes(Some("0"), Some("1000"), None, 1000 - 61),
-            Some(2)
-        );
-        assert_eq!(rate_limit_minutes(Some("0"), Some("10"), None, 20), Some(1));
-        assert_eq!(rate_limit_minutes(Some("12"), None, Some("90"), 0), Some(2));
-        assert_eq!(rate_limit_minutes(None, None, Some("5"), 0), Some(1));
-        assert_eq!(rate_limit_minutes(Some("12"), Some("1000"), None, 0), None);
-        assert_eq!(rate_limit_minutes(None, None, None, 0), None);
-    }
-
-    #[test]
     fn the_sign_in_asks_for_repo_and_workflow() {
         assert_eq!(GITHUB_SCOPE, "repo workflow");
     }
@@ -692,13 +532,6 @@ mod tests {
     }
 
     #[test]
-    fn the_granted_scopes_are_read_from_the_scopes_header() {
-        assert_eq!(granted_scopes("repo, workflow"), ["repo", "workflow"]);
-        assert_eq!(granted_scopes("repo"), ["repo"]);
-        assert!(granted_scopes("").is_empty());
-    }
-
-    #[test]
     fn github_s_refusal_of_a_workflow_file_names_the_file() {
         let output = "To https://github.com/acme/atlas.git\n \
             ! [remote rejected] main -> main (refusing to allow an OAuth App to create or \
@@ -710,17 +543,5 @@ mod tests {
         );
         let other = " ! [rejected] main -> main (fetch first)\nerror: failed to push some refs\n";
         assert_eq!(refused_workflow_file(other), None);
-    }
-
-    #[test]
-    fn the_next_page_is_read_from_the_link_header() {
-        let link = "<https://api.github.com/user/repos?page=2>; rel=\"next\", <https://api.github.com/user/repos?page=5>; rel=\"last\"";
-        assert_eq!(
-            next_page_address(link).as_deref(),
-            Some("https://api.github.com/user/repos?page=2")
-        );
-        let last = "<https://api.github.com/user/repos?page=1>; rel=\"prev\", <https://api.github.com/user/repos?page=1>; rel=\"first\"";
-        assert_eq!(next_page_address(last), None);
-        assert_eq!(next_page_address(""), None);
     }
 }

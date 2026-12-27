@@ -45,7 +45,7 @@ use crate::service::service_log::{ServiceLog, error_chain, log_path};
 use crate::service::state_store::{ControlEnvironment, ControlStore};
 use crate::service::trash_purge::run_trash_purges;
 use crate::service::{lfs_routes, page, routes};
-use crate::sites::SiteAddresses;
+use crate::sites::SiteAddressBook;
 use crate::system::{GitLfsOperator, GitOperator};
 
 /// Returns a JSON answer of one message, of the media type git-lfs reads.
@@ -73,7 +73,7 @@ pub struct ControlServerOptions {
     /// The file git reads as its global configuration, set under `--dev`.
     pub git_global_config: Option<PathBuf>,
     /// The base addresses of a test's fake site, under `--dev` alone.
-    pub site_addresses: Option<SiteAddresses>,
+    pub site_addresses: Option<SiteAddressBook>,
     /// Whether the service runs under `--dev`, which registers no service
     /// with the service manager.
     pub is_dev: bool,

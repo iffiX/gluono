@@ -8,24 +8,31 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::backends::Oid;
+use crate::backends::{Oid, RepositoryPrefix};
 use crate::config::{Secret, SiteKind};
 use crate::constants::{
-    GITHUB_API_ADDRESS, GITHUB_HOST, GITHUB_KIND_NAME, GITHUB_LABEL, GITHUB_WEB_ADDRESS,
-    GITHUB_WORKFLOW_SCOPE,
+    ENV_DEV_GITHUB_API_ADDRESS, ENV_DEV_GITHUB_WEB_ADDRESS, ENV_DEV_GITLAB_API_ADDRESS,
+    ENV_DEV_GITLAB_WEB_ADDRESS, GITHUB_API_ADDRESS, GITHUB_HOST, GITHUB_KIND_NAME, GITHUB_LABEL,
+    GITHUB_WEB_ADDRESS, GITHUB_WORKFLOW_SCOPE, GITLAB_API_ADDRESS, GITLAB_GIT_USER, GITLAB_HOST,
+    GITLAB_KIND_NAME, GITLAB_LABEL, GITLAB_WEB_ADDRESS,
 };
 use crate::errors::{Refusal, SiteRequestError};
 use crate::lfs::LfsPointer;
-use crate::sites::GithubSite;
 use crate::sites::github::refused_workflow_file;
+use crate::sites::{GithubSite, GitlabSite};
 
 /// The future a site's request returns.
 pub type SiteFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// Returns every site kind, in the order the window lists them.
+pub fn site_kinds() -> [SiteKind; 2] {
+    [SiteKind::Github, SiteKind::Gitlab]
+}
+
 /// Returns the kind a kind's name names, as `github`, or `None` for a name
 /// of no kind.
 pub fn site_kind_of(name: &str) -> Option<SiteKind> {
-    [SiteKind::Github]
+    site_kinds()
         .into_iter()
         .find(|kind| site_kind_name(*kind) == name)
 }
@@ -34,6 +41,7 @@ pub fn site_kind_of(name: &str) -> Option<SiteKind> {
 pub fn site_kind_name(kind: SiteKind) -> &'static str {
     match kind {
         SiteKind::Github => GITHUB_KIND_NAME,
+        SiteKind::Gitlab => GITLAB_KIND_NAME,
     }
 }
 
@@ -41,6 +49,7 @@ pub fn site_kind_name(kind: SiteKind) -> &'static str {
 pub fn site_kind_label(kind: SiteKind) -> &'static str {
     match kind {
         SiteKind::Github => GITHUB_LABEL,
+        SiteKind::Gitlab => GITLAB_LABEL,
     }
 }
 
@@ -48,14 +57,91 @@ pub fn site_kind_label(kind: SiteKind) -> &'static str {
 pub fn site_kind_host(kind: SiteKind) -> &'static str {
     match kind {
         SiteKind::Github => GITHUB_HOST,
+        SiteKind::Gitlab => GITLAB_HOST,
     }
 }
 
 /// Returns the scope a kind's token needs to push a workflow file, as
-/// `workflow`.
-pub fn site_kind_workflow_scope(kind: SiteKind) -> &'static str {
+/// `workflow`, or `None` for a kind with no such scope.
+pub fn site_kind_workflow_scope(kind: SiteKind) -> Option<&'static str> {
     match kind {
-        SiteKind::Github => GITHUB_WORKFLOW_SCOPE,
+        SiteKind::Github => Some(GITHUB_WORKFLOW_SCOPE),
+        SiteKind::Gitlab => None,
+    }
+}
+
+/// Returns the user name git signs in to a kind's host with, the token
+/// being the password: the account's name on GitHub, `oauth2` on GitLab.
+pub fn site_kind_git_user(kind: SiteKind, account: &str) -> &str {
+    match kind {
+        SiteKind::Github => account,
+        SiteKind::Gitlab => GITLAB_GIT_USER,
+    }
+}
+
+/// Returns whether a kind takes a repository path of a number of parts: two
+/// on GitHub, `owner/name`; two to 21 on GitLab, `group/subgroup/project`.
+pub fn site_kind_takes_path(kind: SiteKind, parts: usize) -> bool {
+    match kind {
+        SiteKind::Github => parts == 2,
+        SiteKind::Gitlab => (2..=21).contains(&parts),
+    }
+}
+
+/// Returns the kind whose prefixes start with a host, or `None` for any
+/// other host. A GitHub prefix holds no host.
+pub fn site_kind_of_prefix_host(host: &str) -> Option<SiteKind> {
+    site_kinds()
+        .into_iter()
+        .filter(|kind| *kind != SiteKind::Github)
+        .find(|kind| site_kind_host(*kind) == host)
+}
+
+/// Returns the kind of a site's host, or `None` for a host of no kind.
+/// Hosts compare without case.
+pub fn site_kind_of_host(host: &str) -> Option<SiteKind> {
+    site_kinds()
+        .into_iter()
+        .find(|kind| site_kind_host(*kind).eq_ignore_ascii_case(host))
+}
+
+/// Returns the prefix of a repository of a site: its path on GitHub, and
+/// its host and its path on any other kind, or `None` for a host of no kind
+/// or a path the kind does not take.
+///
+/// # Arguments
+///
+/// * `host` - The site's host, as `gitlab.com`.
+/// * `path` - The repository's path on the site, as `group/project`.
+pub fn repository_prefix(host: &str, path: &str) -> Option<RepositoryPrefix> {
+    let kind = site_kind_of_host(host)?;
+    if !site_kind_takes_path(kind, path.split('/').count()) {
+        return None;
+    }
+    match kind {
+        SiteKind::Github => RepositoryPrefix::parse(path),
+        SiteKind::Gitlab => RepositoryPrefix::parse(&format!("{}/{path}", site_kind_host(kind))),
+    }
+}
+
+/// Returns the variables that name a kind's API and web addresses under
+/// `--dev`, for a test's fake.
+pub fn site_kind_dev_variables(kind: SiteKind) -> (&'static str, &'static str) {
+    match kind {
+        SiteKind::Github => (ENV_DEV_GITHUB_API_ADDRESS, ENV_DEV_GITHUB_WEB_ADDRESS),
+        SiteKind::Gitlab => (ENV_DEV_GITLAB_API_ADDRESS, ENV_DEV_GITLAB_WEB_ADDRESS),
+    }
+}
+
+/// Returns a kind's own API and web addresses.
+pub fn site_kind_addresses(kind: SiteKind) -> SiteAddresses {
+    let (api, web) = match kind {
+        SiteKind::Github => (GITHUB_API_ADDRESS, GITHUB_WEB_ADDRESS),
+        SiteKind::Gitlab => (GITLAB_API_ADDRESS, GITLAB_WEB_ADDRESS),
+    };
+    SiteAddresses {
+        api: api.to_owned(),
+        web: web.to_owned(),
     }
 }
 
@@ -66,9 +152,10 @@ pub fn site_kind_workflow_scope(kind: SiteKind) -> &'static str {
 ///
 /// * `output` - What git printed for the failed push.
 pub fn push_scope_refusal(output: &str) -> Option<Refusal> {
-    [SiteKind::Github].into_iter().find_map(|kind| {
+    site_kinds().into_iter().find_map(|kind| {
         let file = match kind {
             SiteKind::Github => refused_workflow_file(output)?,
+            SiteKind::Gitlab => return None,
         };
         Some(Refusal::workflow_scope_missing(
             site_kind_host(kind),
@@ -82,7 +169,7 @@ pub fn push_scope_refusal(output: &str) -> Option<Refusal> {
 ///
 /// # Arguments
 ///
-/// * `addresses` - The base addresses of a test's fake, or `None` for the
+/// * `addresses` - The base addresses of a test's fakes, or `None` for each
 ///   kind's own.
 ///
 /// # Errors
@@ -90,16 +177,15 @@ pub fn push_scope_refusal(output: &str) -> Option<Refusal> {
 /// Returns the [`reqwest::Error`] of building the HTTP client.
 pub fn site_of(
     kind: SiteKind,
-    addresses: Option<&SiteAddresses>,
+    addresses: Option<&SiteAddressBook>,
 ) -> Result<Arc<dyn Site>, reqwest::Error> {
+    let addresses = addresses
+        .and_then(|book| book.of(kind))
+        .cloned()
+        .unwrap_or_else(|| site_kind_addresses(kind));
     match kind {
-        SiteKind::Github => {
-            let own = SiteAddresses {
-                api: GITHUB_API_ADDRESS.to_owned(),
-                web: GITHUB_WEB_ADDRESS.to_owned(),
-            };
-            Ok(Arc::new(GithubSite::new(addresses.unwrap_or(&own))?))
-        }
+        SiteKind::Github => Ok(Arc::new(GithubSite::new(&addresses)?)),
+        SiteKind::Gitlab => Ok(Arc::new(GitlabSite::new(&addresses)?)),
     }
 }
 
@@ -178,7 +264,7 @@ pub trait Site: Send + Sync {
     ///
     /// # Arguments
     ///
-    /// * `repository` - The repository, as `owner/name`.
+    /// * `repository` - The repository, as its path on the site.
     ///
     /// # Errors
     ///
@@ -199,7 +285,7 @@ pub trait Site: Send + Sync {
     ///
     /// # Arguments
     ///
-    /// * `repository` - The repository, as `owner/name`.
+    /// * `repository` - The repository, as its path on the site.
     /// * `objects` - The pointers of the objects asked about.
     ///
     /// # Errors
@@ -215,11 +301,53 @@ pub trait Site: Send + Sync {
         objects: &'a [LfsPointer],
     ) -> SiteFuture<'a, Result<Option<Oid>, SiteRequestError>>;
 
+    /// Returns whether the site refuses a push that adds a pointer whose
+    /// object its own LFS lacks, for a repository: GitLab with the
+    /// project's LFS on. A kind with no such check returns `false` and
+    /// sends no request.
+    ///
+    /// # Arguments
+    ///
+    /// * `repository` - The repository, as its path on the site.
+    ///
+    /// # Errors
+    ///
+    /// * [`SiteRequestError::TokenRejected`] when the site rejected the token.
+    /// * [`SiteRequestError::Refused`] with the code `site_rate_limited` when
+    ///   the site's rate limit is reached.
+    /// * Any other [`SiteRequestError`] when the request failed.
+    fn is_lfs_check_on<'a>(
+        &'a self,
+        token: &'a Secret,
+        repository: &'a str,
+    ) -> SiteFuture<'a, Result<bool, SiteRequestError>>;
+
+    /// Turns a repository's own LFS off on the site, and with it the check
+    /// of [`Site::is_lfs_check_on`]. A kind with no such check sends no
+    /// request.
+    ///
+    /// # Arguments
+    ///
+    /// * `repository` - The repository, as its path on the site.
+    ///
+    /// # Errors
+    ///
+    /// * [`SiteRequestError::Refused`] with the code `site_lfs_off_refused`
+    ///   when the account may not change the repository's settings, or
+    ///   `site_rate_limited`.
+    /// * [`SiteRequestError::TokenRejected`] when the site rejected the token.
+    /// * Any other [`SiteRequestError`] when the request failed.
+    fn turn_off_lfs<'a>(
+        &'a self,
+        token: &'a Secret,
+        repository: &'a str,
+    ) -> SiteFuture<'a, Result<(), SiteRequestError>>;
+
     /// Returns the text of a blob of a repository, by its id.
     ///
     /// # Arguments
     ///
-    /// * `repository` - The repository, as `owner/name`.
+    /// * `repository` - The repository, as its path on the site.
     /// * `id` - The blob's id, as [`SiteTree`] names it.
     ///
     /// # Errors
@@ -243,6 +371,40 @@ pub struct SiteAddresses {
     pub api: String,
     /// The web pages' base address, as `https://github.com`.
     pub web: String,
+}
+
+/// The base addresses of each kind a test's fake replaces, by kind.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SiteAddressBook {
+    entries: Vec<(SiteKind, SiteAddresses)>,
+}
+
+impl SiteAddressBook {
+    /// Returns a book of no address.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Returns the book with a kind's addresses, in place of any it had.
+    #[must_use]
+    pub fn with(mut self, kind: SiteKind, addresses: SiteAddresses) -> Self {
+        self.entries.retain(|(known, _)| *known != kind);
+        self.entries.push((kind, addresses));
+        self
+    }
+
+    /// Returns a kind's addresses, or `None` when the book names none.
+    pub fn of(&self, kind: SiteKind) -> Option<&SiteAddresses> {
+        self.entries
+            .iter()
+            .find(|(known, _)| *known == kind)
+            .map(|(_, addresses)| addresses)
+    }
+
+    /// Returns whether the book names no address.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 }
 
 /// A sign-in in progress: the one-time code the person enters on the
@@ -289,12 +451,16 @@ pub struct SiteAccount {
 /// A repository of a site.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SiteRepository {
-    /// The repository, as `owner/name`.
+    /// The repository, as its path on the site: `owner/name`, or
+    /// `group/subgroup/project`.
     pub name: String,
     /// Whether anyone can read the repository.
     pub is_public: bool,
     /// What tells a later listing that the repository is unchanged.
     pub revision: SiteRevision,
+    /// Whether the site refuses a push that adds a pointer whose object its
+    /// own LFS lacks, as [`Site::is_lfs_check_on`] tells.
+    pub is_lfs_check_on: bool,
 }
 
 /// What a site's listing says of a repository's last change: the moment of
@@ -308,6 +474,10 @@ pub struct SiteRevision {
     pub pushed_at: Option<String>,
     /// The default branch, or `None` when the site names none.
     pub default_branch: Option<String>,
+    /// The commit at the head of the default branch, or `None` when the
+    /// site names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
 }
 
 /// The files of a repository's default branch.
@@ -329,6 +499,8 @@ pub struct SiteTreeFile {
     pub id: String,
     /// The blob's size in bytes, or `None` when the site names none.
     pub size: Option<u64>,
+    /// Whether the site names the blob an LFS pointer.
+    pub is_lfs_pointer: bool,
 }
 
 #[cfg(test)]
@@ -347,14 +519,16 @@ mod tests {
     #[test]
     fn a_kind_is_found_by_its_name() {
         assert_eq!(site_kind_of("github"), Some(SiteKind::Github));
-        assert_eq!(site_kind_of("gitlab"), None);
+        assert_eq!(site_kind_of("gitlab"), Some(SiteKind::Gitlab));
+        assert_eq!(site_kind_of("gitea"), None);
         assert_eq!(site_kind_name(SiteKind::Github), "github");
         assert_eq!(site_kind_host(SiteKind::Github), "github.com");
     }
 
     #[test]
     fn github_s_refusal_of_a_workflow_file_is_the_refusal_workflow_scope_missing() {
-        assert_eq!(site_kind_workflow_scope(SiteKind::Github), "workflow");
+        assert_eq!(site_kind_workflow_scope(SiteKind::Github), Some("workflow"));
+        assert_eq!(site_kind_workflow_scope(SiteKind::Gitlab), None);
         let output = "remote: refusing to allow an OAuth App to create or update workflow \
             `.github/workflows/ci.yml` without `workflow` scope\n";
         let refusal = push_scope_refusal(output).unwrap();

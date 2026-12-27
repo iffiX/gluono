@@ -15,7 +15,8 @@ use crate::errors::{Refusal, SiteTokenError};
 use crate::platforms::Platform;
 use crate::sites::site_token::{is_token_of, token_of_grant, unix_now};
 use crate::sites::{
-    SiteAccount, SiteTokenGrant, site_kind_host, site_kind_name, site_kind_workflow_scope,
+    SiteAccount, SiteTokenGrant, site_kind_host, site_kind_name, site_kind_takes_path,
+    site_kind_workflow_scope,
 };
 
 /// Returns the site a sign-in on a kind's host made: the account the token
@@ -169,9 +170,11 @@ pub fn site_state(secrets: &SecretsDocument, site: &SiteEntry) -> SiteState {
 
 /// Returns whether a signed-in site's token lacks the scope a push of a
 /// workflow file needs. A site that stored no scopes signed in with Gluono
-/// 0.1.0, and lacks it.
+/// 0.1.0, and lacks it. A kind with no such scope lacks nothing.
 pub fn is_workflow_scope_missing(secrets: &SecretsDocument, site: &SiteEntry) -> bool {
-    let workflow = site_kind_workflow_scope(site.kind);
+    let Some(workflow) = site_kind_workflow_scope(site.kind) else {
+        return false;
+    };
     site_state(secrets, site) == SiteState::Ok
         && !site
             .scopes
@@ -203,17 +206,35 @@ pub fn check_signed_in(
     }
 }
 
-/// Returns the site a repository named as `owner/name` is on: the site
-/// whose account is the owner, else the first site. It returns `None` for a
-/// machine with no site.
-pub fn site_of_repository<'a>(sites: &'a [SiteEntry], repository: &str) -> Option<&'a SiteEntry> {
+/// Returns the site a repository the person named is on, and the
+/// repository's path there. A name that starts with a site's host names
+/// that site, as `gitlab.com/group/project`. Any other name is a path, and
+/// its site is the one whose account is the path's first part among the
+/// sites whose kind takes a path of its parts, else the first of them. It
+/// returns `None` when no site takes the name.
+pub fn site_of_repository<'a, 'b>(
+    sites: &'a [SiteEntry],
+    repository: &'b str,
+) -> Option<(&'a SiteEntry, &'b str)> {
+    let parts = |path: &str| path.split('/').count();
+    if let Some((host, path)) = repository.split_once('/')
+        && let Some(site) = sites.iter().find(|site| {
+            site.host.eq_ignore_ascii_case(host) && site_kind_takes_path(site.kind, parts(path))
+        })
+    {
+        return Some((site, path));
+    }
     let owner = repository
         .split_once('/')
         .map_or(repository, |(owner, _)| owner);
-    sites
+    let mut taking = sites
         .iter()
+        .filter(|site| site_kind_takes_path(site.kind, parts(repository)));
+    let first = taking.clone().next()?;
+    let site = taking
         .find(|site| site.account.eq_ignore_ascii_case(owner))
-        .or_else(|| sites.first())
+        .unwrap_or(first);
+    Some((site, repository))
 }
 
 /// The state of a site's sign-in.
@@ -411,12 +432,53 @@ mod tests {
         );
     }
 
+    fn gitlab_site(account: &str) -> SiteEntry {
+        SiteEntry {
+            kind: SiteKind::Gitlab,
+            host: "gitlab.com".to_owned(),
+            ..site(account)
+        }
+    }
+
     #[test]
     fn a_repository_is_on_the_site_of_its_owner_else_the_first() {
         let sites = [site("first"), site("acme")];
-        assert_eq!(site_of_repository(&sites, "Acme/atlas"), Some(&sites[1]));
-        assert_eq!(site_of_repository(&sites, "other/atlas"), Some(&sites[0]));
+        assert_eq!(
+            site_of_repository(&sites, "Acme/atlas"),
+            Some((&sites[1], "Acme/atlas"))
+        );
+        assert_eq!(
+            site_of_repository(&sites, "other/atlas"),
+            Some((&sites[0], "other/atlas"))
+        );
         assert_eq!(site_of_repository(&[], "acme/atlas"), None);
+    }
+
+    #[test]
+    fn a_path_of_three_parts_or_a_host_names_the_gitlab_site() {
+        let sites = [site("acme"), gitlab_site("iris")];
+        assert_eq!(
+            site_of_repository(&sites, "group/sub/project"),
+            Some((&sites[1], "group/sub/project"))
+        );
+        assert_eq!(
+            site_of_repository(&sites, "acme/atlas"),
+            Some((&sites[0], "acme/atlas"))
+        );
+        assert_eq!(
+            site_of_repository(&sites, "iris/atlas"),
+            Some((&sites[1], "iris/atlas"))
+        );
+        assert_eq!(
+            site_of_repository(&sites, "gitlab.com/acme/atlas"),
+            Some((&sites[1], "acme/atlas"))
+        );
+        assert_eq!(
+            site_of_repository(&sites, "GitLab.com/group/sub/project"),
+            Some((&sites[1], "group/sub/project"))
+        );
+        assert_eq!(site_of_repository(&sites[..1], "group/sub/project"), None);
+        assert_eq!(site_of_repository(&sites, "atlas"), None);
     }
 
     #[test]

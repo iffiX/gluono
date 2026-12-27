@@ -10,8 +10,8 @@ use serde_json::Value;
 use crate::backends::S3Provider;
 use crate::config::known_entries::is_kind_outside;
 use crate::constants::{
-    GITHUB_KIND_NAME, GLUONO_VERSION, STORAGE_KIND_DIRECTORY, STORAGE_KIND_GOOGLE_DRIVE,
-    STORAGE_KIND_S3, STORAGE_KIND_SFTP, STORAGE_NAME_LENGTH_MAX,
+    GITHUB_KIND_NAME, GITLAB_KIND_NAME, GLUONO_VERSION, STORAGE_KIND_DIRECTORY,
+    STORAGE_KIND_GOOGLE_DRIVE, STORAGE_KIND_S3, STORAGE_KIND_SFTP, STORAGE_NAME_LENGTH_MAX,
 };
 
 /// Writes the version of the running Gluono in place of the version a file
@@ -147,7 +147,7 @@ impl Site {
     /// Returns whether a site, as the file holds it, is of a kind this
     /// Gluono does not know.
     pub(crate) fn is_kind_unknown(entry: &Value) -> bool {
-        is_kind_outside(Some(entry), &[GITHUB_KIND_NAME])
+        is_kind_outside(Some(entry), &[GITHUB_KIND_NAME, GITLAB_KIND_NAME])
     }
 }
 
@@ -169,6 +169,8 @@ fn is_on_value(value: &bool) -> bool {
 pub enum SiteKind {
     /// GitHub.
     Github,
+    /// GitLab.
+    Gitlab,
 }
 
 /// Returns whether the text is a storage name: lowercase letters, digits
@@ -291,7 +293,8 @@ pub enum SftpSignInKind {
 pub struct Repository {
     /// The host of the repository's site.
     pub host: String,
-    /// The repository's owner and name on its site, as `owner/name`.
+    /// The repository's path on its site: `owner/name` on GitHub,
+    /// `group/subgroup/project` of two parts or more on GitLab.
     pub name: String,
     /// The local clone's folder.
     pub folder: PathBuf,
@@ -414,7 +417,7 @@ mod tests {
   "gluono": "0.9.0",
   "sites": [
     { "kind": "github", "host": "github.com", "account": "a", "avatar": "https://x/a.png" },
-    { "kind": "gitlab", "host": "gitlab.com", "account": "b", "group": { "id": 12 } }
+    { "kind": "gitea", "host": "gitea.com", "account": "b", "group": { "id": 12 } }
   ],
   "storages": [
     { "name": "lab-nas", "address": { "kind": "directory", "path": "/srv", "mount": "nfs" },
@@ -439,7 +442,7 @@ mod tests {
         for unknown in [
             "0.9.0",
             "avatar",
-            "gitlab",
+            "gitea",
             "mount",
             "is_public_download",
             "onedrive",

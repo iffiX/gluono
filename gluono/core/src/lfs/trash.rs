@@ -12,11 +12,10 @@ use std::time::{Duration, SystemTime};
 
 use crate::backends::{
     Backend, ObjectInfo, ObjectKey, Oid, RepositoryPrefix, list_every_object, object_key,
-    trash_key, trash_list_prefix, trash_root_list_prefix,
+    place_of_key, trash_key, trash_list_prefix, trash_root_list_prefix,
 };
 use crate::constants::{
-    STORAGE_OWN_DIR_NAME, STORAGE_TRASH_DIR_NAME, TIME_DAY_SECONDS, TRASH_DAYS,
-    TRASH_MOVE_DELETE_ATTEMPTS, TRASH_MOVE_DELETE_PAUSE,
+    TIME_DAY_SECONDS, TRASH_DAYS, TRASH_MOVE_DELETE_ATTEMPTS, TRASH_MOVE_DELETE_PAUSE,
 };
 use crate::errors::{ObjectMoveError, Refusal, StorageRequestError};
 use crate::lfs::LfsRepositoryCleanup;
@@ -38,22 +37,8 @@ fn whole_seconds(moment: SystemTime) -> u64 {
 /// Returns the trash entry of a listed object, or `None` for a key that is
 /// no trash key of the layout.
 fn trash_entry_of(object: &ObjectInfo) -> Option<LfsTrashEntry> {
-    let mut components = object.key.components();
-    let (own, trash, account, repository, oid) = (
-        components.next()?,
-        components.next()?,
-        components.next()?,
-        components.next()?,
-        components.next()?,
-    );
-    if own != STORAGE_OWN_DIR_NAME || trash != STORAGE_TRASH_DIR_NAME || components.next().is_some()
-    {
-        return None;
-    }
-    let prefix = RepositoryPrefix::new(account, repository)?;
-    let oid = Oid::parse(oid)?;
-    let is_trash_key = trash_key(&prefix, &oid) == object.key;
-    is_trash_key.then_some(LfsTrashEntry {
+    let (prefix, oid, is_trash) = place_of_key(&object.key)?;
+    is_trash.then_some(LfsTrashEntry {
         prefix,
         oid,
         size: object.size,

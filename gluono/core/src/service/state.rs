@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::backends::{bucket_address, google_drive_location, sftp_location};
 use crate::config::{
-    ConfigDocument, LanguageSetting, SecretsDocument, Storage, StorageAddress, Theme,
+    ConfigDocument, LanguageSetting, SecretsDocument, Site, Storage, StorageAddress, Theme,
 };
 use crate::constants::{
     GLUONO_VERSION, GOOGLE_DRIVE_LABEL, GOOGLE_SIGN_IN_HOST, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME,
@@ -26,8 +26,8 @@ use crate::service::state_model::{
     StorageModel, repository_key,
 };
 use crate::sites::{
-    SiteState, is_workflow_scope_missing, local_folder_of, site_kind_host, site_kind_label,
-    site_kind_name, site_state,
+    CachedRepository, SiteState, is_workflow_scope_missing, local_folder_of, site_kind_host,
+    site_kind_label, site_kind_name, site_state,
 };
 use crate::system::{GitLfsProgress, GitProgram};
 
@@ -57,15 +57,7 @@ pub(super) fn compose_state(inputs: &ControlInputs<'_>) -> ControlState {
                         .map(|held| {
                             held.repositories
                                 .iter()
-                                .map(|repository| {
-                                    compose_repository(
-                                        inputs,
-                                        &site.host,
-                                        &repository.name,
-                                        repository.is_public,
-                                        repository.lfs_state.as_ref(),
-                                    )
-                                })
+                                .map(|repository| compose_repository(inputs, site, repository))
                                 .collect()
                         })
                         .unwrap_or_default(),
@@ -144,17 +136,28 @@ fn compose_machine(inputs: &ControlInputs<'_>) -> ControlMachine {
     }
 }
 
+/// Returns the part of a repository's path a site's row shows: the path
+/// without the account's own namespace, or the whole path of a repository
+/// in another namespace.
+fn repository_label<'a>(full_name: &'a str, account: &str) -> &'a str {
+    full_name
+        .split_once('/')
+        .filter(|(owner, _)| owner.eq_ignore_ascii_case(account))
+        .map_or(full_name, |(_, rest)| rest)
+}
+
 /// Returns a repository of a site. A repository with a local folder takes
 /// its LFS state from the folder, and any other the state the site gave. A
 /// recorded folder that is not on disk, absent from the local states, has
 /// the state the site gave and the failure `folder_missing`.
 fn compose_repository(
     inputs: &ControlInputs<'_>,
-    host: &str,
-    full_name: &str,
-    is_public: bool,
-    listed_state: Option<&LfsState>,
+    site: &Site,
+    listed: &CachedRepository,
 ) -> ControlRepository {
+    let host = site.host.as_str();
+    let full_name = listed.name.as_str();
+    let listed_state = listed.lfs_state.as_ref();
     let folder = local_folder_of(&inputs.document.repositories, host, full_name);
     let local_state = folder.and_then(|folder| inputs.local_states.get(folder));
     let missing = folder.filter(|_| local_state.is_none());
@@ -179,9 +182,10 @@ fn compose_repository(
         _ => None,
     };
     ControlRepository {
-        name: full_name.rsplit('/').next().unwrap_or(full_name).to_owned(),
+        name: repository_label(full_name, &site.account).to_owned(),
         full_name: full_name.to_owned(),
-        is_public,
+        is_public: listed.is_public,
+        is_site_lfs_check_on: listed.is_lfs_check_on,
         lfs: lfs_word(state),
         storage,
         prefix,
@@ -521,12 +525,18 @@ pub struct ControlSite {
 /// A repository of a site.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ControlRepository {
-    /// The repository's name, without its owner.
+    /// The repository's path on its site without the account's own
+    /// namespace: `atlas` of `sample-account/atlas`, and
+    /// `group/sub/project` whole.
     pub name: String,
-    /// The repository, as `owner/name`.
+    /// The repository, as its path on its site.
     pub full_name: String,
     /// Whether anyone can read the repository.
     pub is_public: bool,
+    /// Whether the site refuses a push that adds a pointer whose object its
+    /// own LFS lacks, as its last listing said. A configure to a storage
+    /// turns the repository's LFS off on the site.
+    pub is_site_lfs_check_on: bool,
     /// The LFS state: `none`, `site`, `storage` or `unknown`.
     pub lfs: &'static str,
     /// The storage, for the state `storage`.
@@ -880,12 +890,14 @@ mod tests {
                     CachedRepository {
                         name: "sample-account/atlas".to_owned(),
                         is_public: false,
+                        is_lfs_check_on: false,
                         lfs_state: None,
                         revision: None,
                     },
                     CachedRepository {
                         name: "sample-account/lantern".to_owned(),
                         is_public: true,
+                        is_lfs_check_on: false,
                         lfs_state: Some(LfsState::SiteLfs {
                             tracked_patterns: vec![
                                 TrackedPattern::top("*.png"),
@@ -1154,6 +1166,7 @@ mod tests {
                 "name",
                 "full_name",
                 "is_public",
+                "is_site_lfs_check_on",
                 "lfs",
                 "storage",
                 "prefix",

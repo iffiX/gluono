@@ -7,28 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use crate::backends::{ObjectInfo, Oid, RepositoryPrefix, oid_of_key, trash_key};
-use crate::constants::{STORAGE_OWN_DIR_NAME, STORAGE_TRASH_DIR_NAME};
+use crate::backends::{ObjectInfo, Oid, RepositoryPrefix, place_of_key};
 use crate::lfs::LfsUsage;
-
-/// Returns the prefix and the oid of a listed key of the layout, and whether
-/// it is in the trash, or `None` for any other key.
-fn layout_place(object: &ObjectInfo) -> Option<(RepositoryPrefix, Oid, bool)> {
-    let mut components = object.key.components();
-    let first = components.next()?;
-    let (account, repository, is_trash) = if first == STORAGE_OWN_DIR_NAME {
-        if components.next()? != STORAGE_TRASH_DIR_NAME {
-            return None;
-        }
-        (components.next()?, components.next()?, true)
-    } else {
-        (first, components.next()?, false)
-    };
-    let prefix = RepositoryPrefix::new(account, repository)?;
-    let oid = oid_of_key(&prefix, &object.key)?;
-    let is_place = (trash_key(&prefix, &oid) == object.key) == is_trash;
-    is_place.then_some((prefix, oid, is_trash))
-}
 
 /// A local clone's part of a storage's figures.
 #[derive(Debug, Clone, Copy)]
@@ -69,7 +49,7 @@ impl LfsStorageFigures {
         let mut figures = Self::default();
         let mut by_prefix: BTreeMap<String, PrefixListing> = BTreeMap::new();
         for object in listing {
-            let Some((prefix, oid, is_trash)) = layout_place(object) else {
+            let Some((prefix, oid, is_trash)) = place_of_key(&object.key) else {
                 continue;
             };
             figures.size += object.size;
@@ -227,7 +207,7 @@ mod tests {
     use std::time::SystemTime;
 
     use super::*;
-    use crate::backends::{ObjectKey, object_key};
+    use crate::backends::{ObjectKey, object_key, trash_key};
     use crate::lfs::LfsObjectUse;
 
     fn oid(n: u8) -> Oid {

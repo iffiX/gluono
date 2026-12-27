@@ -23,7 +23,8 @@ use gluono::config::{ConfigReader, Secret, SiteKind};
 use gluono::errors::{RefusalCode, SiteTokenError};
 use gluono::platforms::{self, Platform, PlatformEnvironment};
 use gluono::sites::{
-    SiteAddresses, site_of, site_token_after_rejection, site_token_for_host, usable_site_token,
+    SiteAddressBook, SiteAddresses, site_of, site_token_after_rejection, site_token_for_host,
+    usable_site_token,
 };
 
 /// The variable that makes the child test run, set to its configuration
@@ -42,11 +43,14 @@ fn platform() -> Box<dyn Platform> {
     })
 }
 
-fn addresses_of(fake_address: &str) -> SiteAddresses {
-    SiteAddresses {
-        api: fake_address.to_owned(),
-        web: fake_address.to_owned(),
-    }
+fn addresses_of(fake_address: &str) -> SiteAddressBook {
+    SiteAddressBook::new().with(
+        SiteKind::Github,
+        SiteAddresses {
+            api: fake_address.to_owned(),
+            web: fake_address.to_owned(),
+        },
+    )
 }
 
 fn token_for(root: &Path, fake_address: &str) -> Result<Option<Secret>, SiteTokenError> {

@@ -35,9 +35,9 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoCloneArguments) -> Ex
         Ok(opened) => opened,
         Err(code) => return code,
     };
-    let repository = arguments.repository.as_str();
-    let site = match repository_site(&machine.document, &words, repository) {
-        Ok(site) => site.clone(),
+    let (site, repository) = match repository_site(&machine.document, &words, &arguments.repository)
+    {
+        Ok((site, repository)) => (site.clone(), repository),
         Err(code) => return code,
     };
     if let Err(code) = check_site_signed_in(&machine, &words, &site.host) {
@@ -193,7 +193,7 @@ fn print_clone_error(words: &Words, error: &RepositoryCloneError) {
 /// The command line of `gluono repo clone`.
 #[derive(Args)]
 pub(super) struct RepoCloneArguments {
-    /// The repository, as <account>/<name>.
+    /// The repository, as <account>/<name> or <group>/<subgroup>/<project>, with its site's host first when two sites hold the path.
     repository: String,
     /// The folder the clone's folder goes into. Default: the folder you are in.
     #[arg(long = "into", value_name = "PARENT")]

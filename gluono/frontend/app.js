@@ -17,6 +17,7 @@ const PAGES = ["repositories", "storages", "settings"];
 // The site kinds the add card offers, each with its host.
 const SITE_KINDS = [
   { key: "github", name: "GitHub", detail: "github.com" },
+  { key: "gitlab", name: "GitLab", detail: "gitlab.com" },
 ];
 const THEMES = ["system", "dark", "light"];
 const LANGUAGES = [
@@ -798,7 +799,10 @@ function configure_dialog(site, repository) {
           draft.storage, (key) => { draft.storage = key; redraw(); }, !is_new),
           h(".reason", null,
             word(is_new ? "configure.storage_hint" : "configure.storage_fixed")),
-          ...replaced_lines(is_new && draft.storage !== SITE_LFS, repository)),
+          ...replaced_lines(is_new && draft.storage !== SITE_LFS, repository),
+          draft.storage !== SITE_LFS && repository.is_site_lfs_check_on
+            ? h(".reason.warn", null, word("configure.site_lfs_off", { site: site.label }))
+            : null),
         block(word("configure.patterns"),
           h(".reason", null, found.length
             ? word("configure.patterns_found", { count: found.length })
@@ -859,7 +863,7 @@ function usage_facts(usage) {
 function repository_details_page(site, repository) {
   const matches = repository.matches || [];
   return [
-    card(word("details.repository"), site.account + "/" + repository.name, facts([
+    card(word("details.repository"), repository.full_name, facts([
       ["details.site", site.label],
       ["details.folder", repository.folder],
       ["details.storage", repository.lfs === "storage"
@@ -878,16 +882,18 @@ function repository_details_page(site, repository) {
 }
 
 // The repositories of this machine, with a local folder, whose large files
-// go to a storage.
+// go to a storage, one name for each prefix.
 function users_of(storage) {
-  const names = new Set();
+  const names = new Map();
   for (const site of state.sites) {
     for (const repository of site.repositories) {
       if (repository.folder && repository.lfs === "storage"
-        && repository.storage === storage.name) names.add(repository.name);
+        && repository.storage === storage.name) {
+        names.set(repository.prefix, repository.name);
+      }
     }
   }
-  return [...names];
+  return [...names.values()];
 }
 
 // A storage's dot: green while it answers, red while it does not, grey

@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn each_place_of_an_unknown_entry_leaves_a_list_that_reads() {
         let known = r#"{"kind": "github", "host": "h", "account": "a"}"#;
-        let unknown = r#"{"kind": "gitlab", "host": "g", "account": "b"}"#;
+        let unknown = r#"{"kind": "gitea", "host": "g", "account": "b"}"#;
         for (entries, kept) in [
             (vec![unknown], 0),
             (vec![unknown, known], 1),
@@ -315,7 +315,7 @@ mod tests {
   "gluono": "0.2.0",
   "sites": [
     { "kind": "github", "host": "a.example", "account": "a" },
-    { "kind": "gitlab", "host": "gitlab.com", "account": "b",
+    { "kind": "gitea", "host": "gitea.com", "account": "b",
       "group": { "id": 12, "path": "g/h" } },
     { "kind": "github", "host": "c.example", "account": 7 },
     { "kind": "github", "host": "d.example", "account": "d" },
@@ -328,7 +328,7 @@ mod tests {
 }"#;
         let error = read_stored::<ConfigDocument>(StoredFile::Config, text).unwrap_err();
         assert_eq!(fault_place(&error), place(text, "c.example", "7"));
-        let without_unknown = text.replace("{ \"kind\": \"gitlab\"", "{ \"kind\": \"github\"");
+        let without_unknown = text.replace("{ \"kind\": \"gitea\"", "{ \"kind\": \"github\"");
         let error =
             read_stored::<ConfigDocument>(StoredFile::Config, &without_unknown).unwrap_err();
         assert_eq!(fault_place(&error), place(text, "c.example", "7"));
@@ -376,7 +376,7 @@ mod tests {
     #[test]
     fn a_fault_in_an_export_s_entry_names_its_own_place() {
         let text = r#"{"format": "gluono-export", "gluono": "0.2.0",
-  "sites": [{"kind": "gitlab", "host": "gitlab.com", "account": "b"},
+  "sites": [{"kind": "gitea", "host": "gitea.com", "account": "b"},
             {"kind": "github", "host": "github.com", "account": 7}],
   "storages": [], "site_tokens": [], "storage_keys": []}"#;
         let error = read_stored::<ConfigExport>(StoredFile::Export, text).unwrap_err();
@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn the_json_of_an_older_shape_loses_its_entries_of_an_unknown_kind() {
         let mut value: Value = serde_json::from_str(
-            r#"{"sites": [{"kind": "gitlab"}, {"kind": "github"}],
+            r#"{"sites": [{"kind": "gitea"}, {"kind": "github"}],
                 "storages": [{"address": {"kind": "onedrive"}}, {"address": {"kind": "s3"}}],
                 "storage_keys": [{"kind": "onedrive_token"}, {"kind": "s3"}]}"#,
         )

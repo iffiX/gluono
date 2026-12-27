@@ -10,6 +10,7 @@ use crate::config::{
 };
 use crate::errors::{LocalFolderError, ProgramRunError, Refusal};
 use crate::platforms::Platform;
+use crate::sites::{site_kind_of_host, site_kind_takes_path};
 use crate::system::GitOperator;
 
 /// Returns the one form of a local folder's path that every spelling of the
@@ -27,7 +28,7 @@ pub fn canonical_folder(folder: &Path) -> PathBuf {
 ///
 /// * `address` - The remote's address, as `git@github.com:owner/name.git`.
 /// * `host` - The site's host, as `github.com`.
-/// * `repository` - The repository, as `owner/name`.
+/// * `repository` - The repository, as its path on the site.
 pub fn is_remote_of(address: &str, host: &str, repository: &str) -> bool {
     let Some((remote_host, path)) = split_remote(address.trim()) else {
         return false;
@@ -53,8 +54,9 @@ pub fn remote_repository_of(address: &str) -> Option<String> {
     (!path.is_empty()).then(|| path.to_owned())
 }
 
-/// Returns the repository, as `owner/name`, that a remote's address names
-/// on a host, or `None` for an address of another host or of no repository.
+/// Returns the repository, as its path, that a remote's address names on a
+/// site's host, or `None` for an address of another host, of no repository,
+/// or of a path the host's kind does not take.
 ///
 /// # Arguments
 ///
@@ -65,10 +67,11 @@ pub fn repository_of_remote(address: &str, host: &str) -> Option<String> {
     if !remote_host.eq_ignore_ascii_case(host) {
         return None;
     }
+    let kind = site_kind_of_host(host)?;
     let path = remote_repository_of(address)?;
-    let (owner, name) = path.split_once('/')?;
-    let is_name = |part: &str| !part.is_empty() && !part.contains('/');
-    (is_name(owner) && is_name(name)).then_some(path)
+    let parts: Vec<&str> = path.split('/').collect();
+    let is_path = parts.iter().all(|part| !part.is_empty());
+    (is_path && site_kind_takes_path(kind, parts.len())).then_some(path)
 }
 
 /// Checks that a folder is a clone of a repository, and records it as the
@@ -80,7 +83,7 @@ pub fn repository_of_remote(address: &str, host: &str) -> Option<String> {
 /// * `platform` - Creates the secrets file owner-only when it is missing.
 /// * `git` - The git that reads the folder's repository.
 /// * `host` - The repository's site's host.
-/// * `repository` - The repository, as `owner/name`.
+/// * `repository` - The repository, as its path on the site.
 /// * `folder` - The folder the person chose.
 ///
 /// # Errors
@@ -176,7 +179,7 @@ pub fn repository_of_folder(
 ///
 /// # Arguments
 ///
-/// * `repository` - The repository, as `owner/name`.
+/// * `repository` - The repository, as its path on the site.
 pub(crate) fn set_local_folder(
     document: &mut ConfigDocument,
     host: &str,
@@ -218,7 +221,7 @@ fn split_remote(address: &str) -> Option<(&str, &str)> {
 pub struct FolderRepository {
     /// The site's host.
     pub host: String,
-    /// The repository, as `owner/name`.
+    /// The repository, as its path on the site.
     pub name: String,
     /// Whether `config.json` records the folder as its local folder.
     pub is_recorded: bool,
@@ -345,5 +348,34 @@ mod tests {
                 "{address}"
             );
         }
+    }
+
+    #[test]
+    fn a_gitlab_remote_names_a_path_of_two_parts_or_more() {
+        for (address, path) in [
+            ("https://gitlab.com/group/project.git", "group/project"),
+            ("git@gitlab.com:group/sub/project.git", "group/sub/project"),
+            (
+                "ssh://git@gitlab.com/a/b/c/d/e/project",
+                "a/b/c/d/e/project",
+            ),
+        ] {
+            assert_eq!(
+                repository_of_remote(address, "gitlab.com").as_deref(),
+                Some(path),
+                "{address}"
+            );
+            assert!(is_remote_of(address, "gitlab.com", path), "{address}");
+        }
+        let deep = format!("https://gitlab.com/{}.git", ["part"; 22].join("/"));
+        assert_eq!(repository_of_remote(&deep, "gitlab.com"), None);
+        assert_eq!(
+            repository_of_remote("https://github.com/group/sub/project.git", "github.com"),
+            None
+        );
+        assert_eq!(
+            repository_of_remote("https://gitlab.com/group//project.git", "gitlab.com"),
+            None
+        );
     }
 }

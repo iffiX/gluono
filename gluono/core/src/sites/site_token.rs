@@ -13,7 +13,7 @@ use crate::config::{
 use crate::constants::SITES_TOKEN_REFRESH_MARGIN;
 use crate::errors::{Refusal, RefusalCode, SiteRequestError, SiteTokenError};
 use crate::platforms::Platform;
-use crate::sites::{Site, SiteAddresses, SiteTokenGrant, site_kind_name, site_of};
+use crate::sites::{Site, SiteAddressBook, SiteTokenGrant, site_kind_name, site_of};
 
 /// Returns the token git uses for a host now, or `None` when the host is no
 /// site of this machine. Hosts compare without case. When the token ends within the margin, it is
@@ -42,7 +42,7 @@ pub fn site_token_for_host(
     config_root: &Path,
     platform: &dyn Platform,
     host: &str,
-    addresses: Option<&SiteAddresses>,
+    addresses: Option<&SiteAddressBook>,
 ) -> Result<Option<Secret>, SiteTokenError> {
     let reader = ConfigReader::new(config_root);
     let Some(document) = reader.read_document()? else {
@@ -103,7 +103,7 @@ pub fn check_rejected_token(
     platform: &dyn Platform,
     host: &str,
     rejected: &Secret,
-    addresses: Option<&SiteAddresses>,
+    addresses: Option<&SiteAddressBook>,
 ) -> Result<(), SiteTokenError> {
     let reader = ConfigReader::new(config_root);
     let Some(document) = reader.read_document()? else {

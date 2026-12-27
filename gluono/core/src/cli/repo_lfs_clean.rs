@@ -255,7 +255,7 @@ pub(super) fn describe_list(
 /// The command line of `gluono repo lfs clean`.
 #[derive(Args)]
 pub(super) struct RepoLfsCleanArguments {
-    /// The repository, as <account>/<name>, cleaned from its local folder. Default: the repository you are in.
+    /// The repository, as <account>/<name> or <group>/<subgroup>/<project>, cleaned from its local folder. Default: the repository you are in.
     repository: Option<String>,
     /// Move without asking.
     #[arg(long = "yes")]

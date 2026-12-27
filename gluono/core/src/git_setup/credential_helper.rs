@@ -77,6 +77,7 @@ impl GitCredential {
 pub struct GitCredentialHelper {
     machine_key: Secret,
     site_tokens: Vec<SiteToken>,
+    git_users: Vec<(String, String)>,
     service_port: u16,
 }
 
@@ -91,8 +92,22 @@ impl GitCredentialHelper {
         Self {
             machine_key,
             site_tokens,
+            git_users: Vec::new(),
             service_port,
         }
+    }
+
+    /// Returns the helper with the user name git signs in to each host
+    /// with. A host it names no user name for gets the account's name.
+    ///
+    /// # Arguments
+    ///
+    /// * `git_users` - Each host and its user name, as `gitlab.com` and
+    ///   `oauth2`.
+    #[must_use]
+    pub fn with_git_users(mut self, git_users: Vec<(String, String)>) -> Self {
+        self.git_users = git_users;
+        self
     }
 
     /// Returns the credential for git's `get`, or `None` for an address that
@@ -107,15 +122,20 @@ impl GitCredentialHelper {
                 })
             }
             "https" => {
+                let user_of = |token: &SiteToken| {
+                    self.git_users
+                        .iter()
+                        .find(|(user_host, _)| user_host.eq_ignore_ascii_case(&token.host))
+                        .map_or(token.account.clone(), |(_, user)| user.clone())
+                };
                 let token = self.site_tokens.iter().find(|token| {
                     token.host.eq_ignore_ascii_case(host)
-                        && request
-                            .username
-                            .as_ref()
-                            .is_none_or(|username| *username == token.account)
+                        && request.username.as_ref().is_none_or(|username| {
+                            *username == token.account || *username == user_of(token)
+                        })
                 })?;
                 Some(GitCredential {
-                    username: token.account.clone(),
+                    username: user_of(token),
                     password: token.token.clone(),
                 })
             }
@@ -195,6 +215,37 @@ mod tests {
         );
         assert_eq!(
             answer("protocol=https\nhost=github.com\nusername=nobody\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_host_with_a_user_name_of_its_own_gets_it() {
+        let helper = GitCredentialHelper::new(
+            Secret::new("machine-key-sample".to_owned()),
+            vec![SiteToken {
+                host: "gitlab.com".to_owned(),
+                account: "sample-account".to_owned(),
+                token: Secret::new("token-sample-three".to_owned()),
+                refresh_token: None,
+                expires_at: None,
+            }],
+            23245,
+        )
+        .with_git_users(vec![("gitlab.com".to_owned(), "oauth2".to_owned())]);
+        for input in [
+            "protocol=https\nhost=gitlab.com\n",
+            "protocol=https\nhost=gitlab.com\nusername=oauth2\n",
+            "protocol=https\nhost=gitlab.com\nusername=sample-account\n",
+        ] {
+            let credential = helper.get(&GitCredentialRequest::parse(input)).unwrap();
+            assert_eq!(credential.username, "oauth2", "{input}");
+            assert_eq!(credential.password.expose(), "token-sample-three");
+        }
+        assert_eq!(
+            helper.get(&GitCredentialRequest::parse(
+                "protocol=https\nhost=gitlab.com\nusername=nobody\n"
+            )),
             None
         );
     }

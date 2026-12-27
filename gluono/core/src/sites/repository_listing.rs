@@ -53,7 +53,7 @@ pub fn local_folder_of<'a>(
 /// * `site` - The site, as `config.json` records it.
 /// * `implementation` - The site's kind.
 /// * `local_folders` - The repositories whose state is read from their
-///   local folder, each as `owner/name` with its folder.
+///   local folder, each as its path on the site with its folder.
 /// * `named_port` - The port repositories name, 23246 under `--dev`.
 ///
 /// # Errors
@@ -118,6 +118,7 @@ pub async fn fetch_site(
         cached.push(CachedRepository {
             name: repository.name,
             is_public: repository.is_public,
+            is_lfs_check_on: repository.is_lfs_check_on,
             lfs_state,
             revision,
         });
@@ -257,6 +258,7 @@ pub fn list_repositories(
                 },
                 name: repository.name,
                 is_public: repository.is_public,
+                is_lfs_check_on: repository.is_lfs_check_on,
                 folder,
             }
         })
@@ -275,10 +277,11 @@ pub fn list_repositories(
 /// tree. It is `None` when the site cut the tree's listing short, or when
 /// the tree holds more than `SITES_ATTRIBUTE_FILES_MAX` attributes files.
 /// Tracked patterns with no address of the service then read the first
-/// file of the tree of a pointer file's size and ask the site's LFS about
-/// it: site LFS when it holds the object, no LFS when the tree has no file
-/// of that size or the site holds none, and site LFS when the file is no
-/// pointer or the site's LFS cannot be asked.
+/// file of the tree of a pointer file's size, or that the site names a
+/// pointer, and ask the site's LFS about it: site LFS when it holds the
+/// object, no LFS when the tree has no such file or the site holds none,
+/// and site LFS when the file is no pointer or the site's LFS cannot be
+/// asked.
 async fn read_site_lfs_state(
     implementation: &dyn Site,
     token: &Secret,
@@ -313,8 +316,10 @@ async fn read_site_lfs_state(
         return Ok(Some(state));
     }
     let candidate = tree.files.iter().find(|file| {
-        file.size
-            .is_some_and(|size| (SITES_POINTER_SIZE_MIN..=SITES_POINTER_SIZE_MAX).contains(&size))
+        (file.is_lfs_pointer
+            || file.size.is_some_and(|size| {
+                (SITES_POINTER_SIZE_MIN..=SITES_POINTER_SIZE_MAX).contains(&size)
+            }))
             && !is_attributes_path(&file.path)
             && file.path != LFS_CONFIG_FILE_NAME
     });
@@ -356,10 +361,13 @@ pub struct RepositoryListing {
 /// A repository of a listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedRepository {
-    /// The repository, as `owner/name`.
+    /// The repository, as its path on the site.
     pub name: String,
     /// Whether anyone can read the repository.
     pub is_public: bool,
+    /// Whether the site refuses a push that adds a pointer whose object its
+    /// own LFS lacks.
+    pub is_lfs_check_on: bool,
     /// The LFS state, or `None` when neither the local folder nor the cache
     /// gives it.
     pub lfs_state: Option<LfsState>,

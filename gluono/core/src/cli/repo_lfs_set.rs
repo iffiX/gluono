@@ -10,7 +10,6 @@ use std::process::ExitCode;
 
 use clap::Args;
 
-use crate::backends::RepositoryPrefix;
 use crate::cli::entry::{
     Invocation, confirm, is_progress_shown, open_machine, print_error, print_lines,
 };
@@ -28,7 +27,8 @@ use crate::lfs::{
     tracking_line,
 };
 use crate::sites::{
-    FolderRepository, SiteObjectsRequest, choose_local_folder, site_objects_of_plan,
+    FolderRepository, SiteObjectsRequest, choose_local_folder, repository_prefix,
+    site_lfs_check_of_plan, site_objects_of_plan, turn_off_site_lfs,
 };
 use crate::system::{GitLfsProgress, GitOperator};
 use crate::words::{Words, size_text};
@@ -85,7 +85,9 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
         is_push: arguments.is_push,
         message: arguments.message.clone(),
     };
-    let prefix = repository.as_ref().and_then(prefix_of);
+    let prefix = repository
+        .as_ref()
+        .and_then(|repository| repository_prefix(&repository.host, &repository.name));
     let storages: Vec<String> = machine
         .document
         .storages
@@ -95,38 +97,26 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
     let site_repository = repository
         .as_ref()
         .map(|repository| (repository.host.as_str(), repository.name.as_str()));
-    let is_site_holding =
-        if LfsConfigurePlan::needs_site_objects(&committed, &choice, invocation.named_port) {
-            let request = SiteObjectsRequest {
-                git: &git,
-                config_root: &invocation.roots.config_root,
-                cache_root: &invocation.roots.cache_root,
-                platform: invocation.platform.as_ref(),
-                sites: &machine.document.sites,
-                site_addresses: invocation.site_addresses.as_ref(),
-                folder: applier.folder(),
-                repository: site_repository,
-                named_port: invocation.named_port,
-            };
-            let asked = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|error| words.word("failure.runtime", &[("error", &error.to_string())]))
-                .and_then(|runtime| {
-                    runtime
-                        .block_on(site_objects_of_plan(&request, &committed, &choice))
-                        .map_err(|refusal: Refusal| words.refusal(&refusal))
-                });
-            match asked {
-                Ok(is_held) => is_held,
-                Err(line) => {
-                    print_error(&line);
-                    return ExitCode::FAILURE;
-                }
-            }
-        } else {
-            None
-        };
+    let request = SiteObjectsRequest {
+        git: &git,
+        config_root: &invocation.roots.config_root,
+        cache_root: &invocation.roots.cache_root,
+        platform: invocation.platform.as_ref(),
+        sites: &machine.document.sites,
+        site_addresses: invocation.site_addresses.as_ref(),
+        folder: applier.folder(),
+        repository: site_repository,
+        named_port: invocation.named_port,
+    };
+    let asked = block_on_site(&words, async {
+        let is_site_holding = site_objects_of_plan(&request, &committed, &choice).await?;
+        let is_site_lfs_check_on = site_lfs_check_of_plan(&request, &committed, &choice).await?;
+        Ok((is_site_holding, is_site_lfs_check_on))
+    });
+    let (is_site_holding, is_site_lfs_check_on) = match asked {
+        Ok(asked) => asked,
+        Err(code) => return code,
+    };
     let plan = match LfsConfigurePlan::new(
         &committed,
         &choice,
@@ -135,7 +125,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
         invocation.named_port,
         is_site_holding,
     ) {
-        Ok(plan) => plan,
+        Ok(plan) => plan.with_site_lfs_check(is_site_lfs_check_on),
         Err(refusal) => {
             print_error(&words.refusal(&refusal));
             return ExitCode::FAILURE;
@@ -175,6 +165,11 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
         return code;
     }
     if let Err(code) = record_folder(invocation, &git, &words, folder, repository.as_ref(), &plan) {
+        return code;
+    }
+    if plan.is_site_lfs_off
+        && let Err(code) = block_on_site(&words, turn_off_site_lfs(&request))
+    {
         return code;
     }
     apply(&words, &applier, &plan, site_repository)
@@ -330,10 +325,23 @@ fn fail(words: &Words, error: &RepositoryLfsError) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Returns the prefix of a site's repository, `<owner>/<name>`.
-fn prefix_of(repository: &FolderRepository) -> Option<RepositoryPrefix> {
-    let (owner, name) = repository.name.split_once('/')?;
-    RepositoryPrefix::new(owner, name)
+/// Runs a request of a site on a runtime of its own, and prints its
+/// refusal.
+fn block_on_site<T>(
+    words: &Words,
+    request: impl std::future::Future<Output = Result<T, Refusal>>,
+) -> Result<T, ExitCode> {
+    let fail = |line: String| {
+        print_error(&line);
+        ExitCode::FAILURE
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| fail(words.word("failure.runtime", &[("error", &error.to_string())])))?;
+    runtime
+        .block_on(request)
+        .map_err(|refusal| fail(words.refusal(&refusal)))
 }
 
 /// Prints the suggestion: one line per pattern with its files and size.
@@ -407,6 +415,14 @@ fn describe_plan(
     if !left.is_empty() {
         lines.push(words.word("lfs.plan_leftover", &[("files", &left.join(", "))]));
     }
+    if plan.is_site_lfs_off
+        && let Some(repository) = repository
+    {
+        lines.push(words.word(
+            "lfs.plan_site_lfs_off",
+            &[("repository", &repository.name), ("host", &repository.host)],
+        ));
+    }
     for file in &plan.files {
         lines.push(words.word("lfs.plan_write", &[("file", &file.name)]));
         if file.name == LFS_CONFIG_FILE_NAME {
@@ -475,7 +491,7 @@ fn file_names(plan: &LfsConfigurePlan) -> String {
 /// The command line of `gluono repo lfs set`.
 #[derive(Args)]
 pub(super) struct RepoLfsSetArguments {
-    /// The repository, as <account>/<name>, configured in its local folder. Default: the repository you are in.
+    /// The repository, as <account>/<name> or <group>/<subgroup>/<project>, configured in its local folder. Default: the repository you are in.
     repository: Option<String>,
     /// The storage of a repository with no LFS yet. A repository's storage cannot change.
     #[arg(long = "storage", value_name = "NAME", conflicts_with = "is_site_lfs")]

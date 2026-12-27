@@ -17,8 +17,8 @@ use crate::backends::{
 };
 use crate::config::Secret;
 use crate::constants::{
-    LFS_ACTION_LIFETIME, LFS_BATCH_STAT_CONCURRENCY, LFS_HASH_ALGO, LFS_STORAGE_PATH_PREFIX,
-    LFS_TRANSFER_BASIC, S3_PUT_SIZE_MAX, SERVICE_HOST,
+    LFS_ACTION_LIFETIME, LFS_BATCH_STAT_CONCURRENCY, LFS_HASH_ALGO, LFS_OBJECTS_NAME,
+    LFS_STORAGE_PATH_PREFIX, LFS_TRANSFER_BASIC, LFS_VERIFY_NAME, S3_PUT_SIZE_MAX, SERVICE_HOST,
 };
 use crate::errors::{GitLfsRequestError, ObjectMoveError, Refusal, StorageRequestError};
 use crate::lfs::{LfsObjectMove, LfsTrash};
@@ -326,7 +326,10 @@ impl LfsEndpoint {
                         Some(action) => action,
                         None => service_action(self.service_object_address(oid, Some(object.size))),
                     }),
-                    verify: Some(service_action(format!("{}/verify", self.service_address))),
+                    verify: Some(service_action(format!(
+                        "{}/{LFS_OBJECTS_NAME}/{LFS_VERIFY_NAME}",
+                        self.service_address
+                    ))),
                 }
             }
         };
@@ -726,7 +729,7 @@ mod tests {
                             "expires_in": 3600,
                         },
                         "verify": {
-                            "href": format!("{base}/verify"),
+                            "href": format!("{base}/objects/verify"),
                             "header": { "Authorization": KEY },
                             "expires_in": 3600,
                         },

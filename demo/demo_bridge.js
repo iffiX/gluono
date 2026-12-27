@@ -183,7 +183,7 @@ const DEMO_SIGNED_OUT_SITE = {
   is_used_by_git: true,
   repositories: [
     { name: "kiln-textures", full_name: "acme/kiln-textures", is_public: false,
-      lfs: "storage", storage: "lab-nas", prefix: "acme/kiln-textures",
+      lfs: "storage", storage: "lab-nas", prefix: "gitlab.com/acme/kiln-textures",
       folder: "~/Projects/kiln-textures", patterns: ["*.exr"] },
     { name: "glaze-notes", full_name: "acme/glaze-notes", is_public: false, lfs: "none",
       folder: null },
@@ -191,6 +191,47 @@ const DEMO_SIGNED_OUT_SITE = {
       folder: null, patterns: ["*.ply"] },
   ],
 };
+
+// A site on GitLab beside GitHub: a project of the account's own namespace
+// whose path GitHub's acme/atlas-assets shares, projects of subgroups whose
+// LFS on GitLab is on, one of them five long parts deep, and one in GitLab's
+// own LFS. demo_scene.js adds it for ?gitlab, with its prefix on r2-main.
+const DEMO_GITLAB_LONG_PATH = "acme-visual-effects-studio/archive-department/"
+  + "legacy-productions/season-two-materials/character-turntable-renders";
+const DEMO_GITLAB_SITE = {
+  kind: "gitlab",
+  label: "GitLab",
+  host: "gitlab.com",
+  account: "acme",
+  state: "ok",
+  is_workflow_scope_missing: false,
+  is_used_by_git: true,
+  repositories: [
+    { name: "atlas-assets", full_name: "acme/atlas-assets", is_public: false,
+      is_site_lfs_check_on: false, lfs: "storage", storage: "r2-main",
+      prefix: "gitlab.com/acme/atlas-assets", folder: "~/Projects/gitlab/atlas-assets",
+      patterns: ["*.blend"],
+      matches: [{ pattern: "*.blend", files: 2, size: 1.4 * GB }],
+      usage: { in_use: 1.4 * GB, obsolete: 0.2 * GB, trash: 0 } },
+    { name: "acme-studio/renders/turntables", full_name: "acme-studio/renders/turntables",
+      is_public: false, is_site_lfs_check_on: true, lfs: "none",
+      folder: "~/Projects/turntables",
+      suggestions: [{ pattern: "*.exr", count: 64, size: 3.2 * GB }] },
+    { name: DEMO_GITLAB_LONG_PATH, full_name: DEMO_GITLAB_LONG_PATH, is_public: false,
+      is_site_lfs_check_on: true, lfs: "none", folder: null },
+    { name: "acme-studio/press/brand-kit", full_name: "acme-studio/press/brand-kit",
+      is_public: true, is_site_lfs_check_on: true, lfs: "site", folder: null,
+      patterns: ["*.png"] },
+  ],
+};
+const DEMO_GITLAB_PREFIX = { prefix: "gitlab.com/acme/atlas-assets", size: 1.6 * GB,
+  objects: 9, in_use: 1.4 * GB, obsolete: 0.2 * GB, trash: 0,
+  files: [
+    { path: "wolf/wolf_body.blend", pattern: "*.blend", in_use: 0.9 * GB,
+      obsolete_count: 1, obsolete: 0.2 * GB },
+    { path: "wolf/wolf_rig.blend", pattern: "*.blend", in_use: 0.5 * GB,
+      obsolete_count: 0, obsolete: 0 },
+  ] };
 
 const DAY = 86400;
 // The time of the newest sample commit a clean moves, and of the newest one
@@ -279,9 +320,13 @@ const DEMO_ACTIONS = {
         account: is_done ? DEMO_DRIVE_ACCOUNT : null, storage: storage || null, failure: null };
       return;
     }
-    DEMO_STATE.sign_in = { kind, label: "GitHub", host: "github.com", user_code: "WDJB-MJHT",
-      address: "https://github.com/login/device", is_running: true, account: null, storage: null,
-      failure: null };
+    DEMO_STATE.sign_in = kind === "gitlab"
+      ? { kind, label: "GitLab", host: "gitlab.com", user_code: "GL7Q-K2MX",
+        address: "https://gitlab.com/oauth/device", is_running: true, account: null,
+        storage: null, failure: null }
+      : { kind, label: "GitHub", host: "github.com", user_code: "WDJB-MJHT",
+        address: "https://github.com/login/device", is_running: true, account: null,
+        storage: null, failure: null };
   },
   cancel_sign_in: () => { DEMO_STATE.sign_in = null; },
   forget_storage: ({ storage }) => {

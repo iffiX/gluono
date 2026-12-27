@@ -21,7 +21,7 @@ use crate::platforms::Platform;
 use crate::service::service_log::ServiceLog;
 use crate::service::state::{ControlInputs, ControlState, compose_state};
 use crate::service::state_model::ControlModel;
-use crate::sites::{SiteAddresses, SiteCache, read_folder_lfs_state};
+use crate::sites::{SiteAddressBook, SiteCache, read_folder_lfs_state};
 use crate::system::{GitLfsOperator, GitOperator};
 
 /// Returns a lock's guard, the guard of a poisoned lock among them. No code
@@ -56,7 +56,7 @@ pub(super) struct ControlEnvironment {
     /// The git-lfs Gluono runs.
     pub(super) git_lfs: GitLfsOperator,
     /// The base addresses of a test's fake site, under `--dev` alone.
-    pub(super) site_addresses: Option<SiteAddresses>,
+    pub(super) site_addresses: Option<SiteAddressBook>,
     /// Whether the service runs under `--dev`, which registers nothing.
     pub(super) is_dev: bool,
     /// What an init sets up for this account, and what writes Gluono's git

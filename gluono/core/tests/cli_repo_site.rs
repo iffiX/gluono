@@ -496,10 +496,10 @@ fn site_add_with_an_expired_code_records_nothing() {
 fn site_add_of_an_unknown_kind_is_refused_with_no_request() {
     let scratch = tempfile::tempdir().unwrap();
     let fake = FakeGithub::start();
-    let output = run(scratch.path(), &fake, &["repo", "site", "add", "gitlab"]);
+    let output = run(scratch.path(), &fake, &["repo", "site", "add", "gitea"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
-        stderr_of(&output).contains("no site kind named gitlab"),
+        stderr_of(&output).contains("no site kind named gitea"),
         "{output:?}"
     );
     assert!(fake.state().requests.is_empty());

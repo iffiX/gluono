@@ -8,6 +8,7 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -25,7 +26,7 @@ use crate::lfs::{
 };
 use crate::platforms::Platform;
 use crate::sites::{
-    Site, SiteAddresses, canonical_folder, is_remote_of, site_of, usable_site_token,
+    Site, SiteAddressBook, canonical_folder, is_remote_of, site_of, usable_site_token,
 };
 use crate::system::GitOperator;
 
@@ -268,6 +269,88 @@ pub async fn site_objects_of_plan(
     Ok(Some(held.is_some()))
 }
 
+/// Returns whether a configure's plan turns the repository's own LFS off on
+/// its site: the repository has a storage after the plan, and its site
+/// refuses a push that adds a pointer whose object its own LFS lacks. The
+/// site is asked, and a kind with no such check sends no request.
+///
+/// # Errors
+///
+/// Returns a [`Refusal`] with the code `site_unknown` for a host of no site
+/// of this machine, `site_unreachable` when the request failed,
+/// `sign_in_expired` when the site has no usable token, or
+/// `site_rate_limited`.
+pub async fn site_lfs_check_of_plan(
+    request: &SiteObjectsRequest<'_>,
+    committed: &LfsCommittedFiles,
+    choice: &LfsConfigureChoice,
+) -> Result<bool, Refusal> {
+    if !LfsConfigurePlan::has_storage_after(committed, choice, request.named_port) {
+        return Ok(false);
+    }
+    let Some((host, repository)) = request.repository else {
+        return Ok(false);
+    };
+    let (implementation, token) = site_request_token(request, host).await?;
+    implementation
+        .is_lfs_check_on(&token, repository)
+        .await
+        .map_err(|error| site_request_refusal(host, error))
+}
+
+/// Turns the repository's own LFS off on its site, as a plan whose
+/// `is_site_lfs_off` is true names it, before the plan's commits.
+///
+/// # Errors
+///
+/// Returns a [`Refusal`] with the code `repository_unknown` for a folder of
+/// no site's repository, `site_lfs_off_refused` when the account may not
+/// change the repository's settings, `site_unknown`, `site_unreachable`,
+/// `sign_in_expired` or `site_rate_limited`.
+pub async fn turn_off_site_lfs(request: &SiteObjectsRequest<'_>) -> Result<(), Refusal> {
+    let (host, repository) = request.repository.ok_or_else(Refusal::repository_unknown)?;
+    let (implementation, token) = site_request_token(request, host).await?;
+    implementation
+        .turn_off_lfs(&token, repository)
+        .await
+        .map_err(|error| site_request_refusal(host, error))
+}
+
+/// Returns the implementation of the site of a host and its usable token.
+async fn site_request_token(
+    request: &SiteObjectsRequest<'_>,
+    host: &str,
+) -> Result<(Arc<dyn Site>, Secret), Refusal> {
+    let site = request
+        .sites
+        .iter()
+        .find(|site| site.host.eq_ignore_ascii_case(host))
+        .ok_or_else(|| Refusal::site_unknown(host))?;
+    let implementation =
+        site_of(site.kind, request.site_addresses).map_err(|_| Refusal::site_unreachable(host))?;
+    let token = usable_site_token(
+        request.config_root,
+        request.platform,
+        site,
+        implementation.as_ref(),
+    )
+    .await
+    .map_err(|error| match error {
+        SiteTokenError::Refused(refusal) => refusal,
+        _ => Refusal::site_unreachable(host),
+    })?;
+    Ok((implementation, token))
+}
+
+/// Returns the refusal of a failed request to a site: the site's own, else
+/// `site_unreachable`.
+fn site_request_refusal(host: &str, error: SiteRequestError) -> Refusal {
+    match error {
+        SiteRequestError::Refused(refusal) => refusal,
+        _ => Refusal::site_unreachable(host),
+    }
+}
+
 /// What [`site_objects_of_plan`] reads: the machine's roots and sites, and
 /// the local clone.
 pub struct SiteObjectsRequest<'a> {
@@ -283,11 +366,11 @@ pub struct SiteObjectsRequest<'a> {
     pub sites: &'a [SiteEntry],
     /// The base addresses of a test's fake site, or `None` for the kind's
     /// own.
-    pub site_addresses: Option<&'a SiteAddresses>,
+    pub site_addresses: Option<&'a SiteAddressBook>,
     /// The clone's top folder.
     pub folder: &'a Path,
-    /// The site's host and the repository, as `github.com` and
-    /// `owner/name`, or `None` for a folder of no site's repository.
+    /// The site's host and the repository's path there, as `github.com`
+    /// and `owner/name`, or `None` for a folder of no site's repository.
     pub repository: Option<(&'a str, &'a str)>,
     /// The port repositories name, 23246 under `--dev`.
     pub named_port: u16,

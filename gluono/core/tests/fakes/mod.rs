@@ -1,7 +1,7 @@
 //! What the tests of the built program share: the program and git, run
 //! with an environment that reaches nothing outside a scratch directory, a
-//! fake GitHub and a fake S3 on loopback ports, the files of a signed-in
-//! site, and a running service.
+//! fake GitHub, a fake GitLab and a fake S3 on loopback ports, the files of
+//! a signed-in site, and a running service.
 
 // A test fails by panicking.
 #![allow(
@@ -15,6 +15,7 @@
 // Each test file uses a part of these.
 #![allow(dead_code)]
 
+pub mod gitlab;
 pub mod google_drive;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};

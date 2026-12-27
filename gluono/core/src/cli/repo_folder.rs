@@ -19,9 +19,9 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoFolderArguments) -> E
         Ok(opened) => opened,
         Err(code) => return code,
     };
-    let repository = arguments.repository.as_str();
-    let site = match repository_site(&machine.document, &words, repository) {
-        Ok(site) => site,
+    let (site, repository) = match repository_site(&machine.document, &words, &arguments.repository)
+    {
+        Ok(found) => found,
         Err(code) => return code,
     };
     if let Err(code) = check_site_signed_in(&machine, &words, &site.host) {
@@ -63,7 +63,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoFolderArguments) -> E
 /// The command line of `gluono repo folder`.
 #[derive(Args)]
 pub(super) struct RepoFolderArguments {
-    /// The repository, as <account>/<name>.
+    /// The repository, as <account>/<name> or <group>/<subgroup>/<project>, with its site's host first when two sites hold the path.
     repository: String,
     /// The top folder of a clone of the repository.
     folder: PathBuf,

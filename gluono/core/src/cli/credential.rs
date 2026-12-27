@@ -12,7 +12,7 @@ use crate::cli::repo_site::describe_site_error;
 use crate::cli::settings::describe_config_error;
 use crate::config::ConfigReader;
 use crate::git_setup::{GitCredentialHelper, GitCredentialRequest};
-use crate::sites::{check_rejected_token, site_token_for_host};
+use crate::sites::{check_rejected_token, site_kind_git_user, site_token_for_host};
 use crate::words::Words;
 
 /// Reads git's request and prints the credential for `get`.
@@ -49,7 +49,24 @@ pub(super) fn run(invocation: &Invocation, operation: &str) -> ExitCode {
         }
     };
     let service_port = invocation.read_service_ports().own;
-    let helper = GitCredentialHelper::new(secrets.machine_key, secrets.sites, service_port);
+    let is_site = request.protocol.as_deref() == Some("https");
+    let document = is_site
+        .then(|| ConfigReader::new(&invocation.roots.config_root).read_document())
+        .and_then(Result::ok)
+        .flatten();
+    let git_users = match document {
+        Some(document) => document
+            .sites
+            .iter()
+            .map(|site| {
+                let user = site_kind_git_user(site.kind, &site.account);
+                (site.host.clone(), user.to_owned())
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    let helper = GitCredentialHelper::new(secrets.machine_key, secrets.sites, service_port)
+        .with_git_users(git_users);
     if let Some(credential) = helper.get(&request) {
         // git reads a closed or failed output as no credential.
         let _ = credential.write_to(&mut io::stdout().lock());

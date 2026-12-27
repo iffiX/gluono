@@ -21,6 +21,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
     let api = invocation
         .site_addresses
         .as_ref()
+        .and_then(|book| book.of(SiteKind::Github))
         .map_or(GITHUB_API_ADDRESS, |addresses| addresses.api.as_str());
     let this_machine = words.word("update.this_machine", &[("version", GLUONO_VERSION)]);
     let state = match block_on(latest_release(api)) {

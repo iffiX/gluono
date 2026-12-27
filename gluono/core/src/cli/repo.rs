@@ -6,7 +6,6 @@ use std::process::ExitCode;
 
 use clap::Subcommand;
 
-use crate::backends::RepositoryPrefix;
 use crate::cli::entry::{Invocation, error_chain, print_error};
 use crate::cli::repo_clone::{self, RepoCloneArguments};
 use crate::cli::repo_folder::{self, RepoFolderArguments};
@@ -16,7 +15,7 @@ use crate::cli::repo_site::{self, RepoSiteArguments};
 use crate::cli::settings::describe_config_error;
 use crate::config::{ConfigDocument, MachineConfig, Site};
 use crate::errors::{LocalFolderError, Refusal};
-use crate::sites::{check_signed_in, site_of_repository};
+use crate::sites::{check_signed_in, repository_prefix, site_of_repository};
 use crate::words::Words;
 
 /// Runs a `repo` subcommand.
@@ -30,21 +29,24 @@ pub(super) fn run(invocation: &Invocation, command: &RepoCommand) -> ExitCode {
     }
 }
 
-/// Returns the site of a repository the person named as `<account>/<name>`,
-/// or prints why there is none.
-pub(super) fn repository_site<'a>(
+/// Returns the site of a repository the person named, as its path on the
+/// site or with the site's host first, and the repository's path there, or
+/// prints why there is none.
+pub(super) fn repository_site<'a, 'b>(
     document: &'a ConfigDocument,
     words: &Words,
-    repository: &str,
-) -> Result<&'a Site, ExitCode> {
-    if RepositoryPrefix::parse(repository).is_none() {
-        print_error(&words.refusal(&Refusal::prefix_invalid(repository)));
+    repository: &'b str,
+) -> Result<(&'a Site, &'b str), ExitCode> {
+    if document.sites.is_empty() {
+        print_error(&words.word("site.none", &[]));
         return Err(ExitCode::FAILURE);
     }
-    site_of_repository(&document.sites, repository).ok_or_else(|| {
-        print_error(&words.word("site.none", &[]));
-        ExitCode::FAILURE
-    })
+    site_of_repository(&document.sites, repository)
+        .filter(|(site, path)| repository_prefix(&site.host, path).is_some())
+        .ok_or_else(|| {
+            print_error(&words.refusal(&Refusal::prefix_invalid(repository)));
+            ExitCode::FAILURE
+        })
 }
 
 /// Refuses a repository of a site whose sign-in expired, and prints why.

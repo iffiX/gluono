@@ -39,7 +39,7 @@ pub use google_oauth::{
 pub use object_body::{ObjectBody, ObjectBodyParts};
 pub use object_layout::trash_root_list_prefix;
 pub use object_layout::{
-    Oid, RepositoryPrefix, object_key, objects_list_prefix, oid_of_key, trash_key,
+    Oid, RepositoryPrefix, object_key, objects_list_prefix, oid_of_key, place_of_key, trash_key,
     trash_list_prefix,
 };
 pub use object_layout::{check_key, check_list_prefix, is_check_key};

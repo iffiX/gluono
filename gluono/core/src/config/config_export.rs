@@ -420,7 +420,7 @@ mod tests {
             r#"{"format": "gluono-export", "gluono": "0.9.0", "profiles": [{"id": 1}],
                 "sites": [
                   {"kind": "github", "host": "github.com", "account": "a", "avatar": "x.png"},
-                  {"kind": "gitlab", "host": "gitlab.com", "account": "b"}],
+                  {"kind": "gitea", "host": "gitea.com", "account": "b"}],
                 "storages": [
                   {"name": "lab-nas", "address": {"kind": "directory", "path": "/srv"}},
                   {"name": "drive", "address": {"kind": "onedrive", "folder": "f"}}],

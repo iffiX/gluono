@@ -13,10 +13,10 @@ use serde_json::json;
 use tokio::task::JoinSet;
 
 use crate::backends::{
-    GoogleClient, GoogleDriveBackend, GoogleEndpoints, RepositoryPrefix, S3Fields, S3Provider,
-    SftpSignInFields, check_backend, directory_address, google_drive_address,
-    google_drive_default_name, google_drive_folder_name, google_drive_key, open_backend,
-    s3_address, sftp_address, sftp_host_key, sftp_storage_key, trusted_sftp_host_key,
+    GoogleClient, GoogleDriveBackend, GoogleEndpoints, S3Fields, S3Provider, SftpSignInFields,
+    check_backend, directory_address, google_drive_address, google_drive_default_name,
+    google_drive_folder_name, google_drive_key, open_backend, s3_address, sftp_address,
+    sftp_host_key, sftp_storage_key, trusted_sftp_host_key,
 };
 use crate::config::{
     ConfigExport, ConfigImport, ConfigReader, ConfigWriter, ExportPassphrase, LanguageSetting,
@@ -41,8 +41,9 @@ use crate::service::start_at_login::apply_start_at_login;
 use crate::service::state_model::{SignInModel, SignInTarget, repository_key};
 use crate::service::state_store::ControlStore;
 use crate::sites::{
-    SiteObjectsRequest, check_signed_in, choose_local_folder, local_folder_of,
-    set_site_used_by_git, site_kind_of, site_objects_of_plan,
+    SiteObjectsRequest, check_signed_in, choose_local_folder, local_folder_of, repository_prefix,
+    set_site_used_by_git, site_kind_of, site_lfs_check_of_plan, site_objects_of_plan,
+    turn_off_site_lfs,
 };
 
 /// What an action answers.
@@ -350,7 +351,10 @@ async fn configure(
 }
 
 /// Returns the plan of a configure in a local clone. A storage chosen for
-/// a repository whose state depends on the site's LFS asks the site first.
+/// a repository whose state depends on the site's LFS asks the site first,
+/// and so does a repository on a storage after the plan, whether its site
+/// refuses a push of a pointer its own LFS lacks. A plan that turns that
+/// check off turns it off before it returns.
 async fn plan_configure(
     store: &Arc<ControlStore>,
     machine: &MachineConfig,
@@ -380,20 +384,26 @@ async fn plan_configure(
         named_port: environment.named_port,
     };
     let is_site_holding = site_objects_of_plan(&request, &committed, choice).await?;
+    let is_site_lfs_check_on = site_lfs_check_of_plan(&request, &committed, choice).await?;
     let storages: Vec<String> = machine
         .document
         .storages
         .iter()
         .map(|storage| storage.name.clone())
         .collect();
-    LfsConfigurePlan::new(
+    let plan = LfsConfigurePlan::new(
         &committed,
         choice,
-        RepositoryPrefix::parse(repository.1).as_ref(),
+        repository_prefix(repository.0, repository.1).as_ref(),
         &storages,
         environment.named_port,
         is_site_holding,
-    )
+    )?
+    .with_site_lfs_check(is_site_lfs_check_on);
+    if plan.is_site_lfs_off {
+        turn_off_site_lfs(&request).await?;
+    }
+    Ok(plan)
 }
 
 /// Forgets a storage on this machine.

@@ -40,7 +40,7 @@ pub fn clean_refusal(
         .filter(|remote| {
             remote.addresses.iter().any(|address| {
                 remote_repository_of(address)
-                    .is_some_and(|repository| repository.eq_ignore_ascii_case(prefix.as_str()))
+                    .is_some_and(|repository| repository.eq_ignore_ascii_case(prefix.path()))
             })
         })
         .collect();

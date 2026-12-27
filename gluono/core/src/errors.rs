@@ -71,6 +71,10 @@ refusal_codes! {
     /// The site's rate limit is reached. Parameters `host` and `minutes`, the
     /// minutes until the limit resets.
     SiteRateLimited => "site_rate_limited",
+    /// The site refused to turn a repository's own LFS off, since the
+    /// account may not change the repository's settings. Parameters `host`
+    /// and `repository`.
+    SiteLfsOffRefused => "site_lfs_off_refused",
     /// The folder does not exist. Parameter `folder`.
     FolderMissing => "folder_missing",
     /// The folder is not the top folder of a git repository. Parameter
@@ -459,6 +463,18 @@ impl Refusal {
         Self::with_parameters(
             RefusalCode::SiteRateLimited,
             &[("host", host), ("minutes", &minutes.to_string())],
+        )
+    }
+
+    /// Refuses to turn a repository's own LFS off on a site that refused it.
+    ///
+    /// # Arguments
+    ///
+    /// * `repository` - The repository, as its path on the site.
+    pub fn site_lfs_off_refused(host: &str, repository: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::SiteLfsOffRefused,
+            &[("host", host), ("repository", repository)],
         )
     }
 

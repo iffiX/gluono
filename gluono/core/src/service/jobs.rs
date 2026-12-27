@@ -379,6 +379,7 @@ async fn refresh_sites(store: &Arc<ControlStore>, document: &ConfigDocument, sit
                         .map(|repository| crate::sites::CachedRepository {
                             name: repository.name,
                             is_public: repository.is_public,
+                            is_lfs_check_on: repository.is_lfs_check_on,
                             lfs_state: repository.lfs_state,
                             revision: None,
                         })
@@ -1332,6 +1333,7 @@ pub(super) async fn start_update_check(store: &Arc<ControlStore>) {
             .environment
             .site_addresses
             .as_ref()
+            .and_then(|book| book.of(SiteKind::Github))
             .map_or(GITHUB_API_ADDRESS, |addresses| addresses.api.as_str())
             .to_owned();
         let checked = latest_release(&api).await;

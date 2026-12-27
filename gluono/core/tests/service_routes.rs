@@ -23,14 +23,16 @@ use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use fakes::gitlab::{FAKE_GITLAB_ACCOUNT, FakeGitlab};
 use fakes::{DeviceAnswer, FAKE_ACCOUNT, FAKE_USER_CODE, FakeGithub, FakeS3, stored_token};
+use gluono::config::SiteKind;
 use gluono::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use gluono::git_setup::{AccountSetup, GitConfigApplier, GitConfigRewriter};
 use gluono::platforms::{
     Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
 };
 use gluono::service::{ControlServer, ControlServerOptions};
-use gluono::sites::SiteAddresses;
+use gluono::sites::{SiteAddressBook, SiteAddresses};
 use gluono::system::PackageManagerKind;
 use reqwest::header::{CONTENT_TYPE, HOST};
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
@@ -57,6 +59,17 @@ struct Machine {
     keys: Vec<Value>,
     /// Whether `gluono init` wrote Gluono's git configuration file.
     is_initialized: bool,
+    /// The fake GitLab's addresses and the pair of tokens, when the machine
+    /// is signed in to it too.
+    gitlab: Option<GitlabSignIn>,
+}
+
+/// A sign-in to the fake GitLab.
+struct GitlabSignIn {
+    api: String,
+    web: String,
+    access: String,
+    refresh: String,
 }
 
 /// A service of the library, running on its own task.
@@ -96,6 +109,22 @@ impl Service {
             fs::create_dir_all(&config_root).unwrap();
             fs::write(&gluono_config, "# initialized\n").unwrap();
         }
+        let mut site_addresses = SiteAddressBook::new().with(
+            SiteKind::Github,
+            SiteAddresses {
+                api: fake.address().to_owned(),
+                web: fake.address().to_owned(),
+            },
+        );
+        if let Some(gitlab) = &machine.gitlab {
+            site_addresses = site_addresses.with(
+                SiteKind::Gitlab,
+                SiteAddresses {
+                    api: gitlab.api.clone(),
+                    web: gitlab.web.clone(),
+                },
+            );
+        }
         write_machine(&config_root, machine);
         let applier = GitConfigApplier::new(
             scratch.path().join("gitconfig"),
@@ -110,10 +139,7 @@ impl Service {
             cache_root: scratch.path().join("cache"),
             platform,
             git_global_config: Some(scratch.path().join("gitconfig")),
-            site_addresses: Some(SiteAddresses {
-                api: fake.address().to_owned(),
-                web: fake.address().to_owned(),
-            }),
+            site_addresses: Some(site_addresses),
             is_dev,
             stop_grace: Duration::from_secs(10),
             purge_interval: Duration::from_secs(24 * 3600),
@@ -380,11 +406,11 @@ async fn json_of(response: Response) -> Value {
 /// Writes `config.json` and `secrets.json` of a machine.
 fn write_machine(config_root: &Path, machine: Machine) {
     fs::create_dir_all(config_root).unwrap();
-    let sites = match &machine.token {
+    let mut sites = match &machine.token {
         Some(_) => json!([{ "kind": "github", "host": "github.com", "account": FAKE_ACCOUNT }]),
         None => json!([]),
     };
-    let tokens = match machine.token {
+    let mut tokens = match machine.token {
         Some((access, refresh)) => {
             let mut token = json!({
                 "host": "github.com",
@@ -399,6 +425,16 @@ fn write_machine(config_root: &Path, machine: Machine) {
         }
         None => json!([]),
     };
+    if let Some(gitlab) = &machine.gitlab {
+        sites.as_array_mut().unwrap().push(json!({
+            "kind": "gitlab", "host": "gitlab.com", "account": FAKE_GITLAB_ACCOUNT,
+            "scopes": ["api", "read_user", "read_repository", "write_repository"],
+        }));
+        tokens.as_array_mut().unwrap().push(json!({
+            "host": "gitlab.com", "account": FAKE_GITLAB_ACCOUNT, "token": gitlab.access,
+            "refresh_token": gitlab.refresh, "expires_at": fakes::unix_now() + 7200,
+        }));
+    }
     let config = json!({
         "gluono": env!("CARGO_PKG_VERSION"),
         "sites": sites,
@@ -1025,7 +1061,7 @@ async fn each_refusal_is_its_code_and_its_status() {
         ),
         (
             "sign_in",
-            json!({ "kind": "gitlab" }),
+            json!({ "kind": "gitea" }),
             StatusCode::NOT_FOUND,
             "site_kind_unknown",
         ),
@@ -1464,6 +1500,7 @@ async fn the_document_the_stream_and_the_log_hold_no_key_and_no_token() {
             "secret_access_key": S3_SECRET,
         })],
         is_initialized: false,
+        gitlab: None,
     };
     let service = Service::start(&fake, machine).await;
     let mut events = service.events().await;
@@ -1547,6 +1584,7 @@ async fn an_export_of_one_service_is_imported_by_another_and_reaches_no_log() {
             "secret_access_key": S3_SECRET,
         })],
         is_initialized: false,
+        gitlab: None,
     };
     let first = Service::start(&fake, machine).await;
     let mut events = first.events().await;
@@ -2484,5 +2522,170 @@ async fn the_init_applies_the_plan_of_the_document_and_a_second_document_asks_no
     );
     assert_eq!(done["machine"]["init"]["changes"], json!([]));
     assert!(done["machine"]["init"]["failure"].is_null());
+    service.stop().await;
+}
+
+/// Returns the row of a repository of a site of the document.
+fn site_row<'a>(document: &'a Value, host: &str, full_name: &str) -> &'a Value {
+    document["sites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|site| site["host"] == host)
+        .and_then(|site| {
+            site["repositories"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|repository| repository["full_name"] == full_name)
+        })
+        .unwrap_or(&Value::Null)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gitlab_project_of_three_parts_is_cloned_and_configured_with_its_lfs_turned_off() {
+    if !has_git_lfs() {
+        return;
+    }
+    let project = "gluono-test-group/gluono-test-sub/field-notes";
+    let fake = FakeGithub::start();
+    let token = fake.state().grant();
+    let gitlab = FakeGitlab::start();
+    let (access, refresh) = gitlab.state().grant();
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().to_path_buf();
+    let remotes = root.join("remotes");
+    let remotes_text = fakes::slash_path(&remotes);
+    let address = if remotes_text.starts_with('/') {
+        format!("file://{remotes_text}/")
+    } else {
+        format!("file:///{remotes_text}/")
+    };
+    fs::write(
+        root.join("gitconfig"),
+        format!(
+            "[user]\n\tname = Lab\n\temail = lab@lab.invalid\n[init]\n\tdefaultBranch = main\n\
+             [url \"{address}\"]\n\tinsteadOf = https://gitlab.com/\n[protocol \"file\"]\n\tallow = always\n"
+        ),
+    )
+    .unwrap();
+    let work = root.join("work");
+    fs::create_dir_all(&work).unwrap();
+    run_git(&root, &work, &["init", "-q"]);
+    fs::write(work.join("model.bin"), vec![7u8; 4096]).unwrap();
+    run_git(&root, &work, &["add", "-A"]);
+    run_git(&root, &work, &["commit", "-q", "-m", "Start."]);
+    let bare = remotes.join(format!("{project}.git"));
+    fs::create_dir_all(bare.parent().unwrap()).unwrap();
+    run_git(
+        &root,
+        &root,
+        &["clone", "-q", "--bare", "work", &fakes::slash_path(&bare)],
+    );
+    let nas = root.join("nas");
+    fs::create_dir_all(&nas).unwrap();
+    let parent = root.join("clones");
+    fs::create_dir_all(&parent).unwrap();
+    let machine = Machine {
+        token: Some(token),
+        storages: vec![directory_storage("lab-nas", &nas)],
+        gitlab: Some(GitlabSignIn {
+            api: gitlab.api_address(),
+            web: gitlab.address().to_owned(),
+            access,
+            refresh,
+        }),
+        ..Machine::default()
+    };
+    let service = Service::start_in(scratch, &fake, machine).await;
+    let listed = service
+        .wait_for(|document| site_row(document, "gitlab.com", project).is_object())
+        .await;
+    assert!(site_row(&listed, "github.com", "fake-account/atlas").is_object());
+    let gitlab_site = listed["sites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|site| site["host"] == "gitlab.com")
+        .unwrap();
+    assert_eq!(gitlab_site["kind"], "gitlab");
+    assert_eq!(gitlab_site["label"], "GitLab");
+    assert_eq!(gitlab_site["is_workflow_scope_missing"], false);
+    let own = site_row(&listed, "gitlab.com", "fake-gitlab-account/atlas");
+    assert_eq!(own["name"], "atlas");
+    let row = site_row(&listed, "gitlab.com", project);
+    assert_eq!(row["name"], project);
+    assert_eq!(row["is_site_lfs_check_on"], true);
+
+    let clone = json!({ "host": "gitlab.com", "repository": project, "parent": parent });
+    service.ask_ok("clone_repository", clone).await;
+    let cloned = service
+        .wait_for(|document| {
+            let row = site_row(document, "gitlab.com", project);
+            row["job"].is_null() && row["folder"].is_string()
+        })
+        .await;
+    assert_eq!(
+        site_row(&cloned, "gitlab.com", project)["folder"],
+        parent.join("field-notes").display().to_string()
+    );
+
+    service
+        .ask_ok(
+            "configure_lfs",
+            json!({
+                "host": "gitlab.com", "repository": project, "storage": "lab-nas",
+                "is_site_lfs": false, "patterns": ["*.bin"], "is_convert": true,
+                "is_push": false, "message": null,
+            }),
+        )
+        .await;
+    assert!(!gitlab.state().project(project).unwrap().is_lfs_enabled);
+    let configured = service
+        .wait_for(|document| {
+            let row = site_row(document, "gitlab.com", project);
+            row["job"].is_null() && row["lfs"] == "storage"
+        })
+        .await;
+    let row = site_row(&configured, "gitlab.com", project);
+    assert_eq!(row["failure"], Value::Null);
+    assert_eq!(row["prefix"], format!("gitlab.com/{project}"));
+    assert_eq!(
+        fs::read_to_string(parent.join("field-notes").join(".lfsconfig")).unwrap(),
+        format!(
+            "[lfs]\n\turl = http://127.0.0.1:{}/s/lab-nas/gitlab.com/{project}\n",
+            service.port
+        )
+    );
+
+    gitlab.state().projects[1].may_change = false;
+    let other = "gluono-test-group/press-kit";
+    let bare = remotes.join(format!("{other}.git"));
+    run_git(
+        &root,
+        &root,
+        &["clone", "-q", "--bare", "work", &fakes::slash_path(&bare)],
+    );
+    let clone = json!({ "host": "gitlab.com", "repository": other, "parent": parent });
+    service.ask_ok("clone_repository", clone).await;
+    service
+        .wait_for(|document| {
+            let row = site_row(document, "gitlab.com", other);
+            row["job"].is_null() && row["folder"].is_string()
+        })
+        .await;
+    let code = service
+        .ask_refused(
+            "configure_lfs",
+            json!({
+                "host": "gitlab.com", "repository": other, "storage": "lab-nas",
+                "is_site_lfs": false, "patterns": ["*.bin"], "is_convert": true,
+                "is_push": false, "message": null,
+            }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    assert_eq!(code, "site_lfs_off_refused");
+    assert!(!parent.join("press-kit").join(".lfsconfig").exists());
     service.stop().await;
 }

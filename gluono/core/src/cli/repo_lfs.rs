@@ -39,7 +39,7 @@ pub(super) fn run(invocation: &Invocation, command: &RepoLfsCommand) -> ExitCode
 }
 
 /// Returns the folder a command acts in: the local folder recorded for a
-/// repository named as `<account>/<name>`, else the folder the command
+/// repository the person named, else the folder the command
 /// runs in. A named repository of a site whose sign-in expired is refused,
 /// and so is one with no recorded local folder.
 pub(super) fn command_folder(
@@ -50,7 +50,7 @@ pub(super) fn command_folder(
     let Some(repository) = repository else {
         return current_folder(words);
     };
-    let site = repository_site(&machine.document, words, repository)?;
+    let (site, repository) = repository_site(&machine.document, words, repository)?;
     check_site_signed_in(machine, words, &site.host)?;
     local_folder_of(&machine.document.repositories, &site.host, repository)
         .map(Path::to_path_buf)
@@ -150,7 +150,7 @@ pub(super) fn current_folder(words: &Words) -> Result<PathBuf, ExitCode> {
 /// # Errors
 ///
 /// Returns a [`Refusal`] with the code `prefix_invalid` for a text that is
-/// no `<account>/<repository>`.
+/// no prefix.
 pub(super) fn parse_prefix(text: &str) -> Result<RepositoryPrefix, Refusal> {
     RepositoryPrefix::parse(text).ok_or_else(|| Refusal::prefix_invalid(text))
 }

@@ -3,7 +3,10 @@
 //! key of this layout, and a change here loses it.
 
 use crate::backends::{ObjectKey, is_portable_name};
-use crate::constants::{STORAGE_CHECK_DIR_NAME, STORAGE_OWN_DIR_NAME, STORAGE_TRASH_DIR_NAME};
+use crate::constants::{
+    PREFIX_PART_LENGTH_MAX, STORAGE_CHECK_DIR_NAME, STORAGE_OWN_DIR_NAME, STORAGE_TRASH_DIR_NAME,
+};
+use crate::sites::{site_kind_of_prefix_host, site_kind_takes_path};
 
 /// Returns the key of an object: `<prefix>/<oid 1-2>/<oid 3-4>/<oid>`.
 pub fn object_key(prefix: &RepositoryPrefix, oid: &Oid) -> ObjectKey {
@@ -66,22 +69,39 @@ pub fn trash_root_list_prefix() -> String {
 /// Returns the oid of a key the layout builds for the prefix, as an object
 /// or in the trash, or `None` for any other key.
 pub fn oid_of_key(prefix: &RepositoryPrefix, key: &ObjectKey) -> Option<Oid> {
-    let text = key.as_str();
-    let rest = text.strip_prefix(&objects_list_prefix(prefix));
-    let trash = text.strip_prefix(&trash_list_prefix(prefix));
-    let oid = match (rest, trash) {
-        (Some(rest), _) => {
-            let mut parts = rest.split('/');
-            let (first, second, oid) = (parts.next()?, parts.next()?, parts.next()?);
-            let is_fanned = parts.next().is_none()
-                && oid.get(..2) == Some(first)
-                && oid.get(2..4) == Some(second);
-            is_fanned.then_some(oid)?
-        }
-        (None, Some(oid)) => oid,
-        (None, None) => return None,
+    let (found, oid, _) = place_of_key(key)?;
+    (found == *prefix).then_some(oid)
+}
+
+/// Returns the prefix and the oid of a key of the layout, and whether the
+/// key is in the trash, or `None` for any other key. An object's key ends in
+/// its two fan-out folders and its oid, and a trash key in its oid. The
+/// parts before them are the prefix.
+pub fn place_of_key(key: &ObjectKey) -> Option<(RepositoryPrefix, Oid, bool)> {
+    let parts: Vec<&str> = key.components().collect();
+    let (is_trash, rest) = match parts.split_first() {
+        Some((&STORAGE_OWN_DIR_NAME, rest)) => match rest.split_first() {
+            Some((&STORAGE_TRASH_DIR_NAME, rest)) => (true, rest),
+            _ => return None,
+        },
+        _ => (false, parts.as_slice()),
     };
-    Oid::parse(oid)
+    let (oid, rest) = rest.split_last()?;
+    let oid = Oid::parse(oid)?;
+    let prefix_parts = if is_trash {
+        rest
+    } else {
+        let (second, rest) = rest.split_last()?;
+        let (first, rest) = rest.split_last()?;
+        let is_fanned =
+            oid.as_str().get(..2) == Some(*first) && oid.as_str().get(2..4) == Some(*second);
+        if !is_fanned {
+            return None;
+        }
+        rest
+    };
+    let prefix = RepositoryPrefix::parse(&prefix_parts.join("/"))?;
+    Some((prefix, oid, is_trash))
 }
 
 /// An LFS object id: the SHA-256 of the object, 64 lowercase hex digits.
@@ -105,37 +125,63 @@ impl Oid {
     }
 }
 
-/// The path under which a repository's objects lie in a storage:
-/// `<account>/<repository>` of the site the repository is configured from.
+/// The path under which a repository's objects lie in a storage. A
+/// GitHub repository's is `<account>/<repository>`. A repository of another
+/// site's is its host and its path there, as `gitlab.com/group/project`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RepositoryPrefix(String);
 
 impl RepositoryPrefix {
-    /// Returns the prefix, or `None` when either name is longer than 100
-    /// characters, contains a character other than ASCII letters, digits,
-    /// `-`, `_` and `.`, or is no portable name, or the account is `_gluono`.
+    /// Returns the prefix `<account>/<repository>`, or `None` when it is no
+    /// prefix as [`RepositoryPrefix::parse`] reads it.
     pub fn new(account: &str, repository: &str) -> Option<Self> {
-        let is_name = |name: &str| {
+        Self::parse(&format!("{account}/{repository}"))
+    }
+
+    /// Returns the prefix of a text, or `None` for a text of another shape.
+    /// A prefix of two parts is GitHub's, and its first part is no
+    /// `_gluono`. A prefix of three parts or more starts with the host of a
+    /// site kind whose prefix holds its host, and the rest is a path of as
+    /// many parts as that kind takes. Each part is at most 100 characters of
+    /// ASCII letters, digits, `-`, `_` and `.`, and a portable name.
+    pub fn parse(text: &str) -> Option<Self> {
+        let parts: Vec<&str> = text.split('/').collect();
+        let is_name = |name: &&str| {
             is_portable_name(name)
-                && name.len() <= 100
+                && name.len() <= PREFIX_PART_LENGTH_MAX
                 && name
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
         };
-        (is_name(account) && is_name(repository) && account != STORAGE_OWN_DIR_NAME)
-            .then(|| Self(format!("{account}/{repository}")))
+        if !parts.iter().all(is_name) {
+            return None;
+        }
+        let is_prefix = match parts.as_slice() {
+            [account, _] => *account != STORAGE_OWN_DIR_NAME,
+            [host, path @ ..] => site_kind_of_prefix_host(host)
+                .is_some_and(|kind| site_kind_takes_path(kind, path.len())),
+            [] => false,
+        };
+        is_prefix.then(|| Self(text.to_owned()))
     }
 
-    /// Returns the prefix of a text `<account>/<repository>`, or `None` for
-    /// a text of another shape.
-    pub fn parse(text: &str) -> Option<Self> {
-        let (account, repository) = text.split_once('/')?;
-        Self::new(account, repository)
-    }
-
-    /// Returns the prefix's text, `<account>/<repository>`.
+    /// Returns the prefix's text, as `<account>/<repository>` or
+    /// `gitlab.com/group/project`.
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Returns the repository's path on its site: the prefix without the
+    /// host it starts with, as `group/project` of `gitlab.com/group/project`.
+    pub fn path(&self) -> &str {
+        match self.0.split_once('/') {
+            Some((host, path))
+                if site_kind_of_prefix_host(host).is_some() && path.contains('/') =>
+            {
+                path
+            }
+            _ => &self.0,
+        }
     }
 }
 
@@ -222,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn a_prefix_is_two_plain_names() {
+    fn a_prefix_of_two_parts_is_two_plain_names() {
         assert_eq!(
             RepositoryPrefix::new("org", ".github").unwrap().as_str(),
             "org/.github"
@@ -246,6 +292,86 @@ mod tests {
                 "{account}/{repository}"
             );
         }
+    }
+
+    #[test]
+    fn a_prefix_of_three_parts_or_more_starts_with_a_host_of_a_kind() {
+        for text in [
+            "gitlab.com/group/project",
+            "gitlab.com/group/sub/project",
+            "gitlab.com/objects/info",
+            "gitlab.com/s/lfs/locks/objects",
+        ] {
+            let prefix = RepositoryPrefix::parse(text).unwrap();
+            assert_eq!(prefix.as_str(), text);
+            assert_eq!(prefix.path(), text.strip_prefix("gitlab.com/").unwrap());
+        }
+        let deepest = format!("gitlab.com/{}", ["part"; 21].join("/"));
+        assert!(RepositoryPrefix::parse(&deepest).is_some());
+        let too_deep = format!("gitlab.com/{}", ["part"; 22].join("/"));
+        for text in [
+            "group/sub/project",
+            "github.com/acme/atlas",
+            "gitea.com/acme/atlas",
+            "GitLab.com/acme/atlas",
+            "gitlab.com/acme//atlas",
+            "gitlab.com",
+            "_gluono/trash/acme",
+            too_deep.as_str(),
+        ] {
+            assert!(RepositoryPrefix::parse(text).is_none(), "{text}");
+        }
+        let github = RepositoryPrefix::parse("gitlab.com/atlas").unwrap();
+        assert_eq!(github.path(), "gitlab.com/atlas");
+        assert_eq!(prefix().path(), "sample-account/atlas-assets");
+    }
+
+    #[test]
+    fn a_key_of_any_prefix_s_depth_names_its_prefix_and_its_oid() {
+        let oid = Oid::parse(OID).unwrap();
+        for text in [
+            "sample-account/atlas-assets",
+            "gitlab.com/group/project",
+            "gitlab.com/group/sub/deeper/project",
+            "gitlab.com/objects/trash",
+        ] {
+            let prefix = RepositoryPrefix::parse(text).unwrap();
+            assert_eq!(
+                place_of_key(&object_key(&prefix, &oid)),
+                Some((prefix.clone(), oid.clone(), false))
+            );
+            assert_eq!(
+                place_of_key(&trash_key(&prefix, &oid)),
+                Some((prefix.clone(), oid.clone(), true))
+            );
+        }
+        for text in [
+            format!("group/sub/project/01/ec/{OID}"),
+            format!("_gluono/trash/group/sub/project/{OID}"),
+            format!("_gluono/check/{OID}"),
+            format!("gitlab.com/group/project/02/ec/{OID}"),
+            format!("_gluono/{OID}"),
+            OID.to_owned(),
+        ] {
+            let key = ObjectKey::parse(&text).unwrap();
+            assert_eq!(place_of_key(&key), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_github_repository_and_a_gitlab_project_of_one_path_keep_two_places() {
+        let oid = Oid::parse(OID).unwrap();
+        let github = RepositoryPrefix::parse("acme/atlas").unwrap();
+        let gitlab = RepositoryPrefix::parse("gitlab.com/acme/atlas").unwrap();
+        assert_ne!(object_key(&github, &oid), object_key(&gitlab, &oid));
+        assert_ne!(trash_key(&github, &oid), trash_key(&gitlab, &oid));
+        assert_eq!(oid_of_key(&github, &object_key(&gitlab, &oid)), None);
+        assert_eq!(oid_of_key(&gitlab, &object_key(&github, &oid)), None);
+        assert!(
+            !object_key(&gitlab, &oid)
+                .as_str()
+                .starts_with(&objects_list_prefix(&github))
+        );
     }
 
     #[test]

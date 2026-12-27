@@ -259,7 +259,7 @@ mod tests {
         let export: ConfigExport = read_stored(
             StoredFile::Export,
             r#"{"format": "gluono-export", "gluono": "0.9.0",
-                "sites": [{"kind": "gitlab", "host": "gitlab.com", "account": "b"},
+                "sites": [{"kind": "gitea", "host": "gitea.com", "account": "b"},
                           {"kind": "github", "host": "github.com", "account": "a",
                            "avatar": "x.png"}],
                 "storages": [

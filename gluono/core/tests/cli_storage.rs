@@ -885,7 +885,7 @@ fn a_storage_and_a_site_of_an_unknown_kind_are_ignored() {
     let mut config: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(root.join("config.json")).unwrap()).unwrap();
     config["sites"] = serde_json::json!([
-        { "kind": "gitlab", "host": "gitlab.com", "account": "sample-account" }
+        { "kind": "gitea", "host": "gitea.com", "account": "sample-account" }
     ]);
     config["storages"]
         .as_array_mut()
@@ -926,7 +926,7 @@ fn a_storage_and_a_site_of_an_unknown_kind_are_ignored() {
     );
     let after = fs::read_to_string(root.join("config.json")).unwrap();
     let after_secrets = fs::read_to_string(root.join("secrets.json")).unwrap();
-    for unknown in ["gitlab", "onedrive", "drive", "profiles"] {
+    for unknown in ["gitea", "onedrive", "drive", "profiles"] {
         assert!(!after.contains(unknown), "{unknown} in {after}");
         assert!(
             !after_secrets.contains(unknown),

@@ -22,14 +22,13 @@ use crate::constants::{
     GIT_SETUP_FILE_NAME, GLUONO_COMMAND, GLUONO_VERSION, SERVICE_DEV_PORT, SERVICE_PORT,
     SFTP_KNOWN_HOSTS_PATH,
 };
-use crate::constants::{
-    ENV_DEV_GITHUB_API_ADDRESS, ENV_DEV_GITHUB_WEB_ADDRESS, GITHUB_API_ADDRESS, GITHUB_WEB_ADDRESS,
-};
 use crate::constants::{ENV_DEV_SERVICE_PORT, ENV_DEV_SERVICE_SPARE_PORTS, SERVICE_SPARE_PORTS};
 use crate::errors::Refusal;
 use crate::git_setup::{GitConfigApplier, choose_global_config, global_config_files};
 use crate::platforms::{self, Platform, PlatformEnvironment, Roots};
-use crate::sites::SiteAddresses;
+use crate::sites::{
+    SiteAddressBook, SiteAddresses, site_kind_addresses, site_kind_dev_variables, site_kinds,
+};
 use crate::system::GitOperator;
 use crate::words::Words;
 
@@ -220,18 +219,27 @@ fn run_with_invocation(is_dev: bool, run: impl FnOnce(&Invocation) -> ExitCode) 
     }
 }
 
-/// Returns the base addresses of a test's fake GitHub under `--dev`, or
-/// `None` when neither variable is set.
-fn read_dev_site_addresses() -> Option<SiteAddresses> {
-    let api = read_string(ENV_DEV_GITHUB_API_ADDRESS);
-    let web = read_string(ENV_DEV_GITHUB_WEB_ADDRESS);
-    if api.is_none() && web.is_none() {
-        return None;
+/// Returns the base addresses of a test's fake of each site kind under
+/// `--dev`, or `None` when no kind's variable is set.
+fn read_dev_site_addresses() -> Option<SiteAddressBook> {
+    let mut book = SiteAddressBook::new();
+    for kind in site_kinds() {
+        let (api_variable, web_variable) = site_kind_dev_variables(kind);
+        let api = read_string(api_variable);
+        let web = read_string(web_variable);
+        if api.is_none() && web.is_none() {
+            continue;
+        }
+        let own = site_kind_addresses(kind);
+        book = book.with(
+            kind,
+            SiteAddresses {
+                api: api.unwrap_or(own.api),
+                web: web.unwrap_or(own.web),
+            },
+        );
     }
-    Some(SiteAddresses {
-        api: api.unwrap_or_else(|| GITHUB_API_ADDRESS.to_owned()),
-        web: web.unwrap_or_else(|| GITHUB_WEB_ADDRESS.to_owned()),
-    })
+    (!book.is_empty()).then_some(book)
 }
 
 /// Prints lines to the standard output. A closed output drops them.
@@ -403,7 +411,7 @@ pub(super) struct Invocation {
     /// environment, for a git without `git var GIT_CONFIG_GLOBAL`.
     pub(super) git_global_files: Vec<PathBuf>,
     /// The base addresses of a test's fake site, read under `--dev` alone.
-    pub(super) site_addresses: Option<SiteAddresses>,
+    pub(super) site_addresses: Option<SiteAddressBook>,
     /// The person's `known_hosts`, read when an SFTP storage is added.
     pub(super) known_hosts: Option<PathBuf>,
 }
