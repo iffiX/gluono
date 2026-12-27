@@ -203,7 +203,7 @@ trash starts the 30 days it waits there. It is one fact of the kind,
 | A request that streams an object is sent once. | Its source is a stream read once. git-lfs repeats the whole transfer, and the service returns an error for a failed relay. |
 | A stalled transfer fails after 60 s without new bytes, and a slow one runs to its end. | A 6 GiB object on a slow line takes hours, and only a stall is a fault. |
 | Each repeat signs the request again. | A signature includes its moment, and S3 rejects one 15 minutes old. |
-| An SFTP request is repeated after a dropped or timed-out connection alone. A status of the server, such as `SSH_FX_PERMISSION_DENIED`, a refused sign-in, a host key that is unknown or changed, and a host that is unknown or unreachable are returned at once. | A new connection passes a dropped one, and a second attempt gets the same refusal. |
+| An SFTP request is repeated after a dropped connection or a reply that timed out alone. An SSH open that waited its whole 30 s is returned at once as `ssh_timed_out`, and so are a status of the server, such as `SSH_FX_PERMISSION_DENIED`, a refused sign-in, a host key that is unknown or changed, and a host that is unknown or unreachable. | A new connection passes a dropped one, and a second attempt gets the same refusal. A host that let one open wait 30 s lets the next wait as long: against an address that never answers, a read of the trash waited 91.5 s with three attempts and 30.0 s with one. |
 | An SFTP flush, the close of a written file and a copy on the server wait with no limit. | Their time grows with the object's size. A flush of 2 GiB on the lab's disk of 33 MB/s ran past 60 s. |
 
 ## Signed addresses

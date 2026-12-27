@@ -22,7 +22,7 @@ use crate::config::{
     is_storage_name,
 };
 use crate::constants::{
-    SFTP_DEFAULT_NAME_PREFIX, SFTP_DEFAULT_PORT, STORAGE_CHECK_CONTENTS,
+    SFTP_DEFAULT_NAME_PREFIX, SFTP_DEFAULT_PORT, SFTP_OPEN_TIMEOUT, STORAGE_CHECK_CONTENTS,
     STORAGE_CHECK_LEFTOVER_AGE, STORAGE_DIRECTORY_DEFAULT_NAME, STORAGE_KEY_FORBIDDEN_CHARACTERS,
     STORAGE_KEY_LENGTH_MAX, STORAGE_KEY_RESERVED_NAMES, STORAGE_NAME_LENGTH_MAX,
 };
@@ -202,6 +202,7 @@ pub fn open_backend(
                 user: address.user.clone(),
                 sign_in,
                 host_key,
+                open_timeout: SFTP_OPEN_TIMEOUT,
             };
             Ok(Box::new(SftpBackend::new(
                 SftpEndpoint::Ssh(Box::new(target)),

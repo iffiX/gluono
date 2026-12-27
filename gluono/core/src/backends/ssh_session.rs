@@ -6,6 +6,7 @@ use std::any::Any;
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use russh::ChannelMsg;
 use russh::client::{self, Config, Handle};
@@ -33,6 +34,9 @@ pub(super) struct SshTarget {
     pub(super) sign_in: SshSignIn,
     /// The server's key the connection accepts.
     pub(super) host_key: PublicKey,
+    /// The time an open of the connection waits, through the sign-in and
+    /// the subsystem.
+    pub(super) open_timeout: Duration,
 }
 
 /// What signs in to an SFTP storage: a password, or a private key's text,
@@ -203,7 +207,7 @@ pub(super) async fn open_sftp_channel(
         expected: Some(target.host_key.clone()),
         seen: Arc::clone(&seen),
     };
-    let opened = tokio::time::timeout(SFTP_OPEN_TIMEOUT, async {
+    let opened = tokio::time::timeout(target.open_timeout, async {
         let mut session = connect(target, check).await?;
         sign_in(target, &mut session).await?;
         let mut channel = session
@@ -557,6 +561,7 @@ mod tests {
             user: "gluono-sftp".to_owned(),
             sign_in,
             host_key: host_key.clone(),
+            open_timeout: SFTP_OPEN_TIMEOUT,
         }
     }
 

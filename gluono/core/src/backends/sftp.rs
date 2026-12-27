@@ -664,7 +664,7 @@ impl Backend for SftpBackend {
 }
 
 /// Returns whether a failure is one of the connection, which a new
-/// connection can pass.
+/// connection can pass. An open that timed out is not one.
 fn is_connection_failure(error: &StorageRequestError) -> bool {
     match error {
         StorageRequestError::Io(error) => matches!(
@@ -675,7 +675,7 @@ fn is_connection_failure(error: &StorageRequestError) -> bool {
                 | io::ErrorKind::UnexpectedEof
         ),
         StorageRequestError::SshFailed { failure, .. } => {
-            matches!(failure, SshFailure::Other | SshFailure::TimedOut)
+            matches!(failure, SshFailure::Other)
         }
         _ => false,
     }
@@ -1844,5 +1844,56 @@ mod tests {
             }
         }
         Chunks(chunks)
+    }
+
+    #[tokio::test]
+    async fn an_open_that_timed_out_is_tried_once() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = Arc::clone(&accepted);
+        let silent = tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                held.push(stream);
+            }
+        });
+        let mut seed = [0_u8; 32];
+        getrandom::fill(&mut seed).unwrap();
+        let host_key = russh::keys::PrivateKey::from(
+            russh::keys::ssh_key::private::Ed25519Keypair::from_seed(&seed),
+        )
+        .public_key()
+        .clone();
+        let target = SshTarget {
+            host: "127.0.0.1".to_owned(),
+            port,
+            user: "gluono-sftp".to_owned(),
+            sign_in: crate::backends::ssh_session::SshSignIn::Password(crate::config::Secret::new(
+                "gluono".to_owned(),
+            )),
+            host_key,
+            open_timeout: Duration::from_millis(300),
+        };
+        let storage = SftpBackend::new(SftpEndpoint::Ssh(Box::new(target)), "/srv");
+
+        let started = std::time::Instant::now();
+        let error = storage.probe().await.unwrap_err();
+        let waited = started.elapsed();
+        silent.abort();
+
+        assert!(
+            matches!(
+                error,
+                StorageRequestError::SshFailed {
+                    failure: SshFailure::TimedOut,
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+        assert_eq!(accepted.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(waited < Duration::from_secs(2), "{waited:?}");
     }
 }
