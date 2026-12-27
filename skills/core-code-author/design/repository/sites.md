@@ -68,9 +68,9 @@ workflow files are then pushed like any other file.
 ## The token's life
 
 GitHub answers a sign-in in one of two shapes, and Gluono stores what the
-answer holds. With expiring tokens, the app's setting before 2026-12-24,
+answer holds. With expiring tokens, an earlier setting of the app,
 the access token lasts 8 hours and comes with a refresh token of about 182
-days. With tokens that do not expire, the app's setting since, the answer
+days. With tokens that do not expire, the app's setting now, the answer
 has no refresh token and no lifetime. Such a token is used until the site
 rejects it.
 
@@ -131,7 +131,7 @@ keeps its token and stays `ok`, and its failure is `site_unreachable`.
 ## Whether git uses the sign-in
 
 A site has the switch `is_used_by_git` in `config.json`, on unless the file
-says `false` (iffi, 2026-12-26: "如果只是说gluono要不要替换用户的credential，我觉得这个是可选的", "可以，默认开").
+says `false`.
 While it is on, Gluono's git configuration file gives git Gluono's
 credential helper for the site's HTTPS address and the HTTPS address in
 place of the site's SSH ones ([git_setup.md](../general/git_setup.md)). While it is

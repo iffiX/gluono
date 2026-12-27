@@ -16,14 +16,14 @@ wrong. That person read the change, understood it and let it in. An agent
 cannot take that responsibility. Whoever pressed the button owns the change,
 including the parts an agent wrote.
 
-## Only iffi decides that a commit happens
+## Only the user decides that a commit happens
 
-Never commit or push on your own judgement. iffi says to commit, in those
+Never commit or push on your own judgement. The user says to commit, in those
 words, or nothing is committed. When a piece of work looks finished, ask
 whether to commit it and wait. An agent's authority ends at asking "this looks
 done, commit?". Permission given for one commit does not carry to the next.
 
-iffi tests a change before deciding it is real. An agent that commits when
+The user tests a change before deciding it is real. An agent that commits when
 the work feels finished commits changes nobody has tried.
 
 ## Commit only what is finished and tested
@@ -82,12 +82,12 @@ decided to add the size. While doing that I also noticed that ...
 ## What an agent is allowed to do
 
 Stage the files, write the message to a scratch file, run the checks below,
-and report the `git commit` line iffi can run. Nothing past that.
+and report the `git commit` line the user can run. Nothing past that.
 
 The exception is a round of several agents that the lead session starts.
 Each agent commits its finished, tested work on its own local branch, as
 the repository's configured identity. The lead merges into `main` and pushes
-only when iffi says so.
+only when the user says so.
 
 ## Before you ask, run the checks
 
@@ -99,12 +99,12 @@ cargo clippy -p gluono --all-targets -- -D warnings
 cargo test -p gluono
 node --test 'gluono/frontend/tests/**/*.test.js'
 gitleaks dir .
+gitleaks dir . -c .gitleaks_identity.toml
 ```
 
 A change to `gluono/gui/` also passes `clippy` and the build of `gluono_gui` in a
-container and in CI. The web view's development files are absent from the
-development machine. A change of `.md` files alone
-runs `gitleaks` and the checklist of
+container and in CI, which hold the web view's development files. A change of `.md` files alone
+runs both `gitleaks` scans and the checklist of
 [../../doc-author/checklist.md](../../doc-author/checklist.md).
 
 The secret scan is not optional and its findings are not advisory. It reports
@@ -115,7 +115,26 @@ Never silence it by narrowing a rule.
 
 `.gitleaks.toml` keeps every default rule and leaves out one path,
 `gluono_dev_root/`. A `--dev` run writes its own machine key there, the
-folder is gitignored, and a scan of it reports that key on every run.
+folder is gitignored, and a scan of it reports that key on every run. It
+adds three rules, for Google's client secret, access token and refresh
+token: the default rules find one only beside a word such as `secret`.
+
+The identity scan, `.gitleaks_identity.toml`, holds none of those rules. It
+reports what tells whose hands or whose machine a line came from and matches
+no vendor's token format:
+
+| Rule | Reports | Leaves |
+| --- | --- | --- |
+| `owner-name` | The owner's names and accounts as words, in any case. | A copyright line, and an account inside an address: before a repository's name, or after `github` in an application id. |
+| `public-address` | An IPv4 address. | Private, loopback, link-local, CGNAT and multicast ranges, the ranges reserved for documentation, and the public resolvers. |
+| `hardware-address` | A network card's address with the bits of a globally unique, single card. | A locally administered or a multicast address. |
+
+The rules are patterns, and the owner's names are the one list among them:
+the LICENSE publishes them. An example names a made-up person, `iris`, the
+account `sample-account`, and `127.0.0.1` or an address of a documentation
+range. No tracked file names a round of the work, the date of a decision, or
+who decided. The scan reads the tracked tree and not the history, which
+holds the pages as they were.
 
 `gitleaks:allow` has to sit on the line the finding names. `rustfmt` moves a
 trailing comment when it rewraps a statement, so a value that keeps being

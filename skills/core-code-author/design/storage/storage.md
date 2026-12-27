@@ -134,7 +134,7 @@ COS gives a single PUT of at most 5 GB. Whether B2 and COS accept
 alone, and `packaging/lab/storage_check.sh env` tests a real provider.
 
 The TLS library `reqwest` uses compiles C code for each target. The static
-release program is built for musl in a container in the packaging round,
+release program is built for musl in a container,
 since a musl C compiler is part of that container.
 
 ## The object layout
@@ -152,8 +152,8 @@ _gluono/check/<random number>                       the object storage add check
 
 | Rule | Reason |
 | --- | --- |
-| `_gluono/` is the one name Gluono reserves at the top of a storage. Everything Gluono keeps in a storage for itself lies under it, each kind of thing in a folder of its own: the trash in `trash/`, the check object in `check/`. | iffi's word of 2026-12-24. A person who opens the storage sees their repositories and one folder that is Gluono's. |
-| Anything a later version keeps in a storage for itself is one more folder under `_gluono/`, never a key of its own at the top. The round that adds it adds its line to the layout above and its builder to `object_layout.rs`. | iffi's word of 2026-12-24: everything Gluono manages in a storage, now or later, goes under that one folder. |
+| `_gluono/` is the one name Gluono reserves at the top of a storage. Everything Gluono keeps in a storage for itself lies under it, each kind of thing in a folder of its own: the trash in `trash/`, the check object in `check/`. | A person who opens the storage sees their repositories and one folder that is Gluono's. |
+| Anything a later version keeps in a storage for itself is one more folder under `_gluono/`, never a key of its own at the top. The change that adds it adds its line to the layout above and its builder to `object_layout.rs`. | Everything Gluono manages in a storage, now or later, goes under that one folder. |
 | An `Oid` is 64 lowercase hex digits, checked before any key is built. | An oid comes from git-lfs's request, and a checked oid contains no `/` or `..`. |
 | A `RepositoryPrefix` is two names of ASCII letters, digits, `-`, `_` and `.`, neither `.` nor `..`. Its account is never `_gluono`. | The prefix comes from a site's account and repository, and `_gluono` is the one name Gluono reserves at the top. `_trash` is an ordinary account. |
 | The state of the trash lives in the storage alone: which objects it holds, and since when, as each object's `stored_at`. No machine keeps a record of it. | Every Gluono that reaches the storage reads the same trash. |

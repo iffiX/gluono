@@ -47,7 +47,7 @@ a `Cargo.toml` names directly is a row of this table, with its job.
 
 | Rule | Reason |
 | --- | --- |
-| A new row is a decision, reported to iffi by the round that needs it. The report names the job, and why neither the standard library nor an existing row does it. | Every crate is code nobody here reviewed, and each one grows the program git starts on every operation. |
+| A new row is a decision, reported to the user by the round that needs it. The report names the job, and why neither the standard library nor an existing row does it. | Every crate is code nobody here reviewed, and each one grows the program git starts on every operation. |
 | Two crates for one job do not appear. | A second crate for a job is a second way to do it, and the code splits between them. |
 | No crate links OpenSSL. `reqwest` is built with its default features off and `rustls` on. | The program then links its own TLS, and one file runs on every Linux distribution. |
 | `Cargo.lock` is committed. | Every build resolves the same versions. |

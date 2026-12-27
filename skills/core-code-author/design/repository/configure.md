@@ -80,7 +80,7 @@ as it was before that run.
 | `.lfsconfig` names the storage as `[lfs]`, then `url = http://127.0.0.1:<port>/s/<storage>/<account>/<repository>`. | The address shape is settled in [product.md](../general/product.md). The port is 23246 under `--dev`. |
 | The prefix is the owner and the name of the repository on its site. It comes from the folder recorded in `config.json`, else from the first remote that names a repository on a site's host. | A repository's prefix is fixed by its site ([storage.md](../storage/storage.md)). A clone the person never pointed at still has its remote. |
 | A storage is refused with `repository_unknown` when there is no prefix. Site LFS is chosen with or without one. | Only `.lfsconfig` holds the prefix. |
-| Site LFS chosen for a repository with no LFS writes `.gitattributes` alone. | A repository with no `.lfsconfig` uses its site's LFS ([product.md](../general/product.md)). This case is open for iffi in row U1 of the work file `tmp-docs/0.1.0.md`. |
+| Site LFS chosen for a repository with no LFS writes `.gitattributes` alone. | A repository with no `.lfsconfig` uses its site's LFS ([product.md](../general/product.md)). |
 | An existing `.lfsconfig` keeps its bytes but the `url` and `pushurl` lines of its `[lfs]` section, and the `[lfs]` section is appended in its line ending. The address of another server it held is named by the plan as the one it replaces. | The person's other settings stay. A `pushurl` of another server wins over a `url` for every push. |
 | `lfs.url`, `lfs.pushurl`, `remote.<name>.lfsurl` and `remote.<name>.lfspushurl` of the clone's own git configuration are named by a plan that chooses a storage, with their values and a password masked as `***`. They are removed with `git config --local --unset-all` after the first commit. | git-lfs reads them before `.lfsconfig`, so a dead one sends every push nowhere. After the run, `git lfs env` names Gluono's address. |
 | Any of those settings in the global or system git configuration refuses a storage with `lfs_setting_outside`, its key and its scope as parameters. | It is the person's for every repository, and Gluono writes the clone's configuration alone. |
@@ -123,15 +123,15 @@ aside, as the person's own commit.
 
 | Rule | Reason |
 | --- | --- |
-| A failed write, `git add` or commit puts back each file and index entry that step 2 read. A file the run created is removed and its entry dropped. `git update-index --index-info` writes the entries. HEAD, every other file and every other entry are untouched. | iffi, 2026-12-24: "上一次commit了然后这个第二次commit+push能成功". The next run starts from the state before the failed one, whatever the person chooses in it. A repository with no commit is put back the same way. |
+| A failed write, `git add` or commit puts back each file and index entry that step 2 read. A file the run created is removed and its entry dropped. `git update-index --index-info` writes the entries. HEAD, every other file and every other entry are untouched. | The next run starts from the state before the failed one, whatever the person chooses in it. A repository with no commit is put back the same way. |
 | The failure the run returns is the one that stopped it, with git's and the hooks' output. A failure to put a file or an entry back is reported after it. | The person reads why the commit failed. A file left as the run wrote it is named. |
 | Without a record, a file's changes are a leftover when the working tree holds the plan's bytes and the index holds them or HEAD's. A leftover of a run with another choice is refused with `lfs_file_uncommitted`. | `git lfs track` by the person writes the lines a plan of another choice writes. Only a record tells the two apart ("What a stopped run leaves"). |
-| A new file is added before the commit, as `git add --force`. No other path of Gluono's is added with `--force`. | E7, an experiment on real git recorded in the work file `tmp-docs/0.1.0.md`, showed that `git commit --only` refuses a path git does not know. A `.gitignore` that names `.gitattributes` or `.lfsconfig` makes `git add` refuse them on git 2.34.1 and 2.56.1. iffi, 2026-12-24: "可以强制添加，我同意". |
+| A new file is added before the commit, as `git add --force`. No other path of Gluono's is added with `--force`. | E7, an experiment on real git recorded in the work file `tmp-docs/0.1.0.md`, showed that `git commit --only` refuses a path git does not know. A `.gitignore` that names `.gitattributes` or `.lfsconfig` makes `git add` refuse them on git 2.34.1 and 2.56.1. |
 | The check of step 1 lists the plan's files an ignore rule names too, as `git status --ignored=matching`. | An ignored `.lfsconfig` of the person's is then refused with `lfs_file_uncommitted`, and the forced add never commits it. |
 | The commit runs with `--only` and the paths. | E7 showed that the person's other staged and unstaged changes then stay out of the commit and stay as they were. The hooks see the plan's files alone. |
-| The author and the committer are git's own when `git -c user.useConfigOnly=true var GIT_AUTHOR_IDENT` and the same for `GIT_COMMITTER_IDENT` succeed in the folder. `is_gluono_identity` of `configure_applier.rs` decides it. | iffi, 2026-12-24: the person's identity when they set one, Gluono's when they did not. git counts `user.*`, `author.*`, `committer.*` and the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables, in any scope. A name or an email git guesses from the host does not count. git 2.34.1 and 2.56.1 answer alike. |
-| When either fails, both commits run with Gluono's identity on that git alone. `GIT_AUTHOR_NAME` and `GIT_COMMITTER_NAME` are `Gluono`, and the two emails `gluono@noreply.invalid`, from `LFS_COMMIT_NAME` and `LFS_COMMIT_EMAIL` of `constants.rs`. Gluono writes no `user.name` and no `user.email`. | iffi, 2026-12-24: "gluono的commit 默认写gluono的虚拟邮箱和用户". A new machine has no `git config`, and git then refuses the commit. `.invalid` never resolves, so the address is nobody's. |
-| `gluono repo lfs set` prints `git has no name and email set.` and the identity with its plan, and the window shows the line of [window.md](../ui/window.md), "Configure LFS". Both read `is_gluono_identity`. | iffi, 2026-12-24: "提醒一下就好". |
+| The author and the committer are git's own when `git -c user.useConfigOnly=true var GIT_AUTHOR_IDENT` and the same for `GIT_COMMITTER_IDENT` succeed in the folder. `is_gluono_identity` of `configure_applier.rs` decides it. | The person's identity when they set one, Gluono's when they did not. git counts `user.*`, `author.*`, `committer.*` and the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables, in any scope. A name or an email git guesses from the host does not count. git 2.34.1 and 2.56.1 answer alike. |
+| When either fails, both commits run with Gluono's identity on that git alone. `GIT_AUTHOR_NAME` and `GIT_COMMITTER_NAME` are `Gluono`, and the two emails `gluono@noreply.invalid`, from `LFS_COMMIT_NAME` and `LFS_COMMIT_EMAIL` of `constants.rs`. Gluono writes no `user.name` and no `user.email`. | A new machine has no `git config`, and git then refuses the commit. `.invalid` never resolves, so the address is nobody's. |
+| `gluono repo lfs set` prints `git has no name and email set.` and the identity with its plan, and the window shows the line of [window.md](../ui/window.md), "Configure LFS". Both read `is_gluono_identity`. | A line is enough. The commit succeeds with either identity. |
 | Gluono passes no `--no-verify` and no signing flag. | The commit has the person's signature and hooks, as [product.md](../general/product.md) settles. A test signs both commits with an SSH key, and git verifies them. |
 
 ## The second commit
@@ -175,7 +175,7 @@ reports its progress as the next section gives it.
 
 | Rule | Reason |
 | --- | --- |
-| A branch with an upstream is pushed as `git push --progress`, with the person's settings. It is due when HEAD holds a commit that the ref `%(push)` of `git for-each-ref` names lacks, or that ref names no commit. | iffi, 2026-12-24: "push看网络通不通有网就过". A clone of an empty repository has an upstream and no remote-tracking branch yet. |
+| A branch with an upstream is pushed as `git push --progress`, with the person's settings. It is due when HEAD holds a commit that the ref `%(push)` of `git for-each-ref` names lacks, or that ref names no commit. | A clone of an empty repository has an upstream and no remote-tracking branch yet. |
 | A branch with no upstream is pushed as `git push --progress --set-upstream -- <remote> refs/heads/<branch>`. The remote is the first whose address names the repository on its site, as `git config` lists the remotes. With no such remote, the push is `git push --progress`. | The branch gets its upstream on the site, and a remote named another than `origin` counts. git's own words name a branch it cannot push. |
 | A detached HEAD is pushed as `git push --progress`. | git's words name what it cannot push. |
 | A run with nothing to commit and nothing to push changes nothing and says so. With commits to push, `gluono repo lfs set` asks and pushes, and `configure_lfs` pushes. The window's **提交** takes that press when the document's `is_push_due` is true ([window.md](../ui/window.md), "Configure LFS"). | The person who reran after a failed push gets the push. |
@@ -215,7 +215,9 @@ service writes them into the repository's job ([state_document.md](../ui/state_d
 
 ## What a failure leaves
 
-Each row was settled by iffi on 2026-12-24: "你能不能保证commit一定成功，push看网络通不通有网就过，然后就是上一次commit了然后这个第二次commit+push能成功".
+Each row keeps one promise: the commit succeeds, the push depends on the
+network alone, and a run after one that committed and did not push finishes
+the work.
 
 | Failure | What is left | A second run |
 | --- | --- | --- |

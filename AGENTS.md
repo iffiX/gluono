@@ -23,7 +23,7 @@ change it in `skills/` and leave this file pointing at it.**
 | Document | What it settles |
 | --- | --- |
 | [design/general/product.md](skills/core-code-author/design/general/product.md) | What Gluono is, every settled decision with its reason, the fixed names, what it is not. |
-| `tmp-docs/0.2.0.md` | The work file of the version in flight, in Chinese: what the version takes in, the mechanisms drafted so far, the experiments to run first, and the decisions waiting for iffi. `tmp-docs/0.1.0.md` is the record of 0.1.0 and 0.1.1. Gitignored, on this machine. |
+| `tmp-docs/0.2.0.md` | The work file of the version in flight, in Chinese: what the version takes in, the mechanisms drafted so far, the experiments to run first, and the decisions waiting for the user. `tmp-docs/0.1.0.md` is the record of 0.1.0 and 0.1.1. Gitignored, on this machine. |
 | [design/general/repository_tree.md](skills/core-code-author/design/general/repository_tree.md) | The tree, the two crates, and why each directory is its kind. |
 | [coding_style/layout.md](skills/core-code-author/coding_style/layout.md) | Where a file goes: `under_score`, no grab-bag modules, library modules versus `cli/`, one `constants.rs` and one `errors.rs` per crate. |
 | [design/general/architecture.md](skills/core-code-author/design/general/architecture.md) | Library versus `cli/`, the configuration document as the one source of truth, render versus apply. |
@@ -71,10 +71,11 @@ cargo clippy -p gluono --all-targets -- -D warnings # REQUIRED before every comm
 cargo test -p gluono                                # REQUIRED before every commit
 node --test 'gluono/frontend/tests/**/*.test.js'    # REQUIRED before every commit
 gitleaks dir .                                      # REQUIRED before every commit
+gitleaks dir . -c .gitleaks_identity.toml           # REQUIRED before every commit
 ```
 
-`gluono_gui` needs a web view's development files, which this machine lacks.
-Its `clippy` and its build run in a container and in CI. The page alone
+`gluono_gui` needs a web view's development files. Its `clippy` and its
+build run in a container and in CI, which hold them. The page alone
 opens with no build: `demo/index.html` in a browser.
 
 The secret scan is a gate, not advice. A finding is either real and removed,
@@ -101,9 +102,8 @@ tmp-docs/      The work file. Gitignored.
 ```
 
 The public download, `worker/` and `gluono/core/src/public/`, is planned for
-0.3.0 and does not exist yet. The interface design was approved by iffi on
-2026-12-23: `demo/index.html` is the reference, and a change to it is asked
-first. Full tree:
+0.3.0 and does not exist yet. The interface design is approved:
+`demo/index.html` is the reference, and a change to it is asked first. Full tree:
 [design/general/repository_tree.md](skills/core-code-author/design/general/repository_tree.md).
 
 ## Conventions that bite
@@ -113,10 +113,10 @@ page named beside it.
 
 - **Never commit unasked.** When work looks done, ask. One answerable author,
   no agent co-author trailer. A round's agent commits finished work on its
-  own branch, and the lead merges and pushes only on iffi's word.
+  own branch, and the lead merges and pushes only on the user's word.
   ([agent_work_rule/commit.md](skills/core-code-author/agent_work_rule/commit.md))
 - **English only** in code, comments and the design pages. The work file and
-  reports to iffi are Chinese, in the plainest words.
+  reports to the user are Chinese, in the plainest words.
   ([coding_style/comment.md](skills/core-code-author/coding_style/comment.md))
 - **No panic outside tests.** No `unwrap`, `expect`, `panic!`, `todo!`,
   `unimplemented!` or indexing that can panic; return the fault.
@@ -165,7 +165,7 @@ page named beside it.
   `Display` that shows it.
   ([coding_style/rust.md](skills/core-code-author/coding_style/rust.md))
 - **A settled row of product.md is not reopened by an agent.** A change to it
-  is asked of iffi first.
+  is asked of the user first.
   ([design/general/product.md](skills/core-code-author/design/general/product.md))
 - **UI names are the field's technical terms as nouns, and hints carry no
   filler.** The names are fixed in product.md.

@@ -132,6 +132,8 @@ is and how to use it. Each row is a failure to look for in a draft.
 | Advertising a third party | "Ten free gigabytes and no egress fees: R2 is the storage to pick." | What it is and how Gluono uses it: "R2 is Cloudflare's object storage with an S3 API, and Gluono reaches it as the S3 kind." A free quota goes in a small table after the opening, with its reading date and no selling point. |
 | Sales tone | "Every repository at a glance, no clicking around." | What the page shows and how to reach it: "**Repositories** lists each site's repositories, each with its LFS state." |
 | Stating a date, when the page describes the product as it is now | "These results were measured on 2026-10-26." | Delete the date: "The measured results are:" Only a table surveying vendors states a reading date. |
+| Naming who decided, when, or in which round of the work | "The owner chose the thin line on 2026-12-24." "Found in round 24." | Delete the name, the date and the round, and state the reason: "A thin line is the same on every system." Where a rule says who is asked, write `the user`. |
+| A detail of a real machine or a real person in an example | "`ssh` to the build host `ws-07` as its owner", a home path, a lab address | A made-up person `iris`, the account `sample-account`, `127.0.0.1` or an address of a range reserved for documentation. |
 | A feeling as a condition | "Changed your mind?" | "If you no longer need it" |
 | `Same as above` in a table | "Same as above" | Write the content in full. |
 | Definition with a sales tail | "MinIO is an object storage with an S3 API that you run yourself, no cloud bill." | End the definition at the period. The next fact is its own sentence, addressed to `you`. |

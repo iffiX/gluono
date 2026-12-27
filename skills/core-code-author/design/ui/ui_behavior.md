@@ -117,4 +117,4 @@ never shown again.
 A control, a state or a gesture that [window.md](window.md) and this page do
 not name is not invented in the page. Where an established app already has
 the feature, its logic is followed, and the change names the app it
-followed. A new interaction is iffi's decision, asked before it is built.
+followed. A new interaction is the user's decision, asked before it is built.

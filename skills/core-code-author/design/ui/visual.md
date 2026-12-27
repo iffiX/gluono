@@ -60,7 +60,7 @@ scrolling area, and a lighter one that slides on it.
 
 | Rule | Reason |
 | --- | --- |
-| The track is a 2 px line in `--color-border-strong`, and the thumb a 2 px line in `--color-text-muted`, both centred in a bar 10 px wide. | The web view's own bar is as wide as a button and differs on each system. iffi chose the thin line on 2026-12-24, and 2 px and the muted grey after a brighter 4 px line. The 10 px are what the pointer can grab. |
+| The track is a 2 px line in `--color-border-strong`, and the thumb a 2 px line in `--color-text-muted`, both centred in a bar 10 px wide. | The web view's own bar is as wide as a button and differs on each system. A thin line is the same on every system, and at 4 px in a brighter grey it was too bright and too thick. The 10 px are what the pointer can grab. |
 | The thumb is in `--color-accent` under the pointer and while it is dragged. | The accent marks what is selected ("One meaning per colour"). |
 | The bar has no arrows and no corner. | A wheel, a touchpad and a drag move it. |
 | The bar is drawn with `::-webkit-scrollbar`. A browser with no such pseudo-element draws its own thin bar in the same two colours. | The window's web views are WebKitGTK, WebView2 and WKWebView ([window_program.md](window_program.md)), and the demo opens in any browser. |
@@ -72,13 +72,13 @@ site, and have any length.
 
 | Rule | Reason |
 | --- | --- |
-| No box scrolls sideways. The page, a dialog's body and the picker's list scroll down alone. | A window 440 pixels wide is read from top to bottom. iffi's word on 2026-12-24, after a repository's long name put a sideways bar under the page. |
-| A path, an address and a pattern are one line, `.path_line`: the last part, from its last `/`, stays whole, and what is before it is cut with an ellipsis. The whole text is the line's tooltip. A row's mono line, a dialog's subject, a tracked pattern and a chart's label are such lines. | The last part names the folder, the bucket or the file. iffi's word on 2026-12-24: a long path and a long storage name are cut, never wrapped. |
-| A row's state line and a card's account name are one line, cut at the end with an ellipsis, with the whole text as the tooltip. | The same word of iffi's. |
-| Every ellipsis is drawn in the page's own font, `--font-sans`. Mono text that is cut sits in a span inside its box `.cut`: the box is in the page's font and draws the ellipsis, the span is in mono. | A web view draws the ellipsis in the font of the box that cuts, and a mono font's ellipsis is three wide dots. Two lines of one row then showed two ellipses, which iffi named on 2026-12-24. |
+| No box scrolls sideways. The page, a dialog's body and the picker's list scroll down alone. | A window 440 pixels wide is read from top to bottom. A repository's long name once put a sideways bar under the page. |
+| A path, an address and a pattern are one line, `.path_line`: the last part, from its last `/`, stays whole, and what is before it is cut with an ellipsis. The whole text is the line's tooltip. A row's mono line, a dialog's subject, a tracked pattern and a chart's label are such lines. | The last part names the folder, the bucket or the file. A long path and a long storage name are cut, never wrapped. |
+| A row's state line and a card's account name are one line, cut at the end with an ellipsis, with the whole text as the tooltip. | As the row above: a text is cut, never wrapped. |
+| Every ellipsis is drawn in the page's own font, `--font-sans`. Mono text that is cut sits in a span inside its box `.cut`: the box is in the page's font and draws the ellipsis, the span is in mono. | A web view draws the ellipsis in the font of the box that cuts, and a mono font's ellipsis is three wide dots. Two lines of one row then showed two different ellipses. |
 | Any other text wraps inside its box, and a word with no space breaks at any character: `overflow-wrap: anywhere` on `body`. A reason, an error and a value of the details pages are such text. | A reason and an error are read whole, the details are where a value is read whole, and no box grows wider than its row. |
 | A control of one line cuts its text with an ellipsis: the head's title, an entry of the bar, the picker's field and its rows. The picker's field and rows carry the whole name as their tooltip. | A second line would move what is under the control. |
-| A row's title is one line. Its name is cut with an ellipsis and carries the whole name as its tooltip, and its badges stay beside it. | A name on two lines puts its badge on a line of its own. iffi's word on 2026-12-24. |
+| A row's title is one line. Its name is cut with an ellipsis and carries the whole name as its tooltip, and its badges stay beside it. | A name on two lines puts its badge on a line of its own. |
 | The bar's entries share its width equally. | An entry as wide as its name moves the two beside it when the language changes. |
 | An export's armored text wraps in its box. | Its lines are 64 characters and wider than the box, and a copy takes the text with its own line ends. |
 | A change to the page is measured before it is called done: a name of 60 characters with no space in every field the page shows, at the window's smallest width and at 440 pixels, in both languages. Nothing scrolls sideways, sticks out of its box or is cut with no ellipsis. | The sample data's names are short, and a fault of this kind shows with a long name alone. |

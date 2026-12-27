@@ -24,7 +24,7 @@ window needs and by the service manager.
 | The RHEL family takes the tar. | Rocky Linux 9 has no WebKitGTK 4.1, EPEL and CRB included. AlmaLinux 10 has it in EPEL alone, beside the AppIndicator library. With EPEL and CRB on, the rpm installs there and its libraries resolve (2026-12-24). |
 | A system with no systemd is a tier of its own, whatever its age. | The large distributions moved to systemd by 2015. A system without it is a choice, as Alpine's, or a container. |
 | macOS and Windows have no tier. | launchd and the `Run` key are part of every release of the system. |
-| On Linux the service runs while the account has a session. Gluono never runs `loginctl enable-linger`, and the install script names no such step. | A service that outlives every session of its account opens the question of who uses it (iffi, 2026-12-24). With systemd 249 and 259 and `KillUserProcesses=no`, the user manager stops within 20 s after the last process of the last session ends. A process left behind, as in tmux, keeps it running. |
+| On Linux the service runs while the account has a session. Gluono never runs `loginctl enable-linger`, and the install script names no such step. | A service that outlives every session of its account opens the question of who uses it. With systemd 249 and 259 and `KillUserProcesses=no`, the user manager stops within 20 s after the last process of the last session ends. A process left behind, as in tmux, keeps it running. |
 
 ## The files of a release
 
@@ -67,10 +67,10 @@ settings are `packaging/build/tauri_bundle.json`, merged over
 | Every release build passes `--remap-path-prefix` for the checkout and `CARGO_HOME`. | The source paths of the dependencies otherwise stay in the program and name the build machine's folders. |
 | The macOS programs and `Gluono.app` are signed ad hoc (`signingIdentity` `-`), with no certificate. | Apple silicon refuses to start native code with no signature at all. |
 | The deb and the rpm depend on `git`, `git-lfs`, the web view and the AppIndicator library. | The package manager installs them in the same transaction as Gluono, under the one `sudo`. |
-| The deb and the rpm depend on `ca-certificates`, the package of the system's root certificates, by that name in both formats. | The service verifies GitHub and every S3 storage over HTTPS with the system's root certificates, and the window's HTTP client reads them when it is built: with none, the window exits at its start. A minimal Debian or Ubuntu has no `ca-certificates` (iffi, 2026-12-24). |
-| The MSI installs for the whole machine, in `C:\Program Files\Gluono`, after one administrator confirmation. | As the deb, the rpm and the dmg: the programs once, and each account's own setup by `gluono init` (iffi, 2026-12-24). |
+| The deb and the rpm depend on `ca-certificates`, the package of the system's root certificates, by that name in both formats. | The service verifies GitHub and every S3 storage over HTTPS with the system's root certificates, and the window's HTTP client reads them when it is built: with none, the window exits at its start. A minimal Debian or Ubuntu has no `ca-certificates`. |
+| The MSI installs for the whole machine, in `C:\Program Files\Gluono`, after one administrator confirmation. | As the deb, the rpm and the dmg: the programs once, and each account's own setup by `gluono init`. |
 | The MSI comes from Tauri's `msi` target with a WiX source of Gluono's own, `windows_msi.wxs`: the bundler's `main.wxs` with no desktop shortcut, no uninstall shortcut, no launch box on the last page and no start of the window after the install, the Start menu entry in the Start menu itself, the install folder in the system `Path`, and `StopGluonoPrograms`. | The bundler's template has no setting that drops the desktop shortcut. A move of `tauri-cli` compares the new bundler's `main.wxs` with the pinned one's and carries each change into `windows_msi.wxs`. |
-| `StopGluonoPrograms` is a deferred action that runs as the system after `InstallInitialize`, at an install, an upgrade and a removal. It stops every `gluono_gui.exe`, then every `gluonow.exe` and `gluono.exe`, that runs from the install folder, of every account, and looks again until none runs. After 20 rounds it fails the install. It finds them through `Win32_Process`. | Windows refuses to replace a running program's file, and msiexec then leaves the new file for the next restart and exits 3010. Restart Manager, which msiexec runs at `InstallValidate`, logs that it shut down every program that held a file, and the service under the login task runs on (2026-12-24, on the runner and in the VM). |
+| `StopGluonoPrograms` is a deferred action that runs as the system after `InstallInitialize`, at an install, an upgrade and a removal. It stops every `gluono_gui.exe`, then every `gluonow.exe` and `gluono.exe`, that runs from the install folder, of every account, and looks again until none runs. After 20 rounds it fails the install. It finds them through `Win32_Process`. | Windows refuses to replace a running program's file, and msiexec then leaves the new file for the next restart and exits 3010. Restart Manager, which msiexec runs at `InstallValidate`, logs that it shut down every program that held a file, and the service under the login task runs on (on the runner and in the VM). |
 | The packages take the icon from `images/icons/` and from nowhere else, by the rule of its [README](../../../../images/icons/README.md). `icons.sh` scales the sizes from 32 px up out of `gluono_1024.png` into `gluono/gui/icons/`, gitignored, with `cargo tauri icon` of the pinned `tauri-cli`. | One tool on the three build machines, and one file to replace. |
 | The licence is `license` of `[workspace.package]`, MIT, and the bundler writes it into the rpm's field. `LICENSE` goes to `/usr/share/doc/gluono/copyright` in the deb, `/usr/share/licenses/gluono/LICENSE` in the rpm, `Gluono.app/Contents/Resources/LICENSE` on macOS, and the install folder on Windows. | One field names the licence, and each format's own place holds its text. Tauri's `licenseFile` adds a page to agree to in the MSI and an agreement to the disk image, which stops `hdiutil attach` in a script. |
 
@@ -126,7 +126,7 @@ An install runs in this order:
 
 | Rule | Reason |
 | --- | --- |
-| The install asks no question about this account's git, with a terminal or without one. The person is asked where they use Gluono: by the window, and by a `gluono` command on a terminal ([git_setup.md](git_setup.md), "The init a command requires"). | iffi, 2026-12-26, of a question printed after the package's install: "你不应该在dpkg的时候问， 应该是有用户窗口或者命令行的时候问". |
+| The install asks no question about this account's git, with a terminal or without one. The person is asked where they use Gluono: by the window, and by a `gluono` command on a terminal ([git_setup.md](git_setup.md), "The init a command requires"). | A package's install can run with nobody at the keyboard, and it runs once for every account of the machine. The window and a command on a terminal have the person in front of them. |
 | `--yes` sets the account up during the install. | `--yes` is the person's answer given ahead, and a machine set up by a script needs no window. |
 | `gluono init` reads `/dev/null` under `install.sh`, and an empty pipe under `install.ps1`. | Under `curl ... \| sh`, standard input is the script itself, and an init with no terminal asks nothing. |
 | A package with a changed byte stops the script before it installs anything. | The package comes over the network and runs with administrator rights. |
@@ -143,8 +143,7 @@ An install runs in this order:
 ## A running Gluono at an upgrade and a removal
 
 An install over an installed Gluono, and its removal, end every account's
-Gluono programs before the files change, on every system (iffi,
-2026-12-24). A program is ended with no request to quit: `TerminateProcess`
+Gluono programs before the files change, on every system. A program is ended with no request to quit: `TerminateProcess`
 on Windows, `SIGKILL` on Linux and macOS. No window is opened again.
 
 | | Windows | Linux, deb and rpm | Linux, tar | macOS |
@@ -187,7 +186,7 @@ registration and in git's helper is the link `/usr/local/bin/gluono`.
 
 | Rule | Reason |
 | --- | --- |
-| The deb, the rpm, the dmg and the MSI are installed once per machine, and each further account runs `gluono init`, with no administrator. The tar installs for one account, and each account runs the install script. | `gluono init` writes the account's own files alone. Each account's service takes its own port, and its `gluono.gitconfig` rewrites 23245 to it ([git_setup.md](git_setup.md)). In a container with the deb installed by one account, a second account with no `sudo` ran `gluono init`, and its service answered on 23247 (2026-12-24). |
+| The deb, the rpm, the dmg and the MSI are installed once per machine, and each further account runs `gluono init`, with no administrator. The tar installs for one account, and each account runs the install script. | `gluono init` writes the account's own files alone. Each account's service takes its own port, and its `gluono.gitconfig` rewrites 23245 to it ([git_setup.md](git_setup.md)). In a container with the deb installed by one account, a second account with no `sudo` ran `gluono init`, and its service answered on 23247. |
 
 ## What an uninstall leaves
 
@@ -221,7 +220,7 @@ program that no longer exists.
 | `publish` needs `install_check`. | A release whose install scripts fail on Windows or macOS is never published. |
 | The second build of macOS and of Windows, which `install_check` installs before the release's files, is a job of its own beside the first build. It is built with `CARGO_PROFILE_RELEASE_LTO=off` and `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`, and on macOS with another `-C metadata`. | The check needs another build of the same version whose programs differ by their bytes, and nothing it compares depends on the optimisation. Built beside the first, it adds no time to a run. |
 | The Linux desktop job keeps the image of its build machine and the target folder, with the cargo home in it, in the Actions cache. The image's key is the hash of `rust-toolchain.toml`, `linux.Dockerfile` and `tauri_cli.sh`, the target folder's that hash and `Cargo.lock`'s. | The image's tools and the compiled dependencies are the same from one run to the next. A run with no cache builds both from nothing. |
-| A workflow's `name` is its file's name, lower case with under_score: `release.yml` is `release`. A job's `name` is lower case, a proper noun too: `macos disk image`, `windows msi`. A step's name is a sentence. | The name in the Actions list is the file a person opens, and every job's name is written one way (iffi, 2026-12-24). |
+| A workflow's `name` is its file's name, lower case with under_score: `release.yml` is `release`. A job's `name` is lower case, a proper noun too: `macos disk image`, `windows msi`. A step's name is a sentence. | The name in the Actions list is the file a person opens, and every job's name is written one way. |
 
 ## Where each part is checked
 

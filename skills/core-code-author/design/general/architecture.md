@@ -94,7 +94,7 @@ the window shows.
 
 | Rule | Reason |
 | --- | --- |
-| A behaviour is designed for the three systems at once, as one table with a column for each. | iffi's rule of 2026-12-24: the three systems being the same is necessary. A person with two machines learns the product once. |
-| A difference a system forces is a row of the page that owns the behaviour, with the system's fact as its reason. | A difference nobody wrote down is a fault found late: on 2026-12-24 an upgrade stopped an open window on Windows alone, and a package of the same version was replaced on Windows alone. |
+| A behaviour is designed for the three systems at once, as one table with a column for each. | The three systems being the same is necessary. A person with two machines learns the product once. |
+| A difference a system forces is a row of the page that owns the behaviour, with the system's fact as its reason. | A difference nobody wrote down is a fault found late: an upgrade once stopped an open window on Windows alone, and a package of the same version was replaced on Windows alone. |
 | A change to one system's side of a behaviour checks the other two in the same round, and the lab proves each. | The code of a system is in `platforms/` alone ([coding_style/rust.md](../../coding_style/rust.md)), so one side changes without the others noticing. |
 

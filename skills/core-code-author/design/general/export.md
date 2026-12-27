@@ -32,7 +32,7 @@ encryption: JSON of the parts of `config.json` and `secrets.json` that move.
 
 An export holds a site's token in the shape its sign-in stored
 ([sites.md](../repository/sites.md), "The token's life"). A token that does not expire,
-GitHub's since 2026-12-24, works on both machines until the site rejects
+as GitHub's is, works on both machines until the site rejects
 it. An expiring token of an earlier sign-in is refreshed by the first
 machine that needs it, and the refresh ends the old pair. The other
 machine's refresh is then refused. An imported token the site rejects

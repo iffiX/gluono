@@ -83,11 +83,17 @@ Remove each of these the moment you see it.
   no space in the field. See "Text that does not fit" in
   [design/ui/visual.md](design/ui/visual.md).
 - **An `#[allow]` without its fact, or a gate not run.** `cargo fmt`,
-  `clippy`, `cargo test`, `node --test` and `gitleaks` pass on every change.
-  See [agent_work_rule/commit.md](agent_work_rule/commit.md).
+  `clippy`, `cargo test`, `node --test` and both `gitleaks` scans pass on
+  every change. See [agent_work_rule/commit.md](agent_work_rule/commit.md).
+- **A person, a round or a real machine in a tracked file.** The owner's
+  name outside the copyright line, the README's author line and the
+  repository's address. A round's number, a decision's date, or who decided.
+  A real host, home path, address, account or core list in an example, a
+  test, a comment or a script. See
+  [agent_work_rule/commit.md](agent_work_rule/commit.md).
 - **Unasked survival machinery.** Persistence, reconciliation or migration
   added on nobody's request so that state outlives a restart, a reinstall
   or an upgrade of an unreleased version. Before a release, a clean
   reconfigure or a reinstall is the recovery path, and a released version
-  gets a migration design when iffi asks for it. It is never mixed into a
+  gets a migration design when the user asks for it. It is never mixed into a
   commit that was asked to do something else.

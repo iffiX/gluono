@@ -23,14 +23,14 @@ and GitHub Releases are Gluono's whole distribution
 first page a reader opens. It opens with the product's name and what the
 reader gets, in one line.
 
-The README tells the product the way iffi tells it to a person: what it is
+The README tells the product the way its author tells it to a person: what it is
 in everyday words, then the trouble the reader has with what they use today,
 then why this is the simple way out. A program's name, a mechanism or a
 price list comes only where that reader would ask for it.
 
 | Part | Holds | Budget |
 | --- | --- | --- |
-| Top | the icon, the name as the only H1, one line on what the reader gets, in iffi's own words, the badges, a picture of the window | one screen |
+| Top | the icon, the name as the only H1, one line on what the reader gets, in the author's own words, the badges, a picture of the window | one screen |
 | What it is | what the product is and who it is for, in everyday words; the two things the reader gets, one line each; the reader's trouble it removes; one picture. Never its programs or how they are built | one sentence, two lines, one sentence |
 | Blocks | one per thing the reader gets: a heading, the text, one picture | three blocks, three lines of text each |
 | Comparison | one line per claim, then a table against tools the reader knows, such as a site's own LFS, git-annex and DVC | ten rows |

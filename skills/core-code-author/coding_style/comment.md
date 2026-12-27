@@ -311,7 +311,7 @@ pub fn apply(lines: &str) -> Result<(), io::Error> {
 // (no comment, or the source file's own comment copied word for word)
 ```
 
-The exception is a deprecation iffi asked for. A function that still works
+The exception is a deprecation the user asked for. A function that still works
 while its callers move off it still exists. It has `#[deprecated]` with
 a note naming what replaces it.
 

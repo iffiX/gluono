@@ -5,7 +5,7 @@ under `gluono/frontend/`, shown by the program `gluono_gui` on Tauri 2. The prog
 `gluono` serves the page and its API on `127.0.0.1`, at the account's port
 ([lfs.md](../repository/lfs.md), "Starting and stopping"). `demo/index.html`
 opens the same page over sample data, and it is the approved reference: a
-change to how the window looks is asked of iffi first. The window opens at
+change to how the window looks is asked of the user first. The window opens at
 440 by 760 pixels, one column taller than it is wide.
 
 The colours, tokens and classes are in [visual.md](visual.md), and the
@@ -152,11 +152,10 @@ step that moves objects puts its measure on the reason line:
 **44% · 4040/8984 个对象 · 1.1 GB · 3 MB/s**.
 
 No site card has a **登录** button. A site that needs a new sign-in shows
-its line, and the person signs in again with the last card, **添加托管平台**
-(iffi, 2026-12-26: "你这里难看， sign in 应该是这个 panel置灰然后跑下面的github的button那里sign in， 显示黄字即可").
+its line, and the person signs in again with the last card, **添加托管平台**.
 
 A site whose sign-in expired, `state` `sign_in_expired`, shows the red line
-**登录已失效** under its card's title row (iffi, 2026-12-24):
+**登录已失效** under its card's title row:
 
 | Rule | Reason |
 | --- | --- |
@@ -167,8 +166,7 @@ A site whose sign-in expired, `state` `sign_in_expired`, shows the red line
 
 A signed-in site whose sign-in lacks the workflow scope has
 `is_workflow_scope_missing`. Its card shows the amber line
-**推送工作流文件要重新登录** under the title row (iffi, 2026-12-25:
-"0.1.1新增workflow权限"):
+**推送工作流文件要重新登录** under the title row:
 
 | Rule | Reason |
 | --- | --- |
@@ -177,7 +175,7 @@ A signed-in site whose sign-in lacks the workflow scope has
 | A sign-in that ends with the scope removes the line. | The service composes the field from `config.json` after the sign-in. |
 
 Every site card has git's switch at the right end of its title row, on
-the line of the site's name and the account (iffi, 2026-12-26: "你那个开关做成那个slider button放github那个标题行的右边吧"):
+the line of the site's name and the account:
 the page's slider, with its name **git 使用此登录** left of it in the muted
 12 px of a field's label.
 
@@ -277,8 +275,7 @@ The rewrite of a site's SSH addresses to HTTPS has no switch.
 
 **初始化** opens over the page at each document of an account that is not
 set up ([git_setup.md](../general/git_setup.md), "The plan") while no init runs and
-the dialog is not open (iffi, 2026-12-25: "可以了，做吧"; 2026-12-26: the
-init is required, "不然就退出"). Its body holds two lines in the faint
+the dialog is not open. Its body holds two lines in the faint
 reason text, each sentence on its own line: **此账户的 git 尚未使用 Gluono。**
 and **同意执行以下变更来初始化 Gluono 吗？** One block per place of the plan
 follows, in the plan's order: the place as the block's title on a
@@ -311,7 +308,7 @@ site.
 | --- | --- |
 | **存储** | a picker of **平台 LFS** and each storage, its kind as the detail. For an unconfigured repository the person picks one, under the hint **提交后不能更改**. A configured repository's picker is disabled on its storage, under **已提交，不能更改**. While an unconfigured repository has a storage picked, amber lines follow the hint. Each of the document's `lfs_settings` gives **从本地仓库的 git 配置中删除 `{key}` = `{value}`**, and its `lfs_server` gives **替换 .lfsconfig 中的 LFS 服务器 `{address}`**. |
 | **跟踪规则** | **大于 10 MB 的文件有 `{count}` 种扩展名，已加入** when the scan found any, else **符合规则的文件由 LFS 保存**. Each pattern is a chip with ×, a suggested one with its count and size; **没有规则** while there is none. A field, `*.psd 或 assets/**`, and **添加** add one. |
-| **提交** | **文件**, the files the plan writes; **提交说明**, filled with a message the person can edit; the switch **转换已有文件**, on; the switch **提交后推送**, off. When the repository's `is_gluono_identity` is true, the line **git 未设置姓名和邮箱，本次提交使用 Gluono <gluono@noreply.invalid>** follows in amber, its name and email from `machine.commit_name` and `machine.commit_email`. iffi, 2026-12-24: "提醒一下就好". When the repository's `leftover_files` is not empty, the line **先放回一次中断的配置留下的文件：`{files}`** follows **文件** in amber, and **提交** takes a press with no other change. |
+| **提交** | **文件**, the files the plan writes; **提交说明**, filled with a message the person can edit; the switch **转换已有文件**, on; the switch **提交后推送**, off. When the repository's `is_gluono_identity` is true, the line **git 未设置姓名和邮箱，本次提交使用 Gluono <gluono@noreply.invalid>** follows in amber, its name and email from `machine.commit_name` and `machine.commit_email`. When the repository's `leftover_files` is not empty, the line **先放回一次中断的配置留下的文件：`{files}`** follows **文件** in amber, and **提交** takes a press with no other change. |
 
 The **跟踪规则** block of a repository with LFS and of one without is one
 block:
@@ -333,7 +330,7 @@ nothing to write, the **提交** block stays in its place, greyed, and
 **提交** is disabled. When the repository's `is_push_due` is also true, the
 switch **提交后推送** alone can be pressed in the greyed block, and **提交**
 is enabled while the switch is on: the press makes no commit and pushes the
-branch. iffi, 2026-12-24: "可以，让提交按钮可以按". The message starts as
+branch. The message starts as
 `LFS: track <patterns> in <storage>`, or `LFS: untrack <patterns>` when
 patterns only go.
 
@@ -407,7 +404,7 @@ disabled.
 
 | Rule | Reason |
 | --- | --- |
-| The list holds what this press moves. | iffi, 2026-12-24, after a dialog that showed a total of 0 and no reason. The person reads what the press does. |
+| The list holds what this press moves. | A dialog that showed a total of 0 gave no reason. The person reads what the press does. |
 | A file names its versions by commit and time, and draws no chart. | The commit is what the person knows a version by, and `gluono repo lfs versions` names it the same way. |
 
 ### Empty trash
@@ -425,7 +422,7 @@ line **回收站是空的** in place of the list, and **永久删除** is disabl
 
 | Rule | Reason |
 | --- | --- |
-| **永久删除** deletes on one press. The dialog is the confirmation. | iffi, 2026-12-24: a button right of **清理** that empties the trash, with a dialog that asks to confirm the deletion. |
+| **永久删除** deletes on one press. The dialog is the confirmation. | The dialog asks the question once. The two-press confirmation is for a button with no dialog. |
 | **永久删除** deletes the objects the dialog listed and no other. One that entered the trash again after the reading stays ([cleaning.md](../storage/cleaning.md), "The trash and the purge"). | The person confirmed the list they read. |
 | The deletion is a job of the storage, as a clean is. **清空回收站** on the row is its indicator, and a failure writes its code on the row. | A running job survives a page switch ("The button rule"). |
 
