@@ -11,8 +11,8 @@ use tokio::task::JoinSet;
 
 use crate::config::{Repository, Secret, Site as SiteEntry};
 use crate::constants::{
-    LFS_CONFIG_FILE_NAME, SITES_ATTRIBUTE_FILES_MAX, SITES_CACHE_FORMAT_VERSION,
-    SITES_POINTER_SIZE_MAX, SITES_POINTER_SIZE_MIN, SITES_REQUEST_CONCURRENCY,
+    GLUONO_VERSION, LFS_CONFIG_FILE_NAME, SITES_ATTRIBUTE_FILES_MAX, SITES_POINTER_SIZE_MAX,
+    SITES_POINTER_SIZE_MIN, SITES_REQUEST_CONCURRENCY,
 };
 use crate::errors::{RefusalCode, SiteRequestError, SiteTokenError};
 use crate::lfs::{LfsAttributeFiles, LfsPointer, LfsState, is_attributes_path};
@@ -181,7 +181,7 @@ pub async fn fetch_site(
         .await;
     }
     Ok(CachedSite {
-        version: SITES_CACHE_FORMAT_VERSION,
+        gluono: GLUONO_VERSION.to_owned(),
         host: site.host.clone(),
         account: site.account.clone(),
         fetched_at: unix_now(),

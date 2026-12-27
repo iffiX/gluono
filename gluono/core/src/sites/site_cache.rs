@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::config::replace_file;
-use crate::constants::{SITES_CACHE_DIR_NAME, SITES_CACHE_FORMAT_VERSION};
+use crate::constants::{GLUONO_VERSION, SITES_CACHE_DIR_NAME};
 use crate::lfs::LfsState;
 use crate::sites::SiteRevision;
 
@@ -28,11 +28,11 @@ impl SiteCache {
     }
 
     /// Returns the cached answer of a host, or `None` when none is cached or
-    /// the file is unreadable or of another shape.
+    /// the file is unreadable or another Gluono version wrote it.
     pub fn read(&self, host: &str) -> Option<CachedSite> {
         let text = fs::read_to_string(self.path_of(host)).ok()?;
         let cached: CachedSite = serde_json::from_str(&text).ok()?;
-        (cached.version == SITES_CACHE_FORMAT_VERSION && cached.host == host).then_some(cached)
+        (cached.gluono == GLUONO_VERSION && cached.host == host).then_some(cached)
     }
 
     /// Replaces the cached answer of the site's host.
@@ -79,8 +79,8 @@ impl SiteCache {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CachedSite {
-    /// The file's shape, `SITES_CACHE_FORMAT_VERSION`.
-    pub version: u32,
+    /// The version of the Gluono that wrote the file.
+    pub gluono: String,
     /// The site's host.
     pub host: String,
     /// The account the answer is of.
@@ -123,7 +123,7 @@ mod tests {
 
     fn cached(host: &str) -> CachedSite {
         CachedSite {
-            version: SITES_CACHE_FORMAT_VERSION,
+            gluono: GLUONO_VERSION.to_owned(),
             host: host.to_owned(),
             account: "sample-account".to_owned(),
             fetched_at: 1_800_000_000,
@@ -164,7 +164,7 @@ mod tests {
         cache.remove("github.com").unwrap();
         assert_eq!(cache.read("github.com"), None);
         let mut other = cached("github.com");
-        other.version = SITES_CACHE_FORMAT_VERSION + 1;
+        other.gluono = "0.0.1".to_owned();
         cache.write(&other).unwrap();
         assert_eq!(cache.read("github.com"), None);
         cache.write(&cached("git.example:8443")).unwrap();

@@ -466,7 +466,7 @@ fn site_lfs_whose_object_no_branch_reaches_is_asked_again() {
     let cache = lab.path().join("dev").join("cache").join("site_lfs.json");
     let cache: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(cache).unwrap()).unwrap();
-    assert_eq!(cache["version"], 2);
+    assert_eq!(cache["gluono"], env!("CARGO_PKG_VERSION"));
     assert_eq!(cache["answers"][0]["held_object"], lfs_oid(&asset));
 
     let second = "tide asset, a second file\n".repeat(100);

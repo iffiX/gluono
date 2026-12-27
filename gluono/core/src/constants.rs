@@ -224,10 +224,6 @@ pub const SITES_LFS_OBJECTS_PER_REQUEST: usize = 100;
 /// cache root.
 pub const SITES_LFS_CACHE_FILE_NAME: &str = "site_lfs.json";
 
-/// The shape of the file of the sites' LFS answers this Gluono reads and
-/// writes. A file of another shape is ignored.
-pub const SITES_LFS_CACHE_FORMAT_VERSION: u32 = 2;
-
 /// The smallest size of a pointer file: its version line, its oid line and
 /// a size line of one digit.
 pub const SITES_POINTER_SIZE_MIN: u64 = 126;
@@ -241,10 +237,6 @@ pub const SITES_ATTRIBUTE_FILES_MAX: usize = 20;
 
 /// The directory of the site cache inside the cache root.
 pub const SITES_CACHE_DIR_NAME: &str = "sites";
-
-/// The shape of a site cache file this Gluono reads and writes. A file of
-/// another shape is ignored.
-pub const SITES_CACHE_FORMAT_VERSION: u32 = 3;
 
 /// The age from which a cached list's age is counted in hours. A younger
 /// list's age is counted in minutes.

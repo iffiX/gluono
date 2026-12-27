@@ -14,8 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::backends::Oid;
 use crate::config::{Secret, Site as SiteEntry, replace_file};
 use crate::constants::{
-    SITES_LFS_CACHE_FILE_NAME, SITES_LFS_CACHE_FORMAT_VERSION, SITES_LFS_OBJECTS_PER_REQUEST,
-    SYSTEM_GIT_PROGRAM,
+    GLUONO_VERSION, SITES_LFS_CACHE_FILE_NAME, SITES_LFS_OBJECTS_PER_REQUEST, SYSTEM_GIT_PROGRAM,
 };
 use crate::errors::{
     GitCommandError, ProgramRunError, Refusal, RepositoryLfsError, SiteRequestError, SiteTokenError,
@@ -420,14 +419,14 @@ impl SiteLfsCache {
     }
 
     /// Returns the stored answers, none when the file is missing, unreadable
-    /// or of another shape.
+    /// or written by another Gluono version.
     fn read(&self) -> SiteLfsFile {
         fs::read_to_string(&self.path)
             .ok()
             .and_then(|text| serde_json::from_str::<SiteLfsFile>(&text).ok())
-            .filter(|file| file.version == SITES_LFS_CACHE_FORMAT_VERSION)
+            .filter(|file| file.gluono == GLUONO_VERSION)
             .unwrap_or(SiteLfsFile {
-                version: SITES_LFS_CACHE_FORMAT_VERSION,
+                gluono: GLUONO_VERSION.to_owned(),
                 answers: Vec::new(),
             })
     }
@@ -437,8 +436,8 @@ impl SiteLfsCache {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SiteLfsFile {
-    /// The file's shape, `SITES_LFS_CACHE_FORMAT_VERSION`.
-    version: u32,
+    /// The version of the Gluono that wrote the file.
+    gluono: String,
     /// One answer per local clone.
     answers: Vec<SiteLfsAnswer>,
 }
@@ -522,18 +521,24 @@ mod tests {
         assert_eq!(stored.held_object, Some("b".repeat(64)));
         let text = fs::read_to_string(scratch.path().join(SITES_LFS_CACHE_FILE_NAME)).unwrap();
         let file: serde_json::Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(file["version"], SITES_LFS_CACHE_FORMAT_VERSION);
+        assert_eq!(file["gluono"], GLUONO_VERSION);
         assert_eq!(file["answers"][0]["held_object"], "b".repeat(64));
         cache.store(folder, ATLAS, tips(&["c3"]), None).unwrap();
         assert_eq!(cache.stored(folder, ATLAS).unwrap().held_object, None);
     }
 
     #[test]
-    fn a_file_of_another_shape_holds_no_answer() {
+    fn a_file_another_version_wrote_holds_no_answer() {
         let scratch = tempfile::tempdir().unwrap();
         let first_shape = r#"{"version": 1, "answers": [{"folder": "/work", "host": "github.com",
             "name": "acme/atlas", "tips": ["a1 refs/remotes/origin/main"], "is_held": true}]}"#;
-        for text in [r#"{"version": 99, "answers": []}"#, first_shape] {
+        let second_shape = r#"{"version": 2, "answers": [{"folder": "/work", "host": "github.com",
+            "name": "acme/atlas", "tips": ["a1 refs/remotes/origin/main"],
+            "held_object": null}]}"#;
+        let other_version = r#"{"gluono": "0.0.1", "answers": [{"folder": "/work",
+            "host": "github.com", "name": "acme/atlas", "tips": ["a1 refs/remotes/origin/main"],
+            "held_object": null}]}"#;
+        for text in [first_shape, second_shape, other_version] {
             fs::write(scratch.path().join(SITES_LFS_CACHE_FILE_NAME), text).unwrap();
             let cache = SiteLfsCache::new(scratch.path());
             assert_eq!(
