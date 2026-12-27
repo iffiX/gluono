@@ -24,7 +24,10 @@ pub use kill::KillOperator;
 pub use launchctl::LaunchctlOperator;
 pub use lsof::LsofOperator;
 pub use netstat::NetstatOperator;
-pub use package_manager::{GitProgram, PackageManagerKind, PackageManagerOperator, command_text};
+pub use package_manager::{
+    GitProgram, PackageManagerKind, PackageManagerOperator, command_text,
+    no_package_manager_refusal,
+};
 pub use program::run_launcher;
 pub use reg::RegOperator;
 pub use systemctl::SystemctlOperator;

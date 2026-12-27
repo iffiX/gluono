@@ -31,6 +31,7 @@ use crate::git_setup::{
 use crate::service::is_service_running;
 use crate::system::{
     GitLfsOperator, GitOperator, GitProgram, PackageManagerOperator, command_text,
+    no_package_manager_refusal,
 };
 use crate::words::Words;
 
@@ -112,8 +113,9 @@ pub(super) fn run(invocation: &Invocation, is_yes: bool, is_dry_run: bool) -> Ex
 
 /// An init with a question and no terminal to answer it on: it changes
 /// nothing. An account that is set up gets its service started; an account
-/// that is not prints its opening line, and the missing programs, and the
-/// failure exit code is returned.
+/// that is not prints its opening line, and the missing programs, or the
+/// refusal of a system with none of its package managers, and the failure
+/// exit code is returned.
 fn run_unanswered(
     invocation: &Invocation,
     words: &Words,
@@ -131,10 +133,22 @@ fn run_unanswered(
         };
     }
     let mut lines = vec![words.word("init.not_set_up", &[])];
-    if !missing.is_empty() && invocation.dev_root.is_none() {
-        let names: Vec<&str> = missing.iter().map(|program| program.name()).collect();
-        lines.push(words.word("init.programs_missing", &[("programs", &names.join(", "))]));
+    if missing.is_empty() || invocation.dev_root.is_some() {
+        print_lines(&lines);
+        return ExitCode::FAILURE;
     }
+    let platform = &invocation.platform;
+    if PackageManagerOperator::find(platform.package_managers(), platform.is_sudo_needed())
+        .is_none()
+    {
+        print_lines(&lines);
+        return print_refusal(&no_package_manager_refusal(
+            platform.package_managers(),
+            missing,
+        ));
+    }
+    let names: Vec<&str> = missing.iter().map(|program| program.name()).collect();
+    lines.push(words.word("init.programs_missing", &[("programs", &names.join(", "))]));
     print_lines(&lines);
     ExitCode::FAILURE
 }
@@ -370,13 +384,21 @@ fn start_service(
     }
 }
 
-/// Returns git and git-lfs when they are missing from the `PATH`.
+/// Returns git and git-lfs when they are missing from the `PATH`, or exit
+/// with a failure when asked their version. macOS with no developer tools
+/// has a `git` that does.
 fn missing_programs(git: &GitOperator, git_lfs: &GitLfsOperator) -> Vec<GitProgram> {
+    let is_missing = |version: Result<String, ProgramRunError>| {
+        matches!(
+            version,
+            Err(ProgramRunError::NotInstalled { .. } | ProgramRunError::Failed { .. })
+        )
+    };
     let mut missing = Vec::new();
-    if matches!(git.version(), Err(ProgramRunError::NotInstalled { .. })) {
+    if is_missing(git.version()) {
         missing.push(GitProgram::Git);
     }
-    if matches!(git_lfs.version(), Err(ProgramRunError::NotInstalled { .. })) {
+    if is_missing(git_lfs.version()) {
         missing.push(GitProgram::GitLfs);
     }
     missing
@@ -398,8 +420,9 @@ fn plan_programs(
     let Some(manager) =
         PackageManagerOperator::find(platform.package_managers(), platform.is_sudo_needed())
     else {
-        return Err(print_refusal(&Refusal::package_manager_unknown(
-            &names.join(", "),
+        return Err(print_refusal(&no_package_manager_refusal(
+            platform.package_managers(),
+            missing,
         )));
     };
     let command = command_text(&manager.install_command(missing));

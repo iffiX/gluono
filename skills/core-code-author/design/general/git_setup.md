@@ -169,8 +169,9 @@ nothing to change prints `This account is set up, and nothing changes.`
 with no question. With no terminal on its standard input and no `--yes`,
 an init with a question changes nothing. It starts the service of an
 account that is set up. For an account that is not, it prints
-`Git of this account does not use Gluono.`, and the missing programs when
-one is missing, and exits 1.
+`Git of this account does not use Gluono.` and exits 1. A missing program
+is named on the next line, or in the refusal of a system with none of its
+package managers.
 
 1. A program that is missing is named with the one command of the system's
    package manager that installs it, and the command runs first.
@@ -303,7 +304,9 @@ place.
 | --- | --- |
 | Both programs go in one command, and one `sudo` covers apt's list update and its install. `sudo` is left out for root. | A person types the administrator password once in a run. A container's apt has no package lists until an update. |
 | On Windows a missing git installs `Git.Git`, which includes git-lfs. | Git for Windows installs git-lfs with git, and winget takes one package in a command. |
-| A system with none of these package managers is rejected with `package_manager_unknown`. Gluono installs no package manager. | Installing a package manager changes far more of a machine than git setup. |
+| A program is missing when it is not on the `PATH`, or when it exits with a failure when asked its version. | macOS with no developer tools has a `/usr/bin/git` that only offers to install them. |
+| A system with none of these package managers is refused, and the refusal names the missing programs and what installs them. Gluono installs no package manager. | Installing a package manager changes far more of a machine than git setup. The person reads what to install from the refusal, from a terminal or from an install script. |
+| macOS and Windows are refused with `package_manager_missing`, which names their one package manager and the page that installs it: Homebrew from `https://brew.sh`, winget from `https://aka.ms/getwinget`. Linux is refused with `package_manager_unknown`, which names apt, dnf, pacman and zypper and asks for the programs from the system's own package manager. | A Linux system has the package manager of its distribution, and no other can be added to it. |
 | `--dev` installs nothing. It names a missing program and goes on. | A checkout changes nothing outside `gluono_dev_root/`. |
 
 `gluono deinit` prints its plan: the include it removes, Gluono's file it

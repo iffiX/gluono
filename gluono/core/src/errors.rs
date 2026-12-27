@@ -38,8 +38,12 @@ refusal_codes! {
     /// The environment variable that places the home directory is not set.
     /// Parameter `variable`.
     HomeUnknown => "home_unknown",
-    /// No package manager Gluono drives is on this system, and a program is
-    /// missing. Parameter `programs`.
+    /// A program is missing, and the one package manager Gluono drives on
+    /// this system is not installed. Parameters `programs`, `manager` and
+    /// `address`.
+    PackageManagerMissing => "package_manager_missing",
+    /// A program is missing, and none of the package managers Gluono drives
+    /// on this system is installed. Parameters `programs` and `managers`.
     PackageManagerUnknown => "package_manager_unknown",
     /// This account is not set up, and a command that needs git setup was
     /// not answered with a yes to the init's question.
@@ -340,15 +344,39 @@ impl Refusal {
         }
     }
 
-    /// Refuses to install missing programs without a package manager.
+    /// Refuses to install missing programs without the one package manager
+    /// of the system, and names the page that installs it.
     ///
     /// # Arguments
     ///
     /// * `programs` - The missing programs, as `git, git-lfs`.
-    pub fn package_manager_unknown(programs: &str) -> Self {
+    /// * `manager` - The package manager's name, as `Homebrew`.
+    /// * `address` - The page that installs it.
+    pub fn package_manager_missing(programs: &str, manager: &str, address: &str) -> Self {
+        Self {
+            code: RefusalCode::PackageManagerMissing,
+            parameters: vec![
+                ("programs", programs.to_owned()),
+                ("manager", manager.to_owned()),
+                ("address", address.to_owned()),
+            ],
+        }
+    }
+
+    /// Refuses to install missing programs without any of the system's
+    /// package managers.
+    ///
+    /// # Arguments
+    ///
+    /// * `programs` - The missing programs, as `git, git-lfs`.
+    /// * `managers` - The package managers Gluono uses, as `apt, dnf`.
+    pub fn package_manager_unknown(programs: &str, managers: &str) -> Self {
         Self {
             code: RefusalCode::PackageManagerUnknown,
-            parameters: vec![("programs", programs.to_owned())],
+            parameters: vec![
+                ("programs", programs.to_owned()),
+                ("managers", managers.to_owned()),
+            ],
         }
     }
 

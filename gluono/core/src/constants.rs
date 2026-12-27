@@ -800,6 +800,9 @@ pub const SYSTEM_SHELL_PROGRAM: &str = "sh";
 /// Debian's and Ubuntu's package manager.
 pub const SYSTEM_APT_PROGRAM: &str = "apt-get";
 
+/// The name a refusal gives Debian's and Ubuntu's package manager.
+pub const SYSTEM_APT_NAME: &str = "apt";
+
 /// Fedora's package manager.
 pub const SYSTEM_DNF_PROGRAM: &str = "dnf";
 
@@ -812,8 +815,17 @@ pub const SYSTEM_ZYPPER_PROGRAM: &str = "zypper";
 /// Homebrew on macOS.
 pub const SYSTEM_BREW_PROGRAM: &str = "brew";
 
+/// The name a refusal gives Homebrew.
+pub const SYSTEM_BREW_NAME: &str = "Homebrew";
+
+/// The page that installs Homebrew.
+pub const SYSTEM_BREW_ADDRESS: &str = "https://brew.sh";
+
 /// The Windows Package Manager.
 pub const SYSTEM_WINGET_PROGRAM: &str = "winget";
+
+/// The page that installs winget, Microsoft's App Installer.
+pub const SYSTEM_WINGET_ADDRESS: &str = "https://aka.ms/getwinget";
 
 /// git's package for winget. Git for Windows includes git-lfs.
 pub const SYSTEM_WINGET_GIT_PACKAGE: &str = "Git.Git";

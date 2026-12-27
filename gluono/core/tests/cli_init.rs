@@ -702,10 +702,78 @@ fn a_missing_git_lfs_with_no_package_manager_is_refused() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
-        "git-lfs missing, and no package manager Gluono uses is installed. Install git-lfs, \
-         then run gluono init again.\n"
+        format!("{}\n", no_package_manager_text("git-lfs"))
     );
     assert!(!scratch.path().join("gitconfig").exists());
+}
+
+/// Returns the refusal of missing programs on this system with none of
+/// its package managers.
+fn no_package_manager_text(programs: &str) -> String {
+    match std::env::consts::OS {
+        "macos" => format!(
+            "{programs} missing, and Homebrew is not installed. Install Homebrew from \
+             https://brew.sh, then run gluono init again."
+        ),
+        "windows" => format!(
+            "{programs} missing, and winget is not installed. Install winget from \
+             https://aka.ms/getwinget, then run gluono init again."
+        ),
+        _ => format!(
+            "{programs} missing, and none of apt, dnf, pacman, zypper is installed. Install \
+             {programs} with this system's package manager, then run gluono init again."
+        ),
+    }
+}
+
+#[test]
+fn a_system_with_no_git_and_no_package_manager_is_told_what_installs_them() {
+    let scratch = tempfile::tempdir().unwrap();
+    let bin = scratch.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let refusal = format!("{}\n", no_package_manager_text("git, git-lfs"));
+    let output = gluono(scratch.path())
+        .env("PATH", &bin)
+        .args(["init", "--yes"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), refusal);
+    let unanswered = gluono(scratch.path())
+        .env("PATH", &bin)
+        .arg("init")
+        .output()
+        .unwrap();
+    assert_eq!(unanswered.status.code(), Some(1), "{unanswered:?}");
+    assert_eq!(
+        stdout_lines(&unanswered),
+        ["Git of this account does not use Gluono."]
+    );
+    assert_eq!(String::from_utf8(unanswered.stderr).unwrap(), refusal);
+    assert!(!scratch.path().join("gitconfig").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_git_that_fails_to_run_counts_as_missing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let bin = scratch.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    // The `git` of macOS with no developer tools.
+    fakes::write_program(
+        &bin.join("git"),
+        "#!/bin/sh\necho 'xcrun: error: invalid active developer path' >&2\nexit 1\n",
+    );
+    let output = gluono(scratch.path())
+        .env("PATH", &bin)
+        .args(["init", "--yes"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!("{}\n", no_package_manager_text("git, git-lfs"))
+    );
 }
 
 #[cfg(unix)]

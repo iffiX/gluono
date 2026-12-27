@@ -4,13 +4,14 @@
 use std::ffi::OsStr;
 
 use crate::constants::{
-    SYSTEM_APT_PROGRAM, SYSTEM_BREW_PROGRAM, SYSTEM_DNF_PROGRAM, SYSTEM_GIT_LFS_PACKAGE,
-    SYSTEM_GIT_LFS_PROGRAM, SYSTEM_GIT_PACKAGE, SYSTEM_GIT_PROGRAM, SYSTEM_PACKAGE_INSTALL_TIMEOUT,
-    SYSTEM_PACMAN_PROGRAM, SYSTEM_PROGRAM_TIMEOUT, SYSTEM_SHELL_PROGRAM, SYSTEM_SUDO_PROGRAM,
+    SYSTEM_APT_NAME, SYSTEM_APT_PROGRAM, SYSTEM_BREW_ADDRESS, SYSTEM_BREW_NAME,
+    SYSTEM_BREW_PROGRAM, SYSTEM_DNF_PROGRAM, SYSTEM_GIT_LFS_PACKAGE, SYSTEM_GIT_LFS_PROGRAM,
+    SYSTEM_GIT_PACKAGE, SYSTEM_GIT_PROGRAM, SYSTEM_PACKAGE_INSTALL_TIMEOUT, SYSTEM_PACMAN_PROGRAM,
+    SYSTEM_PROGRAM_TIMEOUT, SYSTEM_SHELL_PROGRAM, SYSTEM_SUDO_PROGRAM, SYSTEM_WINGET_ADDRESS,
     SYSTEM_WINGET_GIT_LFS_PACKAGE, SYSTEM_WINGET_GIT_PACKAGE, SYSTEM_WINGET_PROGRAM,
     SYSTEM_ZYPPER_PROGRAM,
 };
-use crate::errors::ProgramRunError;
+use crate::errors::{ProgramRunError, Refusal};
 use crate::system::program::{run_attached, run_program};
 
 /// Returns a command line as a person types it in a POSIX shell. An argument
@@ -81,6 +82,25 @@ impl PackageManagerKind {
         }
     }
 
+    /// Returns the package manager's name, as `Homebrew`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Apt => SYSTEM_APT_NAME,
+            Self::Homebrew => SYSTEM_BREW_NAME,
+            _ => self.program(),
+        }
+    }
+
+    /// Returns the page that installs the package manager, or `None` for a
+    /// package manager that comes with its system.
+    pub fn install_address(self) -> Option<&'static str> {
+        match self {
+            Self::Homebrew => Some(SYSTEM_BREW_ADDRESS),
+            Self::Winget => Some(SYSTEM_WINGET_ADDRESS),
+            Self::Apt | Self::Dnf | Self::Pacman | Self::Zypper => None,
+        }
+    }
+
     /// Returns the packages that install the programs. winget's git package
     /// includes git-lfs.
     fn packages(self, programs: &[GitProgram]) -> Vec<&'static str> {
@@ -96,6 +116,31 @@ impl PackageManagerKind {
                 .collect(),
         }
     }
+}
+
+/// Returns the refusal of missing programs on a system where none of its
+/// package managers is on the `PATH`. A system of one package manager
+/// that has a page to install it from is refused with
+/// `package_manager_missing`, which names that page. A system of several,
+/// Linux, is refused with `package_manager_unknown`, which names them.
+///
+/// # Arguments
+///
+/// * `kinds` - The system's package managers.
+/// * `programs` - The missing programs.
+pub fn no_package_manager_refusal(
+    kinds: &[PackageManagerKind],
+    programs: &[GitProgram],
+) -> Refusal {
+    let names: Vec<&str> = programs.iter().map(|program| program.name()).collect();
+    let programs = names.join(", ");
+    if let [kind] = kinds
+        && let Some(address) = kind.install_address()
+    {
+        return Refusal::package_manager_missing(&programs, kind.name(), address);
+    }
+    let managers: Vec<&str> = kinds.iter().map(|kind| kind.name()).collect();
+    Refusal::package_manager_unknown(&programs, &managers.join(", "))
 }
 
 /// The driver of the system's package manager.
@@ -237,6 +282,42 @@ mod tests {
         assert_eq!(
             text_of(PackageManagerKind::Homebrew, false, &both),
             "brew install git git-lfs"
+        );
+    }
+
+    fn refusal_text(kinds: &[PackageManagerKind], programs: &[GitProgram]) -> String {
+        crate::words::Words::new().refusal(&no_package_manager_refusal(kinds, programs))
+    }
+
+    #[test]
+    fn a_system_with_no_package_manager_is_told_what_installs_the_programs() {
+        let both = [GitProgram::Git, GitProgram::GitLfs];
+        assert_eq!(
+            refusal_text(&[PackageManagerKind::Homebrew], &both),
+            "git, git-lfs missing, and Homebrew is not installed. Install Homebrew from \
+             https://brew.sh, then run gluono init again."
+        );
+        assert_eq!(
+            refusal_text(&[PackageManagerKind::Winget], &both),
+            "git, git-lfs missing, and winget is not installed. Install winget from \
+             https://aka.ms/getwinget, then run gluono init again."
+        );
+        let linux = [
+            PackageManagerKind::Apt,
+            PackageManagerKind::Dnf,
+            PackageManagerKind::Pacman,
+            PackageManagerKind::Zypper,
+        ];
+        assert_eq!(
+            refusal_text(&linux, &[GitProgram::GitLfs]),
+            "git-lfs missing, and none of apt, dnf, pacman, zypper is installed. Install \
+             git-lfs with this system's package manager, then run gluono init again."
+        );
+        let refusal = no_package_manager_refusal(&[PackageManagerKind::Homebrew], &both);
+        assert_eq!(refusal.code().as_str(), "package_manager_missing");
+        assert_eq!(
+            no_package_manager_refusal(&linux, &both).code().as_str(),
+            "package_manager_unknown"
         );
     }
 
