@@ -155,6 +155,7 @@ pub(super) fn address_text(address: &StorageAddress) -> String {
         StorageAddress::S3(address) => bucket_address(address),
         StorageAddress::Directory(address) => address.path.display().to_string(),
         StorageAddress::Sftp(address) => sftp_location(address),
+        StorageAddress::Unknown(_) => String::new(),
     }
 }
 
@@ -168,6 +169,7 @@ pub(super) fn kind_text(address: &StorageAddress) -> String {
             SftpSignInKind::Password => "sftp password".to_owned(),
             SftpSignInKind::Key => "sftp key".to_owned(),
         },
+        StorageAddress::Unknown(entry) => entry.kind.clone(),
     }
 }
 

@@ -416,9 +416,35 @@ pub const CONFIG_FILE_NAME: &str = "config.json";
 /// The secrets file's name.
 pub const SECRETS_FILE_NAME: &str = "secrets.json";
 
-/// The shape of `config.json` and `secrets.json` this Gluono reads and
-/// writes. A file with a greater number is refused.
-pub const CONFIG_FORMAT_VERSION: u32 = 1;
+/// The field that names the version of the Gluono that last wrote
+/// `config.json`, `secrets.json` or an export's payload.
+pub const CONFIG_GLUONO_FIELD: &str = "gluono";
+
+/// The field that names an entry's kind: a site's, a storage address's or a
+/// storage key's.
+pub const CONFIG_KIND_FIELD: &str = "kind";
+
+/// The field that numbered the shape of a file or an export of Gluono 0.1.x,
+/// always 1.
+pub const CONFIG_GLUONO_0_1_VERSION_FIELD: &str = "version";
+
+/// The `kind` of an S3-kind storage's address.
+pub const STORAGE_KIND_S3: &str = "s3";
+
+/// The `kind` of a directory storage's address.
+pub const STORAGE_KIND_DIRECTORY: &str = "directory";
+
+/// The `kind` of an SFTP storage's address.
+pub const STORAGE_KIND_SFTP: &str = "sftp";
+
+/// The `kind` of an S3-kind storage's key in `secrets.json`.
+pub const STORAGE_KEY_KIND_S3: &str = "s3";
+
+/// The `kind` of an SFTP storage's password in `secrets.json`.
+pub const STORAGE_KEY_KIND_SFTP_PASSWORD: &str = "sftp_password";
+
+/// The `kind` of an SFTP storage's private key in `secrets.json`.
+pub const STORAGE_KEY_KIND_SFTP_PRIVATE_KEY: &str = "sftp_private_key";
 
 /// The number of random bytes in the machine key.
 pub const CONFIG_MACHINE_KEY_BYTES: usize = 32;
@@ -430,10 +456,6 @@ pub const CONFIG_LOCK_FILE_NAME: &str = "config.lock";
 
 /// The format name of an export's payload, under the encryption.
 pub const EXPORT_FORMAT_NAME: &str = "gluono-export";
-
-/// The shape of an export's payload this Gluono writes. A payload with a
-/// greater number is refused.
-pub const EXPORT_FORMAT_VERSION: u32 = 1;
 
 /// The first line of age's armor, the first line of every export.
 pub const EXPORT_ARMOR_BEGIN: &str = "-----BEGIN AGE ENCRYPTED FILE-----";

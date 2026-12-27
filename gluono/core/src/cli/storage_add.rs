@@ -15,6 +15,7 @@ use crate::cli::entry::{
     Invocation, ask_yes_on, confirm, is_question_answerable, open_machine, print_error, print_lines,
 };
 use crate::cli::storage::{address_text, block_on, describe_request_error, fail_config};
+use crate::config::UnknownFields;
 use crate::config::{
     S3Key, Secret, SftpAddress, SftpSignInKind, Storage, StorageAddress, StorageKey,
 };
@@ -42,9 +43,13 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageAddArguments) -> E
     let mut storage = Storage {
         name: name.clone(),
         address,
+        unknown_fields: UnknownFields::default(),
     };
     let key = match &storage.address {
         StorageAddress::Directory(_) => None,
+        StorageAddress::Unknown(entry) => {
+            return refuse(Refusal::storage_kind_unknown(&storage.name, &entry.kind));
+        }
         StorageAddress::Sftp(address) => {
             match sftp_key(&words, &name, address.sign_in, arguments) {
                 Ok(key) => Some(key),
@@ -69,6 +74,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageAddArguments) -> E
                 name: name.clone(),
                 access_key_id,
                 secret_access_key: secret,
+                unknown_fields: UnknownFields::default(),
             }))
         }
     };

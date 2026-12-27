@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "sites": [],
+  "storages": [
+    {
+      "name": "lab-minio",
+      "address": {
+        "kind": "s3",
+        "provider": "minio",
+        "endpoint": "http://minio:9000",
+        "bucket": "gluono",
+        "region": "us-east-1",
+        "is_path_style": true
+      }
+    },
+    {
+      "name": "lab-nas",
+      "address": {
+        "kind": "directory",
+        "path": "/tmp/nas-0.1.1"
+      }
+    }
+  ],
+  "repositories": [],
+  "appearance": {
+    "language": "zh-CN",
+    "theme": "dark"
+  },
+  "is_start_at_login": true
+}

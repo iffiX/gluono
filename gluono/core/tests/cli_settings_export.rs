@@ -21,7 +21,7 @@ use fakes::{
     FAKE_ACCOUNT, FakeGithub, files_except_secrets, gluono, gluono_at, has_git, run_with_input,
     stored_token, write_signed_in,
 };
-use gluono::config::{ConfigExport, ExportPassphrase, Secret};
+use gluono::config::{ConfigExport, Secret};
 
 const PASSPHRASE: &str = "Planted-Pass-77";
 const TOKEN: &str = "planted-site-token-4417";
@@ -72,7 +72,8 @@ fn write_source(scratch: &Path) -> PathBuf {
     fs::write(root.join("config.json"), config.to_string()).unwrap();
     let mut secrets = read_json(&root.join("secrets.json"));
     secrets["storages"] = serde_json::json!([
-        { "name": "far-s3", "access_key_id": KEY_ID, "secret_access_key": SECRET_KEY },
+        { "kind": "s3", "name": "far-s3", "access_key_id": KEY_ID,
+          "secret_access_key": SECRET_KEY },
     ]);
     fs::write(root.join("secrets.json"), secrets.to_string()).unwrap();
     nas
@@ -245,21 +246,6 @@ fn an_empty_machine_has_nothing_to_export() {
     );
 }
 
-/// Returns an export's text sealed by the library, with a payload's
-/// version changed.
-fn sealed_with_version(version: u32) -> String {
-    let export = ConfigExport {
-        format: "gluono-export".to_owned(),
-        version,
-        sites: Vec::new(),
-        storages: Vec::new(),
-        site_tokens: Vec::new(),
-        storage_keys: Vec::new(),
-    };
-    let passphrase = ExportPassphrase::new(Secret::new(PASSPHRASE.to_owned())).unwrap();
-    export.seal(&passphrase, Some(2)).unwrap()
-}
-
 #[test]
 fn each_unreadable_export_has_its_code_and_writes_nothing() {
     let source = tempfile::tempdir().unwrap();
@@ -293,11 +279,6 @@ fn each_unreadable_export_has_its_code_and_writes_nothing() {
             damaged,
             PASSPHRASE,
             "The export is damaged. Copy the whole text again, from its first line to its last.\n",
-        ),
-        (
-            sealed_with_version(2),
-            PASSPHRASE,
-            "A newer Gluono wrote this export, in format 2. Update Gluono to import it.\n",
         ),
         (
             "hello\n".to_owned(),

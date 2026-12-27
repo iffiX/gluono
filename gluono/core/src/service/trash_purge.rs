@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 use crate::backends::{Backend, Oid, RepositoryPrefix};
 use crate::config::ConfigDocument;
 use crate::constants::SERVICE_LOG_OID_LENGTH;
+use crate::errors::RefusalCode;
 use crate::lfs::{LfsPurgeReport, LfsTrash, local_clones_of, read_in_use};
 use crate::service::server::ServiceContext;
 use crate::service::service_log::error_chain;
@@ -68,6 +69,7 @@ async fn purge_each_storage(context: &ServiceContext, now: SystemTime) {
     }
     for (name, backend) in config.storages() {
         let line = match backend {
+            Err(refusal) if refusal.code() == RefusalCode::StorageKindUnknown => continue,
             Err(refusal) => format!("purge {name} failure {}", refusal.code().as_str()),
             Ok(backend) => purge_storage(context, &config.document, name, backend, now).await,
         };
@@ -153,9 +155,11 @@ mod tests {
     use tokio::sync::oneshot;
 
     use super::*;
+
     use crate::backends::{
         Backend, DirectoryBackend, ObjectBody, ObjectKey, Oid, RepositoryPrefix, trash_key,
     };
+    use crate::config::UnknownFields;
     use crate::config::{
         ConfigDocument, DirectoryAddress, SecretsDocument, Storage, StorageAddress,
     };
@@ -170,7 +174,9 @@ mod tests {
             name: name.to_owned(),
             address: StorageAddress::Directory(DirectoryAddress {
                 path: path.to_path_buf(),
+                unknown_fields: UnknownFields::default(),
             }),
+            unknown_fields: UnknownFields::default(),
         }
     }
 

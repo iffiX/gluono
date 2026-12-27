@@ -28,11 +28,11 @@ pub(super) fn run(invocation: &Invocation, arguments: &SettingsSetArguments) -> 
         .as_deref()
         .map(|state| state == "on");
     let mut lines = Vec::new();
-    if let Some(language) = language {
+    if let Some(language) = &language {
         let name = language_name(&words, language);
         lines.push(words.word("settings.set_language", &[("language", &name)]));
     }
-    if let Some(theme) = theme {
+    if let Some(theme) = &theme {
         let name = theme_name(&words, theme);
         lines.push(words.word("settings.set_theme", &[("theme", &name)]));
     }
@@ -52,10 +52,10 @@ pub(super) fn run(invocation: &Invocation, arguments: &SettingsSetArguments) -> 
     if language.is_some() || theme.is_some() {
         let changed = machine.change_appearance(
             |appearance| {
-                if let Some(language) = language {
+                if let Some(language) = language.clone() {
                     appearance.language = language;
                 }
-                if let Some(theme) = theme {
+                if let Some(theme) = theme.clone() {
                     appearance.theme = theme;
                 }
             },
@@ -67,10 +67,10 @@ pub(super) fn run(invocation: &Invocation, arguments: &SettingsSetArguments) -> 
             return ExitCode::FAILURE;
         }
     }
-    if let Some(language) = language {
+    if let Some(language) = &language {
         print_lines(&[describe_language(&words, language)]);
     }
-    if let Some(theme) = theme {
+    if let Some(theme) = &theme {
         print_lines(&[describe_theme(&words, theme)]);
     }
     if let Some(is_on) = is_on {

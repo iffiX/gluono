@@ -4,27 +4,50 @@
 
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::de::Deserializer;
+use serde::{Deserialize, Serialize, Serializer};
+use serde_json::Map;
 
 use crate::backends::S3Provider;
-use crate::constants::{CONFIG_FORMAT_VERSION, STORAGE_NAME_LENGTH_MAX};
+use crate::config::unknown_fields::{entry_of, is_value_unknown, serialize_with_kind, split_kind};
+use crate::config::{StorageKey, UnknownFields, UnknownKind};
+use crate::constants::{
+    CONFIG_KIND_FIELD, GLUONO_VERSION, STORAGE_KIND_DIRECTORY, STORAGE_KIND_S3, STORAGE_KIND_SFTP,
+    STORAGE_NAME_LENGTH_MAX,
+};
+
+/// Writes the version of the running Gluono in place of the version a file
+/// was read with.
+///
+/// # Errors
+///
+/// Returns the serializer's error.
+pub(crate) fn serialize_running_version<S: Serializer>(
+    _read: &str,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(GLUONO_VERSION)
+}
 
 /// The configuration document. Everything Gluono sets up on a machine is a
 /// function of it and of the secrets file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "ConfigDocumentFile", into = "ConfigDocumentFile")]
 pub struct ConfigDocument {
-    /// The document's shape, `CONFIG_FORMAT_VERSION`.
-    pub version: u32,
-    /// The sites, in the order they were added.
+    /// The version of the Gluono that last wrote the file, as read. A write
+    /// writes the running version.
+    pub gluono: String,
+    /// The sites of a kind this Gluono knows, in the order they were added.
     pub sites: Vec<Site>,
+    /// The sites of a kind this Gluono does not know, kept whole and never
+    /// used. They are written after the others.
+    pub unknown_sites: Vec<UnknownKind>,
     /// The storages, in the order they were added.
     pub storages: Vec<Storage>,
     /// The repositories with a local folder on this machine.
     pub repositories: Vec<Repository>,
     /// The parent folder the last clone went into, or `None` before the first
     /// clone.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clone_parent: Option<PathBuf>,
     /// The window's language and theme.
     pub appearance: Appearance,
@@ -32,8 +55,9 @@ pub struct ConfigDocument {
     pub is_start_at_login: bool,
     /// The port the service moved to when the port repositories name was
     /// held, or `None` for that port.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_port: Option<u16>,
+    /// The fields of the document this Gluono does not know.
+    pub unknown_fields: UnknownFields,
 }
 
 impl ConfigDocument {
@@ -54,6 +78,46 @@ impl ConfigDocument {
             own: self.service_port.unwrap_or(named_port),
         }
     }
+
+    /// Returns the path of every field and every entry of the document this
+    /// Gluono does not know, as `sites[0].avatar` or `storages[2]`.
+    pub fn unknown_paths(&self) -> Vec<String> {
+        let mut paths = Vec::new();
+        self.unknown_fields.push_paths("", &mut paths);
+        for (index, site) in self.sites.iter().enumerate() {
+            site.unknown_fields
+                .push_paths(&format!("sites[{index}]"), &mut paths);
+        }
+        for index in 0..self.unknown_sites.len() {
+            paths.push(format!("sites[{}]", self.sites.len() + index));
+        }
+        for (index, storage) in self.storages.iter().enumerate() {
+            let path = format!("storages[{index}]");
+            storage.unknown_fields.push_paths(&path, &mut paths);
+            let address = format!("{path}.address");
+            match &storage.address {
+                StorageAddress::S3(fields) => {
+                    fields.unknown_fields.push_paths(&address, &mut paths)
+                }
+                StorageAddress::Directory(fields) => {
+                    fields.unknown_fields.push_paths(&address, &mut paths);
+                }
+                StorageAddress::Sftp(fields) => {
+                    fields.unknown_fields.push_paths(&address, &mut paths);
+                }
+                StorageAddress::Unknown(_) => paths.push(address),
+            }
+        }
+        for (index, repository) in self.repositories.iter().enumerate() {
+            repository
+                .unknown_fields
+                .push_paths(&format!("repositories[{index}]"), &mut paths);
+        }
+        self.appearance
+            .unknown_fields
+            .push_paths("appearance", &mut paths);
+        paths
+    }
 }
 
 impl Default for ConfigDocument {
@@ -61,18 +125,126 @@ impl Default for ConfigDocument {
     /// repository, the system's language and theme, start at login on.
     fn default() -> Self {
         Self {
-            version: CONFIG_FORMAT_VERSION,
+            gluono: GLUONO_VERSION.to_owned(),
             sites: Vec::new(),
+            unknown_sites: Vec::new(),
             storages: Vec::new(),
             repositories: Vec::new(),
             clone_parent: None,
             appearance: Appearance {
                 language: LanguageSetting::System,
                 theme: Theme::System,
+                unknown_fields: UnknownFields::default(),
             },
             is_start_at_login: true,
             service_port: None,
+            unknown_fields: UnknownFields::default(),
         }
+    }
+}
+
+/// `config.json` as the file holds it: the sites of every kind in one list.
+#[derive(Clone, Serialize, Deserialize)]
+struct ConfigDocumentFile {
+    #[serde(serialize_with = "serialize_running_version")]
+    gluono: String,
+    sites: Vec<SiteEntry>,
+    storages: Vec<Storage>,
+    repositories: Vec<Repository>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    clone_parent: Option<PathBuf>,
+    appearance: Appearance,
+    is_start_at_login: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    service_port: Option<u16>,
+    #[serde(flatten)]
+    unknown_fields: UnknownFields,
+}
+
+impl From<ConfigDocumentFile> for ConfigDocument {
+    fn from(file: ConfigDocumentFile) -> Self {
+        let (sites, unknown_sites) = split_sites(file.sites);
+        Self {
+            gluono: file.gluono,
+            sites,
+            unknown_sites,
+            storages: file.storages,
+            repositories: file.repositories,
+            clone_parent: file.clone_parent,
+            appearance: file.appearance,
+            is_start_at_login: file.is_start_at_login,
+            service_port: file.service_port,
+            unknown_fields: file.unknown_fields,
+        }
+    }
+}
+
+impl From<ConfigDocument> for ConfigDocumentFile {
+    fn from(document: ConfigDocument) -> Self {
+        Self {
+            gluono: document.gluono,
+            sites: join_sites(document.sites, document.unknown_sites),
+            storages: document.storages,
+            repositories: document.repositories,
+            clone_parent: document.clone_parent,
+            appearance: document.appearance,
+            is_start_at_login: document.is_start_at_login,
+            service_port: document.service_port,
+            unknown_fields: document.unknown_fields,
+        }
+    }
+}
+
+/// Returns the sites of a kind this Gluono knows and the others, each in
+/// the list's order.
+pub(crate) fn split_sites(entries: Vec<SiteEntry>) -> (Vec<Site>, Vec<UnknownKind>) {
+    let mut sites = Vec::new();
+    let mut unknown = Vec::new();
+    for entry in entries {
+        match entry {
+            SiteEntry::Known(site) => sites.push(site),
+            SiteEntry::Unknown(entry) => unknown.push(entry),
+        }
+    }
+    (sites, unknown)
+}
+
+/// Returns one list of the sites: those of a kind this Gluono knows, then
+/// the others.
+pub(crate) fn join_sites(sites: Vec<Site>, unknown: Vec<UnknownKind>) -> Vec<SiteEntry> {
+    sites
+        .into_iter()
+        .map(SiteEntry::Known)
+        .chain(unknown.into_iter().map(SiteEntry::Unknown))
+        .collect()
+}
+
+/// A site as a file holds it: of a kind this Gluono knows, or kept whole.
+#[derive(Clone)]
+pub(crate) enum SiteEntry {
+    /// A site of a kind this Gluono knows.
+    Known(Site),
+    /// A site of a later Gluono's kind.
+    Unknown(UnknownKind),
+}
+
+impl Serialize for SiteEntry {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Known(site) => site.serialize(serializer),
+            Self::Unknown(entry) => entry.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SiteEntry {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let fields = Map::deserialize(deserializer)?;
+        let (kind, rest) = split_kind::<D::Error>(fields.clone())?;
+        if is_value_unknown::<SiteKind>(&fields, CONFIG_KIND_FIELD) {
+            return Ok(Self::Unknown(UnknownKind::new(kind, rest)));
+        }
+        entry_of(fields).map(Self::Known)
     }
 }
 
@@ -106,7 +278,6 @@ impl ServicePorts {
 
 /// An account on a git hosting service. Its token is in the secrets file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Site {
     /// The hosting service's kind.
     pub kind: SiteKind,
@@ -123,6 +294,9 @@ pub struct Site {
     /// HTTPS address in place of its SSH ones. Absent means on.
     #[serde(default = "is_on", skip_serializing_if = "is_on_value")]
     pub is_used_by_git: bool,
+    /// The fields of the site this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
 }
 
 /// The default of a switch that is on unless the file says otherwise.
@@ -158,17 +332,36 @@ pub fn is_storage_name(text: &str) -> bool {
 
 /// A configured place for LFS objects. Its key is in the secrets file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Storage {
     /// The name `.lfsconfig` addresses the storage by. Equal on every machine.
     pub name: String,
     /// The storage's kind and the kind's address.
     pub address: StorageAddress,
+    /// The fields of the storage this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
+}
+
+impl Storage {
+    /// Returns the kind of a storage this Gluono cannot use: its address's
+    /// kind, or its key's, when this Gluono does not know it. A storage
+    /// whose kinds it knows returns `None`.
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - The storage's key from the secrets file.
+    pub fn unknown_kind<'a>(&'a self, key: Option<&'a StorageKey>) -> Option<&'a str> {
+        match (&self.address, key) {
+            (StorageAddress::Unknown(entry), _) | (_, Some(StorageKey::Unknown(entry))) => {
+                Some(&entry.kind)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// A storage's kind and the address fields of that kind.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StorageAddress {
     /// A bucket of an S3-kind service: R2, S3, B2, COS, OSS or MinIO.
     S3(S3Address),
@@ -176,11 +369,46 @@ pub enum StorageAddress {
     Directory(DirectoryAddress),
     /// A directory of a server the person reaches with SSH.
     Sftp(SftpAddress),
+    /// An address of a kind this Gluono does not know, or of a provider or
+    /// a sign-in it does not know, kept whole.
+    Unknown(UnknownKind),
+}
+
+impl Serialize for StorageAddress {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::S3(address) => serialize_with_kind(STORAGE_KIND_S3, address, serializer),
+            Self::Directory(address) => {
+                serialize_with_kind(STORAGE_KIND_DIRECTORY, address, serializer)
+            }
+            Self::Sftp(address) => serialize_with_kind(STORAGE_KIND_SFTP, address, serializer),
+            Self::Unknown(entry) => entry.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for StorageAddress {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (kind, fields) = split_kind::<D::Error>(Map::deserialize(deserializer)?)?;
+        let is_variant_unknown = match kind.as_str() {
+            STORAGE_KIND_S3 => is_value_unknown::<S3Provider>(&fields, "provider"),
+            STORAGE_KIND_SFTP => is_value_unknown::<SftpSignInKind>(&fields, "sign_in"),
+            STORAGE_KIND_DIRECTORY => false,
+            _ => true,
+        };
+        if is_variant_unknown {
+            return Ok(Self::Unknown(UnknownKind::new(kind, fields)));
+        }
+        match kind.as_str() {
+            STORAGE_KIND_S3 => entry_of(fields).map(Self::S3),
+            STORAGE_KIND_SFTP => entry_of(fields).map(Self::Sftp),
+            _ => entry_of(fields).map(Self::Directory),
+        }
+    }
 }
 
 /// The address of a bucket of an S3-kind service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct S3Address {
     /// The service's provider. The fields below are composed from its
     /// fields.
@@ -193,20 +421,24 @@ pub struct S3Address {
     pub region: String,
     /// Whether the bucket is addressed as `<endpoint>/<bucket>`.
     pub is_path_style: bool,
+    /// The fields of the address this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
 }
 
 /// The address of a directory storage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct DirectoryAddress {
     /// The directory, an absolute path.
     pub path: PathBuf,
+    /// The fields of the address this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
 }
 
 /// The address of an SFTP storage. What signs in is in `secrets.json`,
 /// under the storage's name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct SftpAddress {
     /// The server's host name or address.
     pub host: String,
@@ -221,6 +453,9 @@ pub struct SftpAddress {
     /// The server's public key the person accepted, as OpenSSH writes it:
     /// its type and its key in Base64. A connection accepts this key alone.
     pub host_key: String,
+    /// The fields of the address this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
 }
 
 /// How an SFTP storage's account signs in.
@@ -235,7 +470,6 @@ pub enum SftpSignInKind {
 
 /// A repository of a site with a local folder on this machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Repository {
     /// The host of the repository's site.
     pub host: String,
@@ -243,35 +477,83 @@ pub struct Repository {
     pub name: String,
     /// The local clone's folder.
     pub folder: PathBuf,
+    /// The fields of the repository this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
 }
 
 /// The language and the theme.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Appearance {
     /// The window's language.
     pub language: LanguageSetting,
     /// The window's theme.
     pub theme: Theme,
+    /// The fields of the appearance this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
 }
 
 /// The language the person chose.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LanguageSetting {
     /// The system's language.
-    #[serde(rename = "system")]
     System,
     /// English.
-    #[serde(rename = "en")]
     English,
     /// Simplified Chinese.
-    #[serde(rename = "zh-CN")]
     Chinese,
+    /// A language of a later Gluono, as the file writes it. The window
+    /// shows the system's language for it, and a write keeps it.
+    Unknown(String),
+}
+
+impl LanguageSetting {
+    /// The setting of each text the file writes.
+    const NAMES: [(Self, &'static str); 3] = [
+        (Self::System, "system"),
+        (Self::English, "en"),
+        (Self::Chinese, "zh-CN"),
+    ];
+
+    /// Returns the text the file writes.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Unknown(text) => text,
+            known => Self::NAMES
+                .iter()
+                .find(|(setting, _)| setting == known)
+                .map_or("system", |(_, name)| name),
+        }
+    }
+
+    /// Returns the setting of a text, a later Gluono's for a text this
+    /// Gluono does not know.
+    pub fn of(text: &str) -> Self {
+        Self::NAMES
+            .iter()
+            .find(|(_, name)| *name == text)
+            .map_or_else(
+                || Self::Unknown(text.to_owned()),
+                |(setting, _)| setting.clone(),
+            )
+    }
+}
+
+impl Serialize for LanguageSetting {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for LanguageSetting {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::of(&String::deserialize(deserializer)?))
+    }
 }
 
 /// The window's theme.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Theme {
     /// The system's theme.
     System,
@@ -279,6 +561,53 @@ pub enum Theme {
     Light,
     /// Dark.
     Dark,
+    /// A theme of a later Gluono, as the file writes it. The window shows
+    /// the system's theme for it, and a write keeps it.
+    Unknown(String),
+}
+
+impl Theme {
+    /// The theme of each text the file writes.
+    const NAMES: [(Self, &'static str); 3] = [
+        (Self::System, "system"),
+        (Self::Light, "light"),
+        (Self::Dark, "dark"),
+    ];
+
+    /// Returns the text the file writes.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Unknown(text) => text,
+            known => Self::NAMES
+                .iter()
+                .find(|(theme, _)| theme == known)
+                .map_or("system", |(_, name)| name),
+        }
+    }
+
+    /// Returns the theme of a text, a later Gluono's for a text this Gluono
+    /// does not know.
+    pub fn of(text: &str) -> Self {
+        Self::NAMES
+            .iter()
+            .find(|(_, name)| *name == text)
+            .map_or_else(
+                || Self::Unknown(text.to_owned()),
+                |(theme, _)| theme.clone(),
+            )
+    }
+}
+
+impl Serialize for Theme {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Theme {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::of(&String::deserialize(deserializer)?))
+    }
 }
 
 #[cfg(test)]
@@ -318,6 +647,7 @@ mod tests {
                 bucket: "gluono-main".to_owned(),
                 region: "auto".to_owned(),
                 is_path_style: true,
+                unknown_fields: UnknownFields::default(),
             })
         );
         let json = serde_json::to_value(&storages).unwrap();
@@ -328,23 +658,158 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_field_of_an_address_is_refused() {
+    fn an_address_with_a_known_field_missing_or_of_the_wrong_type_is_refused() {
         for text in [
-            r#"{ "kind": "directory", "path": "/x", "bucket": "b" }"#,
-            r#"{ "kind": "s3", "provider": "r2", "endpoint": "https://e", "bucket": "b",
-                 "region": "auto", "is_path_style": true, "secret_access_key": "k" }"#,
+            r#"{ "kind": "directory" }"#,
+            r#"{ "kind": "directory", "path": 7 }"#,
+            r#"{ "kind": "s3", "provider": 7, "endpoint": "https://e", "bucket": "b",
+                 "region": "auto", "is_path_style": true }"#,
             r#"{ "kind": "sftp", "host": "nas", "user": "u", "port": 22, "path": "/x",
                  "sign_in": "password" }"#,
-            r#"{ "kind": "sftp", "host": "nas", "user": "u", "port": 22, "path": "/x",
-                 "sign_in": "password", "host_key": "k", "password": "p" }"#,
-            r#"{ "kind": "sftp", "host": "nas", "user": "u", "port": 22, "path": "/x",
-                 "sign_in": "agent", "host_key": "k" }"#,
+            r#"{ "kind": "sftp", "host": "nas", "user": "u", "port": "22", "path": "/x",
+                 "sign_in": "password", "host_key": "k" }"#,
+            r#"{ "path": "/x" }"#,
         ] {
             assert!(
                 serde_json::from_str::<StorageAddress>(text).is_err(),
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn an_address_keeps_its_unknown_fields_and_writes_them_back() {
+        let text = r#"{"kind":"sftp","host":"nas","user":"u","port":22,"path":"/x","sign_in":"password","host_key":"k","jump":{"host":"gw","port":2200},"compression":true}"#;
+        let address: StorageAddress = serde_json::from_str(text).unwrap();
+        let StorageAddress::Sftp(sftp) = &address else {
+            panic!("not an SFTP address: {address:?}");
+        };
+        let mut paths = Vec::new();
+        sftp.unknown_fields.push_paths("address", &mut paths);
+        assert_eq!(paths, ["address.jump", "address.compression"]);
+        assert_eq!(serde_json::to_string(&address).unwrap(), text);
+    }
+
+    #[test]
+    fn an_address_of_an_unknown_kind_provider_or_sign_in_is_kept_whole() {
+        for (text, kind) in [
+            (
+                r#"{"kind":"google_drive","folder":"abc","quota":{"gb":15}}"#,
+                "google_drive",
+            ),
+            (
+                r#"{"kind":"s3","provider":"gcs","endpoint":"https://e","bucket":"b","region":"auto","is_path_style":true}"#,
+                "s3",
+            ),
+            (
+                r#"{"kind":"sftp","host":"nas","user":"u","port":22,"path":"/x","sign_in":"agent","host_key":"k"}"#,
+                "sftp",
+            ),
+        ] {
+            let address: StorageAddress = serde_json::from_str(text).unwrap();
+            let StorageAddress::Unknown(entry) = &address else {
+                panic!("not kept whole: {address:?}");
+            };
+            assert_eq!(entry.kind, kind);
+            assert_eq!(serde_json::to_string(&address).unwrap(), text);
+            let storage = Storage {
+                name: "kept".to_owned(),
+                address,
+                unknown_fields: UnknownFields::default(),
+            };
+            assert_eq!(storage.unknown_kind(None), Some(kind));
+        }
+    }
+
+    #[test]
+    fn a_document_keeps_every_unknown_field_and_entry_where_it_was() {
+        let text = r#"{
+  "gluono": "0.9.0",
+  "sites": [
+    {
+      "kind": "github",
+      "host": "github.com",
+      "account": "a",
+      "avatar": "https://x/a.png"
+    },
+    {
+      "kind": "gitlab",
+      "host": "gitlab.com",
+      "account": "b",
+      "group": {
+        "id": 12,
+        "path": "g/h"
+      }
+    }
+  ],
+  "storages": [
+    {
+      "name": "lab-nas",
+      "address": {
+        "kind": "directory",
+        "path": "/srv",
+        "mount": "nfs"
+      },
+      "is_public_download": false
+    },
+    {
+      "name": "drive",
+      "address": {
+        "kind": "google_drive",
+        "folder": "abc"
+      }
+    }
+  ],
+  "repositories": [
+    {
+      "host": "github.com",
+      "name": "a/atlas",
+      "folder": "/w/atlas",
+      "pinned": true
+    }
+  ],
+  "appearance": {
+    "language": "ja",
+    "theme": "sepia",
+    "font_size": 14
+  },
+  "is_start_at_login": true,
+  "profiles": [
+    1,
+    2.5,
+    "three",
+    null
+  ]
+}
+"#;
+        let document: ConfigDocument = serde_json::from_str(text).unwrap();
+        assert_eq!(document.sites.len(), 1);
+        assert_eq!(document.unknown_sites[0].kind, "gitlab");
+        assert_eq!(
+            document.appearance.language,
+            LanguageSetting::Unknown("ja".to_owned())
+        );
+        assert_eq!(
+            document.appearance.theme,
+            Theme::Unknown("sepia".to_owned())
+        );
+        assert_eq!(
+            document.unknown_paths(),
+            [
+                "profiles",
+                "sites[0].avatar",
+                "sites[1]",
+                "storages[0].is_public_download",
+                "storages[0].address.mount",
+                "storages[1].address",
+                "repositories[0].pinned",
+                "appearance.font_size",
+            ]
+        );
+        let mut written = serde_json::to_string_pretty(&document).unwrap();
+        written.push('\n');
+        let expected = text.replacen("\"0.9.0\"", &format!("\"{GLUONO_VERSION}\""), 1);
+        assert_eq!(written, expected);
     }
 
     #[test]

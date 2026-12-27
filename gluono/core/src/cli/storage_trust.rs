@@ -26,8 +26,9 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageTrustArguments) ->
         print_error(&words.refusal(&refusal));
         ExitCode::FAILURE
     };
-    let Some(storage) = machine.document.storage(name).cloned() else {
-        return refuse(Refusal::storage_unknown(name));
+    let storage = match machine.usable_storage(name) {
+        Ok(storage) => storage.clone(),
+        Err(refusal) => return refuse(refusal),
     };
     let StorageAddress::Sftp(address) = &storage.address else {
         return refuse(Refusal::storage_field_invalid("kind"));

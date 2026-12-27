@@ -51,6 +51,7 @@ fn refusal_status(refusal: &Refusal) -> StatusCode {
         | RefusalCode::SiteUnknown
         | RefusalCode::SiteKindUnknown
         | RefusalCode::StorageUnknown
+        | RefusalCode::StorageKindUnknown
         | RefusalCode::RepositoryUnknown => StatusCode::NOT_FOUND,
         RefusalCode::StorageUnreachable
         | RefusalCode::StorageRefused

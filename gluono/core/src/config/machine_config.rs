@@ -77,6 +77,42 @@ impl MachineConfig {
         Ok(Self { document, secrets })
     }
 
+    /// Returns the kind of a storage of this machine that this Gluono does
+    /// not know: its address's kind or its key's, else `None`. The command
+    /// line, the service and the export tell such a storage by it.
+    pub fn storage_kind_unknown<'a>(&'a self, storage: &'a Storage) -> Option<&'a str> {
+        storage.unknown_kind(self.secrets.storage_key(&storage.name))
+    }
+
+    /// Returns the storage of a name, when this Gluono can use it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`Refusal`] with the code `storage_unknown` for a name of no
+    /// storage of this machine, or `storage_kind_unknown` for a storage of a
+    /// kind this Gluono does not know.
+    pub fn usable_storage(&self, name: &str) -> Result<&Storage, Refusal> {
+        let storage = self
+            .document
+            .storage(name)
+            .ok_or_else(|| Refusal::storage_unknown(name))?;
+        match self.storage_kind_unknown(storage) {
+            Some(kind) => Err(Refusal::storage_kind_unknown(name, kind)),
+            None => Ok(storage),
+        }
+    }
+
+    /// Returns the names of the storages this Gluono can use, in the order
+    /// they were added: the storages a repository can be configured to.
+    pub fn usable_storage_names(&self) -> Vec<String> {
+        self.document
+            .storages
+            .iter()
+            .filter(|storage| self.storage_kind_unknown(storage).is_none())
+            .map(|storage| storage.name.clone())
+            .collect()
+    }
+
     /// Returns a refusal when the name is no storage name or is taken.
     ///
     /// # Errors
@@ -233,13 +269,12 @@ impl MachineConfig {
     ///
     /// # Errors
     ///
-    /// Returns a [`Refusal`] with the code `storage_unknown`, or
-    /// `storage_in_use` when the `.lfsconfig` of a repository's local folder
-    /// names the storage.
+    /// Returns a [`Refusal`] with the code `storage_unknown`,
+    /// `storage_kind_unknown` for a storage of a kind this Gluono does not
+    /// know, which it keeps whole, or `storage_in_use` when the
+    /// `.lfsconfig` of a repository's local folder names the storage.
     pub fn check_forget_storage(&self, name: &str, named_port: u16) -> Result<(), Refusal> {
-        if self.document.storage(name).is_none() {
-            return Err(Refusal::storage_unknown(name));
-        }
+        self.usable_storage(name)?;
         let user = self.document.repositories.iter().find(|repository| {
             matches!(
                 read_folder_storage(&repository.folder, named_port),
@@ -262,8 +297,8 @@ impl MachineConfig {
     ///
     /// # Errors
     ///
-    /// * [`ConfigFileError::Refused`] with the code `storage_unknown` or
-    ///   `storage_in_use`. Nothing is written then.
+    /// * [`ConfigFileError::Refused`] with the code `storage_unknown`,
+    ///   `storage_kind_unknown` or `storage_in_use`. Nothing is written then.
     /// * [`ConfigFileError::Refused`] or [`ConfigFileError::Read`] when a file
     ///   cannot be read again.
     /// * [`ConfigFileError::Write`] when the lock cannot be taken or a file
@@ -342,8 +377,10 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
+
     use crate::backends::S3Provider;
     use crate::config::S3Key;
+    use crate::config::UnknownFields;
     use crate::config::{DirectoryAddress, Repository, S3Address, Secret, StorageAddress};
     use crate::constants::SERVICE_DEV_PORT;
     use crate::errors::RefusalCode;
@@ -366,12 +403,15 @@ mod tests {
                 bucket: "gluono-main".to_owned(),
                 region: "auto".to_owned(),
                 is_path_style: true,
+                unknown_fields: UnknownFields::default(),
             }),
+            unknown_fields: UnknownFields::default(),
         };
         let key = StorageKey::S3(S3Key {
             name: name.to_owned(),
             access_key_id: format!("{name}-key-id"),
             secret_access_key: Secret::new("storage-key-sample-value".to_owned()),
+            unknown_fields: UnknownFields::default(),
         });
         (storage, key)
     }
@@ -525,13 +565,16 @@ mod tests {
             host: "github.com".to_owned(),
             name: "sample-account/atlas-assets".to_owned(),
             folder: folder.clone(),
+            unknown_fields: UnknownFields::default(),
         });
         writer.write_document(&machine.document).unwrap();
         let storage = Storage {
             name: "lab-nas".to_owned(),
             address: StorageAddress::Directory(DirectoryAddress {
                 path: PathBuf::from("/mnt/nas/gluono"),
+                unknown_fields: UnknownFields::default(),
             }),
+            unknown_fields: UnknownFields::default(),
         };
         machine
             .add_storage(storage, None, &reader, &writer)

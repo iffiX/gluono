@@ -86,7 +86,7 @@ window.gluono_state = function (document) {};
 | --- | --- |
 | The object is defined on the service's origin alone. The script checks `location.origin`, and Tauri's capability `service_page` lets that origin alone call the five commands. | The service's page is the one page trusted with the machine key's use. |
 | `request` takes `GET` with no body and `POST` with a JSON body. The path starts with `/api/`, and still does after the address is resolved: `/api/../x` is refused. Every other call resolves `{status: 0, body: {code: "host_request_refused", parameters: {method, path}}}`. | The page reaches the API and nothing else of the service. |
-| The program reads the machine key from `secrets.json` at each request and sends it as the password of Basic authorization, user `gluono`. A key that cannot be read is left out, and the service returns 401. The program puts the key in no value it returns to the page, and in no log. | A key the page holds is a key any script of the page can read ([files.md](../general/files.md)). |
+| The program reads the machine key from `secrets.json` at each request and sends it as the password of Basic authorization, user `gluono`. A key that cannot be read is left out, and the service returns 401. The program puts the key in no value it returns to the page, and in no log. | A key the page holds is a key any script of the page can read ([misc/config.md](../../misc/config.md), "Secrets"). |
 | A response body that is not JSON reaches the page as `null`. | The page draws from JSON alone. |
 | The commands reach Rust through Tauri's IPC, which works under the page's `default-src 'self'` policy. | The page's content security policy stays strict. |
 

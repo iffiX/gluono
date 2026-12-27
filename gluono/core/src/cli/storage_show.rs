@@ -29,6 +29,14 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageShowArguments) -> 
         print_error(&words.refusal(&Refusal::storage_unknown(&arguments.name)));
         return ExitCode::FAILURE;
     };
+    if let Some(kind) = machine.storage_kind_unknown(storage) {
+        print_lines(&[
+            words.word("storage.show_name", &[("name", &storage.name)]),
+            words.word("storage.show_kind", &[("kind", kind)]),
+            words.word("storage.show_kind_unknown", &[]),
+        ]);
+        return ExitCode::SUCCESS;
+    }
     let listed = block_on(async {
         let backend =
             open_backend(storage, machine.secrets.storage_key(&storage.name)).map_err(Some)?;

@@ -127,8 +127,9 @@ fn describe_storage_usage(
     prefix: &str,
 ) -> Vec<String> {
     let unknown = |reason: String| vec![words.word("usage.unknown", &[("reason", &reason)])];
-    let Some(entry) = machine.document.storage(storage) else {
-        return unknown(words.refusal(&Refusal::storage_unknown(storage)));
+    let entry = match machine.usable_storage(storage) {
+        Ok(entry) => entry,
+        Err(refusal) => return unknown(words.refusal(&refusal)),
     };
     let Some(prefix) = RepositoryPrefix::parse(prefix) else {
         return unknown(words.refusal(&Refusal::prefix_invalid(prefix)));

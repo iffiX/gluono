@@ -11,7 +11,6 @@ use crate::cli::entry::{Invocation, confirm, open_machine, print_error, print_li
 use crate::cli::repo_lfs::describe_move_error;
 use crate::cli::repo_lfs_clean::describe_list;
 use crate::cli::storage::{block_on, describe_request_error};
-use crate::errors::Refusal;
 use crate::lfs::{LfsTrash, list_trash, local_clones_of, read_in_use};
 use crate::system::GitOperator;
 use crate::words::size_text;
@@ -22,9 +21,12 @@ pub(super) fn run(invocation: &Invocation, arguments: &StoragePurgeArguments) ->
         Ok(opened) => opened,
         Err(code) => return code,
     };
-    let Some(storage) = machine.document.storage(&arguments.name).cloned() else {
-        print_error(&words.refusal(&Refusal::storage_unknown(&arguments.name)));
-        return ExitCode::FAILURE;
+    let storage = match machine.usable_storage(&arguments.name) {
+        Ok(storage) => storage.clone(),
+        Err(refusal) => {
+            print_error(&words.refusal(&refusal));
+            return ExitCode::FAILURE;
+        }
     };
     let backend = match open_backend(&storage, machine.secrets.storage_key(&storage.name)) {
         Ok(backend) => backend,

@@ -450,7 +450,7 @@ pub fn write_signed_in(
 ) {
     fs::create_dir_all(config_root).unwrap();
     let config = serde_json::json!({
-        "version": 1,
+        "gluono": env!("CARGO_PKG_VERSION"),
         "sites": [{
             "kind": "github",
             "host": "github.com",
@@ -479,7 +479,7 @@ pub fn write_signed_in(
         token["expires_at"] = (unix_now() as i64 + ends_in).into();
     }
     let secrets = serde_json::json!({
-        "version": 1,
+        "gluono": env!("CARGO_PKG_VERSION"),
         "machine_key": "00".repeat(32),
         "sites": [token],
         "storages": [],

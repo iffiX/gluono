@@ -1,5 +1,6 @@
-//! Reads `config.json` and `secrets.json`, and refuses a file of a shape this
-//! Gluono does not know.
+//! Reads `config.json` and `secrets.json` of today's shape or an older one,
+//! and refuses a file that is no JSON or whose known field holds a value of
+//! the wrong type.
 
 use std::fs;
 use std::io;
@@ -7,12 +8,16 @@ use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 
+use crate::config::older_shape::{StoredFile, read_stored};
 use crate::config::{ConfigDocument, SecretsDocument, ServicePorts};
-use crate::constants::{CONFIG_FILE_NAME, CONFIG_FORMAT_VERSION, SECRETS_FILE_NAME};
+use crate::constants::{CONFIG_FILE_NAME, SECRETS_FILE_NAME};
 use crate::errors::{ConfigFileError, Refusal};
 
 /// Returns a file's document, or `None` when the file does not exist.
-fn read_file<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, ConfigFileError> {
+fn read_file<T: DeserializeOwned>(
+    path: &Path,
+    file: StoredFile,
+) -> Result<Option<T>, ConfigFileError> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -23,16 +28,9 @@ fn read_file<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, ConfigFileEr
             });
         }
     };
-    let invalid = |error: serde_json::Error| Refusal::config_file_invalid(path, error.line());
-    let value: serde_json::Value = serde_json::from_str(&text).map_err(invalid)?;
-    let version = value.get("version").and_then(serde_json::Value::as_u64);
-    if version.is_some_and(|version| version > u64::from(CONFIG_FORMAT_VERSION)) {
-        return Err(Refusal::config_file_newer(path).into());
-    }
-    if version != Some(u64::from(CONFIG_FORMAT_VERSION)) {
-        return Err(Refusal::config_file_invalid(path, 1).into());
-    }
-    Ok(Some(serde_json::from_str(&text).map_err(invalid)?))
+    read_stored(file, &text)
+        .map(Some)
+        .map_err(|error| Refusal::config_file_invalid(path, error.line().max(1)).into())
 }
 
 /// The reader of a configuration root's two files.
@@ -59,24 +57,25 @@ impl ConfigReader {
     ///
     /// # Errors
     ///
-    /// * [`ConfigFileError::Refused`] with the code `config_file_newer` when a
-    ///   newer Gluono wrote the file, or `config_file_invalid` when it does
-    ///   not parse into the document.
+    /// * [`ConfigFileError::Refused`] with the code `config_file_invalid`
+    ///   when the file is no JSON or does not read into the document.
     /// * [`ConfigFileError::Read`] when the file cannot be read.
     pub fn read_document(&self) -> Result<Option<ConfigDocument>, ConfigFileError> {
-        read_file(&self.config_root.join(CONFIG_FILE_NAME))
+        read_file(&self.config_root.join(CONFIG_FILE_NAME), StoredFile::Config)
     }
 
     /// Returns the secrets, or `None` when `secrets.json` does not exist.
     ///
     /// # Errors
     ///
-    /// * [`ConfigFileError::Refused`] with the code `config_file_newer` when a
-    ///   newer Gluono wrote the file, or `config_file_invalid` when it does
-    ///   not parse into the secrets.
+    /// * [`ConfigFileError::Refused`] with the code `config_file_invalid`
+    ///   when the file is no JSON or does not read into the secrets.
     /// * [`ConfigFileError::Read`] when the file cannot be read.
     pub fn read_secrets(&self) -> Result<Option<SecretsDocument>, ConfigFileError> {
-        read_file(&self.config_root.join(SECRETS_FILE_NAME))
+        read_file(
+            &self.config_root.join(SECRETS_FILE_NAME),
+            StoredFile::Secrets,
+        )
     }
 
     /// Returns the port repositories name and the port this account's
@@ -129,42 +128,15 @@ mod tests {
     }
 
     #[test]
-    fn a_file_of_a_newer_shape_is_refused_and_left_as_it_is() {
-        let scratch = tempfile::tempdir().unwrap();
-        let path = scratch.path().join("config.json");
-        let text = "{\"version\": 2, \"profiles\": []}\n";
-        fs::write(&path, text).unwrap();
-        let refusal = refusal_of(
-            ConfigReader::new(scratch.path())
-                .read_document()
-                .unwrap_err(),
-        );
-        assert_eq!(refusal.code(), RefusalCode::ConfigFileNewer);
-        assert_eq!(
-            refusal.parameters(),
-            &[("file", path.display().to_string())]
-        );
-        assert_eq!(fs::read_to_string(&path).unwrap(), text);
-    }
-
-    #[test]
-    fn a_secrets_file_of_a_newer_shape_is_refused() {
-        let scratch = tempfile::tempdir().unwrap();
-        fs::write(scratch.path().join("secrets.json"), "{\"version\": 7}").unwrap();
-        let refusal = refusal_of(
-            ConfigReader::new(scratch.path())
-                .read_secrets()
-                .unwrap_err(),
-        );
-        assert_eq!(refusal.code(), RefusalCode::ConfigFileNewer);
-    }
-
-    #[test]
-    fn an_unknown_field_is_refused_with_its_line() {
+    fn a_known_field_of_the_wrong_type_is_refused_with_its_line_and_left_as_it_is() {
         let scratch = tempfile::tempdir().unwrap();
         let path = scratch.path().join("config.json");
         let mut text = serde_json::to_string_pretty(&ConfigDocument::default()).unwrap();
-        text = text.replacen("\"sites\"", "\"profiles\": [],\n  \"sites\"", 1);
+        text = text.replacen(
+            "\"is_start_at_login\": true",
+            "\"is_start_at_login\": \"yes\"",
+            1,
+        );
         fs::write(&path, &text).unwrap();
         let refusal = refusal_of(
             ConfigReader::new(scratch.path())
@@ -172,13 +144,37 @@ mod tests {
                 .unwrap_err(),
         );
         assert_eq!(refusal.code(), RefusalCode::ConfigFileInvalid);
+        let line = text
+            .lines()
+            .position(|line| line.contains("is_start_at_login"))
+            .unwrap()
+            + 1;
         assert_eq!(
             refusal.parameters(),
             &[
                 ("file", path.display().to_string()),
-                ("line", "3".to_owned())
+                ("line", line.to_string())
             ]
         );
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+
+    #[test]
+    fn a_file_of_a_later_gluono_reads_with_its_unknown_fields() {
+        let scratch = tempfile::tempdir().unwrap();
+        fs::write(
+            scratch.path().join("config.json"),
+            r#"{"gluono": "9.4.0", "profiles": [{"id": 1}], "sites": [], "storages": [],
+                "repositories": [], "appearance": {"language": "system", "theme": "system"},
+                "is_start_at_login": true}"#,
+        )
+        .unwrap();
+        let document = ConfigReader::new(scratch.path())
+            .read_document()
+            .unwrap()
+            .unwrap();
+        assert_eq!(document.gluono, "9.4.0");
+        assert_eq!(document.unknown_paths(), ["profiles"]);
     }
 
     #[test]
@@ -194,14 +190,16 @@ mod tests {
     }
 
     #[test]
-    fn a_file_without_its_version_is_refused() {
+    fn a_file_with_neither_gluono_nor_the_version_of_0_1_is_refused() {
         let scratch = tempfile::tempdir().unwrap();
-        fs::write(scratch.path().join("config.json"), "{\"sites\": []}").unwrap();
-        let refusal = refusal_of(
-            ConfigReader::new(scratch.path())
-                .read_document()
-                .unwrap_err(),
-        );
-        assert_eq!(refusal.code(), RefusalCode::ConfigFileInvalid);
+        for text in ["{\"sites\": []}", "{\"version\": 2, \"sites\": []}"] {
+            fs::write(scratch.path().join("config.json"), text).unwrap();
+            let refusal = refusal_of(
+                ConfigReader::new(scratch.path())
+                    .read_document()
+                    .unwrap_err(),
+            );
+            assert_eq!(refusal.code(), RefusalCode::ConfigFileInvalid, "{text}");
+        }
     }
 }

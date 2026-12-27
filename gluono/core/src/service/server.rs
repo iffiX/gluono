@@ -225,6 +225,9 @@ impl ControlServer {
         context.log.write(&format!(
             "start {address} {GLUONO_COMMAND} {GLUONO_VERSION}"
         ));
+        for path in &context.config.current().await.unknown_paths {
+            context.log.write(&format!("unknown {path}"));
+        }
         let (stop_sender, stop_receiver) = oneshot::channel::<()>();
         let serve = axum::serve(listener, router(Arc::clone(&context), Arc::clone(&store)))
             .with_graceful_shutdown(async move {

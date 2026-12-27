@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::backends::{bucket_address, sftp_location};
 use crate::config::{
-    ConfigDocument, LanguageSetting, SecretsDocument, Storage, StorageAddress, Theme,
+    ConfigDocument, LanguageSetting, SecretsDocument, Storage, StorageAddress, Theme, UnknownKind,
 };
 use crate::constants::{GLUONO_VERSION, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME};
 use crate::errors::Refusal;
@@ -41,8 +41,9 @@ pub(super) fn compose_state(inputs: &ControlInputs<'_>) -> ControlState {
             .map(|site| {
                 let held = model.sites.get(&site.host);
                 ControlSite {
-                    kind: site_kind_name(site.kind),
-                    label: site_kind_label(site.kind),
+                    kind: site_kind_name(site.kind).to_owned(),
+                    label: site_kind_label(site.kind).to_owned(),
+                    is_kind_unknown: false,
                     host: site.host.clone(),
                     account: site.account.clone(),
                     state: site_state(inputs.secrets, site),
@@ -71,12 +72,25 @@ pub(super) fn compose_state(inputs: &ControlInputs<'_>) -> ControlState {
                         .map(ControlFailure::of),
                 }
             })
+            .chain(
+                inputs
+                    .document
+                    .unknown_sites
+                    .iter()
+                    .map(compose_unknown_site),
+            )
             .collect(),
         storages: inputs
             .document
             .storages
             .iter()
-            .map(|storage| compose_storage(storage, model.storages.get(&storage.name)))
+            .map(|storage| {
+                let key = inputs.secrets.storage_key(&storage.name);
+                match storage.unknown_kind(key) {
+                    Some(kind) => compose_unknown_storage(storage, kind),
+                    None => compose_storage(storage, model.storages.get(&storage.name)),
+                }
+            })
             .collect(),
         sign_in: model.sign_in.as_ref().map(compose_sign_in),
     }
@@ -110,8 +124,14 @@ fn compose_machine(inputs: &ControlInputs<'_>) -> ControlMachine {
             .clone_parent
             .as_ref()
             .map(|parent| parent.display().to_string()),
-        language: inputs.document.appearance.language,
-        theme: inputs.document.appearance.theme,
+        language: match &inputs.document.appearance.language {
+            LanguageSetting::Unknown(_) => LanguageSetting::System,
+            language => language.clone(),
+        },
+        theme: match &inputs.document.appearance.theme {
+            Theme::Unknown(_) => Theme::System,
+            theme => theme.clone(),
+        },
         update: ControlUpdate {
             checked_at: update.checked_at,
             latest: update.latest.clone(),
@@ -248,9 +268,52 @@ fn usage_of(model: &ControlModel, storage: &str, prefix: &str) -> Option<Control
     })
 }
 
-/// Returns a storage.
+/// Returns a site of a kind this Gluono does not know: its kind as the file
+/// writes it, its host and account when it names them, and nothing else.
+fn compose_unknown_site(entry: &UnknownKind) -> ControlSite {
+    let text = |field: &str| entry.fields.text(field).unwrap_or_default().to_owned();
+    ControlSite {
+        kind: entry.kind.clone(),
+        label: entry.kind.clone(),
+        is_kind_unknown: true,
+        host: text("host"),
+        account: text("account"),
+        state: SiteState::Ok,
+        is_workflow_scope_missing: false,
+        is_used_by_git: false,
+        fetched_at: None,
+        repositories: Vec::new(),
+        job: None,
+        failure: None,
+    }
+}
+
+/// Returns a storage whose address or key is of a kind this Gluono does
+/// not know: its name and that kind, and nothing else.
+fn compose_unknown_storage(storage: &Storage, kind: &str) -> ControlStorage {
+    ControlStorage {
+        name: storage.name.clone(),
+        kind: kind.to_owned(),
+        is_kind_unknown: true,
+        provider: None,
+        state: None,
+        address: String::new(),
+        size: 0,
+        objects: 0,
+        trash: 0,
+        obsolete: 0,
+        prefixes: Vec::new(),
+        clean: None,
+        purge: None,
+        job: None,
+        failure: None,
+    }
+}
+
+/// Returns a storage of a kind this Gluono knows.
 fn compose_storage(storage: &Storage, held: Option<&StorageModel>) -> ControlStorage {
     let (kind, provider, address) = match &storage.address {
+        StorageAddress::Unknown(entry) => return compose_unknown_storage(storage, &entry.kind),
         StorageAddress::S3(address) => (
             "s3",
             Some(address.provider.facts().key),
@@ -267,7 +330,8 @@ fn compose_storage(storage: &Storage, held: Option<&StorageModel>) -> ControlSto
         .unwrap_or_default();
     ControlStorage {
         name: storage.name.clone(),
-        kind,
+        kind: kind.to_owned(),
+        is_kind_unknown: false,
         provider,
         state: held.and_then(|held| held.is_reachable).map(|is_reachable| {
             if is_reachable { "ok" } else { "unreachable" }
@@ -465,10 +529,15 @@ pub struct ControlUpdate {
 /// A site and its repositories.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ControlSite {
-    /// The kind's name, as `github`.
-    pub kind: &'static str,
-    /// The kind's name the window shows, as `GitHub`.
-    pub label: &'static str,
+    /// The kind's name, as `github`, or as the file writes a kind this
+    /// Gluono does not know.
+    pub kind: String,
+    /// The kind's name the window shows, as `GitHub`, or the kind as the
+    /// file writes it.
+    pub label: String,
+    /// Whether the site's kind is one this Gluono does not know. Such a
+    /// site has no repository, no job and no failure.
+    pub is_kind_unknown: bool,
     /// The host.
     pub host: String,
     /// The account.
@@ -567,8 +636,13 @@ pub struct ControlUsage {
 pub struct ControlStorage {
     /// The storage's name.
     pub name: String,
-    /// The kind: `s3`, `directory` or `sftp`.
-    pub kind: &'static str,
+    /// The kind: `s3`, `directory` or `sftp`, or as the file writes a kind
+    /// this Gluono does not know.
+    pub kind: String,
+    /// Whether the storage's address or key is of a kind this Gluono does
+    /// not know. Such a storage has no address, no figures, no job and no
+    /// failure.
+    pub is_kind_unknown: bool,
     /// The provider of an S3 storage, as `r2`.
     pub provider: Option<&'static str>,
     /// `ok` or `unreachable`, or `None` before the first probe.
@@ -766,6 +840,7 @@ impl ControlFailure {
 mod tests {
     use super::*;
     use crate::backends::S3Provider;
+    use crate::config::UnknownFields;
     use crate::config::{
         DirectoryAddress, Repository, S3Address, Secret, Site, SiteKind, SiteToken, StorageKey,
     };
@@ -787,6 +862,7 @@ mod tests {
                 account: "sample-account".to_owned(),
                 scopes: Some(vec!["repo".to_owned(), "workflow".to_owned()]),
                 is_used_by_git: true,
+                unknown_fields: UnknownFields::default(),
             }],
             storages: vec![
                 Storage {
@@ -797,19 +873,24 @@ mod tests {
                         bucket: "gluono-main".to_owned(),
                         region: "eu-west-1".to_owned(),
                         is_path_style: false,
+                        unknown_fields: UnknownFields::default(),
                     }),
+                    unknown_fields: UnknownFields::default(),
                 },
                 Storage {
                     name: "lab-nas".to_owned(),
                     address: StorageAddress::Directory(DirectoryAddress {
                         path: PathBuf::from("/srv/nas"),
+                        unknown_fields: UnknownFields::default(),
                     }),
+                    unknown_fields: UnknownFields::default(),
                 },
             ],
             repositories: vec![Repository {
                 host: "github.com".to_owned(),
                 name: "sample-account/atlas".to_owned(),
                 folder: PathBuf::from("/work/atlas"),
+                unknown_fields: UnknownFields::default(),
             }],
             ..ConfigDocument::default()
         }
@@ -817,7 +898,7 @@ mod tests {
 
     fn secrets() -> SecretsDocument {
         SecretsDocument {
-            version: 1,
+            gluono: GLUONO_VERSION.to_owned(),
             machine_key: Secret::new(MACHINE_KEY.to_owned()),
             sites: vec![SiteToken {
                 host: "github.com".to_owned(),
@@ -825,12 +906,15 @@ mod tests {
                 token: Secret::new(TOKEN.to_owned()),
                 refresh_token: Some(Secret::new(REFRESH_TOKEN.to_owned())),
                 expires_at: Some(1_800_000_000),
+                unknown_fields: UnknownFields::default(),
             }],
             storages: vec![StorageKey::S3(crate::config::S3Key {
                 name: "r2-main".to_owned(),
                 access_key_id: KEY_ID.to_owned(),
                 secret_access_key: Secret::new(SECRET.to_owned()),
+                unknown_fields: UnknownFields::default(),
             })],
+            unknown_fields: UnknownFields::default(),
         }
     }
 
@@ -924,6 +1008,65 @@ mod tests {
             config_dir: Path::new("/config"),
             port: 23246,
         })
+    }
+
+    #[test]
+    fn a_site_and_storages_of_an_unknown_kind_show_their_kind_and_nothing_else() {
+        let mut document = document();
+        document.unknown_sites.push(
+            serde_json::from_str(r#"{"kind": "gitlab", "host": "gitlab.com", "account": "b"}"#)
+                .unwrap(),
+        );
+        document.storages.push(
+            serde_json::from_str(r#"{"name": "drive", "address": {"kind": "google_drive"}}"#)
+                .unwrap(),
+        );
+        let mut secrets = secrets();
+        secrets.storages = vec![
+            serde_json::from_str(r#"{"kind": "s3_session", "name": "r2-main", "session": "s"}"#)
+                .unwrap(),
+        ];
+        let state = compose_state(&ControlInputs {
+            document: &document,
+            secrets: &secrets,
+            model: &model(),
+            local_states: &BTreeMap::new(),
+            config_dir: Path::new("/config"),
+            port: 23246,
+        });
+        let gitlab = state.sites.last().unwrap();
+        assert!(gitlab.is_kind_unknown);
+        assert_eq!(
+            (
+                gitlab.label.as_str(),
+                gitlab.host.as_str(),
+                gitlab.account.as_str()
+            ),
+            ("gitlab", "gitlab.com", "b")
+        );
+        assert!(gitlab.repositories.is_empty());
+        assert!(!state.sites[0].is_kind_unknown);
+        let kinds: Vec<(&str, &str, bool)> = state
+            .storages
+            .iter()
+            .map(|storage| {
+                (
+                    storage.name.as_str(),
+                    storage.kind.as_str(),
+                    storage.is_kind_unknown,
+                )
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("r2-main", "s3_session", true),
+                ("lab-nas", "directory", false),
+                ("drive", "google_drive", true)
+            ]
+        );
+        assert_eq!(state.storages[0].address, "");
+        assert!(state.storages[0].prefixes.is_empty() && state.storages[0].job.is_none());
     }
 
     #[test]
@@ -1139,8 +1282,21 @@ mod tests {
             assert_eq!(
                 keys(storage),
                 sorted(&[
-                    "name", "kind", "provider", "state", "address", "size", "objects", "trash",
-                    "obsolete", "prefixes", "clean", "purge", "job", "failure",
+                    "name",
+                    "kind",
+                    "is_kind_unknown",
+                    "provider",
+                    "state",
+                    "address",
+                    "size",
+                    "objects",
+                    "trash",
+                    "obsolete",
+                    "prefixes",
+                    "clean",
+                    "purge",
+                    "job",
+                    "failure",
                 ])
             );
         }

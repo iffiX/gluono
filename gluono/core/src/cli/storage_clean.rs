@@ -8,7 +8,6 @@ use clap::Args;
 use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
 use crate::cli::init::site_git;
 use crate::cli::repo_lfs_clean::clean_storage;
-use crate::errors::Refusal;
 use crate::lfs::local_clones_of;
 
 /// Plans the clean of the storage's repositories, asks, then moves.
@@ -17,9 +16,12 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageCleanArguments) ->
         Ok(opened) => opened,
         Err(code) => return code,
     };
-    let Some(storage) = machine.document.storage(&arguments.name).cloned() else {
-        print_error(&words.refusal(&Refusal::storage_unknown(&arguments.name)));
-        return ExitCode::FAILURE;
+    let storage = match machine.usable_storage(&arguments.name) {
+        Ok(storage) => storage.clone(),
+        Err(refusal) => {
+            print_error(&words.refusal(&refusal));
+            return ExitCode::FAILURE;
+        }
     };
     let clones = local_clones_of(&machine.document, invocation.named_port, &storage.name);
     if clones.is_empty() {

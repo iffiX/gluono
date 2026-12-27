@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::backends::ssh_session::{
     checked_private_key, host_key_text, key_facts, known_host_keys, parse_host_key, read_host_key,
 };
+use crate::config::UnknownFields;
 use crate::config::{Secret, SftpAddress, SftpPassword, SftpSignInKind, StorageKey};
 use crate::errors::{Refusal, ShownHostKey, SshFailure, StorageRequestError};
 
@@ -45,6 +46,7 @@ pub fn sftp_storage_key(
             Ok(StorageKey::SftpPassword(SftpPassword {
                 name: name.to_owned(),
                 password,
+                unknown_fields: UnknownFields::default(),
             }))
         }
         SftpSignInKind::Key => {

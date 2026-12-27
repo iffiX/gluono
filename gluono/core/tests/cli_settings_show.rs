@@ -203,23 +203,23 @@ fn a_chinese_window_leaves_the_command_line_in_english() {
 }
 
 #[test]
-fn a_configuration_of_a_newer_shape_is_refused_and_left_as_it_is() {
+fn a_configuration_of_a_later_gluono_is_read_and_left_as_it_is() {
     let scratch = tempfile::tempdir().unwrap();
     let dev_root = scratch.path().join("dev");
     fs::create_dir_all(&dev_root).unwrap();
     let config = dev_root.join("config.json");
-    let text = "{\"version\": 2, \"profiles\": []}\n";
+    let text = "{\"gluono\": \"9.0.0\", \"profiles\": [], \"sites\": [], \"storages\": [], \
+                \"repositories\": [], \"appearance\": {\"language\": \"en\", \
+                \"theme\": \"sepia\"}, \"is_start_at_login\": true}\n";
     fs::write(&config, text).unwrap();
     let output = gluono(scratch.path())
         .args(["--dev", "settings", "show"])
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains(&config.display().to_string()), "{stderr}");
-    assert!(stderr.contains("newer Gluono"), "{stderr}");
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("Theme: sepia"), "{stdout}");
     assert_eq!(fs::read_to_string(&config).unwrap(), text);
-    assert!(!dev_root.join("secrets.json").exists());
 }
 
 #[test]

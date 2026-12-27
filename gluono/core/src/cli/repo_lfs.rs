@@ -122,9 +122,9 @@ pub(super) fn open_local_clone(
     let Some(LfsStorageAddress { storage, prefix }) = address else {
         return Err(fail(words.refusal(&Refusal::lfs_storage_none(&folder))));
     };
-    let Some(storage) = machine.document.storage(&storage) else {
-        return Err(fail(words.refusal(&Refusal::storage_unknown(&storage))));
-    };
+    let storage = machine
+        .usable_storage(&storage)
+        .map_err(|refusal| fail(words.refusal(&refusal)))?;
     let prefix = parse_prefix(&prefix).map_err(|refusal| fail(words.refusal(&refusal)))?;
     Ok(LocalClone {
         folder,

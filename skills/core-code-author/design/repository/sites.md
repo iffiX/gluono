@@ -8,7 +8,7 @@ files. It then gives where a repository's LFS state is read, and the
 request that checks whether the site's LFS holds a repository's objects.
 The check of a local folder and the cache of what a site answered come
 last. The files that store
-a site and its token are in [files.md](../general/files.md).
+a site and its token are in [misc/config.md](../../misc/config.md).
 
 ## The interface
 
@@ -111,7 +111,7 @@ process ends. A second process waits for it. The holder does this:
 | Rule | Reason |
 | --- | --- |
 | Every change to the sites in `config.json` or to the tokens in `secrets.json` takes the lock: a sign-in, a removal, a refresh, a dropped token. | A writer outside the lock can replace the file with a copy read before a refresh, and the refreshed token is lost. |
-| `site_token_for_host` returns the token git uses for a host. With no refresh due it reads `config.json` and `secrets.json`, takes no lock, sends no request and starts no async runtime. | git starts its credential helper on every operation. A read with no lock sees a whole file, since each write replaces the file whole ([files.md](../general/files.md)). |
+| `site_token_for_host` returns the token git uses for a host. With no refresh due it reads `config.json` and `secrets.json`, takes no lock, sends no request and starts no async runtime. | git starts its credential helper on every operation. A read with no lock sees a whole file, since each write replaces the file whole ([misc/config.md](../../misc/config.md), "Writing"). |
 
 ## A sign-in that ended
 

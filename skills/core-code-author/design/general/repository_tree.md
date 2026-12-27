@@ -38,7 +38,9 @@ gluono/                The program's parts, side by side.
       config/          The configuration document and the secrets file:
                        document.rs and secrets.rs their types, reader.rs,
                        writer.rs, machine_config.rs the two read together,
-                       config_lock.rs the lock between processes;
+                       unknown_fields.rs what of them this Gluono does
+                       not know, older_shape.rs the reading of an older
+                       shape, config_lock.rs the lock between processes;
                        config_export.rs an export of the sites and
                        storages, config_import.rs its import,
                        export_passphrase.rs the passphrase's rule.
@@ -104,7 +106,8 @@ gluono/                The program's parts, side by side.
     data/              Embedded at compile time: services/ the unit
                        templates, words/ the command line's catalog.
     tests/             Tests that drive the library's public API or the
-                       built program.
+                       built program; data/ the files released versions
+                       wrote, which the tests read.
   gui/                 The crate `gluono_gui`: the window and the tray on
                        Tauri 2. src/ with main.rs, entry.rs the arguments,
                        window.rs, host_request.rs the page's requests,
@@ -135,7 +138,8 @@ packaging/             build/ one script per release target, the
                        integration suite run against, the fresh systems the
                        packages are installed on, and the container that
                        builds and checks the window.
-skills/                core-code-author/ this standard, doc-author/ how
+skills/                core-code-author/ this standard, with misc/ the
+                       definition of the configuration; doc-author/ how
                        every .md is written.
 images/                icons/ the program's icons, which gluono/gui/ reads at
                        build time; readme/ the README's pictures.

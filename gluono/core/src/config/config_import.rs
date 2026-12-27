@@ -19,6 +19,9 @@ pub struct ConfigImport {
     pub replaced_storages: Vec<Storage>,
     /// The storages of names the machine has, left as they are.
     pub skipped_storages: Vec<Storage>,
+    /// How many sites and storages of the export are of a kind this Gluono
+    /// does not know. They are skipped.
+    pub unknown_kind_count: usize,
 }
 
 impl ConfigImport {
@@ -29,7 +32,10 @@ impl ConfigImport {
     /// * `is_replace` - Whether a site or a storage the machine has already
     ///   is replaced by the export's.
     pub fn plan(machine: &MachineConfig, export: &ConfigExport, is_replace: bool) -> Self {
-        let mut plan = Self::default();
+        let mut plan = Self {
+            unknown_kind_count: export.unknown_sites.len(),
+            ..Self::default()
+        };
         for site in &export.sites {
             let is_known = machine
                 .document
@@ -44,6 +50,13 @@ impl ConfigImport {
             list.push(site.clone());
         }
         for storage in &export.storages {
+            if storage
+                .unknown_kind(export.storage_key(&storage.name))
+                .is_some()
+            {
+                plan.unknown_kind_count += 1;
+                continue;
+            }
             let is_known = machine.document.storage(&storage.name).is_some();
             let list = match (is_known, is_replace) {
                 (false, _) => &mut plan.added_storages,
@@ -117,6 +130,8 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    use crate::config::UnknownFields;
     use crate::config::{
         ConfigDocument, DirectoryAddress, Secret, SecretsDocument, SiteKind, SiteToken,
         StorageAddress,
@@ -129,6 +144,7 @@ mod tests {
             account: account.to_owned(),
             scopes: None,
             is_used_by_git: true,
+            unknown_fields: UnknownFields::default(),
         }
     }
 
@@ -137,7 +153,9 @@ mod tests {
             name: name.to_owned(),
             address: StorageAddress::Directory(DirectoryAddress {
                 path: PathBuf::from(path),
+                unknown_fields: UnknownFields::default(),
             }),
+            unknown_fields: UnknownFields::default(),
         }
     }
 
@@ -148,6 +166,7 @@ mod tests {
             token: Secret::new(value.to_owned()),
             refresh_token: None,
             expires_at: None,
+            unknown_fields: UnknownFields::default(),
         }
     }
 
@@ -250,6 +269,44 @@ mod tests {
                 storage("other", "/srv/other")
             ]
         );
+    }
+
+    #[test]
+    fn an_import_skips_and_counts_the_entries_of_an_unknown_kind() {
+        let export: ConfigExport = serde_json::from_str(
+            r#"{"format": "gluono-export", "gluono": "0.9.0",
+                "sites": [{"kind": "gitlab", "host": "gitlab.com", "account": "b"},
+                          {"kind": "github", "host": "github.com", "account": "a",
+                           "avatar": "x.png"}],
+                "storages": [
+                  {"name": "drive", "address": {"kind": "google_drive", "folder": "f"}},
+                  {"name": "lab-nas", "address": {"kind": "directory", "path": "/srv"}},
+                  {"name": "r2-main", "address": {"kind": "s3", "provider": "r2",
+                   "endpoint": "https://e", "bucket": "b", "region": "auto",
+                   "is_path_style": true}}],
+                "site_tokens": [],
+                "storage_keys": [
+                  {"kind": "s3_session", "name": "r2-main", "session": "s"}]}"#,
+        )
+        .unwrap();
+        let mut target = machine(Vec::new(), Vec::new(), Vec::new());
+        let plan = ConfigImport::plan(&target, &export, false);
+        assert_eq!(plan.unknown_kind_count, 3);
+        assert_eq!(plan.added_sites.len(), 1);
+        assert_eq!(
+            plan.added_storages
+                .iter()
+                .map(|storage| storage.name.as_str())
+                .collect::<Vec<_>>(),
+            ["lab-nas"]
+        );
+        plan.apply(&mut target, &export);
+        assert_eq!(
+            target.document.sites[0].unknown_fields.text("avatar"),
+            Some("x.png")
+        );
+        assert!(target.document.unknown_sites.is_empty());
+        assert!(target.secrets.storages.is_empty());
     }
 
     #[test]

@@ -89,8 +89,8 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
     };
     let appearance = &machine.document.appearance;
     print_lines(&[
-        describe_language(&words, appearance.language),
-        describe_theme(&words, appearance.theme),
+        describe_language(&words, &appearance.language),
+        describe_theme(&words, &appearance.theme),
         start_at_login,
     ]);
     ExitCode::SUCCESS

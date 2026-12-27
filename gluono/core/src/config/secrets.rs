@@ -3,16 +3,25 @@
 
 use std::fmt::{self, Write};
 
-use serde::{Deserialize, Serialize};
+use serde::de::Deserializer;
+use serde::{Deserialize, Serialize, Serializer};
+use serde_json::Map;
 
-use crate::constants::{CONFIG_FORMAT_VERSION, CONFIG_MACHINE_KEY_BYTES};
+use crate::config::document::serialize_running_version;
+use crate::config::unknown_fields::{entry_of, serialize_with_kind, split_kind};
+use crate::config::{UnknownFields, UnknownKind};
+use crate::constants::{
+    CONFIG_MACHINE_KEY_BYTES, GLUONO_VERSION, STORAGE_KEY_KIND_S3, STORAGE_KEY_KIND_SFTP_PASSWORD,
+    STORAGE_KEY_KIND_SFTP_PRIVATE_KEY,
+};
 
 /// The secrets file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct SecretsDocument {
-    /// The file's shape, `CONFIG_FORMAT_VERSION`.
-    pub version: u32,
+    /// The version of the Gluono that last wrote the file, as read. A write
+    /// writes the running version.
+    #[serde(serialize_with = "serialize_running_version")]
+    pub gluono: String,
     /// The machine key. git signs in to the service with it.
     pub machine_key: Secret,
     /// Each site's token, keyed by host and account as in `config.json`.
@@ -20,6 +29,9 @@ pub struct SecretsDocument {
     /// Each storage's key, keyed by storage name: an S3-kind storage's key,
     /// or an SFTP storage's password or private key.
     pub storages: Vec<StorageKey>,
+    /// The fields of the file this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
 }
 
 impl SecretsDocument {
@@ -38,10 +50,11 @@ impl SecretsDocument {
             let _ = write!(key, "{byte:02x}");
         }
         Ok(Self {
-            version: CONFIG_FORMAT_VERSION,
+            gluono: GLUONO_VERSION.to_owned(),
             machine_key: Secret::new(key),
             sites: Vec::new(),
             storages: Vec::new(),
+            unknown_fields: UnknownFields::default(),
         })
     }
 
@@ -49,11 +62,35 @@ impl SecretsDocument {
     pub fn storage_key(&self, name: &str) -> Option<&StorageKey> {
         self.storages.iter().find(|key| key.name() == name)
     }
+
+    /// Returns the path of every field and every entry of the file this
+    /// Gluono does not know, as `storages[0].session` or `storages[1]`.
+    /// A path never holds a value.
+    pub fn unknown_paths(&self) -> Vec<String> {
+        let mut paths = Vec::new();
+        self.unknown_fields.push_paths("", &mut paths);
+        for (index, token) in self.sites.iter().enumerate() {
+            token
+                .unknown_fields
+                .push_paths(&format!("sites[{index}]"), &mut paths);
+        }
+        for (index, key) in self.storages.iter().enumerate() {
+            let path = format!("storages[{index}]");
+            match key {
+                StorageKey::S3(key) => key.unknown_fields.push_paths(&path, &mut paths),
+                StorageKey::SftpPassword(key) => key.unknown_fields.push_paths(&path, &mut paths),
+                StorageKey::SftpPrivateKey(key) => {
+                    key.unknown_fields.push_paths(&path, &mut paths);
+                }
+                StorageKey::Unknown(_) => paths.push(path),
+            }
+        }
+        paths
+    }
 }
 
 /// A site's token.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct SiteToken {
     /// The site's host.
     pub host: String,
@@ -68,35 +105,68 @@ pub struct SiteToken {
     /// token that does not expire.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<u64>,
+    /// The fields of the token this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
 }
 
-/// A storage's key, keyed by the storage's name: an S3-kind storage's key,
-/// or what signs in to an SFTP storage.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
+/// A storage's key, keyed by the storage's name, of the kind its `kind`
+/// names: an S3-kind storage's key, or what signs in to an SFTP storage.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StorageKey {
-    /// An S3-kind storage's key.
+    /// An S3-kind storage's key, `s3`.
     S3(S3Key),
-    /// An SFTP storage's password.
+    /// An SFTP storage's password, `sftp_password`.
     SftpPassword(SftpPassword),
-    /// An SFTP storage's private key.
+    /// An SFTP storage's private key, `sftp_private_key`.
     SftpPrivateKey(SftpPrivateKey),
+    /// A key of a kind this Gluono does not know, kept whole. Its `Debug`
+    /// names its fields alone.
+    Unknown(UnknownKind),
 }
 
 impl StorageKey {
-    /// Returns the storage's name.
+    /// Returns the storage's name, empty for a key of a kind this Gluono
+    /// does not know that names none.
     pub fn name(&self) -> &str {
         match self {
             Self::S3(key) => &key.name,
             Self::SftpPassword(password) => &password.name,
             Self::SftpPrivateKey(key) => &key.name,
+            Self::Unknown(entry) => entry.fields.text("name").unwrap_or_default(),
+        }
+    }
+}
+
+impl Serialize for StorageKey {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::S3(key) => serialize_with_kind(STORAGE_KEY_KIND_S3, key, serializer),
+            Self::SftpPassword(key) => {
+                serialize_with_kind(STORAGE_KEY_KIND_SFTP_PASSWORD, key, serializer)
+            }
+            Self::SftpPrivateKey(key) => {
+                serialize_with_kind(STORAGE_KEY_KIND_SFTP_PRIVATE_KEY, key, serializer)
+            }
+            Self::Unknown(entry) => entry.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for StorageKey {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (kind, fields) = split_kind::<D::Error>(Map::deserialize(deserializer)?)?;
+        match kind.as_str() {
+            STORAGE_KEY_KIND_S3 => entry_of(fields).map(Self::S3),
+            STORAGE_KEY_KIND_SFTP_PASSWORD => entry_of(fields).map(Self::SftpPassword),
+            STORAGE_KEY_KIND_SFTP_PRIVATE_KEY => entry_of(fields).map(Self::SftpPrivateKey),
+            _ => Ok(Self::Unknown(UnknownKind::new(kind, fields))),
         }
     }
 }
 
 /// An S3-kind storage's key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct S3Key {
     /// The storage's name.
     pub name: String,
@@ -104,22 +174,26 @@ pub struct S3Key {
     pub access_key_id: String,
     /// The key's secret.
     pub secret_access_key: Secret,
+    /// The fields of the key this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
 }
 
 /// The password of an SFTP storage's account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct SftpPassword {
     /// The storage's name.
     pub name: String,
     /// The password.
     pub password: Secret,
+    /// The fields of the key this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
 }
 
 /// The private key of an SFTP storage's account: the key file's text as
 /// the person gave it, and its passphrase when the key has one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct SftpPrivateKey {
     /// The storage's name.
     pub name: String,
@@ -128,6 +202,9 @@ pub struct SftpPrivateKey {
     /// The key's passphrase, absent for a key without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passphrase: Option<Secret>,
+    /// The fields of the key this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
 }
 
 /// A key or a token. Its `Debug` prints a mask, and it has no `Display`.
@@ -186,17 +263,20 @@ mod tests {
             token: Secret::new("site-token-sample-value".to_owned()),
             refresh_token: Some(Secret::new("site-refresh-sample-value".to_owned())),
             expires_at: Some(1_798_000_000),
+            unknown_fields: UnknownFields::default(),
         });
         secrets.storages.push(StorageKey::S3(S3Key {
             name: "r2-main".to_owned(),
             access_key_id: "sample-key-id".to_owned(),
             secret_access_key: Secret::new("storage-key-sample-value".to_owned()),
+            unknown_fields: UnknownFields::default(),
         }));
         secrets
             .storages
             .push(StorageKey::SftpPassword(SftpPassword {
                 name: "sftp-nas".to_owned(),
                 password: Secret::new("sftp-password-sample-value".to_owned()),
+                unknown_fields: UnknownFields::default(),
             }));
         secrets
             .storages
@@ -204,6 +284,7 @@ mod tests {
                 name: "sftp-key".to_owned(),
                 private_key: Secret::new("sftp-private-key-sample-value".to_owned()),
                 passphrase: Some(Secret::new("sftp-passphrase-sample-value".to_owned())),
+                unknown_fields: UnknownFields::default(),
             }));
         let texts = [
             format!("{secrets:?}"),
@@ -231,23 +312,97 @@ mod tests {
     #[test]
     fn each_storage_key_reads_back_as_its_own_kind() {
         let text = r#"[
-            { "name": "r2-main", "access_key_id": "id", "secret_access_key": "s" },
-            { "name": "sftp-nas", "password": "p" },
-            { "name": "sftp-key", "private_key": "k" },
-            { "name": "sftp-key-2", "private_key": "k", "passphrase": "q" }
+            { "kind": "s3", "name": "r2-main", "access_key_id": "id", "secret_access_key": "s" },
+            { "kind": "sftp_password", "name": "sftp-nas", "password": "p" },
+            { "kind": "sftp_private_key", "name": "sftp-key", "private_key": "k" },
+            { "kind": "sftp_private_key", "name": "sftp-key-2", "private_key": "k",
+              "passphrase": "q" },
+            { "kind": "google_drive_token", "name": "drive", "refresh": "r" }
         ]"#;
         let keys: Vec<StorageKey> = serde_json::from_str(text).unwrap();
         assert!(matches!(keys[0], StorageKey::S3(_)));
         assert!(matches!(keys[1], StorageKey::SftpPassword(_)));
         assert!(matches!(&keys[2], StorageKey::SftpPrivateKey(key) if key.passphrase.is_none()));
         assert!(matches!(&keys[3], StorageKey::SftpPrivateKey(key) if key.passphrase.is_some()));
+        assert!(
+            matches!(&keys[4], StorageKey::Unknown(entry) if entry.kind == "google_drive_token")
+        );
+        assert_eq!(keys[4].name(), "drive");
         assert_eq!(
             serde_json::to_value(&keys).unwrap(),
             serde_json::from_str::<serde_json::Value>(text).unwrap()
         );
-        assert!(
-            serde_json::from_str::<StorageKey>(r#"{ "name": "x", "password": "p", "user": "u" }"#)
-                .is_err()
+        for refused in [
+            r#"{ "name": "x", "password": "p" }"#,
+            r#"{ "kind": "sftp_password", "name": "x" }"#,
+            r#"{ "kind": "s3", "name": "x", "access_key_id": 7, "secret_access_key": "s" }"#,
+        ] {
+            assert!(
+                serde_json::from_str::<StorageKey>(refused).is_err(),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_secrets_file_keeps_every_unknown_field_and_key_and_shows_no_value() {
+        let text = r#"{
+  "gluono": "0.9.0",
+  "machine_key": "machine-key-sample-value",
+  "sites": [
+    {
+      "host": "github.com",
+      "account": "a",
+      "token": "site-token-sample-value",
+      "token_kind": "fine_grained",
+      "signing_key": "planted-site-signing-key"
+    }
+  ],
+  "storages": [
+    {
+      "kind": "s3",
+      "name": "r2-main",
+      "access_key_id": "id",
+      "secret_access_key": "storage-key-sample-value",
+      "session_token": "planted-session-token"
+    },
+    {
+      "kind": "google_drive_token",
+      "name": "drive",
+      "refresh_token": "planted-drive-refresh"
+    }
+  ],
+  "vault": {
+    "salt": "planted-vault-salt"
+  }
+}
+"#;
+        let secrets: SecretsDocument = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            secrets.unknown_paths(),
+            [
+                "vault",
+                "sites[0].token_kind",
+                "sites[0].signing_key",
+                "storages[0].session_token",
+                "storages[1]",
+            ]
         );
+        let mut written = serde_json::to_string_pretty(&secrets).unwrap();
+        written.push('\n');
+        assert_eq!(
+            written,
+            text.replacen("\"0.9.0\"", &format!("\"{GLUONO_VERSION}\""), 1)
+        );
+        let debug = format!("{secrets:?} {secrets:#?}");
+        for value in [
+            "machine-key-sample-value",
+            "site-token-sample-value",
+            "storage-key-sample-value",
+            "planted",
+        ] {
+            assert!(!debug.contains(value), "{value} in {debug}");
+        }
+        assert!(debug.contains("session_token"), "{debug}");
     }
 }

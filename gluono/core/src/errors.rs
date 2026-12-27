@@ -29,8 +29,6 @@ macro_rules! refusal_codes {
 }
 
 refusal_codes! {
-    /// A configuration file was written by a newer Gluono. Parameter `file`.
-    ConfigFileNewer => "config_file_newer",
     /// A configuration file does not parse into its known shape. Parameters
     /// `file` and `line`.
     ConfigFileInvalid => "config_file_invalid",
@@ -85,6 +83,9 @@ refusal_codes! {
     /// No storage of that name is configured on this machine. Parameter
     /// `name`.
     StorageUnknown => "storage_unknown",
+    /// The storage's address or key is of a kind this Gluono does not know:
+    /// a later Gluono wrote it. Parameters `name` and `kind`.
+    StorageKindUnknown => "storage_kind_unknown",
     /// A repository with a local folder on this machine uses the storage.
     /// Parameters `name` and `repository`.
     StorageInUse => "storage_in_use",
@@ -286,8 +287,6 @@ refusal_codes! {
     /// The text is no export of Gluono's: no age armor, no passphrase
     /// encryption, or a payload of another shape.
     ExportInvalid => "export_invalid",
-    /// A newer Gluono wrote the export. Parameter `version`.
-    ExportNewer => "export_newer",
     /// Emptying a trash deleted some objects of its listing and failed on
     /// others. Parameters `count`, the objects not deleted, and `name`.
     PurgeIncomplete => "purge_incomplete",
@@ -302,11 +301,6 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    /// Refuses a configuration file written by a newer Gluono.
-    pub fn config_file_newer(file: &Path) -> Self {
-        Self::with_file(RefusalCode::ConfigFileNewer, file)
-    }
-
     /// Refuses a configuration file that does not parse into its known shape.
     ///
     /// # Arguments
@@ -499,6 +493,19 @@ impl Refusal {
     /// Refuses a storage this machine has not configured.
     pub fn storage_unknown(name: &str) -> Self {
         Self::with_parameters(RefusalCode::StorageUnknown, &[("name", name)])
+    }
+
+    /// Refuses a storage whose address or key is of a kind this Gluono does
+    /// not know.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The kind as the file writes it.
+    pub fn storage_kind_unknown(name: &str, kind: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::StorageKindUnknown,
+            &[("name", name), ("kind", kind)],
+        )
     }
 
     /// Refuses to forget a storage a repository on this machine uses.
@@ -1052,18 +1059,6 @@ impl Refusal {
     /// Refuses a text that is no export of Gluono's.
     pub fn export_invalid() -> Self {
         Self::with_parameters(RefusalCode::ExportInvalid, &[])
-    }
-
-    /// Refuses an export a newer Gluono wrote.
-    ///
-    /// # Arguments
-    ///
-    /// * `version` - The export's format version.
-    pub fn export_newer(version: u64) -> Self {
-        Self::with_parameters(
-            RefusalCode::ExportNewer,
-            &[("version", &version.to_string())],
-        )
     }
 }
 
@@ -1722,12 +1717,15 @@ mod tests {
 
     #[test]
     fn a_refusal_names_its_file() {
-        let refusal = Refusal::config_file_newer(Path::new("/scratch/config.json"));
-        assert_eq!(refusal.code(), RefusalCode::ConfigFileNewer);
+        let refusal = Refusal::config_file_invalid(Path::new("/scratch/config.json"), 3);
+        assert_eq!(refusal.code(), RefusalCode::ConfigFileInvalid);
         assert_eq!(
             refusal.parameters(),
-            &[("file", "/scratch/config.json".to_owned())]
+            &[
+                ("file", "/scratch/config.json".to_owned()),
+                ("line", "3".to_owned())
+            ]
         );
-        assert_eq!(refusal.to_string(), "refused: config_file_newer");
+        assert_eq!(refusal.to_string(), "refused: config_file_invalid");
     }
 }

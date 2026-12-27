@@ -557,6 +557,7 @@ impl LineSpan {
 )]
 mod tests {
     use super::*;
+    use crate::config::UnknownFields;
 
     const GLUONO_FILE: &str = "/home/sample/.config/gluono/gluono.gitconfig";
 
@@ -741,6 +742,7 @@ mod tests {
             account: "sample".to_owned(),
             scopes: None,
             is_used_by_git: true,
+            unknown_fields: UnknownFields::default(),
         }];
         assert!(
             !rewriter

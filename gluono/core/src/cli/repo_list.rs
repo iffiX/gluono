@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crate::cli::entry::{Invocation, open_machine, print_error, print_lines};
 use crate::cli::init::site_git;
-use crate::cli::repo_site::describe_site_error;
+use crate::cli::repo_site::{describe_site_error, unknown_site_line};
 use crate::constants::{SITES_CACHE_AGE_IN_DAYS_FROM, SITES_CACHE_AGE_IN_HOURS_FROM};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
 use crate::lfs::LfsState;
@@ -28,7 +28,7 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
     };
     let words = &words;
     let document = &machine.document;
-    if document.sites.is_empty() {
+    if document.sites.is_empty() && document.unknown_sites.is_empty() {
         print_lines(&[words.word("site.none", &[])]);
         return ExitCode::SUCCESS;
     }
@@ -82,6 +82,9 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
             &listing,
             is_workflow_scope_missing(&machine.secrets, site),
         );
+    }
+    for entry in &document.unknown_sites {
+        print_lines(&[unknown_site_line(words, entry)]);
     }
     if is_failed {
         ExitCode::FAILURE

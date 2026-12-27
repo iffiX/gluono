@@ -22,7 +22,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["form", "r
 rpassword = "7.5.5"
 russh = { version = "0.67.1", default-features = false, features = ["aws-lc-rs", "cipher-aes-ctr", "cipher-aes-gcm", "hash-sha1", "key-ecdsa", "key-encryption", "key-rsa"] }
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha2 = "0.11.3"
 sys-locale = "0.3.2"
 tauri = { version = "2.13.1", features = ["tray-icon"] }
@@ -51,3 +51,12 @@ unwrap_used = "deny"
 codegen-units = 1
 lto = "fat"
 strip = "symbols"
+
+# scrypt opens an export in about one second built with optimizations, and
+# in about twenty without, so a test of an export made at age's own work
+# factor builds it optimized.
+[profile.dev.package.scrypt]
+opt-level = 3
+
+[profile.dev.package.salsa20]
+opt-level = 3

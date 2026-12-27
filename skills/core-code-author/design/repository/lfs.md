@@ -37,6 +37,7 @@ there.
 | A path of no route returns 404 with no body. | git-lfs sends `POST <base>/locks/verify` before a push. After a 404 it writes `locksverify = false` into the repository's `.git/config` and pushes (E1). |
 | `/api/version` and the page's files are the routes without the machine key ([state_document.md](../ui/state_document.md), "Routes"). | `gluono settings show` and the window tell Gluono's service from another program on the port by it. |
 | `service/server.rs` merges the routes of each file of `service/` into one router. | A route of the page is then one more file beside `lfs_routes.rs`. |
+| The address in a repository's `.lfsconfig` never changes: the port 23245, the path's shape `/s/<storage>/<account>/<repository>` and the storage's name in it (iffi, 2026-12-26). A later Gluono serves every address an earlier one wrote, and a new route is a new path beside these. | The address is committed in every configured repository's history, and a clone of an old commit names it as it was. |
 
 ## Who can call
 
@@ -95,6 +96,7 @@ one it saw refused.
 | --- | --- |
 | The storage's name is a storage name ([storage.md](../storage/storage.md), "Adding and forgetting"). | `storage_name_invalid`, 422 or 400 |
 | The storage is configured on this machine. | `storage_unknown`, 404 |
+| The storage's address and key are of kinds this Gluono knows ([misc/config.md](../../misc/config.md), "The rules of the format"). | `storage_kind_unknown`, 404 |
 | The prefix's account and repository are plain names, and the account is no `_gluono`. | `prefix_invalid`, 422 or 400 |
 | An oid is 64 lowercase hex digits. | `oid_invalid`, 422 or 400 |
 | A relayed upload's body is the size its address names, and a `Content-Length` equals it. | `upload_length_mismatch`, 400 |
@@ -120,7 +122,7 @@ names the storage alone.
 
 | Refusal | Status |
 | --- | --- |
-| `storage_unknown`, and `object_missing` of a relayed GET or a verify | 404 |
+| `storage_unknown`, `storage_kind_unknown`, and `object_missing` of a relayed GET or a verify | 404 |
 | `storage_name_invalid`, `prefix_invalid`, `oid_invalid`, `batch_invalid`, `transfer_unsupported`, `hash_algo_unsupported` of a batch or a relayed GET | 422 |
 | `storage_name_invalid`, `prefix_invalid`, `oid_invalid`, `batch_invalid`, `upload_length_mismatch`, `upload_hash_mismatch`, `object_size_mismatch` of a relayed PUT or a verify | 400 |
 | `storage_unreachable`, `storage_refused`, `storage_answer_invalid` | 502 |
@@ -198,6 +200,7 @@ starts with the UTC moment, as `20261223T120005Z`, and is one of these:
 | Line | Written |
 | --- | --- |
 | `start 127.0.0.1:<port> gluono <version>` | when the service starts serving |
+| `unknown config.json <path>` and `unknown secrets.json <path>`, as `unknown config.json sites[0].avatar` | after the start line, once for each field and each entry of the two files this Gluono does not know, never with its value |
 | `<method> <path> <status> in <bytes> out <bytes> <ms> ms` | when a request's answer ends |
 | `port 127.0.0.1:<port> is taken, moved to 127.0.0.1:<port>` | when the service moves to a spare port |
 | `failure <code>: <cause>` and `failure <cause>` | when a storage, a file or the server fails |

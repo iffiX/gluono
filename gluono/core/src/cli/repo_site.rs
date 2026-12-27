@@ -11,7 +11,7 @@ use clap::{Args, Subcommand};
 use crate::cli::entry::{Invocation, confirm, error_chain, open_machine, print_error, print_lines};
 use crate::cli::init::rewrite_git_setup;
 use crate::cli::settings::describe_config_error;
-use crate::config::{ConfigReader, MachineConfig};
+use crate::config::{ConfigReader, MachineConfig, UnknownKind};
 use crate::errors::{Refusal, SiteRequestError, SiteTokenError};
 use crate::sites::{
     SiteCache, SiteState, add_site, is_workflow_scope_missing, remove_site, set_site_used_by_git,
@@ -211,7 +211,7 @@ fn rewrite_sites(invocation: &Invocation, words: &Words) -> ExitCode {
 
 /// Prints each site and the state of its sign-in.
 fn list(machine: &MachineConfig, words: &Words) -> ExitCode {
-    if machine.document.sites.is_empty() {
+    if machine.document.sites.is_empty() && machine.document.unknown_sites.is_empty() {
         print_lines(&[words.word("site.none", &[])]);
         return ExitCode::SUCCESS;
     }
@@ -234,9 +234,29 @@ fn list(machine: &MachineConfig, words: &Words) -> ExitCode {
                 words.word("site.line_git_off", &[("line", &line)])
             }
         })
+        .chain(
+            machine
+                .document
+                .unknown_sites
+                .iter()
+                .map(|entry| unknown_site_line(words, entry)),
+        )
         .collect();
     print_lines(&lines);
     ExitCode::SUCCESS
+}
+
+/// Returns the line of a site of a kind this Gluono does not know: its
+/// host, its account and its kind, as the file writes them.
+pub(super) fn unknown_site_line(words: &Words, entry: &UnknownKind) -> String {
+    words.word(
+        "site.line_kind_unknown",
+        &[
+            ("host", entry.fields.text("host").unwrap_or_default()),
+            ("account", entry.fields.text("account").unwrap_or_default()),
+            ("kind", &entry.kind),
+        ],
+    )
 }
 
 /// Removes a site and its token after the person confirms, and names the

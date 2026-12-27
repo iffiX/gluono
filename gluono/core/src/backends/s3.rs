@@ -638,6 +638,7 @@ mod tests {
     use super::*;
     use crate::backends::S3Provider;
     use crate::config::Secret;
+    use crate::config::UnknownFields;
 
     const MIB: u64 = 1024 * 1024;
 
@@ -649,11 +650,13 @@ mod tests {
                 bucket: "gluono".to_owned(),
                 region: "us-east-1".to_owned(),
                 is_path_style,
+                unknown_fields: UnknownFields::default(),
             },
             &S3Key {
                 name: "lab".to_owned(),
                 access_key_id: "gluono".to_owned(),
                 secret_access_key: Secret::new("storage-key-sample-value".to_owned()),
+                unknown_fields: UnknownFields::default(),
             },
         )
         .unwrap()

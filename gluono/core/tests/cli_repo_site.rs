@@ -196,7 +196,10 @@ fn write_0_1_0_machine(dev_root: &Path, access: &str) {
 fn config_beside_sites(dev_root: &Path) -> serde_json::Value {
     let text = fs::read_to_string(dev_root.join("config.json")).unwrap();
     let mut config: serde_json::Value = serde_json::from_str(&text).unwrap();
-    config.as_object_mut().unwrap().remove("sites");
+    let fields = config.as_object_mut().unwrap();
+    fields.remove("sites");
+    fields.remove("version");
+    fields.remove("gluono");
     config
 }
 
@@ -246,6 +249,10 @@ fn a_0_1_0_sign_in_needs_a_new_one_for_workflow_files_and_each_sign_in_replaces_
         serde_json::json!(["repo"])
     );
     assert_eq!(config_beside_sites(&dev_root), beside_before);
+    let written: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dev_root.join("config.json")).unwrap()).unwrap();
+    assert_eq!(written["gluono"], env!("CARGO_PKG_VERSION"));
+    assert!(written.get("version").is_none(), "{written}");
     let listed = run(scratch.path(), &fake, &["repo", "site", "list"]);
     assert_eq!(
         stdout_of(&listed),

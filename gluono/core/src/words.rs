@@ -198,9 +198,10 @@ mod tests {
     #[test]
     fn a_refusal_is_worded_with_its_parameters() {
         let words = Words::new();
-        let text = words.refusal(&Refusal::config_file_newer(Path::new(
-            "/scratch/config.json",
-        )));
+        let text = words.refusal(&Refusal::config_file_invalid(
+            Path::new("/scratch/config.json"),
+            3,
+        ));
         assert!(text.contains("/scratch/config.json"), "{text}");
         assert!(!text.contains('{'), "{text}");
     }

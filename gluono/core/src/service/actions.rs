@@ -16,6 +16,7 @@ use crate::backends::{
     RepositoryPrefix, S3Fields, S3Provider, SftpSignInFields, check_backend, directory_address,
     open_backend, s3_address, sftp_address, sftp_host_key, sftp_storage_key, trusted_sftp_host_key,
 };
+use crate::config::UnknownFields;
 use crate::config::{
     ConfigExport, ConfigImport, ConfigReader, ConfigWriter, ExportPassphrase, LanguageSetting,
     MachineConfig, S3Key, Secret, SftpSignInKind, Storage, StorageAddress, StorageKey, Theme,
@@ -135,10 +136,16 @@ async fn run_document_action(
         "trust_host_key" => trust_host_key(store, parse(action, body)?).await,
         "set_language" => {
             let LanguageParameters { language } = parse(action, body)?;
+            if matches!(language, LanguageSetting::Unknown(_)) {
+                return Err(Refusal::action_invalid(action));
+            }
             change_appearance(store, move |appearance| appearance.language = language).await
         }
         "set_theme" => {
             let ThemeParameters { theme } = parse(action, body)?;
+            if matches!(theme, Theme::Unknown(_)) {
+                return Err(Refusal::action_invalid(action));
+            }
             change_appearance(store, move |appearance| appearance.theme = theme).await
         }
         "set_start_at_login" => {
@@ -175,11 +182,7 @@ async fn storage_of(
     name: &str,
 ) -> Result<(MachineConfig, Storage), Refusal> {
     let machine = read_machine(store).await?;
-    let storage = machine
-        .document
-        .storage(name)
-        .cloned()
-        .ok_or_else(|| Refusal::storage_unknown(name))?;
+    let storage = machine.usable_storage(name)?.clone();
     Ok((machine, storage))
 }
 
@@ -352,12 +355,7 @@ async fn plan_configure(
         named_port: environment.named_port,
     };
     let is_site_holding = site_objects_of_plan(&request, &committed, choice).await?;
-    let storages: Vec<String> = machine
-        .document
-        .storages
-        .iter()
-        .map(|storage| storage.name.clone())
-        .collect();
+    let storages = machine.usable_storage_names();
     LfsConfigurePlan::new(
         &committed,
         choice,
@@ -452,6 +450,9 @@ async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Res
     machine.check_new_storage_name(&name)?;
     let key = match &address {
         StorageAddress::Directory(_) => None,
+        StorageAddress::Unknown(entry) => {
+            return Err(Refusal::storage_kind_unknown(&name, &entry.kind));
+        }
         StorageAddress::Sftp(address) => Some(sftp_storage_key(
             &name,
             address.sign_in,
@@ -475,12 +476,14 @@ async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Res
                 name: name.clone(),
                 access_key_id,
                 secret_access_key: secret,
+                unknown_fields: UnknownFields::default(),
             }))
         }
     };
     let mut storage = Storage {
         name: name.clone(),
         address,
+        unknown_fields: UnknownFields::default(),
     };
     if let StorageAddress::Sftp(address) = &mut storage.address {
         let known_hosts = store.environment.known_hosts.as_deref();
@@ -551,8 +554,9 @@ async fn trust_host_key(
 }
 
 /// Encrypts this machine's sites and storages, with their tokens and keys,
-/// with the passphrase, and answers `{"text", "sites", "storages"}`: the
-/// armored text and the two counts.
+/// with the passphrase, and answers `{"text", "sites", "storages",
+/// "left_out"}`: the armored text, the two counts, and how many sites and
+/// storages of a kind this Gluono does not know it left out.
 async fn export(
     store: &Arc<ControlStore>,
     parameters: ExportParameters,
@@ -564,6 +568,7 @@ async fn export(
     }
     let passphrase = ExportPassphrase::new(parameters.passphrase)?;
     let (sites, storages) = (export.sites.len(), export.storages.len());
+    let left_out = ConfigExport::left_out_of(&machine);
     let sealed = tokio::task::spawn_blocking(move || export.seal(&passphrase, None))
         .await
         .map_err(|_| Refusal::service_config_unreadable())?;
@@ -573,7 +578,13 @@ async fn export(
             .write(&format!("failure export {}", error_chain(&error)));
         Refusal::service_config_unreadable()
     })?;
-    Ok(json!({ "text": text, "sites": sites, "storages": storages }).to_string())
+    Ok(json!({
+        "text": text,
+        "sites": sites,
+        "storages": storages,
+        "left_out": left_out,
+    })
+    .to_string())
 }
 
 /// Opens an export with its passphrase and imports it as `gluono settings import`
@@ -630,6 +641,7 @@ async fn import(
         "added_storages": names(&import.added_storages),
         "replaced_storages": names(&import.replaced_storages),
         "skipped_storages": names(&import.skipped_storages),
+        "unknown_kind_count": import.unknown_kind_count,
         "unreachable": unreachable,
     })
     .to_string())

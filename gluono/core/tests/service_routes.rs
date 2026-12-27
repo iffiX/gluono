@@ -400,7 +400,7 @@ fn write_machine(config_root: &Path, machine: Machine) {
         None => json!([]),
     };
     let config = json!({
-        "version": 1,
+        "gluono": env!("CARGO_PKG_VERSION"),
         "sites": sites,
         "storages": machine.storages,
         "repositories": [],
@@ -408,7 +408,7 @@ fn write_machine(config_root: &Path, machine: Machine) {
         "is_start_at_login": false,
     });
     let secrets = json!({
-        "version": 1,
+        "gluono": env!("CARGO_PKG_VERSION"),
         "machine_key": MACHINE_KEY,
         "sites": tokens,
         "storages": machine.keys,
@@ -1415,6 +1415,7 @@ async fn the_document_the_stream_and_the_log_hold_no_key_and_no_token() {
             },
         })],
         keys: vec![json!({
+            "kind": "s3",
             "name": "lab-minio",
             "access_key_id": S3_KEY_ID,
             "secret_access_key": S3_SECRET,
@@ -1497,6 +1498,7 @@ async fn an_export_of_one_service_is_imported_by_another_and_reaches_no_log() {
             }),
         ],
         keys: vec![json!({
+            "kind": "s3",
             "name": "lab-minio",
             "access_key_id": S3_KEY_ID,
             "secret_access_key": S3_SECRET,
@@ -1580,6 +1582,7 @@ async fn an_export_of_one_service_is_imported_by_another_and_reaches_no_log() {
             "added_storages": [{ "name": "lab-nas" }, { "name": "lab-minio" }],
             "replaced_storages": [],
             "skipped_storages": [],
+            "unknown_kind_count": 0,
             "unreachable": ["lab-minio"],
         })
     );
@@ -2057,6 +2060,7 @@ async fn a_configure_s_push_shows_its_step_and_rising_numbers_and_ends_with_no_j
             },
         })],
         keys: vec![json!({
+            "kind": "s3",
             "name": "lab-minio",
             "access_key_id": S3_KEY_ID,
             "secret_access_key": S3_SECRET,

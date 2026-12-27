@@ -5,6 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::config::UnknownFields;
 use crate::config::{
     ConfigDocument, ConfigLock, ConfigReader, ConfigWriter, MachineConfig, Repository,
 };
@@ -182,6 +183,7 @@ pub(crate) fn set_local_folder(
         host: host.to_owned(),
         name: repository.to_owned(),
         folder,
+        unknown_fields: UnknownFields::default(),
     });
 }
 

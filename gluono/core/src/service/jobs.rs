@@ -459,6 +459,16 @@ pub(super) async fn read_local_clone(
     }
 }
 
+/// Returns the storages a refresh probes: those of a kind this Gluono
+/// knows.
+fn usable_storages(machine: &MachineConfig) -> impl Iterator<Item = &Storage> {
+    machine
+        .document
+        .storages
+        .iter()
+        .filter(|storage| machine.storage_kind_unknown(storage).is_none())
+}
+
 /// Starts the refresh of every storage: each probed and listed again, with
 /// the sets of its local clones. It is dropped while one runs.
 pub(super) async fn start_refresh_storages(store: &Arc<ControlStore>, machine: &MachineConfig) {
@@ -466,7 +476,7 @@ pub(super) async fn start_refresh_storages(store: &Arc<ControlStore>, machine: &
         if model.storages.values().any(|storage| storage.job.is_some()) {
             return false;
         }
-        for storage in &machine.document.storages {
+        for storage in usable_storages(machine) {
             let held = model.storages.entry(storage.name.clone()).or_default();
             held.job = Some(JobKind::Refresh);
             held.failure = None;
@@ -481,7 +491,7 @@ pub(super) async fn start_refresh_storages(store: &Arc<ControlStore>, machine: &
     let machine = machine.clone();
     store.spawn(async move {
         let mut storages = JoinSet::new();
-        for storage in machine.document.storages.clone() {
+        for storage in usable_storages(&machine).cloned().collect::<Vec<_>>() {
             let store = Arc::clone(&refreshing);
             let machine = machine.clone();
             storages.spawn(async move { refresh_storage(&store, &machine, &storage).await });
@@ -495,7 +505,7 @@ pub(super) async fn start_refresh_storage(store: &Arc<ControlStore>, name: &str)
     let Ok(machine) = read_machine(store).await else {
         return;
     };
-    let Some(storage) = machine.document.storage(name).cloned() else {
+    let Ok(storage) = machine.usable_storage(name).cloned() else {
         return;
     };
     let is_started = store.change(|model| {

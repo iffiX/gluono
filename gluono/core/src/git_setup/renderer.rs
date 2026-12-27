@@ -214,6 +214,7 @@ impl GitConfigRenderer {
 mod tests {
     use super::*;
     use crate::config::SiteKind;
+    use crate::config::UnknownFields;
 
     const HEAD: &str = "# Gluono's git configuration. Gluono rewrites this file, \
                         and `gluono deinit` deletes it.\n\
@@ -230,6 +231,7 @@ mod tests {
             account: account.to_owned(),
             scopes: None,
             is_used_by_git: true,
+            unknown_fields: UnknownFields::default(),
         }
     }
 

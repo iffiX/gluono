@@ -20,7 +20,7 @@ Read this file first, then the pages your change touches.
 
 ## The pages
 
-The standard has three folders and two pages beside them.
+The standard has four folders and two pages beside them.
 
 **`coding_style/`**, the surface rules: where a file goes, how a thing is
 named, how a file is laid out.
@@ -50,7 +50,7 @@ does, and `ui/` the window and every word a person reads.
 | [tests.md](design/general/tests.md) | The four blocks, parallel runs, the mirror rule, what cleaning's tests pin, what a change owes. |
 | [development.md](design/general/development.md) | Running from a checkout: `--dev` against `gluono_dev_root/`, port 23246, `GIT_CONFIG_GLOBAL`. |
 | [min_support.md](design/general/min_support.md) | The pinned toolchain, Tauri 2, the dependency rule and its table. |
-| [files.md](design/general/files.md) | The roots on each system, `config.json` and `secrets.json`, the `--dev` root. |
+| [files.md](design/general/files.md) | The roots on each system, every path Gluono writes, the `--dev` root. |
 | [git_setup.md](design/general/git_setup.md) | The rendered file and its reasons, the include, the helper, init and deinit, the package managers. |
 | [export.md](design/general/export.md) | What an export holds, its format, the passphrase's rule, what an import does, the two commands. |
 | [packaging.md](design/general/packaging.md) | The files of a release, how each package is built, the install scripts, what an install writes and an uninstall leaves, the workflow's two paths. |
@@ -80,6 +80,12 @@ does, and `ui/` the window and every word a person reads.
 | [visual.md](design/ui/visual.md) | What the accent means, the button tiers, frames, the colour variables. |
 | [ui_text.md](design/ui/ui_text.md) | How a name and a hint are worded. |
 | [ui_behavior.md](design/ui/ui_behavior.md) | Which idiom a screen reuses, effect timing, the two-press confirmation, asking before inventing an interaction. |
+
+**`misc/`**, the definition of what Gluono stores.
+
+| Page | Settles |
+| --- | --- |
+| [misc/config.md](misc/config.md) | `config.json` and `secrets.json`: what each holds, the rules of the format, unknown fields and kinds, secrets, writing, the files of 0.1.x, reorganizing a shape, and the field reference. |
 
 **`agent_work_rule/`**, how work enters the repository.
 
