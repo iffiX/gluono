@@ -1703,7 +1703,6 @@ impl GitOperator {
         if let (Some((remote, _)), Some(source)) = (upstream, &source) {
             arguments.extend(["--set-upstream", "--", remote, source].map(OsStr::new));
         }
-        let never = AtomicBool::new(false);
         let is_done = self.run_lfs_transfer(
             folder,
             "push",
@@ -1713,7 +1712,7 @@ impl GitOperator {
                     on_progress(progress);
                 }
             },
-            &never,
+            None,
         )?;
         transfer_finished(is_done)
     }
@@ -1752,7 +1751,6 @@ impl GitOperator {
                 .to_vec();
             arguments.extend(chunk.iter().map(OsStr::new));
             let mut last = None;
-            let never = AtomicBool::new(false);
             let is_done = self.run_lfs_transfer(
                 folder,
                 "lfs push",
@@ -1763,7 +1761,7 @@ impl GitOperator {
                         on_progress(progress_after(&finished, &progress));
                     }
                 },
-                &never,
+                None,
             )?;
             transfer_finished(is_done)?;
             let chunk_length = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
@@ -1799,7 +1797,7 @@ impl GitOperator {
                     on_progress(progress);
                 }
             },
-            cancel,
+            Some(cancel),
         )
     }
 
@@ -1896,7 +1894,7 @@ impl GitOperator {
             &arguments,
             &environment,
             &mut on_piece,
-            cancel,
+            Some(cancel),
         )?
         else {
             return Ok(false);
@@ -1910,14 +1908,15 @@ impl GitOperator {
 
     /// Runs a git command that transfers LFS objects in a folder, with
     /// git-lfs's progress line forced on, and passes each piece of its
-    /// outputs to a callback. It returns `false` when `cancel` stopped it.
+    /// outputs to a callback. It returns `false` when `cancel` stopped it,
+    /// and a command with no `cancel` runs to its exit.
     fn run_lfs_transfer(
         &self,
         folder: &Path,
         command: &str,
         arguments: &[&OsStr],
         on_piece: &mut dyn FnMut(&str),
-        cancel: &AtomicBool,
+        cancel: Option<&AtomicBool>,
     ) -> Result<bool, GitCommandError> {
         let mut all = vec![OsStr::new("-C"), folder.as_os_str()];
         all.extend_from_slice(arguments);

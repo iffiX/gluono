@@ -1,5 +1,6 @@
 //! The interface each system's platform implements.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
@@ -190,6 +191,10 @@ pub trait Platform: Send + Sync {
     /// Returns the [`ProgramRunError`] of a program that lists the listeners,
     /// names a process or ends it, and failed.
     fn stop_service_process(&self, port: u16) -> Result<(), ProgramRunError>;
+
+    /// Returns each of the files that a running process holds open. A file
+    /// whose state cannot be learned counts as open.
+    fn open_files(&self, files: &[PathBuf]) -> BTreeSet<PathBuf>;
 
     /// Starts a program that outlives this process, with no window and no
     /// standard input or output. It returns the process it started: the

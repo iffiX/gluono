@@ -1,6 +1,7 @@
 //! macOS: the roots under `~/Library`, and the service as a LaunchAgent of
 //! the account's GUI domain.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
@@ -209,6 +210,14 @@ impl Platform for MacosPlatform {
             }
         }
         Ok(())
+    }
+
+    fn open_files(&self, files: &[PathBuf]) -> BTreeSet<PathBuf> {
+        files
+            .iter()
+            .filter(|file| self.lsof.is_open(file).unwrap_or(true))
+            .cloned()
+            .collect()
     }
 
     fn start_detached(

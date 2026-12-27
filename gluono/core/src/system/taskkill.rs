@@ -1,4 +1,5 @@
-//! The taskkill program of Windows: the end of one process.
+//! The taskkill program of Windows: the end of one process, or of a
+//! process and every process it started.
 
 use std::ffi::OsStr;
 
@@ -32,6 +33,24 @@ impl TaskkillOperator {
     pub fn end(&self, process: u32) -> Result<(), ProgramRunError> {
         let process = process.to_string();
         let arguments = [OsStr::new("/PID"), OsStr::new(&process), OsStr::new("/F")];
+        run_program(&self.program, &arguments, &[], SYSTEM_PROGRAM_TIMEOUT)?
+            .into_success(&self.program)?;
+        Ok(())
+    }
+
+    /// Ends a process and every process it started, at once.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`ProgramRunError`] of a taskkill that failed.
+    pub fn end_tree(&self, process: u32) -> Result<(), ProgramRunError> {
+        let process = process.to_string();
+        let arguments = [
+            OsStr::new("/PID"),
+            OsStr::new(&process),
+            OsStr::new("/T"),
+            OsStr::new("/F"),
+        ];
         run_program(&self.program, &arguments, &[], SYSTEM_PROGRAM_TIMEOUT)?
             .into_success(&self.program)?;
         Ok(())

@@ -103,11 +103,11 @@ pub(super) fn start_detached(
     arguments: &[&OsStr],
     environment: &[(&str, &OsStr)],
 ) -> Result<Child, ProgramRunError> {
-    spawn_detached(program, arguments, environment, detach)
+    spawn_detached(program, arguments, environment, lead_own_process_group)
 }
 
-/// Puts a program in a process group of its own.
-fn detach(command: &mut Command) {
+/// Starts a program as the leader of a process group of its own.
+pub(super) fn lead_own_process_group(command: &mut Command) {
     command.process_group(0);
 }
 

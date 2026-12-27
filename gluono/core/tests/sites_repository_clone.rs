@@ -170,6 +170,9 @@ const TRACK_BIN: &str = "*.bin filter=lfs diff=lfs merge=lfs -text\n";
 const LFS_FILTER: &str = "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\
     \tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n";
 
+/// The oid of the downloads in progress a stopped git-lfs leaves in a test.
+const LEFT_OID: &str = "4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393";
+
 /// Returns the contents of the LFS file of a number.
 fn lfs_contents(n: usize) -> String {
     format!("model {n}\n").repeat(200)
@@ -486,6 +489,14 @@ fn a_cancelled_download_keeps_the_clone_and_continues_from_its_folder() {
     fs::write(&config, format!("{text}{LFS_FILTER}")).unwrap();
     let address = scratch.lfs_remote();
     let cancel = AtomicBool::new(false);
+    let incomplete = scratch
+        .parent()
+        .join("atlas")
+        .join(".git")
+        .join("lfs")
+        .join("incomplete");
+    let left = incomplete.join(format!("{LEFT_OID}3528981310"));
+    let part = incomplete.join(format!("{LEFT_OID}.part"));
     let cloned = clone_repository(
         &scratch.config_root(),
         platform().as_ref(),
@@ -496,6 +507,9 @@ fn a_cancelled_download_keeps_the_clone_and_continues_from_its_folder() {
         &scratch.parent(),
         &mut |event| {
             if event == RepositoryCloneEvent::Started(RepositoryCloneStep::Download) {
+                fs::create_dir_all(&incomplete).unwrap();
+                fs::write(&left, b"half of an object").unwrap();
+                fs::write(&part, b"half of an object").unwrap();
                 cancel.store(true, Ordering::SeqCst);
             }
         },
@@ -510,8 +524,14 @@ fn a_cancelled_download_keeps_the_clone_and_continues_from_its_folder() {
         other => panic!("not a cancelled download: {other:?}"),
     };
     assert!(is_download_unfinished(&folder));
+    assert!(
+        !left.exists(),
+        "the download in progress the run left stays"
+    );
+    assert!(part.is_file());
     let mut events = Vec::new();
     let continued = continue_clone(
+        platform().as_ref(),
         &scratch.git(),
         &folder,
         &mut |event| events.push(event),

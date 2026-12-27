@@ -9,12 +9,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::thread;
+use std::time::SystemTime;
 
 use crate::config::{ConfigLock, ConfigReader, ConfigWriter, MachineConfig};
 use crate::constants::{SITES_CLONE_REMOVE_ATTEMPTS, SITES_CLONE_REMOVE_PAUSE};
 use crate::errors::{GitCommandError, Refusal, RepositoryCloneError};
 use crate::lfs::{
-    LfsAttributeFiles, clear_download_unfinished, is_download_unfinished, mark_download_unfinished,
+    LfsAttributeFiles, clear_download_unfinished, incomplete_names, is_download_unfinished,
+    mark_download_unfinished, remove_left_downloads,
 };
 use crate::platforms::Platform;
 use crate::sites::local_folder::{canonical_folder, set_local_folder};
@@ -43,7 +45,8 @@ pub fn https_clone_address(host: &str, repository: &str) -> String {
 ///
 /// # Arguments
 ///
-/// * `platform` - Creates the secrets file owner-only when it is missing.
+/// * `platform` - Creates the secrets file owner-only when it is missing,
+///   and tells the files a running process holds open.
 /// * `git` - The git that clones.
 /// * `host` - The repository's site's host.
 /// * `repository` - The repository, as `owner/name`.
@@ -86,7 +89,7 @@ pub fn clone_repository(
     let folder = clone_folder(&parent, repository)?;
     if fs::symlink_metadata(&folder).is_ok() {
         if is_clone_to_continue(config_root, host, repository, &folder)? {
-            return continue_clone(git, &folder, on_event, cancel);
+            return continue_clone(platform, git, &folder, on_event, cancel);
         }
         return Err(Refusal::folder_exists(&folder).into());
     }
@@ -115,7 +118,7 @@ pub fn clone_repository(
     if !has_download {
         return Ok(RepositoryCloned::Done(folder));
     }
-    download(git, &folder, on_event, cancel)
+    download(platform, git, &folder, on_event, cancel)
 }
 
 /// Continues the download of a clone's LFS files that has not ended: git-lfs
@@ -124,6 +127,7 @@ pub fn clone_repository(
 ///
 /// # Arguments
 ///
+/// * `platform` - Tells the files a running process holds open.
 /// * `git` - The git whose git-lfs downloads.
 /// * `folder` - The clone's folder.
 /// * `on_event` - Called with the download's start and each progress line.
@@ -135,6 +139,7 @@ pub fn clone_repository(
 ///   folder that is gone.
 /// * [`RepositoryCloneError::Record`] when the record could not be removed.
 pub fn continue_clone(
+    platform: &dyn Platform,
     git: &GitOperator,
     folder: &Path,
     on_event: &mut dyn FnMut(RepositoryCloneEvent),
@@ -143,7 +148,7 @@ pub fn continue_clone(
     if !folder.is_dir() {
         return Err(Refusal::folder_missing(folder).into());
     }
-    download(git, folder, on_event, cancel)
+    download(platform, git, folder, on_event, cancel)
 }
 
 /// Returns the folder a clone of a repository goes into under a parent: the
@@ -185,19 +190,25 @@ fn is_clone_to_continue(
 
 /// Downloads a clone's LFS files, brings the index's record of the files
 /// git-lfs wrote up to date however the download ended, and removes the
-/// record that the download has not ended when it ends.
+/// record that the download has not ended when it ends. A download that
+/// stopped has the downloads in progress its git-lfs left removed.
 fn download(
+    platform: &dyn Platform,
     git: &GitOperator,
     folder: &Path,
     on_event: &mut dyn FnMut(RepositoryCloneEvent),
     cancel: &AtomicBool,
 ) -> Result<RepositoryCloned, RepositoryCloneError> {
+    let before = incomplete_names(folder);
     on_event(RepositoryCloneEvent::Started(RepositoryCloneStep::Download));
     let pulled = git.lfs_pull(
         folder,
         &mut |progress| on_event(RepositoryCloneEvent::Transfer(progress)),
         cancel,
     );
+    if !matches!(pulled, Ok(true)) {
+        remove_left_downloads(platform, folder, &before, SystemTime::now());
+    }
     // git-lfs brings the index up to date at its end alone. A failed refresh
     // leaves git status naming files whose bytes are right.
     let _ = git.refresh_index(folder);

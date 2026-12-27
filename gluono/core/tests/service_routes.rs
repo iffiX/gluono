@@ -15,6 +15,7 @@
 
 mod fakes;
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -348,6 +349,10 @@ impl Platform for FakeManagerPlatform {
 
     fn start_service(&self) -> Result<bool, ServiceRegistrationError> {
         Ok(false)
+    }
+
+    fn open_files(&self, files: &[PathBuf]) -> BTreeSet<PathBuf> {
+        self.system.open_files(files)
     }
 
     fn check_service_manager(&self) -> Result<(), ServiceRegistrationError> {

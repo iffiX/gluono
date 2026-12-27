@@ -3,7 +3,8 @@
 //! suggestion, the plan and its applier, and what each pattern matches. The
 //! pointer file, the objects each ref uses, what a clean moves, and the
 //! trash. git-lfs's Batch API and the transfers the service relays. The
-//! record of a clone whose download of LFS files has not ended.
+//! record of a clone whose download of LFS files has not ended, and the
+//! files a stopped download left.
 
 mod attribute_files;
 mod batch;
@@ -14,6 +15,7 @@ mod configure_plan;
 mod download_record;
 mod file_versions;
 mod git_attributes;
+mod incomplete_files;
 mod lfs_config;
 mod lfs_state;
 mod lfs_suggestion;
@@ -49,6 +51,7 @@ pub use git_attributes::parse_tracked_patterns;
 pub use git_attributes::{
     is_trackable_pattern, line_pattern, rewrite_tracked_patterns, tracking_line,
 };
+pub use incomplete_files::{incomplete_names, remove_left_downloads};
 pub use lfs_config::{LfsConfig, LfsStorageAddress};
 pub use lfs_state::{LfsState, read_folder_storage};
 pub use lfs_suggestion::{LfsSuggestion, scan_suggestions, suggest_patterns};

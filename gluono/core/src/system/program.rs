@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::constants::{ENV_GIT_LOCAL_VARIABLES, SYSTEM_OUTPUT_READ_BYTES, SYSTEM_WAIT_STEP_MAX};
 use crate::errors::ProgramRunError;
-use crate::platforms::hide_console_window;
+use crate::platforms::{end_process_tree, hide_console_window, lead_own_process_group};
 
 /// Runs a program to its exit, and stops it when it runs past its timeout.
 /// Its standard input is empty and its standard error is discarded.
@@ -227,7 +227,8 @@ pub(crate) fn run_program_with_input(
     input: &[u8],
     timeout: Option<Duration>,
 ) -> Result<ProgramBytesOutput, ProgramRunError> {
-    let mut child = spawn_piped(program, arguments, environment, Stdio::piped())?;
+    let command = program_command(program, arguments, environment);
+    let mut child = spawn_piped(program, command, Stdio::piped())?;
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -271,9 +272,11 @@ pub(crate) fn run_program_with_input(
 
 /// Runs a program to its exit with no time limit, and passes each piece of
 /// its standard output and its standard error to a callback as it arrives.
-/// A piece ends with its `\r` or `\n`. The program is stopped when `cancel`
-/// turns true. The output it returns drops each piece a `\r` ends that no
-/// `\n` follows, but the last.
+/// A piece ends with its `\r` or `\n`. A program that can be cancelled
+/// leads a process group of its own, and the cancel ends it with every
+/// program it started, as git starts git-lfs: a program git started would
+/// otherwise run on, and hold the outputs open to its end. The output it
+/// returns drops each piece a `\r` ends that no `\n` follows, but the last.
 ///
 /// # Arguments
 ///
@@ -281,7 +284,9 @@ pub(crate) fn run_program_with_input(
 /// * `environment` - Variables set for the program on top of this process's.
 /// * `on_piece` - Called on this thread with each piece of either output, in
 ///   the order the pieces arrive.
-/// * `cancel` - Stops the program when it is set.
+/// * `cancel` - Stops the program when it is set, or `None` for a program
+///   that runs to its exit in this process's group, where a terminal's
+///   Ctrl+C reaches it.
 ///
 /// # Errors
 ///
@@ -293,9 +298,13 @@ pub(crate) fn run_program_streamed(
     arguments: &[&OsStr],
     environment: &[(&str, &OsStr)],
     on_piece: &mut dyn FnMut(&str),
-    cancel: &AtomicBool,
+    cancel: Option<&AtomicBool>,
 ) -> Result<Option<ProgramBytesOutput>, ProgramRunError> {
-    let mut child = spawn_piped(program, arguments, environment, Stdio::null())?;
+    let mut command = program_command(program, arguments, environment);
+    if cancel.is_some() {
+        lead_own_process_group(&mut command);
+    }
+    let mut child = spawn_piped(program, command, Stdio::null())?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let (sender, receiver) = mpsc::channel();
@@ -316,9 +325,12 @@ pub(crate) fn run_program_streamed(
                 Ok(received) => on_received(received),
                 Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
             }
-            if cancel.load(Ordering::Relaxed) {
+            if cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
                 is_cancelled = true;
-                // The kill's error is ignored, and the wait below returns the exit.
+                // Both errors are ignored: the kill of the program alone
+                // follows the end of its group, and the wait below returns
+                // the exit.
+                let _ = end_process_tree(child.id());
                 let _ = child.kill();
                 break child.wait();
             }
@@ -382,11 +394,9 @@ fn program_command(
 /// Starts a program with its standard output and error piped.
 fn spawn_piped(
     program: &str,
-    arguments: &[&OsStr],
-    environment: &[(&str, &OsStr)],
+    mut command: Command,
     stdin: Stdio,
 ) -> Result<Child, ProgramRunError> {
-    let mut command = program_command(program, arguments, environment);
     command
         .stdin(stdin)
         .stdout(Stdio::piped())
@@ -687,6 +697,7 @@ mod tests {
     use crate::constants::ENV_GIT_INDEX_FILE;
 
     const SLEEP_VARIABLE: &str = "GLUONO_TEST_SLEEP_SECONDS";
+    const STARTER_VARIABLE: &str = "GLUONO_TEST_STARTER";
 
     #[test]
     fn git_s_local_variables_are_removed_and_the_given_ones_set_after() {
@@ -898,7 +909,7 @@ mod tests {
             &echo_arguments(),
             &[(ECHO_VARIABLE, OsStr::new("1"))],
             &mut |piece| pieces.push(piece.to_owned()),
-            &AtomicBool::new(false),
+            None,
         )
         .unwrap()
         .unwrap();
@@ -940,8 +951,49 @@ mod tests {
             ],
             &[(SLEEP_VARIABLE, OsStr::new("60"))],
             &mut |_| {},
-            &AtomicBool::new(true),
+            Some(&AtomicBool::new(true)),
         )
+        .unwrap();
+        assert!(stopped.is_none());
+        assert!(started.elapsed() < Duration::from_secs(30));
+    }
+
+    /// Starts this test binary as a sleeper of 60 s that shares its outputs,
+    /// then sleeps 60 s itself, when the variable is set.
+    #[test]
+    fn starter() {
+        if std::env::var_os(STARTER_VARIABLE).is_some() {
+            let mut sleeper = Command::new(this_test_binary())
+                .args(["--exact", "system::program::tests::sleeper"])
+                .env_remove(STARTER_VARIABLE)
+                .env(SLEEP_VARIABLE, "60")
+                .spawn()
+                .unwrap();
+            thread::sleep(Duration::from_secs(60));
+            sleeper.wait().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_cancel_ends_the_programs_a_program_started() {
+        let cancel = AtomicBool::new(false);
+        let started = Instant::now();
+        let stopped = thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_secs(2));
+                cancel.store(true, Ordering::Relaxed);
+            });
+            run_program_streamed(
+                &this_test_binary(),
+                &[
+                    OsStr::new("--exact"),
+                    OsStr::new("system::program::tests::starter"),
+                ],
+                &[(STARTER_VARIABLE, OsStr::new("1"))],
+                &mut |_| {},
+                Some(&cancel),
+            )
+        })
         .unwrap();
         assert!(stopped.is_none());
         assert!(started.elapsed() < Duration::from_secs(30));

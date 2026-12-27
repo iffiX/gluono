@@ -955,9 +955,13 @@ pub(super) async fn start_clone(
                     &mut on_event,
                     &cancel,
                 ),
-                CloneStart::Continue(folder) => {
-                    continue_clone(&environment.git, folder, &mut on_event, &cancel)
-                }
+                CloneStart::Continue(folder) => continue_clone(
+                    environment.platform.as_ref(),
+                    &environment.git,
+                    folder,
+                    &mut on_event,
+                    &cancel,
+                ),
             }
             .map_err(|error| clone_refusal(&environment.config_root, &error))
         })

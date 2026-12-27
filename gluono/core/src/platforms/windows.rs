@@ -3,9 +3,11 @@
 //! console events that stop the service, and the service as a value of
 //! the account's `Run` key, which Windows starts at its log on.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -116,6 +118,17 @@ fn detach(command: &mut Command) {
 /// its own.
 pub(crate) fn hide_console_window(command: &mut Command) {
     command.creation_flags(SYSTEM_WINDOWS_NO_WINDOW_FLAG);
+}
+
+/// Returns whether a running process holds a file open: an open of the file
+/// that shares it with no other handle fails with a sharing violation. A
+/// file that cannot be opened for another reason counts as open, and a file
+/// that is gone as closed.
+fn is_held_open(file: &Path) -> bool {
+    match OpenOptions::new().read(true).share_mode(0).open(file) {
+        Ok(_) => false,
+        Err(error) => error.kind() != io::ErrorKind::NotFound,
+    }
 }
 
 /// Windows.
@@ -337,6 +350,14 @@ impl Platform for WindowsPlatform {
             }
         }
         Ok(())
+    }
+
+    fn open_files(&self, files: &[PathBuf]) -> BTreeSet<PathBuf> {
+        files
+            .iter()
+            .filter(|file| is_held_open(file))
+            .cloned()
+            .collect()
     }
 
     fn start_detached(

@@ -1,6 +1,8 @@
-//! The lsof program of macOS: the processes that listen on a port.
+//! The lsof program of macOS: the processes that listen on a port, and
+//! whether some process holds a file open.
 
 use std::ffi::OsStr;
+use std::path::Path;
 
 use crate::constants::SYSTEM_PROGRAM_TIMEOUT;
 use crate::errors::ProgramRunError;
@@ -55,6 +57,22 @@ impl LsofOperator {
         }
         let output = output.into_success(&self.program)?;
         Ok(listed_processes(&output.stdout))
+    }
+
+    /// Returns whether some process holds a file open. lsof exits 1 with
+    /// no output for a file no process holds.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`ProgramRunError`] of an lsof that failed.
+    pub fn is_open(&self, file: &Path) -> Result<bool, ProgramRunError> {
+        let arguments = [OsStr::new("-t"), OsStr::new("--"), file.as_os_str()];
+        let output = run_program(&self.program, &arguments, &[], SYSTEM_PROGRAM_TIMEOUT)?;
+        if output.status.code() == Some(LSOF_NOTHING_FOUND_CODE) && output.stdout.is_empty() {
+            return Ok(false);
+        }
+        output.into_success(&self.program)?;
+        Ok(true)
     }
 }
 

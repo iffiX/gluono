@@ -1,6 +1,7 @@
 //! Linux: the roots under the XDG base directories, and the service as a
 //! systemd user unit.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io;
@@ -76,6 +77,39 @@ fn socket_holders(proc_root: &Path, inodes: &[u64]) -> Vec<(u32, String)> {
             Some((process, command.trim_end().to_owned()))
         })
         .collect()
+}
+
+/// Returns each of the files that a process of a process directory holds
+/// open, by the links of its `fd`. A process whose files this account
+/// cannot read is passed by: a process of another account is not one that
+/// writes this account's files. A process directory that cannot be read
+/// counts every file as open.
+fn open_files_of(proc_root: &Path, files: &[PathBuf]) -> BTreeSet<PathBuf> {
+    let Ok(entries) = fs::read_dir(proc_root) else {
+        return files.iter().cloned().collect();
+    };
+    let mut open = BTreeSet::new();
+    for entry in entries.filter_map(Result::ok) {
+        let is_process = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.bytes().all(|byte| byte.is_ascii_digit()));
+        let Some(descriptors) = is_process
+            .then(|| fs::read_dir(entry.path().join("fd")).ok())
+            .flatten()
+        else {
+            continue;
+        };
+        for target in descriptors
+            .filter_map(Result::ok)
+            .filter_map(|file| fs::read_link(file.path()).ok())
+        {
+            if let Some(file) = files.iter().find(|file| **file == target) {
+                open.insert(file.clone());
+            }
+        }
+    }
+    open
 }
 
 /// Returns the real user id of a process of the process directory, from
@@ -284,6 +318,10 @@ impl Platform for LinuxPlatform {
             }
         }
         Ok(())
+    }
+
+    fn open_files(&self, files: &[PathBuf]) -> BTreeSet<PathBuf> {
+        open_files_of(&self.proc_root, files)
     }
 
     fn start_detached(

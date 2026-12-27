@@ -434,6 +434,13 @@ pub const LFS_CLONE_GIT_DIR_NAME: &str = ".git";
 /// of its LFS files to the end of that download.
 pub const LFS_DOWNLOAD_RECORD_FILE_NAME: &str = "gluono-download";
 
+/// The folder of a clone's git directory where git-lfs writes each object
+/// it downloads before moving it into the LFS store.
+pub const LFS_INCOMPLETE_DIR: &str = "lfs/incomplete";
+
+/// The length of an object's oid, the SHA-256 of its bytes in hex.
+pub const LFS_OID_LENGTH: usize = 64;
+
 /// The file a configure run locks in the repository's git directory while
 /// it runs. A run the system stopped holds no lock.
 pub const LFS_RUN_LOCK_FILE_NAME: &str = "gluono-configure.lock";
@@ -823,6 +830,10 @@ pub const SYSTEM_TASKKILL_PROGRAM: &str = "taskkill";
 
 /// The shell's line that sends its first argument's process `SIGTERM`.
 pub const SYSTEM_SHELL_TERMINATE: &str = "kill -TERM \"$1\"";
+
+/// The shell's line that sends `SIGKILL` to the process group its first
+/// argument leads.
+pub const SYSTEM_SHELL_KILL_GROUP: &str = "kill -KILL \"-$1\"";
 
 /// The program that lists the TCP listeners and their processes on macOS.
 pub const SYSTEM_LSOF_PROGRAM: &str = "lsof";
