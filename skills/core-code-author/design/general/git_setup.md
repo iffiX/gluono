@@ -83,7 +83,6 @@ holds 23245, gets the service's own address in both places:
 | The service's address is `http://127.0.0.1:<port>`, with the port the account's service listens on | E2 showed that git matches the address of `.lfsconfig` as written. `localhost` gets no helper. With the rewrite below, git asks for the rewritten address. |
 | `[url "http://127.0.0.1:<port>/"]` with `insteadOf = http://127.0.0.1:23245/`, only when the account's port is another than 23245 | Every repository names 23245, on every machine and under every account. An experiment of the work file ran git 2.34.1 with git-lfs 3.0.2, and git 2.56.1 with git-lfs 3.8.1. git-lfs sent the locks query, the locks verify and the batch to the rewritten port, and none to 23245. A machine with one account has no such section, and its file is what it was before. |
 | One `[url "https://<host>/"]` for each site, with `git@<host>:` and `ssh://git@<host>/` | E5 showed that both SSH forms then go over HTTPS: a clone, each submodule and git-lfs's endpoint. A machine without an SSH key clones from a site. |
-| Two sites on one host give one section of each kind | git keeps one list of helpers for an address. The helper picks the site by the request's `username`. |
 
 The text depends on nothing but its inputs. A dry run prints it, and a
 test compares it whole for no site, one site and two sites.
