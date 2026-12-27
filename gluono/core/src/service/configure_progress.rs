@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use crate::constants::CONTROL_PROGRESS_INTERVAL;
 use crate::lfs::{LfsConfigureEvent, LfsConfigureStep};
-use crate::service::state_model::{JobKind, repository_key};
+use crate::service::state_model::{JobKind, JobStep, repository_key};
 use crate::service::state_store::ControlStore;
 use crate::system::GitLfsProgress;
 
@@ -113,7 +113,7 @@ impl<'a> ConfigureProgress<'a> {
                     JobKind::Configure,
                     transfer.map(|progress| progress.percent()),
                 ));
-                held.configure_step = Some((step, transfer));
+                held.job_step = Some((JobStep::Configure(step), transfer));
             }
         });
     }

@@ -146,7 +146,9 @@ A row has one of two button sets, and the LFS state changes neither:
 repository, and otherwise writes the reason on the row. **克隆** takes a
 parent folder, which the service remembers from the last clone, and clones
 over HTTPS with Gluono as git's credential helper. While it runs, its button
-shows the progress, and at its end the row has the chosen-folder buttons.
+shows the progress, **正在克隆 62%**. While git-lfs downloads the LFS files,
+it shows **正在下载**, and the download's measure is on the reason line, as
+for a configure. At its end the row has the chosen-folder buttons.
 While a configure runs, **配置 LFS** names its step, as **正在推送**, and a
 step that moves objects puts its measure on the reason line:
 **44% · 4040/8984 个对象 · 1.1 GB · 3 MB/s**.

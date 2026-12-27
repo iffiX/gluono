@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use tokio::task::JoinSet;
 
@@ -17,7 +17,8 @@ use crate::config::{
 };
 use crate::config::{ConfigReader, ConfigWriter};
 use crate::constants::{
-    GIT_SETUP_FILE_NAME, GITHUB_API_ADDRESS, GLUONO_VERSION, STORAGE_PROBE_TIMEOUT,
+    CONTROL_PROGRESS_INTERVAL, GIT_SETUP_FILE_NAME, GITHUB_API_ADDRESS, GLUONO_VERSION,
+    STORAGE_PROBE_TIMEOUT,
 };
 use crate::errors::{
     LfsConfigureError, Refusal, RepositoryLfsError, SiteRequestError, SiteTokenError,
@@ -38,14 +39,14 @@ use crate::service::service_log::error_chain;
 use crate::service::start_at_login::read_start_at_login;
 use crate::service::state_model::PurgeModel;
 use crate::service::state_model::{
-    CleanModel, HelperOwner, JobKind, RepositoryModel, repository_key,
+    CleanModel, HelperOwner, JobKind, JobStep, RepositoryModel, repository_key,
 };
 use crate::service::state_store::{ControlEnvironment, ControlStore};
 use crate::service::trash_purge::take_back_line;
 use crate::service::update_check::{is_newer_version, latest_release};
 use crate::sites::{
-    SiteState, add_site, clone_repository, fetch_site, https_clone_address, list_repositories,
-    site_kind_host, site_of, site_of_sign_in, site_state,
+    RepositoryCloneEvent, RepositoryCloneStep, SiteState, add_site, clone_repository, fetch_site,
+    https_clone_address, list_repositories, site_kind_host, site_of, site_of_sign_in, site_state,
 };
 use crate::system::GitProgram;
 
@@ -767,16 +768,33 @@ pub(super) async fn start_clone(
         let cloned = tokio::task::spawn_blocking(move || {
             let environment = &running.environment;
             let cancel = running.stopping_flag();
-            let mut on_percent = |percent: u8| {
+            let key = repository_key(&host_name, &repository);
+            let mut published_at: Option<Instant> = None;
+            let mut on_event = |event: RepositoryCloneEvent| {
+                let (step, percent, transfer) = match event {
+                    RepositoryCloneEvent::Started(step) => (step, None, None),
+                    RepositoryCloneEvent::Percent(percent) => {
+                        (RepositoryCloneStep::Clone, Some(percent), None)
+                    }
+                    RepositoryCloneEvent::Transfer(progress) => (
+                        RepositoryCloneStep::Download,
+                        Some(progress.percent()),
+                        Some(progress),
+                    ),
+                };
                 running.change(|model| {
-                    if let Some(held) = model
-                        .repositories
-                        .get_mut(&repository_key(&host_name, &repository))
-                    {
-                        held.job = Some((JobKind::Clone, Some(percent)));
+                    if let Some(held) = model.repositories.get_mut(&key) {
+                        held.job = Some((JobKind::Clone, percent.or(Some(0))));
+                        held.job_step = Some((JobStep::Clone(step), transfer));
                     }
                 });
-                running.publish_blocking();
+                let is_due = transfer.is_none()
+                    || published_at
+                        .is_none_or(|published| published.elapsed() >= CONTROL_PROGRESS_INTERVAL);
+                if is_due {
+                    running.publish_blocking();
+                    published_at = Some(Instant::now());
+                }
             };
             clone_repository(
                 &environment.config_root,
@@ -786,7 +804,7 @@ pub(super) async fn start_clone(
                 &repository,
                 &https_clone_address(&host_name, &repository),
                 &parent,
-                &mut on_percent,
+                &mut on_event,
                 &cancel,
             )
             .map_err(|error| clone_refusal(&environment.config_root, &error))
@@ -808,7 +826,9 @@ pub(super) async fn start_clone(
             read_push_due(&cloning, &host, &full_name, folder).await;
         }
         cloning.change(|model| {
-            model.repositories.entry(key).or_default().job = None;
+            let held = model.repositories.entry(key).or_default();
+            held.job = None;
+            held.job_step = None;
         });
         cloning.publish().await;
         if let Some(folder) = folder {
@@ -878,7 +898,7 @@ pub(super) async fn start_configure(
         configuring.change(|model| {
             let held = model.repositories.entry(key).or_default();
             held.job = None;
-            held.configure_step = None;
+            held.job_step = None;
             held.failure = match applied {
                 Ok(missing) if missing.is_empty() => None,
                 Ok(missing) => Some(logged(&configuring, Refusal::lfs_objects_missing(&missing))),

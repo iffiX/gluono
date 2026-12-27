@@ -16,7 +16,9 @@ pub use github::GithubSite;
 pub use local_folder::remote_repository_of;
 pub use local_folder::{FolderRepository, repository_of_folder, repository_of_remote};
 pub use local_folder::{choose_local_folder, is_remote_of};
-pub use repository_clone::{clone_repository, https_clone_address};
+pub use repository_clone::{
+    RepositoryCloneEvent, RepositoryCloneStep, clone_repository, https_clone_address,
+};
 pub use repository_listing::{
     ListedRepository, RepositoryListing, fetch_site, list_repositories, local_folder_of,
 };

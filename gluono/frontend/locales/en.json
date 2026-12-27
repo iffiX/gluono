@@ -183,6 +183,8 @@
   "job.check_update": "Checking",
   "job.clean": "Cleaning",
   "job.clone": "Cloning {percent}%",
+  "job.clone_clone": "Cloning {percent}%",
+  "job.clone_download": "Downloading",
   "job.configure": "Committing",
   "job.configure_commit": "Committing",
   "job.configure_remove_settings": "Removing settings",

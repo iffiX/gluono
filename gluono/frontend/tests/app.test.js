@@ -15,6 +15,7 @@ const HOST_ERRORS = fs.readFileSync(path.join(ROOT, "gluono", "gui", "src", "err
 const STATE_MODEL = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "service", "state_model.rs"), "utf8");
 const WORDS = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "words.rs"), "utf8");
 const APPLIER = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "lfs", "configure_applier.rs"), "utf8");
+const CLONE = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "sites", "repository_clone.rs"), "utf8");
 
 // Every match of a pattern's first group in a text.
 function matches(text, pattern) {
@@ -59,6 +60,8 @@ test("each key the code builds from a document's value is in en.json", () => {
       /^    ([A-Z][A-Za-z]+),$/gm).map(snake), "test"],
     "job.configure": matches(APPLIER.slice(APPLIER.indexOf("pub enum LfsConfigureStep"),
       APPLIER.indexOf("impl LfsConfigureStep")), /^    ([A-Z][A-Za-z]+),$/gm).map(snake),
+    "job.clone": matches(CLONE.slice(CLONE.indexOf("pub enum RepositoryCloneStep"),
+      CLONE.indexOf("impl RepositoryCloneStep")), /^    ([A-Z][A-Za-z]+),$/gm).map(snake),
     "settings.helper": matches(STATE_MODEL.slice(STATE_MODEL.indexOf("pub enum HelperOwner"),
       STATE_MODEL.indexOf("pub enum HelperOwner") + 400), /^    ([A-Z][A-Za-z]+),$/gm).map(snake),
     provider: matches(providers, /\{ key: "([a-z0-9]+)", short:/g),
@@ -68,6 +71,7 @@ test("each key the code builds from a document's value is in en.json", () => {
   assert.deepStrictEqual(families["settings.helper"], ["gluono", "other", "unset"]);
   assert.deepStrictEqual(families["job.configure"],
     ["commit", "remove_settings", "convert", "upload", "push"]);
+  assert.deepStrictEqual(families["job.clone"], ["clone", "download"]);
   assert.strictEqual(families.provider.length, 9);
   for (const [family, values] of Object.entries(families)) {
     const join = family.includes(".") ? "_" : ".";

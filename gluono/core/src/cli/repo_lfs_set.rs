@@ -494,21 +494,22 @@ pub(super) struct RepoLfsSetArguments {
     is_yes: bool,
 }
 
-/// The line of a configure's progress on the standard error, rewritten in
-/// place. Nothing is written when the standard error is no terminal.
-struct ProgressLine {
+/// The line of a configure's or a clone's progress on the standard error,
+/// rewritten in place. Nothing is written when the standard error is no
+/// terminal.
+pub(super) struct ProgressLine {
     is_shown: bool,
     /// The characters of the line on the screen, 0 for none.
     width: usize,
 }
 
 impl ProgressLine {
-    fn new(is_shown: bool) -> Self {
+    pub(super) fn new(is_shown: bool) -> Self {
         Self { is_shown, width: 0 }
     }
 
     /// Writes a text over the line, blanking what is left of a longer one.
-    fn show(&mut self, text: &str) {
+    pub(super) fn show(&mut self, text: &str) {
         let width = text.chars().count();
         let blanks = " ".repeat(self.width.saturating_sub(width));
         self.write(&format!("\r{text}{blanks}"));
@@ -516,7 +517,7 @@ impl ProgressLine {
     }
 
     /// Blanks the line and puts the cursor at its start.
-    fn clear(&mut self) {
+    pub(super) fn clear(&mut self) {
         if self.width > 0 {
             let blanks = " ".repeat(self.width);
             self.write(&format!("\r{blanks}\r"));
@@ -525,7 +526,7 @@ impl ProgressLine {
     }
 
     /// Ends the line, which stays on the screen.
-    fn finish(&mut self) {
+    pub(super) fn finish(&mut self) {
         if self.width > 0 {
             self.write("\n");
             self.width = 0;

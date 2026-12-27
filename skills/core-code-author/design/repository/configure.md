@@ -300,13 +300,14 @@ total size.
 Cloning puts a repository of a site into a new folder under a parent the
 person picks. The window's **克隆** runs it, and so does
 `gluono repo clone <account>/<name> [--into <parent>]`, whose parent is the
-current folder when `--into` is not given. The command prints the percentage
-on a terminal alone.
+current folder when `--into` is not given. The command prints the percentage,
+then the download's line, on a terminal alone.
 
 | Rule | Reason |
 | --- | --- |
 | The address is `https://<host>/<owner>/<name>.git`. git's credential helper is Gluono, as git setup writes it. | A machine without an SSH key clones from a site ([git_setup.md](../general/git_setup.md)). |
 | The new folder is the repository's name. A folder that exists is refused with `folder_exists`, and a parent that is no folder with `folder_missing`. | A clone into an existing folder mixes two trees. |
-| git runs as `git clone --progress`. Receiving objects maps to 0 to 75 percent, resolving deltas to 75 to 85, and updating files or filtering content to 85 to 100. The percentage only grows. | git prints a percentage for each phase, and the window's **克隆** button shows one number. |
-| A cancel stops git, and a failed or cancelled clone's folder is removed. | The person's parent folder keeps no half clone. A program git started can write a moment longer, so the removal is tried again for up to 2 s. |
+| git runs as `git clone --progress` with `GIT_LFS_SKIP_SMUDGE=1`, and writes the pointers of the LFS files. Receiving objects maps to 0 to 75 percent, resolving deltas to 75 to 85, and updating files or filtering content to 85 to 100. The percentage only grows. | git prints a percentage for each phase, and the window's **克隆** button shows one number. Under git 2.34.1, git-lfs 3.0.2 printed no line for the 2,000 files it downloaded inside the clone. The button stayed at 75% to the end. |
+| A clone whose attributes files track a pattern then runs `git lfs pull` as a step of its own, with `GIT_LFS_FORCE_PROGRESS=1`. Its progress line is read as an upload's is ("What a running configure shows"). The job's `step` is `clone`, then `download` with its `transfer`, and the row and the command line show them as they show a configure's. | git-lfs prints how far its download is, as it prints an upload's. A clone with no tracked pattern starts no git-lfs. |
+| A cancel stops git or git-lfs. A clone that fails or is cancelled in either step has its folder removed, and nothing is recorded. | The person's parent folder keeps no half clone, and a clone with no LFS files is half a clone. A program git started can write a moment longer, so the removal is tried again for up to 2 s. |
 | After a clone, `config.json` records the folder as the repository's local folder, and `clone_parent` records the parent. Both are written inside the configuration lock. | The row then shows **详情** and **配置 LFS**, and the next clone starts in the same parent ([misc/config.md](../../misc/config.md)). |

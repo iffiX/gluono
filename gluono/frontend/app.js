@@ -244,10 +244,11 @@ function job_button(look, key, job, onclick, attrs) {
     h("span.spin"), job_word(job));
 }
 
-// The in-progress word of a job: a configure's names its step.
+// The in-progress word of a job: a configure's and a clone's name their
+// step.
 function job_word(job) {
-  if (job.kind === "configure" && job.step) return word("job." + job.kind + "_" + job.step);
-  return word("job." + job.kind, { percent: job.percent || 0 });
+  const key = job.step ? "job." + job.kind + "_" + job.step : "job." + job.kind;
+  return word(key, { percent: job.percent || 0 });
 }
 
 // The line of a running transfer: the percentage, the objects, the bytes

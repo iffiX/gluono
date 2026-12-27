@@ -11,7 +11,7 @@ use crate::lfs::{
     LfsCleanupPlan, LfsConfigureStep, LfsPatternMatch, LfsStorageFigures, LfsSuggestion,
 };
 use crate::lfs::{LfsTrashListing, LfsVersionList};
-use crate::sites::CachedRepository;
+use crate::sites::{CachedRepository, RepositoryCloneStep};
 use crate::system::GitLfsProgress;
 
 /// Returns the key of a repository of a host: the host and `owner/name`,
@@ -128,8 +128,9 @@ pub(super) struct RepositoryModel {
     pub(super) leftover_files: Vec<String>,
     /// The job running on the repository, with its percentage.
     pub(super) job: Option<(JobKind, Option<u8>)>,
-    /// The step of a running configure, with the progress of its transfer.
-    pub(super) configure_step: Option<(LfsConfigureStep, Option<GitLfsProgress>)>,
+    /// The step of a running configure or clone, with the progress of its
+    /// transfer.
+    pub(super) job_step: Option<(JobStep, Option<GitLfsProgress>)>,
     /// The failure of the last action on the repository.
     pub(super) failure: Option<Refusal>,
 }
@@ -211,4 +212,14 @@ pub enum JobKind {
     CheckUpdate,
     /// Applying the plan of an init to this account.
     Init,
+}
+
+/// The step a running configure or clone is in, written as the step's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(untagged)]
+pub enum JobStep {
+    /// A step of a configure.
+    Configure(LfsConfigureStep),
+    /// A step of a clone.
+    Clone(RepositoryCloneStep),
 }

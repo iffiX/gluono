@@ -16,10 +16,11 @@ use crate::config::{
 use crate::constants::{GLUONO_VERSION, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME};
 use crate::errors::Refusal;
 use crate::git_setup::PlanChange;
-use crate::lfs::{LfsConfigureStep, LfsVersionList};
+use crate::lfs::LfsVersionList;
 use crate::lfs::{LfsPatternMatch, LfsPrefixFigures, LfsState, LfsSuggestion, TrackedPattern};
 use crate::service::state_model::{
-    ControlModel, HelperOwner, JobKind, RepositoryModel, SignInModel, StorageModel, repository_key,
+    ControlModel, HelperOwner, JobKind, JobStep, RepositoryModel, SignInModel, StorageModel,
+    repository_key,
 };
 use crate::sites::{
     SiteState, is_workflow_scope_missing, local_folder_of, site_kind_host, site_kind_label,
@@ -241,10 +242,10 @@ fn compose_repository(
 }
 
 /// Returns the job running on a repository, with the step and the transfer
-/// of a configure.
+/// of a configure or a clone.
 fn repository_job(held: &RepositoryModel) -> Option<ControlJob> {
     let (kind, percent) = held.job?;
-    let (step, transfer) = held.configure_step.unzip();
+    let (step, transfer) = held.job_step.unzip();
     Some(ControlJob {
         kind,
         percent,
@@ -766,9 +767,10 @@ pub struct ControlJob {
     pub kind: JobKind,
     /// How far the job is, from 0 to 100, for a job that tells.
     pub percent: Option<u8>,
-    /// The step a configure is in.
-    pub step: Option<LfsConfigureStep>,
-    /// How far the transfer of a configure's step is, as git-lfs prints it.
+    /// The step a configure or a clone is in.
+    pub step: Option<JobStep>,
+    /// How far the transfer of a configure's or a clone's step is, as
+    /// git-lfs prints it.
     pub transfer: Option<ControlTransfer>,
 }
 
@@ -1310,5 +1312,42 @@ mod tests {
         }
         assert!(text.contains("\"obsolete\":150"), "{text}");
         assert!(!text.contains("\"old\""), "{text}");
+    }
+
+    #[test]
+    fn a_job_names_the_step_of_a_configure_or_a_clone_with_its_transfer() {
+        let progress = GitLfsProgress {
+            objects: 900,
+            objects_total: 2000,
+            bytes: 1_200_000_000,
+            rate: Some(3_000_000),
+        };
+        let cloning = RepositoryModel {
+            job: Some((JobKind::Clone, Some(45))),
+            job_step: Some((
+                JobStep::Clone(crate::sites::RepositoryCloneStep::Download),
+                Some(progress),
+            )),
+            ..RepositoryModel::default()
+        };
+        assert_eq!(
+            serde_json::to_value(repository_job(&cloning)).unwrap(),
+            serde_json::json!({ "kind": "clone", "percent": 45, "step": "download",
+                "transfer": { "objects": 900, "objects_total": 2000, "bytes": 1_200_000_000_u64,
+                    "rate": 3_000_000 } })
+        );
+        let configuring = RepositoryModel {
+            job: Some((JobKind::Configure, None)),
+            job_step: Some((
+                JobStep::Configure(crate::lfs::LfsConfigureStep::Convert),
+                None,
+            )),
+            ..RepositoryModel::default()
+        };
+        assert_eq!(
+            serde_json::to_value(repository_job(&configuring)).unwrap(),
+            serde_json::json!({ "kind": "configure", "percent": null, "step": "convert",
+                "transfer": null })
+        );
     }
 }

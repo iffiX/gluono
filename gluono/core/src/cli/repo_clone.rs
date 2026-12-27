@@ -1,9 +1,9 @@
 //! `gluono repo clone`: clones a repository of a site over HTTPS into a new
-//! folder under a parent folder, as the window's clone does, and records
-//! the folder as the repository's local folder. The progress is printed on
-//! a terminal alone, and Ctrl+C stops the clone and removes its folder.
+//! folder under a parent folder, then downloads its LFS files, as the
+//! window's clone does, and records the folder as the repository's local
+//! folder. The progress is printed on a terminal alone, and Ctrl+C stops
+//! the clone and removes its folder.
 
-use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -17,12 +17,16 @@ use crate::cli::entry::{
 use crate::cli::init::site_git;
 use crate::cli::repo::{check_site_signed_in, repository_site};
 use crate::cli::repo_lfs::{current_folder, print_git_error};
+use crate::cli::repo_lfs_set::ProgressLine;
 use crate::cli::settings::describe_config_error;
 use crate::cli::storage::block_on;
 use crate::errors::RepositoryCloneError;
 use crate::platforms::StopSignal;
-use crate::sites::{clone_repository, https_clone_address};
-use crate::words::Words;
+use crate::sites::{
+    RepositoryCloneEvent, RepositoryCloneStep, clone_repository, https_clone_address,
+};
+use crate::system::GitLfsProgress;
+use crate::words::{Words, size_text};
 
 /// Asks, then clones the repository and records its folder. A site whose
 /// sign-in expired is refused first.
@@ -72,18 +76,22 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoCloneArguments) -> Ex
         let (config_root, platform, git, cancel, words, repository) = cloning;
         let stopping = Arc::clone(&cancel);
         let mut task = tokio::task::spawn_blocking(move || {
-            let is_shown = is_progress_shown();
-            let mut on_percent = |percent: u8| {
-                if is_shown {
-                    let line = words.word(
-                        "repo.clone_progress",
-                        &[
-                            ("repository", &repository),
-                            ("percent", &percent.to_string()),
-                        ],
-                    );
-                    // A closed standard error drops the progress.
-                    let _ = write!(io::stderr().lock(), "\r{line}");
+            let mut line = ProgressLine::new(is_progress_shown());
+            let mut on_event = |event: RepositoryCloneEvent| match event {
+                RepositoryCloneEvent::Started(RepositoryCloneStep::Clone) => {}
+                RepositoryCloneEvent::Started(RepositoryCloneStep::Download) => {
+                    line.finish();
+                    line.show(&words.word("repo.clone_download", &[]));
+                }
+                RepositoryCloneEvent::Percent(percent) => line.show(&words.word(
+                    "repo.clone_progress",
+                    &[
+                        ("repository", &repository),
+                        ("percent", &percent.to_string()),
+                    ],
+                )),
+                RepositoryCloneEvent::Transfer(progress) => {
+                    line.show(&download_text(&words, &progress));
                 }
             };
             let cloned = clone_repository(
@@ -94,12 +102,10 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoCloneArguments) -> Ex
                 &repository,
                 &address,
                 &parent,
-                &mut on_percent,
+                &mut on_event,
                 &cancel,
             );
-            if is_shown {
-                let _ = writeln!(io::stderr().lock());
-            }
+            line.finish();
             cloned
         });
         let Ok(stop) = StopSignal::install() else {
@@ -144,6 +150,25 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoCloneArguments) -> Ex
             ExitCode::FAILURE
         }
     }
+}
+
+/// Returns the line of the download's progress: the percentage, the
+/// objects, the bytes and the rate when git-lfs measured one.
+fn download_text(words: &Words, progress: &GitLfsProgress) -> String {
+    let key = match progress.rate {
+        Some(_) => "repo.clone_transfer",
+        None => "repo.clone_transfer_no_rate",
+    };
+    words.word(
+        key,
+        &[
+            ("percent", &progress.percent().to_string()),
+            ("objects", &progress.objects.to_string()),
+            ("total", &progress.objects_total.to_string()),
+            ("size", &size_text(progress.bytes)),
+            ("rate", &size_text(progress.rate.unwrap_or(0))),
+        ],
+    )
 }
 
 /// Prints a failed clone: its words, and git's output after them.

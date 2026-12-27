@@ -18,8 +18,8 @@ use crate::constants::{
     SYSTEM_PROGRAM_TIMEOUT,
 };
 use crate::constants::{
-    ENV_GIT_INDEX_FILE, ENV_GIT_LFS_FORCE_PROGRESS, ENV_GIT_LITERAL_PATHSPECS,
-    SYSTEM_GIT_ANSWER_NO_CODE, SYSTEM_GIT_CLONE_PHASES,
+    ENV_GIT_INDEX_FILE, ENV_GIT_LFS_FORCE_PROGRESS, ENV_GIT_LFS_SKIP_SMUDGE,
+    ENV_GIT_LITERAL_PATHSPECS, SYSTEM_GIT_ANSWER_NO_CODE, SYSTEM_GIT_CLONE_PHASES,
 };
 use crate::constants::{
     LFS_ATTRIBUTES_PATHSPEC, LFS_POINTER_SIZE_MAX, LFS_PUSH_OBJECTS_PER_RUN,
@@ -291,6 +291,19 @@ fn identity_environment(identity: Option<GitIdentity<'_>>) -> Vec<(&'static str,
         (ENV_GIT_COMMITTER_NAME, name),
         (ENV_GIT_COMMITTER_EMAIL, email),
     ]
+}
+
+/// Returns the end of a transfer that nothing can stop, or the fault of one
+/// that stopped.
+fn transfer_finished(is_done: bool) -> Result<(), GitCommandError> {
+    if is_done {
+        return Ok(());
+    }
+    Err(ProgramRunError::Wait {
+        program: SYSTEM_GIT_PROGRAM.to_owned(),
+        source: std::io::Error::other("the transfer was stopped"),
+    }
+    .into())
 }
 
 /// Returns the overall percentage a piece of `git clone --progress`'s
@@ -1689,11 +1702,19 @@ impl GitOperator {
         if let (Some((remote, _)), Some(source)) = (upstream, &source) {
             arguments.extend(["--set-upstream", "--", remote, source].map(OsStr::new));
         }
-        self.run_lfs_transfer(folder, "push", &arguments, &mut |piece| {
-            if let Some(progress) = parse_progress(piece) {
-                on_progress(progress);
-            }
-        })
+        let never = AtomicBool::new(false);
+        let is_done = self.run_lfs_transfer(
+            folder,
+            "push",
+            &arguments,
+            &mut |piece| {
+                if let Some(progress) = parse_progress(piece) {
+                    on_progress(progress);
+                }
+            },
+            &never,
+        )?;
+        transfer_finished(is_done)
     }
 
     /// Uploads LFS objects of a local clone to the LFS address of a remote,
@@ -1730,12 +1751,20 @@ impl GitOperator {
                 .to_vec();
             arguments.extend(chunk.iter().map(OsStr::new));
             let mut last = None;
-            self.run_lfs_transfer(folder, "lfs push", &arguments, &mut |piece| {
-                if let Some(progress) = parse_progress(piece) {
-                    last = Some(progress);
-                    on_progress(progress_after(&finished, &progress));
-                }
-            })?;
+            let never = AtomicBool::new(false);
+            let is_done = self.run_lfs_transfer(
+                folder,
+                "lfs push",
+                &arguments,
+                &mut |piece| {
+                    if let Some(progress) = parse_progress(piece) {
+                        last = Some(progress);
+                        on_progress(progress_after(&finished, &progress));
+                    }
+                },
+                &never,
+            )?;
+            transfer_finished(is_done)?;
             let chunk_length = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
             finished.objects = finished.objects.saturating_add(chunk_length);
             finished.bytes = finished
@@ -1745,7 +1774,36 @@ impl GitOperator {
         Ok(())
     }
 
-    /// Clones a repository into a folder that does not exist, and passes the
+    /// Downloads the LFS objects of a clone's checked-out commit and writes
+    /// their files in place of the pointers, as `git lfs pull`, and passes
+    /// each progress line of git-lfs to a callback. It returns `false` when
+    /// `cancel` stopped it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] with git-lfs's output when it failed.
+    pub fn lfs_pull(
+        &self,
+        folder: &Path,
+        on_progress: &mut dyn FnMut(GitLfsProgress),
+        cancel: &AtomicBool,
+    ) -> Result<bool, GitCommandError> {
+        let arguments = [OsStr::new("lfs"), OsStr::new("pull")];
+        self.run_lfs_transfer(
+            folder,
+            "lfs pull",
+            &arguments,
+            &mut |piece| {
+                if let Some(progress) = parse_progress(piece) {
+                    on_progress(progress);
+                }
+            },
+            cancel,
+        )
+    }
+
+    /// Clones a repository into a folder that does not exist, with the
+    /// pointers of its LFS files in place of their objects, and passes the
     /// overall percentage done to a callback each time it grows. It returns
     /// `false` when `cancel` stopped git.
     ///
@@ -1775,7 +1833,8 @@ impl GitOperator {
         ];
         let global_config = self.global_config.as_deref().map(Path::as_os_str);
         let parameters = self.parameters();
-        let environment = git_environment(global_config, parameters.as_deref());
+        let mut environment = git_environment(global_config, parameters.as_deref());
+        environment.push((ENV_GIT_LFS_SKIP_SMUDGE, OsStr::new("1")));
         let mut shown = 0_u8;
         let mut on_piece = |piece: &str| {
             if let Some(percent) = clone_percent(piece).filter(|percent| *percent > shown) {
@@ -1802,28 +1861,24 @@ impl GitOperator {
 
     /// Runs a git command that transfers LFS objects in a folder, with
     /// git-lfs's progress line forced on, and passes each piece of its
-    /// standard error to a callback.
+    /// outputs to a callback. It returns `false` when `cancel` stopped it.
     fn run_lfs_transfer(
         &self,
         folder: &Path,
         command: &str,
         arguments: &[&OsStr],
         on_piece: &mut dyn FnMut(&str),
-    ) -> Result<(), GitCommandError> {
+        cancel: &AtomicBool,
+    ) -> Result<bool, GitCommandError> {
         let mut all = vec![OsStr::new("-C"), folder.as_os_str()];
         all.extend_from_slice(arguments);
-        let never = AtomicBool::new(false);
         let global_config = self.global_config.as_deref().map(Path::as_os_str);
         let parameters = self.parameters();
         let mut environment = git_environment(global_config, parameters.as_deref());
         environment.push((ENV_GIT_LFS_FORCE_PROGRESS, OsStr::new("1")));
-        match run_program_streamed(SYSTEM_GIT_PROGRAM, &all, &environment, on_piece, &never)? {
-            Some(output) => succeeded(command, output).map(|_| ()),
-            None => Err(ProgramRunError::Wait {
-                program: SYSTEM_GIT_PROGRAM.to_owned(),
-                source: std::io::Error::other("the transfer was stopped"),
-            }
-            .into()),
+        match run_program_streamed(SYSTEM_GIT_PROGRAM, &all, &environment, on_piece, cancel)? {
+            Some(output) => succeeded(command, output).map(|_| true),
+            None => Ok(false),
         }
     }
 

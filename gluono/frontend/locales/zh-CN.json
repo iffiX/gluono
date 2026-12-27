@@ -183,6 +183,8 @@
   "job.check_update": "正在检查",
   "job.clean": "正在清理",
   "job.clone": "正在克隆 {percent}%",
+  "job.clone_clone": "正在克隆 {percent}%",
+  "job.clone_download": "正在下载",
   "job.configure": "正在提交",
   "job.configure_commit": "正在提交",
   "job.configure_remove_settings": "正在删除设置",

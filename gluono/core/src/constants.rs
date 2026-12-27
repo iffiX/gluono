@@ -620,6 +620,10 @@ pub const ENV_GIT_COMMITTER_EMAIL: &str = "GIT_COMMITTER_EMAIL";
 /// Makes git-lfs print its progress line when its output is no terminal.
 pub const ENV_GIT_LFS_FORCE_PROGRESS: &str = "GIT_LFS_FORCE_PROGRESS";
 
+/// Makes git-lfs's smudge filter write the pointers of LFS files and
+/// download no object.
+pub const ENV_GIT_LFS_SKIP_SMUDGE: &str = "GIT_LFS_SKIP_SMUDGE";
+
 /// git's repository-local variables, as `git rev-parse --local-env-vars`
 /// lists them on git 2.34 and 2.56. Each one points git at a repository
 /// other than the folder it runs in, and every program Gluono starts has
