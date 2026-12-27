@@ -1321,7 +1321,7 @@ async fn a_storage_of_an_unknown_kind_is_refused_and_the_others_are_served() {
             serde_json::from_value(json!({ "mount": "planted-mount-value" })).unwrap();
         let drive: Storage = serde_json::from_value(json!({
             "name": "drive",
-            "address": { "kind": "google_drive", "folder": "planted-folder-value" },
+            "address": { "kind": "onedrive", "folder": "planted-folder-value" },
         }))
         .unwrap();
         vec![nas_storage, drive]
@@ -1334,7 +1334,7 @@ async fn a_storage_of_an_unknown_kind_is_refused_and_the_others_are_served() {
     assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
     assert_eq!(
         answer["message"],
-        "Storage drive is of kind google_drive, which needs a newer Gluono."
+        "Storage drive is of kind onedrive, which needs a newer Gluono."
     );
     let (status, answer) = service
         .batch("lab-nas", "upload", &[(&oid, data.len() as u64)])

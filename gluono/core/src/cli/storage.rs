@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use clap::Subcommand;
 
-use crate::backends::{bucket_address, sftp_location};
+use crate::backends::{bucket_address, google_drive_location, sftp_location};
 use crate::cli::entry::{Invocation, error_chain, print_error};
 use crate::cli::settings::describe_config_error;
 use crate::cli::storage_add::{self, StorageAddArguments};
@@ -16,8 +16,10 @@ use crate::cli::storage_forget::{self, StorageForgetArguments};
 use crate::cli::storage_list;
 use crate::cli::storage_purge::{self, StoragePurgeArguments};
 use crate::cli::storage_show::{self, StorageShowArguments};
+use crate::cli::storage_sign_in::{self, StorageSignInArguments};
 use crate::cli::storage_trust::{self, StorageTrustArguments};
 use crate::config::{SftpSignInKind, StorageAddress};
+use crate::constants::STORAGE_KIND_GOOGLE_DRIVE;
 use crate::errors::{ConfigFileError, SshFailure, StorageRequestError};
 use crate::lfs::LfsPrefixFigures;
 use crate::words::{Words, size_text};
@@ -32,6 +34,7 @@ pub(super) fn run(invocation: &Invocation, command: &StorageCommand) -> ExitCode
         StorageCommand::Clean(arguments) => storage_clean::run(invocation, arguments),
         StorageCommand::Purge(arguments) => storage_purge::run(invocation, arguments),
         StorageCommand::Trust(arguments) => storage_trust::run(invocation, arguments),
+        StorageCommand::SignIn(arguments) => storage_sign_in::run(invocation, arguments),
     }
 }
 
@@ -149,18 +152,21 @@ pub(super) fn describe_request_error(words: &Words, error: &StorageRequestError)
 }
 
 /// Returns a storage's address as the window shows it: `<endpoint>/<bucket>`,
-/// the directory, or `sftp://<user>@<host>:<port><path>`.
+/// the directory, `sftp://<user>@<host>:<port><path>`, or
+/// `<account>/<folder>`.
 pub(super) fn address_text(address: &StorageAddress) -> String {
     match address {
         StorageAddress::S3(address) => bucket_address(address),
         StorageAddress::Directory(address) => address.path.display().to_string(),
         StorageAddress::Sftp(address) => sftp_location(address),
+        StorageAddress::GoogleDrive(address) => google_drive_location(address),
         StorageAddress::Unknown(_) => String::new(),
     }
 }
 
 /// Returns a storage's kind as the command line prints it: `directory`,
-/// `sftp` and how it signs in, or `s3` and the provider's name.
+/// `sftp` and how it signs in, `google_drive`, or `s3` and the provider's
+/// name.
 pub(super) fn kind_text(address: &StorageAddress) -> String {
     match address {
         StorageAddress::S3(address) => format!("s3 {}", address.provider.facts().name),
@@ -169,6 +175,7 @@ pub(super) fn kind_text(address: &StorageAddress) -> String {
             SftpSignInKind::Password => "sftp password".to_owned(),
             SftpSignInKind::Key => "sftp key".to_owned(),
         },
+        StorageAddress::GoogleDrive(_) => STORAGE_KIND_GOOGLE_DRIVE.to_owned(),
         StorageAddress::Unknown(entry) => entry.kind.clone(),
     }
 }
@@ -208,4 +215,6 @@ pub(super) enum StorageCommand {
     Forget(StorageForgetArguments),
     /// Trust the new host key of an SFTP storage whose server shows another key.
     Trust(StorageTrustArguments),
+    /// Sign in to Google again for a Google Drive storage whose sign-in ended, with its own account.
+    SignIn(StorageSignInArguments),
 }

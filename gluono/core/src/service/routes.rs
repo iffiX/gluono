@@ -56,6 +56,9 @@ fn refusal_status(refusal: &Refusal) -> StatusCode {
         RefusalCode::StorageUnreachable
         | RefusalCode::StorageRefused
         | RefusalCode::StorageAnswerInvalid
+        | RefusalCode::DriveSignInExpired
+        | RefusalCode::DriveQuotaExceeded
+        | RefusalCode::DriveFolderMissing
         | RefusalCode::SiteUnreachable => StatusCode::BAD_GATEWAY,
         RefusalCode::ConfigFileFailed
         | RefusalCode::ServiceConfigUnreadable

@@ -52,7 +52,7 @@ test("each key the code builds from a document's value is in en.json", () => {
     page: ["repositories", "storages", "settings"],
     visibility: ["public", "private"],
     lfs: ["none", "site", "storage", "unknown"],
-    kind: ["s3", "directory", "sftp"],
+    kind: ["s3", "directory", "sftp", "google_drive"],
     storage: ["ok", "unreachable"],
     theme: ["system", "dark", "light"],
     group: ["pattern", "file"],
@@ -64,7 +64,7 @@ test("each key the code builds from a document's value is in en.json", () => {
       CLONE.indexOf("impl RepositoryCloneStep")), /^    ([A-Z][A-Za-z]+),$/gm).map(snake),
     "settings.helper": matches(STATE_MODEL.slice(STATE_MODEL.indexOf("pub enum HelperOwner"),
       STATE_MODEL.indexOf("pub enum HelperOwner") + 400), /^    ([A-Z][A-Za-z]+),$/gm).map(snake),
-    provider: matches(providers, /\{ key: "([a-z0-9]+)", short:/g),
+    provider: matches(providers, /\{ key: "([a-z0-9_]+)", short:/g),
     add_storage: matches(providers, /\["[a-z_]+", "([a-z_0-9]+)"/g),
   };
   assert.ok(families.job.includes("plan_clean"), families.job.join(" "));
@@ -72,7 +72,7 @@ test("each key the code builds from a document's value is in en.json", () => {
   assert.deepStrictEqual(families["job.configure"],
     ["commit", "remove_settings", "convert", "upload", "push"]);
   assert.deepStrictEqual(families["job.clone"], ["clone", "download"]);
-  assert.strictEqual(families.provider.length, 9);
+  assert.strictEqual(families.provider.length, 10);
   for (const [family, values] of Object.entries(families)) {
     const join = family.includes(".") ? "_" : ".";
     for (const value of values) assert.ok(family + join + value in ENGLISH, family + join + value);
@@ -877,14 +877,14 @@ test("a missing git-lfs disables the init button and names the program", () => {
 
 test("a storage of an unknown kind is its name, its kind and one line, with no button", () => {
   const page = load_page();
-  page.window.gluono_state(storage_document({ name: "drive-archive", kind: "google_drive",
+  page.window.gluono_state(storage_document({ name: "drive-archive", kind: "onedrive",
     is_kind_unknown: true, state: null, address: "", size: 0, objects: 0 }));
   const row = page.storages_page()[0].children.find((node) => node.classList.contains("feat"));
   const { buttons, reasons } = storage_buttons(page);
   assert.deepStrictEqual(buttons, []);
   assert.deepStrictEqual(reasons, []);
   const badge = row.descendants().find((node) => node.classList.contains("badge"));
-  assert.strictEqual(text_of(badge), "google_drive");
+  assert.strictEqual(text_of(badge), "onedrive");
   const note = row.descendants().find((node) => node.classList.contains("note"));
   assert.strictEqual(text_of(note), "storage.kind_unknown");
   assert.ok(!row.descendants().some((node) => node.classList.contains("sub")));
@@ -901,4 +901,58 @@ test("a site of an unknown kind is its kind and account with one line, no switch
   assert.ok(line.classList.contains("reason") && !line.classList.contains("warn"));
   assert.strictEqual(line.textContent, "site.kind_unknown");
   assert.strictEqual(card.children.length, 2);
+});
+
+test("a Google Drive storage whose sign-in ended offers Sign in in place of Clean", async () => {
+  const page = load_page();
+  const asked = [];
+  page.window.gluono_bridge.ask = async (action, parameters) => {
+    asked.push([action, parameters]);
+    return null;
+  };
+  page.window.gluono_state(storage_document({ name: "drive-iris", kind: "google_drive",
+    address: "iris@example.com/Gluono", state: "unreachable",
+    failure: { code: "drive_sign_in_expired", parameters: { name: "drive-iris" } } }));
+  const { buttons } = storage_buttons(page);
+  assert.deepStrictEqual(buttons.map(text_of), ["button.details", "button.sign_in",
+    "button.forget"]);
+  const row = page.storages_page()[0].children.find((node) => node.classList.contains("feat"));
+  const error = row.descendants().find((node) => node.classList.contains("err"));
+  assert.strictEqual(text_of(error), "code.drive_sign_in_expired");
+  const badge = row.descendants().find((node) => node.classList.contains("badge"));
+  assert.strictEqual(text_of(badge), "kind.google_drive");
+  await buttons[1].onclick();
+  assert.strictEqual(JSON.stringify(asked),
+    JSON.stringify([["sign_in", { kind: "google_drive", storage: "drive-iris" }]]));
+});
+
+test("a Google Drive storage that is signed in has the row of any storage", () => {
+  const page = load_page();
+  page.window.gluono_state(storage_document({ name: "drive-iris", kind: "google_drive",
+    address: "iris@example.com/Gluono" }));
+  const { buttons } = storage_buttons(page);
+  assert.deepStrictEqual(buttons.map(text_of), ["button.details", "button.clean",
+    "button.empty_trash", "button.forget"]);
+});
+
+test("a Google Drive storage's default name is the service's, from the account", () => {
+  const page = load_page();
+  assert.strictEqual(page.drive_name("Iris.Sample@example.com"), "drive-iris-sample");
+  assert.strictEqual(page.drive_name(null), "drive");
+  assert.strictEqual(page.drive_name("a".repeat(80) + "@example.com").length, 63);
+});
+
+test("the sign-in of a new Google Drive storage is told from a site's and a storage's again", () => {
+  const page = load_page();
+  let revision = 1;
+  const sign_in = (more) => page.window.gluono_state(Object.assign(storage_document({}),
+    { revision: revision++, sign_in: Object.assign({ kind: "google_drive", label: "Google Drive",
+      host: "google.com", user_code: "WXYZ-ABCD", address: "https://www.google.com/device",
+      is_running: false, account: null, storage: null, failure: null }, more) }));
+  sign_in({ account: "iris@example.com" });
+  assert.strictEqual(page.drive_account(), "iris@example.com");
+  sign_in({ storage: "drive-iris", account: null });
+  assert.strictEqual(page.new_drive_sign_in(), null);
+  sign_in({ kind: "github", label: "GitHub", host: "github.com" });
+  assert.strictEqual(page.drive_account(), null);
 });

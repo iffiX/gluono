@@ -188,6 +188,24 @@ refusal_codes! {
     /// An SFTP storage's server denies the account its directory.
     /// Parameter `name`.
     SftpPermissionDenied => "sftp_permission_denied",
+    /// This build has no client of the Google app, so it adds and opens no
+    /// Google Drive storage.
+    DriveClientMissing => "drive_client_missing",
+    /// A Google Drive storage was to be added with no finished sign-in.
+    DriveSignInMissing => "drive_sign_in_missing",
+    /// Google refused a Google Drive storage's refresh token: the sign-in
+    /// ended. Parameter `name`.
+    DriveSignInExpired => "drive_sign_in_expired",
+    /// A new sign-in of a Google Drive storage named another account.
+    /// Parameters `name`, `account`, the storage's, and `signed`, the new
+    /// sign-in's.
+    DriveAccountMismatch => "drive_account_mismatch",
+    /// The Google account of a Google Drive storage has no room left.
+    /// Parameter `name`.
+    DriveQuotaExceeded => "drive_quota_exceeded",
+    /// A Google Drive storage's folder is gone or in Drive's trash.
+    /// Parameters `name` and `folder`.
+    DriveFolderMissing => "drive_folder_missing",
     /// A prefix that is no `<account>/<repository>` of two plain names: in
     /// a request, a `.lfsconfig` address or a repository a person named.
     /// Parameter `prefix`.
@@ -871,6 +889,51 @@ impl Refusal {
     /// Refuses a request an SFTP storage's server denied the account.
     pub fn sftp_permission_denied(name: &str) -> Self {
         Self::with_parameters(RefusalCode::SftpPermissionDenied, &[("name", name)])
+    }
+
+    /// Refuses a Google Drive storage in a build without the Google app's
+    /// client.
+    pub fn drive_client_missing() -> Self {
+        Self::with_parameters(RefusalCode::DriveClientMissing, &[])
+    }
+
+    /// Refuses to add a Google Drive storage before its sign-in ended with a
+    /// token.
+    pub fn drive_sign_in_missing() -> Self {
+        Self::with_parameters(RefusalCode::DriveSignInMissing, &[])
+    }
+
+    /// Refuses a request of a Google Drive storage whose refresh token
+    /// Google refused.
+    pub fn drive_sign_in_expired(name: &str) -> Self {
+        Self::with_parameters(RefusalCode::DriveSignInExpired, &[("name", name)])
+    }
+
+    /// Refuses a new sign-in of a Google Drive storage with another account.
+    ///
+    /// # Arguments
+    ///
+    /// * `account` - The storage's account.
+    /// * `signed` - The account the new sign-in named.
+    pub fn drive_account_mismatch(name: &str, account: &str, signed: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::DriveAccountMismatch,
+            &[("name", name), ("account", account), ("signed", signed)],
+        )
+    }
+
+    /// Refuses a write to a Google Drive storage whose account is full.
+    pub fn drive_quota_exceeded(name: &str) -> Self {
+        Self::with_parameters(RefusalCode::DriveQuotaExceeded, &[("name", name)])
+    }
+
+    /// Refuses a request of a Google Drive storage whose folder is gone or
+    /// in Drive's trash.
+    pub fn drive_folder_missing(name: &str, folder: &str) -> Self {
+        Self::with_parameters(
+            RefusalCode::DriveFolderMissing,
+            &[("name", name), ("folder", folder)],
+        )
     }
 
     /// Refuses a transfer the storage answered in an unknown shape.

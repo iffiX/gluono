@@ -151,12 +151,32 @@ const DEMO_SFTP_STORAGE = { name: "nas-sftp", kind: "sftp", provider: null, stat
 const DEMO_HOST_KEY = { key_type: "ssh-ed25519",
   fingerprint: "SHA256:3vF8kq0mZ2XyLw1rT7uJpN4bC9dHsE6aGQoV5iYxKlM" };
 
+// A storage in a folder of a Google Drive. demo_scene.js adds it for
+// ?drive, and with its sign-in ended for ?drive=expired.
+const DEMO_DRIVE_STORAGE = { name: "drive-iris", kind: "google_drive", provider: null,
+  state: "ok", address: "iris@example.com/Gluono", size: 1.8 * GB, objects: 24, trash: 0,
+  obsolete: 0.3 * GB,
+  prefixes: [
+    { prefix: "acme/field-notes", size: 1.8 * GB, objects: 24, in_use: 1.5 * GB,
+      obsolete: 0.3 * GB, trash: 0,
+      files: [
+        { path: "scans/site_a.tif", pattern: "*.tif", in_use: 0.9 * GB,
+          obsolete_count: 2, obsolete: 0.3 * GB },
+        { path: "scans/site_b.tif", pattern: "*.tif", in_use: 0.6 * GB,
+          obsolete_count: 0, obsolete: 0 },
+      ] },
+  ] };
+// The account a Google sign-in of the demo names. With ?drive_sign_in=done
+// the sign-in ends at once.
+const DEMO_DRIVE_ACCOUNT = "iris@example.com";
+const DEMO_DRIVE_SIGNED = new URLSearchParams(location.search).get("drive_sign_in") === "done";
+
 // A site and a storage of a kind this Gluono does not know, as a later
 // Gluono wrote them. demo_scene.js adds both for ?kind_unknown.
 const DEMO_UNKNOWN_SITE = { kind: "gitea", label: "gitea", is_kind_unknown: true,
   host: "git.example.com", account: "acme", state: "ok", is_workflow_scope_missing: false,
   is_used_by_git: false, fetched_at: null, repositories: [], job: null, failure: null };
-const DEMO_UNKNOWN_STORAGE = { name: "drive-archive", kind: "google_drive",
+const DEMO_UNKNOWN_STORAGE = { name: "drive-archive", kind: "onedrive",
   is_kind_unknown: true, provider: null, state: null, address: "", size: 0, objects: 0,
   trash: 0, obsolete: 0, prefixes: [], clean: null, purge: null, job: null, failure: null };
 const DEMO_KIND_UNKNOWN = new URLSearchParams(location.search).has("kind_unknown");
@@ -261,9 +281,17 @@ function demo_purge(storage) {
 const DEMO_ACTIONS = {
   set_language: ({ language }) => { DEMO_STATE.machine.language = language; },
   set_theme: ({ theme }) => { DEMO_STATE.machine.theme = theme; },
-  sign_in: ({ kind }) => {
+  sign_in: ({ kind, storage }) => {
+    if (kind === "google_drive") {
+      const is_done = DEMO_DRIVE_SIGNED && !storage;
+      DEMO_STATE.sign_in = { kind, label: "Google Drive", host: "google.com",
+        user_code: "WXYZ-ABCD", address: "https://www.google.com/device", is_running: !is_done,
+        account: is_done ? DEMO_DRIVE_ACCOUNT : null, storage: storage || null, failure: null };
+      return;
+    }
     DEMO_STATE.sign_in = { kind, label: "GitHub", host: "github.com", user_code: "WDJB-MJHT",
-      address: "https://github.com/login/device", is_running: true, failure: null };
+      address: "https://github.com/login/device", is_running: true, account: null, storage: null,
+      failure: null };
   },
   cancel_sign_in: () => { DEMO_STATE.sign_in = null; },
   forget_storage: ({ storage }) => {
@@ -349,6 +377,13 @@ const DEMO_ANSWERS = {
   // ?sftp_answer=trust asks to trust the host's key once; another value is
   // the refusal of that code.
   add_storage: (parameters) => {
+    if (parameters.provider === "google_drive") {
+      DEMO_STATE.storages.push({ ...DEMO_DRIVE_STORAGE,
+        name: parameters.name || DEMO_DRIVE_STORAGE.name,
+        address: DEMO_DRIVE_ACCOUNT + "/" + (parameters.folder || "Gluono") });
+      DEMO_STATE.sign_in = null;
+      return JSON.parse(JSON.stringify(DEMO_STATE));
+    }
     const answer = new URLSearchParams(location.search).get("sftp_answer");
     const refusal = (code, more) => ({ code, parameters: { name: "sftp-nas-local",
       host: parameters.host || "nas.local", ...more } });

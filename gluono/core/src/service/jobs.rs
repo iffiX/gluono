@@ -11,9 +11,13 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use tokio::task::JoinSet;
 
-use crate::backends::{list_every_object, open_backend};
+use crate::backends::{
+    GoogleClient, GoogleEndpoints, GoogleOauth, google_drive_account, google_drive_key_again,
+    list_every_object, open_backend,
+};
 use crate::config::{
     ConfigDocument, MachineConfig, ServicePorts, Site as SiteEntry, SiteKind, Storage,
+    StorageAddress, StorageKey,
 };
 use crate::config::{ConfigReader, ConfigWriter};
 use crate::constants::{
@@ -39,7 +43,8 @@ use crate::service::service_log::error_chain;
 use crate::service::start_at_login::read_start_at_login;
 use crate::service::state_model::PurgeModel;
 use crate::service::state_model::{
-    CleanModel, HelperOwner, JobKind, JobStep, RepositoryModel, repository_key,
+    CleanModel, HelperOwner, JobKind, JobStep, RepositoryModel, SignInModel, SignInTarget,
+    repository_key,
 };
 use crate::service::state_store::{ControlEnvironment, ControlStore};
 use crate::service::trash_purge::take_back_line;
@@ -615,8 +620,8 @@ pub(super) async fn start_sign_in(store: &Arc<ControlStore>, kind: SiteKind) {
         {
             return false;
         }
-        model.sign_in = Some(crate::service::state_model::SignInModel {
-            kind,
+        model.sign_in = Some(SignInModel {
+            target: SignInTarget::Site(kind),
             user_code: None,
             address: None,
             is_running: true,
@@ -728,6 +733,141 @@ pub(super) fn rewrite_git_setup(store: &ControlStore) {
     if let Err(failure) = rewritten {
         store.log.write(&format!("failure {failure}"));
     }
+}
+
+/// Starts the sign-in of a new Google Drive storage, or of the storage of a
+/// name again, unless a sign-in runs.
+///
+/// # Errors
+///
+/// Returns a [`Refusal`] with the code `drive_client_missing` in a build
+/// without the Google app's client, `storage_unknown` for a name of no
+/// storage, or `storage_field_invalid` for a storage of another kind.
+pub(super) async fn start_google_sign_in(
+    store: &Arc<ControlStore>,
+    storage: Option<String>,
+) -> Result<(), Refusal> {
+    let client = GoogleClient::compiled_or_refused()?;
+    if let Some(name) = &storage {
+        let machine = read_machine(store).await?;
+        let stored = machine.usable_storage(name)?;
+        if !matches!(stored.address, StorageAddress::GoogleDrive(_)) {
+            return Err(Refusal::storage_field_invalid("kind"));
+        }
+    }
+    let is_started = store.change(|model| {
+        if model
+            .sign_in
+            .as_ref()
+            .is_some_and(|sign_in| sign_in.is_running)
+        {
+            return false;
+        }
+        model.sign_in = Some(SignInModel {
+            target: SignInTarget::GoogleDrive {
+                storage: storage.clone(),
+                signed: None,
+            },
+            user_code: None,
+            address: None,
+            is_running: true,
+            failure: None,
+        });
+        true
+    });
+    if !is_started {
+        return Ok(());
+    }
+    store.publish().await;
+    let signing = Arc::clone(store);
+    let handle = store.spawn(async move {
+        let signed = google_sign_in(&signing, client, storage.as_deref()).await;
+        let refreshed = match signed {
+            Ok(refreshed) => refreshed,
+            Err(refusal) => {
+                signing.change(|model| {
+                    if let Some(sign_in) = &mut model.sign_in {
+                        sign_in.is_running = false;
+                        sign_in.failure = Some(logged(&signing, refusal));
+                    }
+                });
+                None
+            }
+        };
+        signing.publish().await;
+        if let Some(name) = refreshed {
+            start_refresh_storage(&signing, &name).await;
+        }
+    });
+    store.set_sign_in_job(Some(handle));
+    Ok(())
+}
+
+/// Runs a Google sign-in: the one-time code, the wait for the person and
+/// the account. A new storage's sign-in holds its account and tokens for
+/// the add. A storage signed in again gets its new key, its failure is
+/// cleared, and its name is returned for its refresh.
+async fn google_sign_in(
+    store: &Arc<ControlStore>,
+    client: GoogleClient,
+    storage: Option<&str>,
+) -> Result<Option<String>, Refusal> {
+    let name = storage.unwrap_or_default();
+    let endpoints = GoogleEndpoints::google();
+    let failed = |error| storage_refusal(name, error);
+    let oauth =
+        GoogleOauth::new(client.clone(), &endpoints).map_err(|error| failed(error.into()))?;
+    let login = oauth.start_sign_in().await.map_err(failed)?;
+    store.change(|model| {
+        if let Some(sign_in) = &mut model.sign_in {
+            sign_in.user_code = Some(login.user_code.clone());
+            sign_in.address = Some(login.verification_address.clone());
+        }
+    });
+    store.publish().await;
+    let grant = oauth.finish_sign_in(&login).await.map_err(failed)?;
+    let Some(name) = storage else {
+        let account = google_drive_account(&grant, client, &endpoints)
+            .await
+            .map_err(failed)?;
+        store.change(|model| {
+            if let Some(sign_in) = &mut model.sign_in
+                && let SignInTarget::GoogleDrive { signed, .. } = &mut sign_in.target
+            {
+                *signed = Some((account, grant));
+                sign_in.is_running = false;
+            }
+        });
+        return Ok(None);
+    };
+    let machine = read_machine(store).await?;
+    let stored = machine.usable_storage(name)?.clone();
+    let StorageAddress::GoogleDrive(address) = &stored.address else {
+        return Err(Refusal::storage_field_invalid("kind"));
+    };
+    let key = google_drive_key_again(name, address, &grant, client, &endpoints)
+        .await
+        .map_err(failed)?;
+    let writing = Arc::clone(store);
+    tokio::task::spawn_blocking(move || {
+        let environment = &writing.environment;
+        let reader = ConfigReader::new(&environment.config_root);
+        let writer = ConfigWriter::new(&environment.config_root, environment.platform.as_ref());
+        let mut machine =
+            MachineConfig::open(&reader, &writer).map_err(|error| config_refusal(&error))?;
+        machine
+            .set_storage_key(StorageKey::GoogleDrive(key), &reader, &writer)
+            .map_err(|error| config_refusal(&error))
+    })
+    .await
+    .map_err(|_| Refusal::storage_unknown(name))??;
+    store.change(|model| {
+        model.sign_in = None;
+        if let Some(held) = model.storages.get_mut(name) {
+            held.failure = None;
+        }
+    });
+    Ok(Some(name.to_owned()))
 }
 
 /// Cancels the sign-in in progress, and drops a failed one.

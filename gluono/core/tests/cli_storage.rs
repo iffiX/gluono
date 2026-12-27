@@ -309,6 +309,57 @@ fn an_sftp_storage_s_fields_are_checked_before_any_connection() {
 }
 
 #[test]
+fn a_google_drive_storage_s_flags_are_checked_before_its_sign_in() {
+    let scratch = tempfile::tempdir().unwrap();
+    let cases: [(&[&str], &str); 4] = [
+        (&["--folder", "a/b"], "folder is not valid"),
+        (&["--bucket", "b"], "bucket is not valid"),
+        (&["--host", "nas"], "host is not valid"),
+        (&["--name", "Not A Name"], "is no storage name"),
+    ];
+    for (arguments, refusal) in cases {
+        let mut all = vec!["storage", "add", "--yes", "--kind", "google_drive"];
+        all.extend_from_slice(arguments);
+        let refused = run(scratch.path(), &all, "");
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        assert!(stderr_of(&refused).contains(refusal), "{refused:?}");
+    }
+    let folder_on_directory = run(
+        scratch.path(),
+        &[
+            "storage",
+            "add",
+            "--yes",
+            "--kind",
+            "directory",
+            "--path",
+            "/x",
+            "--folder",
+            "f",
+        ],
+        "",
+    );
+    assert!(
+        stderr_of(&folder_on_directory).contains("folder is not valid"),
+        "{folder_on_directory:?}"
+    );
+    if gluono::backends::GoogleClient::compiled().is_none() {
+        let refused = run(
+            scratch.path(),
+            &["storage", "add", "--yes", "--kind", "google_drive"],
+            "",
+        );
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        assert!(
+            stderr_of(&refused).contains("has no client of the Google app"),
+            "{refused:?}"
+        );
+    }
+    let listed = run(scratch.path(), &["storage", "list"], "");
+    assert_eq!(stdout_of(&listed), "No storage on this machine.\n");
+}
+
+#[test]
 fn an_unreachable_s3_storage_adds_nothing_and_shows_no_secret() {
     let scratch = tempfile::tempdir().unwrap();
     let secret = "storage-key-sample-value";
@@ -825,7 +876,7 @@ fn a_storage_and_a_site_of_an_unknown_kind_are_listed_and_kept_through_a_change(
         .unwrap()
         .push(serde_json::json!({
             "name": "drive",
-            "address": { "kind": "google_drive", "folder": "abc" },
+            "address": { "kind": "onedrive", "folder": "abc" },
             "is_public_download": false
         }));
     config["profiles"] = serde_json::json!([{ "id": 1 }]);
@@ -833,7 +884,7 @@ fn a_storage_and_a_site_of_an_unknown_kind_are_listed_and_kept_through_a_change(
     let mut secrets: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(root.join("secrets.json")).unwrap()).unwrap();
     secrets["storages"] = serde_json::json!([
-        { "kind": "google_drive_token", "name": "drive", "refresh_token": "planted-refresh" }
+        { "kind": "onedrive_token", "name": "drive", "refresh_token": "planted-refresh" }
     ]);
     fs::write(root.join("secrets.json"), secrets.to_string()).unwrap();
 
@@ -842,7 +893,7 @@ fn a_storage_and_a_site_of_an_unknown_kind_are_listed_and_kept_through_a_change(
     assert_eq!(
         stdout_of(&listed),
         format!(
-            "lab-nas · directory · {} · connected\ndrive · google_drive · needs a newer Gluono\n",
+            "lab-nas · directory · {} · connected\ndrive · onedrive · needs a newer Gluono\n",
             nas.display()
         )
     );
@@ -850,7 +901,7 @@ fn a_storage_and_a_site_of_an_unknown_kind_are_listed_and_kept_through_a_change(
     assert!(shown.status.success(), "{shown:?}");
     assert_eq!(
         stdout_of(&shown),
-        "Storage: drive\nKind: google_drive\nState: needs a newer Gluono\n"
+        "Storage: drive\nKind: onedrive\nState: needs a newer Gluono\n"
     );
     let sites = run(scratch.path(), &["repo", "site", "list"], "");
     assert_eq!(
@@ -861,7 +912,7 @@ fn a_storage_and_a_site_of_an_unknown_kind_are_listed_and_kept_through_a_change(
     assert_eq!(forget.status.code(), Some(1), "{forget:?}");
     assert_eq!(
         stderr_of(&forget),
-        "Storage drive is of kind google_drive, which needs a newer Gluono.\n"
+        "Storage drive is of kind onedrive, which needs a newer Gluono.\n"
     );
     let clean = run(scratch.path(), &["storage", "clean", "drive", "--yes"], "");
     assert_eq!(clean.status.code(), Some(1), "{clean:?}");

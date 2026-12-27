@@ -1064,6 +1064,36 @@ async fn each_refusal_is_its_code_and_its_status() {
             "storage_field_missing",
         ),
         (
+            "add_storage",
+            json!({ "provider": "google_drive", "folder": "Gluono" }),
+            unprocessable,
+            "drive_sign_in_missing",
+        ),
+        (
+            "add_storage",
+            json!({ "provider": "google_drive", "folder": "a/b" }),
+            unprocessable,
+            "storage_field_invalid",
+        ),
+        (
+            "add_storage",
+            json!({ "provider": "google_drive", "bucket": "b" }),
+            unprocessable,
+            "storage_field_invalid",
+        ),
+        (
+            "add_storage",
+            json!({ "provider": "directory", "path": nas, "folder": "f" }),
+            unprocessable,
+            "storage_field_invalid",
+        ),
+        (
+            "sign_in",
+            json!({ "kind": "github", "storage": "lab-nas" }),
+            unprocessable,
+            "action_invalid",
+        ),
+        (
             "set_start_at_login",
             json!({ "is_on": true }),
             unprocessable,
@@ -1074,6 +1104,19 @@ async fn each_refusal_is_its_code_and_its_status() {
         let answered = service.ask_refused(action, parameters, status).await;
         assert_eq!(answered, code, "{action}");
     }
+    let drive_code = if gluono::backends::GoogleClient::compiled().is_none() {
+        "drive_client_missing"
+    } else {
+        "storage_field_invalid"
+    };
+    let answered = service
+        .ask_refused(
+            "sign_in",
+            json!({ "kind": "google_drive", "storage": "lab-nas" }),
+            unprocessable,
+        )
+        .await;
+    assert_eq!(answered, drive_code);
     let response = service
         .with_key(service.client.post(service.url("/api/actions/set_theme")))
         .body("{")

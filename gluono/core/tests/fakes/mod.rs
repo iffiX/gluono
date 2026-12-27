@@ -15,6 +15,8 @@
 // Each test file uses a part of these.
 #![allow(dead_code)]
 
+pub mod google_drive;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};

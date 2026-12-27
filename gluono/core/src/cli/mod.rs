@@ -32,6 +32,7 @@ mod storage_forget;
 mod storage_list;
 mod storage_purge;
 mod storage_show;
+mod storage_sign_in;
 mod storage_trust;
 
 pub use entry::{WindowInvocation, entry, read_window_invocation, spare_ports_text};

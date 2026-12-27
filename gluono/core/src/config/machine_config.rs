@@ -360,6 +360,35 @@ impl MachineConfig {
         address.host_key = host_key;
         writer.write_document(&self.document)
     }
+
+    /// Replaces the key of a storage in `secrets.json`, inside the lock of
+    /// the configuration root, as a new sign-in of a Google Drive storage
+    /// does.
+    ///
+    /// # Errors
+    ///
+    /// * [`ConfigFileError::Refused`] with the code `storage_unknown` for a
+    ///   name of no storage. Nothing is written then.
+    /// * [`ConfigFileError::Refused`] or [`ConfigFileError::Read`] when a file
+    ///   cannot be read again.
+    /// * [`ConfigFileError::Write`] when the lock cannot be taken or the
+    ///   secrets cannot be written.
+    pub fn set_storage_key(
+        &mut self,
+        key: StorageKey,
+        reader: &ConfigReader,
+        writer: &ConfigWriter<'_>,
+    ) -> Result<(), ConfigFileError> {
+        let lock = lock_of(reader)?;
+        *self = Self::open_in_lock(reader, writer, &lock)?;
+        let name = key.name().to_owned();
+        if self.document.storage(&name).is_none() {
+            return Err(Refusal::storage_unknown(&name).into());
+        }
+        self.secrets.storages.retain(|stored| stored.name() != name);
+        self.secrets.storages.push(key);
+        writer.write_secrets(&self.secrets)
+    }
 }
 
 #[cfg(test)]

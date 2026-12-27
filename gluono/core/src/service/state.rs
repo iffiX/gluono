@@ -9,18 +9,21 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::backends::{bucket_address, sftp_location};
+use crate::backends::{bucket_address, google_drive_location, sftp_location};
 use crate::config::{
     ConfigDocument, LanguageSetting, SecretsDocument, Storage, StorageAddress, Theme, UnknownKind,
 };
-use crate::constants::{GLUONO_VERSION, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME};
+use crate::constants::{
+    GLUONO_VERSION, GOOGLE_DRIVE_LABEL, GOOGLE_SIGN_IN_HOST, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME,
+    STORAGE_KIND_GOOGLE_DRIVE,
+};
 use crate::errors::Refusal;
 use crate::git_setup::PlanChange;
 use crate::lfs::LfsVersionList;
 use crate::lfs::{LfsPatternMatch, LfsPrefixFigures, LfsState, LfsSuggestion, TrackedPattern};
 use crate::service::state_model::{
-    ControlModel, HelperOwner, JobKind, JobStep, RepositoryModel, SignInModel, StorageModel,
-    repository_key,
+    ControlModel, HelperOwner, JobKind, JobStep, RepositoryModel, SignInModel, SignInTarget,
+    StorageModel, repository_key,
 };
 use crate::sites::{
     SiteState, is_workflow_scope_missing, local_folder_of, site_kind_host, site_kind_label,
@@ -324,6 +327,11 @@ fn compose_storage(storage: &Storage, held: Option<&StorageModel>) -> ControlSto
             ("directory", None, address.path.display().to_string())
         }
         StorageAddress::Sftp(address) => ("sftp", None, sftp_location(address)),
+        StorageAddress::GoogleDrive(address) => (
+            STORAGE_KIND_GOOGLE_DRIVE,
+            None,
+            google_drive_location(address),
+        ),
     };
     let figures = held.and_then(|held| held.figures.as_ref());
     let prefixes = figures
@@ -408,13 +416,31 @@ fn compose_list(list: &LfsVersionList) -> Vec<ControlListedRepository> {
 
 /// Returns the sign-in in progress, or the one that failed.
 fn compose_sign_in(held: &SignInModel) -> ControlSignIn {
+    let (kind, label, host, account, storage) = match &held.target {
+        SignInTarget::Site(kind) => (
+            site_kind_name(*kind),
+            site_kind_label(*kind),
+            site_kind_host(*kind),
+            None,
+            None,
+        ),
+        SignInTarget::GoogleDrive { storage, signed } => (
+            STORAGE_KIND_GOOGLE_DRIVE,
+            GOOGLE_DRIVE_LABEL,
+            GOOGLE_SIGN_IN_HOST,
+            signed.as_ref().map(|(account, _)| account.clone()),
+            storage.clone(),
+        ),
+    };
     ControlSignIn {
-        kind: site_kind_name(held.kind),
-        label: site_kind_label(held.kind),
-        host: site_kind_host(held.kind),
+        kind,
+        label,
+        host,
         user_code: held.user_code.clone(),
         address: held.address.clone(),
         is_running: held.is_running,
+        account,
+        storage,
         failure: held.failure.as_ref().map(ControlFailure::of),
     }
 }
@@ -756,6 +782,11 @@ pub struct ControlSignIn {
     pub address: Option<String>,
     /// Whether the sign-in waits for the person.
     pub is_running: bool,
+    /// The account a new Google Drive storage's sign-in named once it
+    /// ended with a token, else `None`.
+    pub account: Option<String>,
+    /// The Google Drive storage a sign-in signs in again, else `None`.
+    pub storage: Option<String>,
     /// Why the sign-in ended without a token.
     pub failure: Option<ControlFailure>,
 }
@@ -1020,8 +1051,7 @@ mod tests {
                 .unwrap(),
         );
         document.storages.push(
-            serde_json::from_str(r#"{"name": "drive", "address": {"kind": "google_drive"}}"#)
-                .unwrap(),
+            serde_json::from_str(r#"{"name": "drive", "address": {"kind": "onedrive"}}"#).unwrap(),
         );
         let mut secrets = secrets();
         secrets.storages = vec![
@@ -1064,7 +1094,7 @@ mod tests {
             [
                 ("r2-main", "s3_session", true),
                 ("lab-nas", "directory", false),
-                ("drive", "google_drive", true)
+                ("drive", "onedrive", true)
             ]
         );
         assert_eq!(state.storages[0].address, "");

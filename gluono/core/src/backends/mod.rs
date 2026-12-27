@@ -1,9 +1,13 @@
 //! The storage kinds behind one interface: the S3 kind with its SigV4
 //! signer and its providers, the directory kind, the SFTP kind over SSH,
-//! and the object layout.
+//! the Google Drive kind with Google's sign-in, and the object layout.
 
 mod backend;
 mod directory;
+mod google_drive;
+mod google_drive_api;
+mod google_drive_setup;
+mod google_oauth;
 mod object_body;
 mod object_layout;
 mod s3;
@@ -24,6 +28,14 @@ pub use backend::{
     sftp_address,
 };
 pub use directory::DirectoryBackend;
+pub use google_drive::GoogleDriveBackend;
+pub use google_drive_setup::{
+    google_drive_account, google_drive_address, google_drive_default_name,
+    google_drive_folder_name, google_drive_key, google_drive_key_again, google_drive_location,
+};
+pub use google_oauth::{
+    GoogleAccessToken, GoogleClient, GoogleDeviceLogin, GoogleEndpoints, GoogleGrant, GoogleOauth,
+};
 pub use object_body::{ObjectBody, ObjectBodyParts};
 pub use object_layout::trash_root_list_prefix;
 pub use object_layout::{

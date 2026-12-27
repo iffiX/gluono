@@ -13,14 +13,17 @@ use serde_json::json;
 use tokio::task::JoinSet;
 
 use crate::backends::{
-    RepositoryPrefix, S3Fields, S3Provider, SftpSignInFields, check_backend, directory_address,
-    open_backend, s3_address, sftp_address, sftp_host_key, sftp_storage_key, trusted_sftp_host_key,
+    GoogleClient, GoogleDriveBackend, GoogleEndpoints, RepositoryPrefix, S3Fields, S3Provider,
+    SftpSignInFields, check_backend, directory_address, google_drive_address,
+    google_drive_default_name, google_drive_folder_name, google_drive_key, open_backend,
+    s3_address, sftp_address, sftp_host_key, sftp_storage_key, trusted_sftp_host_key,
 };
 use crate::config::UnknownFields;
 use crate::config::{
     ConfigExport, ConfigImport, ConfigReader, ConfigWriter, ExportPassphrase, LanguageSetting,
     MachineConfig, S3Key, Secret, SftpSignInKind, Storage, StorageAddress, StorageKey, Theme,
 };
+use crate::constants::STORAGE_KIND_GOOGLE_DRIVE;
 use crate::errors::{Refusal, SiteTokenError};
 use crate::lfs::{LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsStorageChoice};
 use crate::service::failure_codes::{
@@ -29,14 +32,14 @@ use crate::service::failure_codes::{
 use crate::service::jobs::start_init;
 use crate::service::jobs::{
     cancel_sign_in, read_local_clone, read_machine, read_push_due, refresh_storage_of_folder,
-    rewrite_git_setup, start_clean, start_clone, start_configure, start_plan_clean,
-    start_refresh_repositories, start_refresh_storage, start_refresh_storages, start_sign_in,
-    start_update_check,
+    rewrite_git_setup, start_clean, start_clone, start_configure, start_google_sign_in,
+    start_plan_clean, start_refresh_repositories, start_refresh_storage, start_refresh_storages,
+    start_sign_in, start_update_check,
 };
 use crate::service::jobs::{start_plan_purge, start_purge};
 use crate::service::service_log::error_chain;
 use crate::service::start_at_login::apply_start_at_login;
-use crate::service::state_model::repository_key;
+use crate::service::state_model::{SignInModel, SignInTarget, repository_key};
 use crate::service::state_store::ControlStore;
 use crate::sites::{
     SiteObjectsRequest, check_signed_in, choose_local_folder, local_folder_of,
@@ -100,7 +103,13 @@ async fn run_document_action(
         "configure_lfs" => configure(store, parse(action, body)?).await,
         "read_push_due" => push_due(store, parse(action, body)?).await,
         "sign_in" => {
-            let SignInParameters { kind } = parse(action, body)?;
+            let SignInParameters { kind, storage } = parse(action, body)?;
+            if kind == STORAGE_KIND_GOOGLE_DRIVE {
+                return start_google_sign_in(store, storage).await;
+            }
+            if storage.is_some() {
+                return Err(Refusal::action_invalid(action));
+            }
             let kind = site_kind_of(&kind).ok_or_else(|| Refusal::site_kind_unknown(&kind))?;
             start_sign_in(store, kind).await;
             Ok(())
@@ -423,6 +432,12 @@ async fn forget(store: &Arc<ControlStore>, parameters: StorageParameters) -> Res
 /// Tests a storage with a small object of Gluono's own, and adds it when
 /// the test passed.
 async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Result<(), Refusal> {
+    if parameters.provider == STORAGE_KIND_GOOGLE_DRIVE {
+        return add_google_drive(store, parameters).await;
+    }
+    if parameters.folder.is_some() {
+        return Err(Refusal::storage_field_invalid("folder"));
+    }
     let (address, default_name) = match parameters.provider.as_str() {
         "directory" => directory_address(parameters.path.as_deref())?,
         "sftp" => {
@@ -476,6 +491,7 @@ async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Res
         StorageAddress::Unknown(entry) => {
             return Err(Refusal::storage_kind_unknown(&name, &entry.kind));
         }
+        StorageAddress::GoogleDrive(_) => return Err(Refusal::storage_field_invalid("provider")),
         StorageAddress::Sftp(address) => Some(sftp_storage_key(
             &name,
             address.sign_in,
@@ -531,6 +547,94 @@ async fn add(store: &Arc<ControlStore>, parameters: AddStorageParameters) -> Res
     .await
     .map_err(|_| Refusal::storage_unknown(&name))??;
     store.change(|model| {
+        model.storages.entry(name.clone()).or_default().is_reachable = Some(true);
+    });
+    start_refresh_storage(store, &name).await;
+    Ok(())
+}
+
+/// Adds a Google Drive storage with the account and the tokens of the
+/// sign-in that ended: finds or makes its folder in My Drive, tests it with
+/// a small object, and writes it. The sign-in is dropped after.
+async fn add_google_drive(
+    store: &Arc<ControlStore>,
+    parameters: AddStorageParameters,
+) -> Result<(), Refusal> {
+    let other_fields = [
+        ("account", parameters.account.is_some()),
+        ("region", parameters.region.is_some()),
+        ("endpoint", parameters.endpoint.is_some()),
+        ("bucket", parameters.bucket.is_some()),
+        ("path", parameters.path.is_some()),
+        ("host", parameters.host.is_some()),
+        ("user", parameters.user.is_some()),
+        ("port", parameters.port.is_some()),
+        ("sign_in", parameters.sign_in.is_some()),
+        ("password", parameters.password.is_some()),
+        ("key_file", parameters.key_file.is_some()),
+        ("passphrase", parameters.passphrase.is_some()),
+        ("host_key", parameters.host_key.is_some()),
+        ("access_key_id", parameters.access_key_id.is_some()),
+        ("secret", parameters.secret.is_some()),
+    ];
+    if let Some((field, _)) = other_fields.iter().find(|(_, is_given)| *is_given) {
+        return Err(Refusal::storage_field_invalid(field));
+    }
+    let folder = google_drive_folder_name(parameters.folder.as_deref())?;
+    let signed = store.change(|model| match &model.sign_in {
+        Some(SignInModel {
+            target:
+                SignInTarget::GoogleDrive {
+                    storage: None,
+                    signed: Some(signed),
+                },
+            ..
+        }) => Some(signed.clone()),
+        _ => None,
+    });
+    let (account, grant) = signed.ok_or_else(Refusal::drive_sign_in_missing)?;
+    let client = GoogleClient::compiled_or_refused()?;
+    let endpoints = GoogleEndpoints::google();
+    let name = parameters
+        .name
+        .clone()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| google_drive_default_name(&account));
+    let mut machine = read_machine(store).await?;
+    machine.check_new_storage_name(&name)?;
+    let address =
+        google_drive_address(&name, &account, &folder, &grant, client.clone(), &endpoints)
+            .await
+            .map_err(|error| storage_refusal(&name, error))?;
+    let key = google_drive_key(&name, &grant);
+    let backend = GoogleDriveBackend::new(&name, &address, &key, Some(&grant), client, &endpoints)
+        .map_err(|error| storage_refusal(&name, error))?;
+    check_backend(&backend)
+        .await
+        .map_err(|error| storage_refusal(&name, error.source))?;
+    let storage = Storage {
+        name: name.clone(),
+        address: StorageAddress::GoogleDrive(address),
+        unknown_fields: UnknownFields::default(),
+    };
+    let adding = Arc::clone(store);
+    tokio::task::spawn_blocking(move || {
+        let environment = &adding.environment;
+        let reader = ConfigReader::new(&environment.config_root);
+        let writer = ConfigWriter::new(&environment.config_root, environment.platform.as_ref());
+        machine
+            .add_storage(
+                storage,
+                Some(StorageKey::GoogleDrive(key)),
+                &reader,
+                &writer,
+            )
+            .map_err(|error| config_refusal(&error))
+    })
+    .await
+    .map_err(|_| Refusal::storage_unknown(&name))??;
+    store.change(|model| {
+        model.sign_in = None;
         model.storages.entry(name.clone()).or_default().is_reachable = Some(true);
     });
     start_refresh_storage(store, &name).await;
@@ -841,8 +945,12 @@ struct ConfigureParameters {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SignInParameters {
-    /// The site kind's name, as `github`.
+    /// The site kind's name, as `github`, or `google_drive` for a Google
+    /// Drive storage.
     kind: String,
+    /// The Google Drive storage signed in again, or `None` for a new one.
+    #[serde(default)]
+    storage: Option<String>,
 }
 
 /// The parameters of an action on a storage.
@@ -869,8 +977,12 @@ struct TrustHostKeyParameters {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AddStorageParameters {
-    /// The provider's key, as `r2`, or `directory` or `sftp`.
+    /// The provider's key, as `r2`, or `directory`, `sftp` or
+    /// `google_drive`.
     provider: String,
+    /// The folder of a Google Drive storage, or empty for `Gluono`.
+    #[serde(default)]
+    folder: Option<String>,
     /// The account ID of R2.
     #[serde(default)]
     account: Option<String>,

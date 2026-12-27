@@ -429,8 +429,14 @@ pub const STORAGE_KIND_DIRECTORY: &str = "directory";
 /// The `kind` of an SFTP storage's address.
 pub const STORAGE_KIND_SFTP: &str = "sftp";
 
+/// The `kind` of a Google Drive storage's address.
+pub const STORAGE_KIND_GOOGLE_DRIVE: &str = "google_drive";
+
 /// The `kind` of an S3-kind storage's key in `secrets.json`.
 pub const STORAGE_KEY_KIND_S3: &str = "s3";
+
+/// The `kind` of a Google Drive storage's refresh token in `secrets.json`.
+pub const STORAGE_KEY_KIND_GOOGLE_DRIVE: &str = "google_drive";
 
 /// The `kind` of an SFTP storage's password in `secrets.json`.
 pub const STORAGE_KEY_KIND_SFTP_PASSWORD: &str = "sftp_password";
@@ -1140,6 +1146,94 @@ pub const SFTP_EXTENSION_COPY_DATA: &str = "copy-data";
 pub const SFTP_EXTENSION_FSYNC: &str = "fsync@openssh.com";
 /// The extension that names the server's largest read and write.
 pub const SFTP_EXTENSION_LIMITS: &str = "limits@openssh.com";
+
+// --- google drive ---
+
+/// The client id of the Google app Gluono, taken from the build's
+/// environment. A build without it adds no Google Drive storage.
+pub const GOOGLE_CLIENT_ID: Option<&str> = option_env!("GLUONO_GOOGLE_CLIENT_ID");
+
+/// The client secret of the Google app Gluono, taken from the build's
+/// environment. Google refuses a refresh without it.
+pub const GOOGLE_CLIENT_SECRET: Option<&str> = option_env!("GLUONO_GOOGLE_CLIENT_SECRET");
+
+/// The address of Google's OAuth endpoints: `/device/code` and `/token`.
+pub const GOOGLE_OAUTH_ADDRESS: &str = "https://oauth2.googleapis.com";
+
+/// The address of the Drive API: `/drive/v3` and `/upload/drive/v3`.
+pub const GOOGLE_DRIVE_API_ADDRESS: &str = "https://www.googleapis.com";
+
+/// The name of the Google Drive kind the window shows.
+pub const GOOGLE_DRIVE_LABEL: &str = "Google Drive";
+
+/// The host a Google sign-in's refusals name.
+pub const GOOGLE_SIGN_IN_HOST: &str = "google.com";
+
+/// The one scope a Google Drive storage asks: the files Gluono made.
+pub const GOOGLE_DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
+
+/// The grant type of a device sign-in's token request.
+pub const GOOGLE_DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
+
+/// How long before its end an access token is refreshed.
+pub const GOOGLE_TOKEN_REFRESH_MARGIN: Duration = Duration::from_secs(5 * 60);
+
+/// The folder a Google Drive storage keeps its objects in when the person
+/// names none.
+pub const GOOGLE_DRIVE_DEFAULT_FOLDER: &str = "Gluono";
+
+/// The default name of a Google Drive storage: `drive-<account>`, the part
+/// of the account's address before its `@`.
+pub const GOOGLE_DRIVE_DEFAULT_NAME_PREFIX: &str = "drive-";
+
+/// The id a Drive query names the top of My Drive by.
+pub const GOOGLE_DRIVE_ROOT_ALIAS: &str = "root";
+
+/// The media type of a Drive folder.
+pub const GOOGLE_DRIVE_FOLDER_TYPE: &str = "application/vnd.google-apps.folder";
+
+/// The media type of an object's bytes.
+pub const GOOGLE_DRIVE_OBJECT_TYPE: &str = "application/octet-stream";
+
+/// The fields of a file Gluono reads.
+pub const GOOGLE_DRIVE_FILE_FIELDS: &str =
+    "id,name,mimeType,parents,size,createdTime,modifiedTime,sha256Checksum,trashed";
+
+/// The most files one list request returns.
+pub const GOOGLE_DRIVE_PAGE_SIZE: usize = 1000;
+
+/// The folders one list request reads the children of.
+pub const GOOGLE_DRIVE_LIST_FOLDERS_PER_REQUEST: usize = 50;
+
+/// The list requests of one storage list sent at once.
+pub const GOOGLE_DRIVE_LIST_REQUESTS_AT_ONCE: usize = 4;
+
+/// The reasons of a 403 answer that a later attempt can pass.
+pub const GOOGLE_DRIVE_RATE_REASONS: [&str; 2] = ["userRateLimitExceeded", "rateLimitExceeded"];
+
+/// How many times a Drive request is sent at most while Google answers it
+/// with a rate limit. The pauses between, from 1 s doubling, add up to 63 s,
+/// past Google's quota of a minute.
+pub const GOOGLE_DRIVE_RATE_ATTEMPTS: u32 = 7;
+
+/// The pause before the first repeat of a Drive request Google answered with
+/// a rate limit. Each repeat doubles it.
+pub const GOOGLE_DRIVE_RATE_PAUSE: Duration = Duration::from_secs(1);
+
+/// The largest random pause added to each repeat after a rate limit, in
+/// milliseconds, so that the requests sent at once do not repeat at once.
+pub const GOOGLE_DRIVE_RATE_JITTER_MS: u32 = 1000;
+
+/// The slowest upload to Drive, in bytes a second, before it fails. An
+/// upload has no read timeout, since Google answers once the last byte is
+/// in, and this bounds an upload that stalls.
+pub const GOOGLE_DRIVE_UPLOAD_RATE_MIN: u64 = 64 * 1024;
+
+/// The reason of a 403 answer for an account whose storage is full.
+pub const GOOGLE_DRIVE_QUOTA_REASON: &str = "storageQuotaExceeded";
+
+/// The OAuth error of a refused refresh token.
+pub const GOOGLE_REFRESH_REFUSED_ERROR: &str = "invalid_grant";
 
 // --- control ---
 

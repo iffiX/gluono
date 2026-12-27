@@ -18,6 +18,8 @@
 // storage on an SFTP server, and ?sftp=changed one whose host shows another
 // key. ?sftp_answer=trust makes the add of an SFTP storage ask to trust the
 // host's key, and ?sftp_answer=<code> refuses it with that code.
+// ?drive adds a storage on a Google Drive, and ?drive=expired one whose
+// sign-in ended; ?drive_sign_in=done makes a Google sign-in end at once.
 // ?kind_unknown adds a site and a storage of a kind this Gluono does not
 // know, and an export and an import that left out and skipped two such.
 // ?language=en-US shows the page in that language. A press
@@ -124,6 +126,13 @@ window.addEventListener("load", () => {
         ? { ...DEMO_SFTP_STORAGE, state: "unreachable", failure: { code: "ssh_host_key_changed",
           parameters: { name: DEMO_SFTP_STORAGE.name, host: "nas.local", ...DEMO_HOST_KEY } } }
         : DEMO_SFTP_STORAGE);
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("drive")) {
+      DEMO_STATE.storages.push(query.get("drive") === "expired"
+        ? { ...DEMO_DRIVE_STORAGE, state: "unreachable", failure: { code: "drive_sign_in_expired",
+          parameters: { name: DEMO_DRIVE_STORAGE.name } } }
+        : DEMO_DRIVE_STORAGE);
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.has("kind_unknown")) {

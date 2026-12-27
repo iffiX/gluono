@@ -140,7 +140,7 @@ function settle() {
   if (active && active.tagName === "INPUT" && content.contains(active)) return;
   is_draw_owed = false;
   draw();
-  for (const open of dialogs) if (open.is_live) open.redraw();
+  for (const open of dialogs) if (open.is_live()) open.redraw();
 }
 
 // Asks the service for an action. A document in the answer is drawn, and a
@@ -406,9 +406,10 @@ function block(title, ...children) {
 // A dialog over the whole window: its title, what it acts on, its blocks and
 // its buttons at the bottom right. `render` returns {body, actions, is_dirty},
 // or null to close, and runs again after each choice made in the dialog, and
-// after each document when the dialog is live. Escape does not close a held
-// dialog.
-function dialog(title, subject, render, is_live, is_held) {
+// after each document when the dialog is live, or when `is_live()` says so.
+// A field that has the focus keeps it and its caret through a redraw.
+// Escape does not close a held dialog. `on_close` runs when it closes.
+function dialog(title, subject, render, is_live, is_held, on_close) {
   const body = h(".modal_body.form");
   const actions = h(".form_actions");
   const frame = h(".card.modal", null,
@@ -416,7 +417,8 @@ function dialog(title, subject, render, is_live, is_held) {
       subject ? path_line("span.sub", subject) : h("span.sub")),
     body, actions);
   const overlay = h(".overlay", null, frame);
-  const entry = { is_live: Boolean(is_live), redraw: null };
+  const entry = { is_live: typeof is_live === "function" ? is_live : () => Boolean(is_live),
+    redraw: null };
   const close = () => {
     if (!overlay.isConnected) return;
     close_pickers();
@@ -424,13 +426,16 @@ function dialog(title, subject, render, is_live, is_held) {
     dialogs.splice(dialogs.indexOf(entry), 1);
     settle_inert();
     settle();
+    if (on_close) on_close();
   };
   function redraw() {
     const parts = render(close, redraw);
     if (!parts) { close(); return; }
+    const refocus = kept_focus(frame);
     body.replaceChildren(...parts.body.filter(Boolean));
     actions.replaceChildren(...parts.actions);
     frame.classList.toggle("dirty", Boolean(parts.is_dirty));
+    refocus();
   }
   entry.redraw = redraw;
   overlay.close = close;
@@ -440,6 +445,24 @@ function dialog(title, subject, render, is_live, is_held) {
   settle_inert();
   redraw();
   return close;
+}
+
+// Returns what puts the focus and the caret back into the field of a frame
+// that has them, by its place among the frame's fields, once the frame is
+// drawn again.
+function kept_focus(frame) {
+  const active = document.activeElement;
+  if (!active || (active.tagName !== "INPUT" && active.tagName !== "TEXTAREA")) return () => {};
+  const fields = () => [...frame.querySelectorAll("input, textarea")];
+  const place = fields().indexOf(active);
+  if (place < 0) return () => {};
+  const [start, end] = [active.selectionStart, active.selectionEnd];
+  return () => {
+    const again = fields()[place];
+    if (!again || again === document.activeElement) return;
+    again.focus();
+    if (start != null && again.setSelectionRange) again.setSelectionRange(start, end);
+  };
 }
 
 // The page and every dialog under the top one take no press.
@@ -656,22 +679,37 @@ async function start_sign_in(kind) {
   if (!answer && state.sign_in) sign_in_dialog();
 }
 
-// The sign-in of a site: the one-time code the person types into the site's
-// own page in the browser, and the wait for the site's answer. The dialog
-// closes when the sign-in ends with a token.
+// The one-time code of a sign-in, the hint to type it into the site's own
+// page, and the wait for the answer, or the code the sign-in ended in.
+function sign_in_lines(sign_in) {
+  const failure = sign_in.failure;
+  return [
+    sign_in.user_code
+      ? field("sign_in.code", h(".code", null, sign_in.user_code), "sign_in.code_hint")
+      : null,
+    h(".row", null, h("span.dot." + (failure ? "bad" : "wait")),
+      h("span." + (failure ? "err" : "muted"), null,
+        failure ? failure_word(failure) : word("sign_in.waiting"))),
+  ];
+}
+
+// Starts a sign-in to Google of a Google Drive storage that exists, and
+// opens its dialog when the service took it.
+async function start_storage_sign_in(storage) {
+  const answer = await ask("sign_in", { kind: "google_drive", storage: storage.name });
+  if (!answer && state.sign_in) sign_in_dialog();
+}
+
+// The sign-in of a site, or of a Google Drive storage again: the one-time
+// code the person types into the site's own page in the browser, and the
+// wait for the site's answer. The dialog closes when the sign-in ends with
+// a token.
 function sign_in_dialog() {
-  dialog(word("sign_in.title"), state.sign_in.label, (close) => {
+  dialog(word("sign_in.title"), state.sign_in.storage || state.sign_in.label, (close) => {
     const sign_in = state.sign_in;
     if (!sign_in) return null;
     const failure = sign_in.failure;
-    return { body: [
-      sign_in.user_code
-        ? field("sign_in.code", h(".code", null, sign_in.user_code), "sign_in.code_hint")
-        : null,
-      h(".row", null, h("span.dot." + (failure ? "bad" : "wait")),
-        h("span." + (failure ? "err" : "muted"), null,
-          failure ? failure_word(failure) : word("sign_in.waiting"))),
-    ], actions: [
+    return { body: sign_in_lines(sign_in), actions: [
       button("ghost", "button.cancel", () => { ask("cancel_sign_in"); close(); }),
       button("", "button.open_browser", () => window.gluono_bridge.open_url(sign_in.address),
         { disabled: !sign_in.address || Boolean(failure) }),
@@ -888,7 +926,12 @@ function storages_page() {
       const changed_key = storage.failure && storage.failure.code === "ssh_host_key_changed"
         ? storage.failure.parameters : null;
       const is_trust_armed = view.armed === "trust:" + storage.name;
-      const store_actions = changed_key
+      const is_signed_out = Boolean(storage.failure)
+        && storage.failure.code === "drive_sign_in_expired";
+      const store_actions = is_signed_out
+        ? [button("", "button.sign_in", () => start_storage_sign_in(storage),
+          { disabled: is_busy })]
+        : changed_key
         ? [button("bordered" + (is_trust_armed ? ".armed" : ""),
           is_trust_armed ? "button.trust_armed" : "button.trust_host_key", () => {
             if (!is_trust_armed) return arm("trust:" + storage.name);
@@ -1139,8 +1182,9 @@ function purge_dialog(name) {
 }
 
 // The kinds a storage is added as: each S3 provider by its own words and
-// its own fields, then the general S3 kind, then a directory and an SFTP
-// server. The address is the preview of the one the service composes.
+// its own fields, then the general S3 kind, then a directory, an SFTP
+// server and a Google Drive. The address is the preview of the one the
+// service composes.
 const PROVIDERS = [
   { key: "r2", short: "r2", detail: "r2.cloudflarestorage.com",
     console: "https://dash.cloudflare.com/?to=/:account/r2/api-tokens",
@@ -1197,6 +1241,11 @@ const PROVIDERS = [
       + (v.host ? (v.host.includes(":") ? "[" + v.host + "]" : v.host) : blank("host"))
       + (v.port && v.port !== "22" ? ":" + v.port : "") + (v.path || blank("path")),
     default_name: (v) => sftp_name(v.host) },
+  { key: "google_drive", short: "drive", detail: "drive.google.com", is_google: true,
+    fields: [["folder", "folder", false, "Gluono"]],
+    address: (v, blank, is_path_style, account) => (account || blank("google_account")) + "/"
+      + (v.folder || "Gluono"),
+    default_name: (v, account) => drive_name(account) },
 ];
 
 // How an SFTP storage's account signs in.
@@ -1207,6 +1256,27 @@ const SIGN_INS = ["password", "key"];
 function sftp_name(host) {
   const word = (host || "main").toLowerCase().replace(/[^a-z0-9]+/g, "-");
   return ("sftp-" + word).replace(/-+/g, "-").slice(0, 63).replace(/-+$/, "");
+}
+
+// The default name of a Google Drive storage, as the service composes it:
+// drive- and the account's part before its @, in lowercase letters, digits
+// and single hyphens.
+function drive_name(account) {
+  const word = (account || "").split("@")[0].toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return ("drive-" + word).replace(/-+/g, "-").slice(0, 63).replace(/-+$/, "");
+}
+
+// The sign-in to Google of a new Google Drive storage, from the start of
+// its wait to its account, or null.
+function new_drive_sign_in() {
+  const sign_in = state.sign_in;
+  return sign_in && sign_in.kind === "google_drive" && !sign_in.storage ? sign_in : null;
+}
+
+// The account of a new Google Drive storage the sign-in named, or null.
+function drive_account() {
+  const sign_in = new_drive_sign_in();
+  return sign_in && sign_in.account ? sign_in.account : null;
 }
 
 // The picker rows of the providers, worded in the chosen language.
@@ -1296,23 +1366,30 @@ function picker(rows, chosen, on_pick, is_disabled) {
 // will use.
 function add_storage_dialog() {
   const draft = { provider: "r2", values: {}, name: "", is_path_style: true, sign_in: "password",
-    trust: null, trusted: null, is_sending: false, answer: null };
+    trust: null, trusted: null, is_sending: false, answer: null, google_seen: "" };
+  // A Google Drive's dialog follows the documents of its sign-in alone.
+  const is_live = () => draft.provider === "google_drive"
+    && JSON.stringify(new_drive_sign_in()) !== draft.google_seen;
+  const drop_sign_in = () => { if (new_drive_sign_in()) ask("cancel_sign_in"); };
   dialog(word("add_storage.title"), "", (close, redraw) => {
     const provider = PROVIDERS.find((item) => item.key === draft.provider);
+    const account = provider.is_google ? drive_account() : null;
+    draft.google_seen = JSON.stringify(new_drive_sign_in());
     const blank = (label) => "<" + word("add_storage." + label) + ">";
     const preview = h(".sub.address");
     // The address breaks after a slash and nowhere else.
     const show_address = () => preview.replaceChildren(...provider.address(draft.values, blank,
-      draft.is_path_style)
+      draft.is_path_style, account)
       .split("/").flatMap((part, index, parts) => {
         const piece = h("span", { style: "display:inline-block;max-width:100%;overflow-wrap:anywhere" },
           index < parts.length - 1 ? part + "/" : part);
         return index < parts.length - 1 ? [piece, document.createElement("wbr")] : [piece];
       }));
     show_address();
-    const default_name = () => provider.default_name ? provider.default_name(draft.values)
+    const default_name = () => provider.default_name
+      ? provider.default_name(draft.values, account)
       : provider.short + "-" + (draft.values.bucket || "main");
-    const is_dirty = () => Boolean(draft.name)
+    const is_dirty = () => Boolean(draft.name) || Boolean(account)
       || Object.values(draft.values).some((value) => value);
     const frame_dirty = () => {
       const frame = document.querySelector(".overlay:last-child .card.modal");
@@ -1353,6 +1430,22 @@ function add_storage_dialog() {
         h(".field", null, h("label", null, word("add_storage.passphrase")),
           sign_in_input("passphrase", true))]),
     ];
+    // The sign-in to Google: a button, then the code and the wait as the
+    // site's sign-in shows them, then the account it named.
+    const google_sign_in = () => {
+      const sign_in = new_drive_sign_in();
+      const label = h("label", null, word("add_storage.google_account"));
+      if (account) {
+        return h(".field", null, label, h(".sub.address", { title: account },
+          h("span", { style: "overflow-wrap:anywhere" }, account)));
+      }
+      const start = button("", "button.sign_in", () => ask("sign_in", { kind: "google_drive" }),
+        { disabled: Boolean(sign_in && sign_in.is_running) });
+      if (!sign_in) return h(".field", null, label, h(".row", null, start));
+      return h(".field", null, label, ...sign_in_lines(sign_in),
+        h(".row", null, sign_in.failure ? start : button("bordered", "button.open_browser",
+          () => window.gluono_bridge.open_url(sign_in.address), { disabled: !sign_in.address })));
+    };
     async function test_and_add() {
       const values = draft.values;
       const is_key = provider.is_signed_in && draft.sign_in === "key";
@@ -1372,6 +1465,7 @@ function add_storage_dialog() {
         key_file: is_key ? values.key_file || null : null,
         passphrase: is_key ? values.passphrase || null : null,
         host_key: provider.is_signed_in ? draft.trusted : null,
+        folder: provider.is_google ? values.folder || null : null,
         name: draft.name || null });
       draft.is_sending = false;
       if (!answer) { close(); return; }
@@ -1410,6 +1504,7 @@ function add_storage_dialog() {
           h(".block_head", null, h(".block_title", null, word("add_storage.connection")),
             provider.console ? button("bordered", "button.open_console",
               () => window.gluono_bridge.open_url(provider.console)) : null),
+          provider.is_google ? google_sign_in() : null,
           ...inputs,
           ...sign_in_fields,
           provider.is_path_style ? toggle(word("add_storage.path_style"), draft.is_path_style,
@@ -1424,11 +1519,12 @@ function add_storage_dialog() {
         button("ghost", "button.cancel", close),
         draft.is_sending
           ? job_button("commit", "button.test_and_add", { kind: "test" })
-          : button("commit", "button.test_and_add", test_and_add),
+          : button("commit", "button.test_and_add", test_and_add,
+            { disabled: provider.is_google && !account }),
       ],
       is_dirty: is_dirty(),
     };
-  });
+  }, is_live, false, drop_sign_in);
 }
 
 // The language words are drawn in: the one chosen, or the system's.

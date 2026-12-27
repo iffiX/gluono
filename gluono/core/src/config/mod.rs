@@ -19,9 +19,9 @@ pub use config_export::ConfigExport;
 pub use config_import::ConfigImport;
 pub use config_lock::ConfigLock;
 pub use document::{
-    Appearance, ConfigDocument, DirectoryAddress, LanguageSetting, Repository, S3Address,
-    ServicePorts, SftpAddress, SftpSignInKind, Site, SiteKind, Storage, StorageAddress, Theme,
-    is_storage_name,
+    Appearance, ConfigDocument, DirectoryAddress, GoogleDriveAddress, LanguageSetting, Repository,
+    S3Address, ServicePorts, SftpAddress, SftpSignInKind, Site, SiteKind, Storage, StorageAddress,
+    Theme, is_storage_name,
 };
 pub use export_passphrase::{
     ExportPassphrase, PassphraseGrade, PassphraseShortfall, PassphraseStrength, passphrase_strength,
@@ -30,7 +30,8 @@ pub use machine_config::MachineConfig;
 pub use older_shape::{OlderShape, StoredFile, read_stored};
 pub use reader::ConfigReader;
 pub use secrets::{
-    S3Key, Secret, SecretsDocument, SftpPassword, SftpPrivateKey, SiteToken, StorageKey,
+    GoogleDriveKey, S3Key, Secret, SecretsDocument, SftpPassword, SftpPrivateKey, SiteToken,
+    StorageKey,
 };
 pub use unknown_fields::{UnknownFields, UnknownKind};
 pub(crate) use writer::replace_file;

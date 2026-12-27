@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::backends::GoogleGrant;
 use crate::config::SiteKind;
 use crate::errors::Refusal;
 use crate::git_setup::InitPlan;
@@ -178,8 +179,8 @@ pub(super) struct PurgeModel {
 /// A sign-in in progress, or one that failed.
 #[derive(Debug)]
 pub(super) struct SignInModel {
-    /// The site's kind.
-    pub(super) kind: SiteKind,
+    /// What signs in: a site, or a Google Drive storage.
+    pub(super) target: SignInTarget,
     /// The one-time code, once the site gave it.
     pub(super) user_code: Option<String>,
     /// The page where the person enters the code.
@@ -188,6 +189,22 @@ pub(super) struct SignInModel {
     pub(super) is_running: bool,
     /// Why the sign-in ended without a token.
     pub(super) failure: Option<Refusal>,
+}
+
+/// What a sign-in signs in.
+#[derive(Debug)]
+pub(super) enum SignInTarget {
+    /// A site of a kind.
+    Site(SiteKind),
+    /// A Google Drive storage: a new one, or the storage of a name signed in
+    /// again.
+    GoogleDrive {
+        /// The storage signed in again, or `None` for a new one.
+        storage: Option<String>,
+        /// The account and the tokens of a new storage's sign-in that ended,
+        /// held until the storage is added or the sign-in cancelled.
+        signed: Option<(String, GoogleGrant)>,
+    },
 }
 
 /// A kind of job.

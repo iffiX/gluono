@@ -12,8 +12,8 @@ use crate::backends::S3Provider;
 use crate::config::unknown_fields::{entry_of, is_value_unknown, serialize_with_kind, split_kind};
 use crate::config::{StorageKey, UnknownFields, UnknownKind};
 use crate::constants::{
-    CONFIG_KIND_FIELD, GLUONO_VERSION, STORAGE_KIND_DIRECTORY, STORAGE_KIND_S3, STORAGE_KIND_SFTP,
-    STORAGE_NAME_LENGTH_MAX,
+    CONFIG_KIND_FIELD, GLUONO_VERSION, STORAGE_KIND_DIRECTORY, STORAGE_KIND_GOOGLE_DRIVE,
+    STORAGE_KIND_S3, STORAGE_KIND_SFTP, STORAGE_NAME_LENGTH_MAX,
 };
 
 /// Writes the version of the running Gluono in place of the version a file
@@ -103,6 +103,9 @@ impl ConfigDocument {
                     fields.unknown_fields.push_paths(&address, &mut paths);
                 }
                 StorageAddress::Sftp(fields) => {
+                    fields.unknown_fields.push_paths(&address, &mut paths);
+                }
+                StorageAddress::GoogleDrive(fields) => {
                     fields.unknown_fields.push_paths(&address, &mut paths);
                 }
                 StorageAddress::Unknown(_) => paths.push(address),
@@ -369,6 +372,8 @@ pub enum StorageAddress {
     Directory(DirectoryAddress),
     /// A directory of a server the person reaches with SSH.
     Sftp(SftpAddress),
+    /// A folder of a Google Drive.
+    GoogleDrive(GoogleDriveAddress),
     /// An address of a kind this Gluono does not know, or of a provider or
     /// a sign-in it does not know, kept whole.
     Unknown(UnknownKind),
@@ -382,6 +387,9 @@ impl Serialize for StorageAddress {
                 serialize_with_kind(STORAGE_KIND_DIRECTORY, address, serializer)
             }
             Self::Sftp(address) => serialize_with_kind(STORAGE_KIND_SFTP, address, serializer),
+            Self::GoogleDrive(address) => {
+                serialize_with_kind(STORAGE_KIND_GOOGLE_DRIVE, address, serializer)
+            }
             Self::Unknown(entry) => entry.serialize(serializer),
         }
     }
@@ -393,7 +401,7 @@ impl<'de> Deserialize<'de> for StorageAddress {
         let is_variant_unknown = match kind.as_str() {
             STORAGE_KIND_S3 => is_value_unknown::<S3Provider>(&fields, "provider"),
             STORAGE_KIND_SFTP => is_value_unknown::<SftpSignInKind>(&fields, "sign_in"),
-            STORAGE_KIND_DIRECTORY => false,
+            STORAGE_KIND_DIRECTORY | STORAGE_KIND_GOOGLE_DRIVE => false,
             _ => true,
         };
         if is_variant_unknown {
@@ -402,6 +410,7 @@ impl<'de> Deserialize<'de> for StorageAddress {
         match kind.as_str() {
             STORAGE_KIND_S3 => entry_of(fields).map(Self::S3),
             STORAGE_KIND_SFTP => entry_of(fields).map(Self::Sftp),
+            STORAGE_KIND_GOOGLE_DRIVE => entry_of(fields).map(Self::GoogleDrive),
             _ => entry_of(fields).map(Self::Directory),
         }
     }
@@ -453,6 +462,22 @@ pub struct SftpAddress {
     /// The server's public key the person accepted, as OpenSSH writes it:
     /// its type and its key in Base64. A connection accepts this key alone.
     pub host_key: String,
+    /// The fields of the address this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
+}
+
+/// The address of a Google Drive storage: the account its sign-in named
+/// and the folder its objects lie in. The refresh token is in
+/// `secrets.json`, under the storage's name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoogleDriveAddress {
+    /// The account's e-mail address, as Google named it at the sign-in.
+    pub account: String,
+    /// The folder's name in My Drive when the storage was added.
+    pub folder: String,
+    /// The folder's id. Every request names the folder by it.
+    pub folder_id: String,
     /// The fields of the address this Gluono does not know.
     #[serde(flatten)]
     pub unknown_fields: UnknownFields,
@@ -636,9 +661,17 @@ mod tests {
                                                 "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5" } },
             { "name": "sftp-nas-2", "address": { "kind": "sftp", "host": "nas", "user": "backup",
                                                   "port": 2222, "path": "/srv", "sign_in": "key",
-                                                  "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5" } }
+                                                  "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5" } },
+            { "name": "drive-iris", "address": { "kind": "google_drive",
+                                                  "account": "iris@example.com", "folder": "Gluono",
+                                                  "folder_id": "1sample-folder-id" } }
         ]"#;
         let storages: Vec<Storage> = serde_json::from_str(text).unwrap();
+        assert!(matches!(
+            &storages[4].address,
+            StorageAddress::GoogleDrive(address)
+                if address.account == "iris@example.com" && address.folder_id == "1sample-folder-id"
+        ));
         assert_eq!(
             storages[0].address,
             StorageAddress::S3(S3Address {
@@ -668,6 +701,7 @@ mod tests {
                  "sign_in": "password" }"#,
             r#"{ "kind": "sftp", "host": "nas", "user": "u", "port": "22", "path": "/x",
                  "sign_in": "password", "host_key": "k" }"#,
+            r#"{ "kind": "google_drive", "account": "iris@example.com", "folder": "Gluono" }"#,
             r#"{ "path": "/x" }"#,
         ] {
             assert!(
@@ -694,8 +728,8 @@ mod tests {
     fn an_address_of_an_unknown_kind_provider_or_sign_in_is_kept_whole() {
         for (text, kind) in [
             (
-                r#"{"kind":"google_drive","folder":"abc","quota":{"gb":15}}"#,
-                "google_drive",
+                r#"{"kind":"onedrive","folder":"abc","quota":{"gb":15}}"#,
+                "onedrive",
             ),
             (
                 r#"{"kind":"s3","provider":"gcs","endpoint":"https://e","bucket":"b","region":"auto","is_path_style":true}"#,
@@ -755,7 +789,7 @@ mod tests {
     {
       "name": "drive",
       "address": {
-        "kind": "google_drive",
+        "kind": "onedrive",
         "folder": "abc"
       }
     }

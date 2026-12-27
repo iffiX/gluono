@@ -267,10 +267,13 @@ fn status_of(code: RefusalCode, route: LfsRoute) -> StatusCode {
         | RefusalCode::ObjectMissing => StatusCode::NOT_FOUND,
         RefusalCode::StorageUnreachable
         | RefusalCode::StorageRefused
-        | RefusalCode::StorageAnswerInvalid => StatusCode::BAD_GATEWAY,
-        RefusalCode::StorageKeyMissing | RefusalCode::StorageFieldInvalid => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
+        | RefusalCode::StorageAnswerInvalid
+        | RefusalCode::DriveSignInExpired
+        | RefusalCode::DriveQuotaExceeded
+        | RefusalCode::DriveFolderMissing => StatusCode::BAD_GATEWAY,
+        RefusalCode::StorageKeyMissing
+        | RefusalCode::StorageFieldInvalid
+        | RefusalCode::DriveClientMissing => StatusCode::INTERNAL_SERVER_ERROR,
         _ if matches!(route, LfsRoute::Upload | LfsRoute::Verify) => StatusCode::BAD_REQUEST,
         _ => StatusCode::UNPROCESSABLE_ENTITY,
     }

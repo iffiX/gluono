@@ -13,8 +13,8 @@ use bytes::{Bytes, BytesMut};
 use crate::backends::sftp::SftpEndpoint;
 use crate::backends::ssh_session::{SshSignIn, SshTarget, parse_host_key};
 use crate::backends::{
-    DirectoryBackend, ObjectBody, S3Backend, S3Fields, S3Provider, SftpBackend, check_key,
-    check_list_prefix, is_check_key,
+    DirectoryBackend, GoogleClient, GoogleDriveBackend, GoogleEndpoints, ObjectBody, S3Backend,
+    S3Fields, S3Provider, SftpBackend, check_key, check_list_prefix, is_check_key,
 };
 use crate::config::UnknownFields;
 use crate::config::{
@@ -22,7 +22,7 @@ use crate::config::{
     is_storage_name,
 };
 use crate::constants::{
-    SFTP_DEFAULT_NAME_PREFIX, SFTP_DEFAULT_PORT, SFTP_OPEN_TIMEOUT, STORAGE_CHECK_CONTENTS,
+    SFTP_DEFAULT_NAME_PREFIX, SFTP_DEFAULT_PORT, STORAGE_CHECK_CONTENTS,
     STORAGE_CHECK_LEFTOVER_AGE, STORAGE_DIRECTORY_DEFAULT_NAME, STORAGE_KEY_FORBIDDEN_CHARACTERS,
     STORAGE_KEY_LENGTH_MAX, STORAGE_KEY_RESERVED_NAMES, STORAGE_NAME_LENGTH_MAX,
 };
@@ -154,15 +154,17 @@ pub fn s3_address(
 ///
 /// # Arguments
 ///
-/// * `key` - The storage's key from the secrets file. An S3 storage needs
-///   one, and a directory or an SFTP storage takes none.
+/// * `key` - The storage's key from the secrets file. An S3, an SFTP and a
+///   Google Drive storage need one, and a directory storage takes none.
 ///
 /// # Errors
 ///
 /// * [`StorageRequestError::Refused`] with the code `storage_kind_unknown`
 ///   for a storage whose address or key is of a kind this Gluono does not
-///   know, `storage_key_missing` for an S3 storage without a key, or
-///   `storage_field_invalid` for an endpoint that is no address.
+///   know, `storage_key_missing` for an S3 or a Google Drive storage
+///   without a key, `drive_client_missing` for a Google Drive storage in a
+///   build without the Google app's client, or `storage_field_invalid` for
+///   an endpoint that is no address.
 /// * [`StorageRequestError::Transport`] when the HTTP client cannot start.
 pub fn open_backend(
     storage: &Storage,
@@ -182,6 +184,20 @@ pub fn open_backend(
             Ok(Box::new(S3Backend::new(address, key)?))
         }
         StorageAddress::Directory(address) => Ok(Box::new(DirectoryBackend::new(&address.path))),
+        StorageAddress::GoogleDrive(address) => {
+            let Some(StorageKey::GoogleDrive(key)) = key else {
+                return Err(Refusal::storage_key_missing(&storage.name).into());
+            };
+            let client = GoogleClient::compiled_or_refused()?;
+            Ok(Box::new(GoogleDriveBackend::new(
+                &storage.name,
+                address,
+                key,
+                None,
+                client,
+                &GoogleEndpoints::google(),
+            )?))
+        }
         StorageAddress::Sftp(address) => {
             let sign_in = SshSignIn::of_key(key)
                 .ok_or_else(|| Refusal::storage_key_missing(&storage.name))?;
@@ -202,7 +218,6 @@ pub fn open_backend(
                 user: address.user.clone(),
                 sign_in,
                 host_key,
-                open_timeout: SFTP_OPEN_TIMEOUT,
             };
             Ok(Box::new(SftpBackend::new(
                 SftpEndpoint::Ssh(Box::new(target)),
@@ -484,8 +499,7 @@ mod tests {
     #[test]
     fn a_storage_of_an_unknown_kind_opens_no_backend() {
         let drive: Storage =
-            serde_json::from_str(r#"{"name": "drive", "address": {"kind": "google_drive"}}"#)
-                .unwrap();
+            serde_json::from_str(r#"{"name": "drive", "address": {"kind": "onedrive"}}"#).unwrap();
         let nas: Storage = serde_json::from_str(
             r#"{"name": "lab-nas", "address": {"kind": "directory", "path": "/srv"}}"#,
         )
@@ -493,7 +507,7 @@ mod tests {
         let key: StorageKey =
             serde_json::from_str(r#"{"kind": "directory_token", "name": "lab-nas"}"#).unwrap();
         for (storage, key, kind) in [
-            (&drive, None, "google_drive"),
+            (&drive, None, "onedrive"),
             (&nas, Some(&key), "directory_token"),
         ] {
             let Err(StorageRequestError::Refused(refusal)) = open_backend(storage, key) else {

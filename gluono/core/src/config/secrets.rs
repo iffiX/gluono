@@ -11,8 +11,8 @@ use crate::config::document::serialize_running_version;
 use crate::config::unknown_fields::{entry_of, serialize_with_kind, split_kind};
 use crate::config::{UnknownFields, UnknownKind};
 use crate::constants::{
-    CONFIG_MACHINE_KEY_BYTES, GLUONO_VERSION, STORAGE_KEY_KIND_S3, STORAGE_KEY_KIND_SFTP_PASSWORD,
-    STORAGE_KEY_KIND_SFTP_PRIVATE_KEY,
+    CONFIG_MACHINE_KEY_BYTES, GLUONO_VERSION, STORAGE_KEY_KIND_GOOGLE_DRIVE, STORAGE_KEY_KIND_S3,
+    STORAGE_KEY_KIND_SFTP_PASSWORD, STORAGE_KEY_KIND_SFTP_PRIVATE_KEY,
 };
 
 /// The secrets file.
@@ -27,7 +27,8 @@ pub struct SecretsDocument {
     /// Each site's token, keyed by host and account as in `config.json`.
     pub sites: Vec<SiteToken>,
     /// Each storage's key, keyed by storage name: an S3-kind storage's key,
-    /// or an SFTP storage's password or private key.
+    /// an SFTP storage's password or private key, or a Google Drive
+    /// storage's refresh token.
     pub storages: Vec<StorageKey>,
     /// The fields of the file this Gluono does not know.
     #[serde(flatten)]
@@ -82,6 +83,7 @@ impl SecretsDocument {
                 StorageKey::SftpPrivateKey(key) => {
                     key.unknown_fields.push_paths(&path, &mut paths);
                 }
+                StorageKey::GoogleDrive(key) => key.unknown_fields.push_paths(&path, &mut paths),
                 StorageKey::Unknown(_) => paths.push(path),
             }
         }
@@ -111,7 +113,8 @@ pub struct SiteToken {
 }
 
 /// A storage's key, keyed by the storage's name, of the kind its `kind`
-/// names: an S3-kind storage's key, or what signs in to an SFTP storage.
+/// names: an S3-kind storage's key, what signs in to an SFTP storage, or a
+/// Google Drive storage's refresh token.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StorageKey {
     /// An S3-kind storage's key, `s3`.
@@ -120,6 +123,8 @@ pub enum StorageKey {
     SftpPassword(SftpPassword),
     /// An SFTP storage's private key, `sftp_private_key`.
     SftpPrivateKey(SftpPrivateKey),
+    /// A Google Drive storage's refresh token, `google_drive`.
+    GoogleDrive(GoogleDriveKey),
     /// A key of a kind this Gluono does not know, kept whole. Its `Debug`
     /// names its fields alone.
     Unknown(UnknownKind),
@@ -133,6 +138,7 @@ impl StorageKey {
             Self::S3(key) => &key.name,
             Self::SftpPassword(password) => &password.name,
             Self::SftpPrivateKey(key) => &key.name,
+            Self::GoogleDrive(key) => &key.name,
             Self::Unknown(entry) => entry.fields.text("name").unwrap_or_default(),
         }
     }
@@ -148,6 +154,9 @@ impl Serialize for StorageKey {
             Self::SftpPrivateKey(key) => {
                 serialize_with_kind(STORAGE_KEY_KIND_SFTP_PRIVATE_KEY, key, serializer)
             }
+            Self::GoogleDrive(key) => {
+                serialize_with_kind(STORAGE_KEY_KIND_GOOGLE_DRIVE, key, serializer)
+            }
             Self::Unknown(entry) => entry.serialize(serializer),
         }
     }
@@ -160,6 +169,7 @@ impl<'de> Deserialize<'de> for StorageKey {
             STORAGE_KEY_KIND_S3 => entry_of(fields).map(Self::S3),
             STORAGE_KEY_KIND_SFTP_PASSWORD => entry_of(fields).map(Self::SftpPassword),
             STORAGE_KEY_KIND_SFTP_PRIVATE_KEY => entry_of(fields).map(Self::SftpPrivateKey),
+            STORAGE_KEY_KIND_GOOGLE_DRIVE => entry_of(fields).map(Self::GoogleDrive),
             _ => Ok(Self::Unknown(UnknownKind::new(kind, fields))),
         }
     }
@@ -202,6 +212,19 @@ pub struct SftpPrivateKey {
     /// The key's passphrase, absent for a key without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passphrase: Option<Secret>,
+    /// The fields of the key this Gluono does not know.
+    #[serde(flatten)]
+    pub unknown_fields: UnknownFields,
+}
+
+/// The refresh token of a Google Drive storage's sign-in. The access token
+/// it renews lives in the memory of a process alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoogleDriveKey {
+    /// The storage's name.
+    pub name: String,
+    /// The refresh token the sign-in returned.
+    pub refresh_token: Secret,
     /// The fields of the key this Gluono does not know.
     #[serde(flatten)]
     pub unknown_fields: UnknownFields,
@@ -286,6 +309,13 @@ mod tests {
                 passphrase: Some(Secret::new("sftp-passphrase-sample-value".to_owned())),
                 unknown_fields: UnknownFields::default(),
             }));
+        secrets
+            .storages
+            .push(StorageKey::GoogleDrive(GoogleDriveKey {
+                name: "drive-iris".to_owned(),
+                refresh_token: Secret::new("drive-refresh-sample-value".to_owned()),
+                unknown_fields: UnknownFields::default(),
+            }));
         let texts = [
             format!("{secrets:?}"),
             format!("{secrets:#?}"),
@@ -302,6 +332,7 @@ mod tests {
                 "sftp-password-sample-value",
                 "sftp-private-key-sample-value",
                 "sftp-passphrase-sample-value",
+                "drive-refresh-sample-value",
             ] {
                 assert!(!text.contains(value), "{value} in {text}");
             }
@@ -317,17 +348,17 @@ mod tests {
             { "kind": "sftp_private_key", "name": "sftp-key", "private_key": "k" },
             { "kind": "sftp_private_key", "name": "sftp-key-2", "private_key": "k",
               "passphrase": "q" },
-            { "kind": "google_drive_token", "name": "drive", "refresh": "r" }
+            { "kind": "onedrive_token", "name": "drive", "refresh": "r" },
+            { "kind": "google_drive", "name": "drive-iris", "refresh_token": "t" }
         ]"#;
         let keys: Vec<StorageKey> = serde_json::from_str(text).unwrap();
         assert!(matches!(keys[0], StorageKey::S3(_)));
         assert!(matches!(keys[1], StorageKey::SftpPassword(_)));
         assert!(matches!(&keys[2], StorageKey::SftpPrivateKey(key) if key.passphrase.is_none()));
         assert!(matches!(&keys[3], StorageKey::SftpPrivateKey(key) if key.passphrase.is_some()));
-        assert!(
-            matches!(&keys[4], StorageKey::Unknown(entry) if entry.kind == "google_drive_token")
-        );
+        assert!(matches!(&keys[4], StorageKey::Unknown(entry) if entry.kind == "onedrive_token"));
         assert_eq!(keys[4].name(), "drive");
+        assert!(matches!(&keys[5], StorageKey::GoogleDrive(key) if key.name == "drive-iris"));
         assert_eq!(
             serde_json::to_value(&keys).unwrap(),
             serde_json::from_str::<serde_json::Value>(text).unwrap()
@@ -336,6 +367,7 @@ mod tests {
             r#"{ "name": "x", "password": "p" }"#,
             r#"{ "kind": "sftp_password", "name": "x" }"#,
             r#"{ "kind": "s3", "name": "x", "access_key_id": 7, "secret_access_key": "s" }"#,
+            r#"{ "kind": "google_drive", "name": "x" }"#,
         ] {
             assert!(
                 serde_json::from_str::<StorageKey>(refused).is_err(),
@@ -367,7 +399,7 @@ mod tests {
       "session_token": "planted-session-token"
     },
     {
-      "kind": "google_drive_token",
+      "kind": "onedrive_token",
       "name": "drive",
       "refresh_token": "planted-drive-refresh"
     }

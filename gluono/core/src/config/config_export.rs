@@ -497,13 +497,13 @@ mod tests {
                   {"kind": "gitlab", "host": "gitlab.com", "account": "b"}],
                 "storages": [
                   {"name": "lab-nas", "address": {"kind": "directory", "path": "/srv"}},
-                  {"name": "drive", "address": {"kind": "google_drive", "folder": "f"}},
+                  {"name": "drive", "address": {"kind": "onedrive", "folder": "f"}},
                   {"name": "r2-main", "address": {"kind": "s3", "provider": "r2",
                    "endpoint": "https://e", "bucket": "b", "region": "auto",
                    "is_path_style": true}}],
                 "site_tokens": [],
                 "storage_keys": [
-                  {"kind": "google_drive_token", "name": "drive", "refresh": "planted-drive"},
+                  {"kind": "onedrive_token", "name": "drive", "refresh": "planted-drive"},
                   {"kind": "s3_session", "name": "r2-main", "session": "planted-session"}]}"#,
         );
         let export = ConfigExport::open(&text, &Secret::new(PASSPHRASE.to_owned())).unwrap();
@@ -524,14 +524,11 @@ mod tests {
                 .unwrap(),
         );
         machine.document.storages.push(
-            serde_json::from_str(r#"{"name": "drive", "address": {"kind": "google_drive"}}"#)
-                .unwrap(),
+            serde_json::from_str(r#"{"name": "drive", "address": {"kind": "onedrive"}}"#).unwrap(),
         );
         machine.secrets.storages.push(
-            serde_json::from_str(
-                r#"{"kind": "google_drive_token", "name": "drive", "refresh": "x"}"#,
-            )
-            .unwrap(),
+            serde_json::from_str(r#"{"kind": "onedrive_token", "name": "drive", "refresh": "x"}"#)
+                .unwrap(),
         );
         let export = ConfigExport::of_machine(&machine);
         assert_eq!(ConfigExport::left_out_of(&machine), 2);

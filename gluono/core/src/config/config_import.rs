@@ -279,7 +279,7 @@ mod tests {
                           {"kind": "github", "host": "github.com", "account": "a",
                            "avatar": "x.png"}],
                 "storages": [
-                  {"name": "drive", "address": {"kind": "google_drive", "folder": "f"}},
+                  {"name": "drive", "address": {"kind": "onedrive", "folder": "f"}},
                   {"name": "lab-nas", "address": {"kind": "directory", "path": "/srv"}},
                   {"name": "r2-main", "address": {"kind": "s3", "provider": "r2",
                    "endpoint": "https://e", "bucket": "b", "region": "auto",
