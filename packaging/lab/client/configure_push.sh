@@ -32,7 +32,7 @@ if [ "$mode" = site ]; then
     mkdir -p "$(dirname "$config")"
     cat > "$config" <<'EOF'
 {
-  "version": 1,
+  "gluono": "0.2.0",
   "sites": [{ "kind": "github", "host": "github.com", "account": "lab" }],
   "storages": [],
   "repositories": [],

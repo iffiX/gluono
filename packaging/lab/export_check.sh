@@ -18,8 +18,8 @@
 #   import       on m2: `gluono init`, `gluono settings import` of m1's export, the
 #                service, `repo clone` and the sha256 of each large file;
 #                git's helper line and token for github.com
-#   import age   on m2, under another home: `gluono settings import` of the file age
-#                wrote, and the same sites and storages as the first import
+#   import age   on m2, under another home: `gluono init`, `gluono settings import`
+#                of the file age wrote, and the same sites and storages as the first import
 #   site remove  on m2: `gluono repo site remove`, then git reads no helper for
 #                github.com, the service's helper stays, and the person's
 #                file is unchanged
@@ -139,7 +139,7 @@ failed=0
 check() {
     if [ "\$2" = "\$3" ]; then echo "PASS \$1"; else echo "FAIL \$1: expected [\$3], got [\$2]"; failed=1; fi
 }
-check "format" "\$(grep -o '"format":"gluono-export","version":1' /tmp/payload.json)" '"format":"gluono-export","version":1'
+check "format" "\$(grep -c '"format":"gluono-export","gluono":"[0-9][0-9.]*"' /tmp/payload.json)" "1"
 check "token" "\$(grep -c '"token":"$TOKEN"' /tmp/payload.json)" "1"
 check "storage" "\$(grep -o '"name":"lab-minio"' /tmp/payload.json | head -1)" '"name":"lab-minio"'
 check "no machine key" "\$(grep -c machine_key /tmp/payload.json || true)" "0"
@@ -190,6 +190,7 @@ step "import age: the file age wrote, under another home on m2"
 on "$m2" <<SCRIPT
 set -euo pipefail
 mkdir -p /tmp/other
+HOME=/tmp/other gluono init --yes > /dev/null
 printf '%s\n' "$PASSPHRASE" | HOME=/tmp/other gluono settings import /srv/git/byage.age --yes
 failed=0
 check() {
