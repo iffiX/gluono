@@ -54,6 +54,7 @@ does, and `ui/` the window and every word a person reads.
 | [git_setup.md](design/general/git_setup.md) | The rendered file and its reasons, the include, the helper, init and deinit, the package managers. |
 | [export.md](design/general/export.md) | What an export holds, its format, the passphrase's rule, what an import does, the two commands. |
 | [packaging.md](design/general/packaging.md) | The files of a release, how each package is built, the install scripts, what an install writes and an uninstall leaves, the workflow's two paths. |
+| [limitations.md](design/general/limitations.md) | What Gluono does not guard against and does not do: each limit, what a person sees, what they can do, and the page of its rule. |
 
 `design/repository/`:
 
