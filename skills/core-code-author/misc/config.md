@@ -27,16 +27,16 @@ repositories name was held:
       "address": { "kind": "s3", "provider": "r2",
                    "endpoint": "https://4f2a.r2.cloudflarestorage.com",
                    "bucket": "gluono-main", "region": "auto", "is_path_style": true } },
-    { "name": "lab-nas", "address": { "kind": "directory", "path": "/mnt/nas/gluono" } },
+    { "name": "nas", "address": { "kind": "directory", "path": "/mnt/nas/gluono" } },
     { "name": "sftp-nas-local",
       "address": { "kind": "sftp", "host": "nas.local", "user": "backup", "port": 2222,
                    "path": "/volume1/gluono", "sign_in": "key",
                    "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA..." } }
   ],
   "repositories": [
-    { "host": "github.com", "name": "sample-account/atlas-assets", "folder": "/home/sample/atlas-assets" }
+    { "host": "github.com", "name": "sample-account/atlas-assets", "folder": "/home/iris/atlas-assets" }
   ],
-  "clone_parent": "/home/sample",
+  "clone_parent": "/home/iris",
   "appearance": { "language": "system", "theme": "system" },
   "is_start_at_login": true,
   "service_port": 23247
@@ -73,9 +73,7 @@ storage:
 
 From 0.2.0 on, a Gluono reads a file a later Gluono wrote, and every Gluono
 reads every file an earlier one wrote. The rules below hold the two
-directions together (iffi, 2026-12-26: "不要用版本号1 … 协议可以有新的段落单不需要改版本号 … 这里是按胶子的版本号写文件"
-and "或者其实不要版本号也无妨，但是你的字段得定义清楚，不认识的就不读"; the design was
-approved the same day).
+directions together.
 
 | Rule | Reason |
 | --- | --- |
@@ -91,16 +89,14 @@ approved the same day).
 
 ### Reorganizing a shape
 
-A stored shape only grows, until iffi asks for a reorganization (iffi,
-2026-12-26: "如果要大改的话 … 那么版本号要Major.minor 至少major（正式>0后+1）或者minor+1，
-这个时候要留出导入后向格式的api").
+A stored shape only grows, until the user asks for a reorganization.
 
 | Rule | Reason |
 | --- | --- |
 | A reorganization of `config.json`, `secrets.json` or an export's payload comes only in a release that raises a version part. That part is the major version once it is 1 or more, and the minor version while the major version is 0. A patch release never reorganizes. | The major and minor part of `gluono` then tells every shape apart. |
 | A file's shape is the major and minor part of its `gluono`. A file of Gluono 0.1.x is the one with `"version": 1` and no `gluono`. | 0.1.x wrote a format number and no version. |
 | `gluono/core/src/config/older_shape.rs` holds every reading of a shape older than today's. `read_stored` takes a file's text, and `OlderShape::of` tells its shape from the parsed JSON. `OlderShape::read` brings the JSON of an older shape into today's shape and reads today's document from it. A reorganization adds one case of `OlderShape` there and nowhere else. | The reader, `gluono settings import` and the window's import reach every older shape through one function. |
-| A release reads every shape since 0.1.0, until iffi says otherwise. Each case has a test with a file the released program of its version wrote, under `gluono/core/tests/data/`. | A machine left on an old version for a long time still upgrades in one step. |
+| A release reads every shape since 0.1.0, until the user says otherwise. Each case has a test with a file the released program of its version wrote, under `gluono/core/tests/data/`. | A machine left on an old version for a long time still upgrades in one step. |
 
 ## Secrets
 
@@ -145,7 +141,7 @@ S3 and the directory kinds, and a directory storage has no key.
   "version": 1,
   "machine_key": "<64-hex-digits>",
   "sites": [],
-  "storages": [{ "name": "lab-minio", "access_key_id": "<key-id>", "secret_access_key": "<secret>" }]
+  "storages": [{ "name": "r2-main", "access_key_id": "<key-id>", "secret_access_key": "<secret>" }]
 }
 ```
 

@@ -37,7 +37,7 @@ there.
 | A path of no route returns 404 with no body. | git-lfs sends `POST <base>/locks/verify` before a push. After a 404 it writes `locksverify = false` into the repository's `.git/config` and pushes (E1). |
 | `/api/version` and the page's files are the routes without the machine key ([state_document.md](../ui/state_document.md), "Routes"). | `gluono settings show` and the window tell Gluono's service from another program on the port by it. |
 | `service/server.rs` merges the routes of each file of `service/` into one router. | A route of the page is then one more file beside `lfs_routes.rs`. |
-| The address in a repository's `.lfsconfig` never changes: the port 23245, the path's shape `/s/<storage>/<account>/<repository>` and the storage's name in it (iffi, 2026-12-26). A later Gluono serves every address an earlier one wrote, and a new route is a new path beside these. | The address is committed in every configured repository's history, and a clone of an old commit names it as it was. |
+| The address in a repository's `.lfsconfig` never changes: the port 23245, the path's shape `/s/<storage>/<account>/<repository>` and the storage's name in it. A later Gluono serves every address an earlier one wrote, and a new route is a new path beside these. | The address is committed in every configured repository's history, and a clone of an old commit names it as it was. |
 
 ## Who can call
 
