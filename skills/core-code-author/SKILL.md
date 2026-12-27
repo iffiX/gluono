@@ -86,7 +86,7 @@ does, and `ui/` the window and every word a person reads.
 
 | Page | Settles |
 | --- | --- |
-| [misc/config.md](misc/config.md) | `config.json` and `secrets.json`: what each holds, the rules of the format, unknown fields and kinds, secrets, writing, the files of 0.1.x, reorganizing a shape, and the field reference. |
+| [misc/config.md](misc/config.md) | `config.json` and `secrets.json`: what each holds, the rules of the format, secrets, writing, the files of 0.1.x, reorganizing a shape, and the field reference. |
 
 **`agent_work_rule/`**, how work enters the repository.
 

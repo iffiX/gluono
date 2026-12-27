@@ -96,7 +96,6 @@ one it saw refused.
 | --- | --- |
 | The storage's name is a storage name ([storage.md](../storage/storage.md), "Adding and forgetting"). | `storage_name_invalid`, 422 or 400 |
 | The storage is configured on this machine. | `storage_unknown`, 404 |
-| The storage's address and key are of kinds this Gluono knows ([misc/config.md](../../misc/config.md), "The rules of the format"). | `storage_kind_unknown`, 404 |
 | The prefix's account and repository are plain names, and the account is no `_gluono`. | `prefix_invalid`, 422 or 400 |
 | An oid is 64 lowercase hex digits. | `oid_invalid`, 422 or 400 |
 | A relayed upload's body is the size its address names, and a `Content-Length` equals it. | `upload_length_mismatch`, 400 |
@@ -122,7 +121,7 @@ names the storage alone.
 
 | Refusal | Status |
 | --- | --- |
-| `storage_unknown`, `storage_kind_unknown`, and `object_missing` of a relayed GET or a verify | 404 |
+| `storage_unknown`, and `object_missing` of a relayed GET or a verify | 404 |
 | `storage_name_invalid`, `prefix_invalid`, `oid_invalid`, `batch_invalid`, `transfer_unsupported`, `hash_algo_unsupported` of a batch or a relayed GET | 422 |
 | `storage_name_invalid`, `prefix_invalid`, `oid_invalid`, `batch_invalid`, `upload_length_mismatch`, `upload_hash_mismatch`, `object_size_mismatch` of a relayed PUT or a verify | 400 |
 | `storage_unreachable`, `storage_refused`, `storage_answer_invalid`, `drive_sign_in_expired`, `drive_quota_exceeded`, `drive_folder_missing` | 502 |
@@ -201,7 +200,6 @@ starts with the UTC moment, as `20261223T120005Z`, and is one of these:
 | Line | Written |
 | --- | --- |
 | `start 127.0.0.1:<port> gluono <version>` | when the service starts serving |
-| `unknown config.json <path>` and `unknown secrets.json <path>`, as `unknown config.json sites[0].avatar` | after the start line, once for each field and each entry of the two files this Gluono does not know, never with its value |
 | `<method> <path> <status> in <bytes> out <bytes> <ms> ms` | when a request's answer ends |
 | `port 127.0.0.1:<port> is taken, moved to 127.0.0.1:<port>` | when the service moves to a spare port |
 | `failure <code>: <cause>` and `failure <cause>` | when a storage, a file or the server fails |

@@ -70,6 +70,4 @@ No machine locks a storage, and no machine tells another what it changed.
 
 | Limit | What the person sees | What the person can do | Rule in |
 | --- | --- | --- | --- |
-| Gluono 0.1.x refuses a configuration file a later Gluono wrote, and reads an export of a later Gluono as no export of Gluono's. | 0.1.x reports the file as invalid. | The later Gluono, installed on that machine, reads both. | [misc/config.md](../../misc/config.md), "Files of Gluono 0.1.x" |
-| From 0.2.0 on, a Gluono keeps a site or a storage of a kind it does not know, and uses none of it. | The entry shows **Needs a newer Gluono** with no button. An LFS request for such a storage gets `storage_kind_unknown`, and an export leaves the entry out. | A newer Gluono on that machine uses it. | [misc/config.md](../../misc/config.md), "The rules of the format" |
 | A sign-in made with Gluono 0.1.0 holds no `workflow` scope. | A push of a file under `.github/workflows/` fails with GitHub's line `refusing to allow an OAuth App to create or update workflow`. | `gluono repo site add github` signs in again and replaces the token. | [sites.md](../repository/sites.md), "A sign-in without the workflow scope" |

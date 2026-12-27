@@ -176,13 +176,8 @@ A signed-in site whose sign-in lacks the workflow scope has
 | The line is a line of the card, nothing is greyed, and no row has a reason line for it. | One reason for the site, said once, and everything but a push of a workflow file still works. |
 | A sign-in that ends with the scope removes the line. | The service composes the field from `config.json` after the sign-in. |
 
-A site of a kind this Gluono does not know has a card of its own: its kind
-as `config.json` writes it as the title, the account beside it, and the
-faint line **需要更新版本的 Gluono** under the title row. It has no switch and
-no row, and the filter leaves it as it is.
-
-Every site card of a kind this Gluono knows has git's switch at the right
-end of its title row, on the line of the site's name and the account:
+Every site card has git's switch at the right end of its title row, on
+the line of the site's name and the account:
 the page's slider, with its name **git 使用此登录** left of it in the muted
 12 px of a field's label.
 
@@ -248,12 +243,6 @@ every repository in the storage, and **清空回收站** opens the dialog that
 empties its trash. The **添加存储** row has a grey dot, the
 kinds it takes as its state line, and **添加**, which opens the add storage
 dialog.
-
-A storage whose address or key is of a kind this Gluono does not know
-([misc/config.md](../../misc/config.md), "The rules of the format") has a row
-of its own: a grey dot, its name, its kind as `config.json` writes it as the
-badge, the state line **需要更新版本的 Gluono**, and no mono line, no reason
-line and no button. **配置 LFS** offers no such storage.
 
 ### Storage details
 
@@ -467,9 +456,7 @@ shows **正在导出** while the service encrypts.
 
 The answer replaces the block: **导出的文字**, the armored text in mono and
 read-only, then the line **`{sites}` 个托管平台、`{storages}` 个存储，带令牌和密钥**
-and **复制**, which turns **已复制**. When the export left out a site or a
-storage of a kind this Gluono does not know, the faint line
-**`{count}` 项需要更新版本的 Gluono，未导出** follows. Its one button is **关闭**. The
+and **复制**, which turns **已复制**. Its one button is **关闭**. The
 passphrase is cleared from the dialog when the answer arrives. The rule and
 the strength are [export.md](../general/export.md), "The passphrase's rule".
 
@@ -483,8 +470,6 @@ one red line over the buttons.
 
 The answer replaces the blocks: **已添加**, **已替换** and **已跳过**, each
 present when it holds something, list each site as **托管平台** and
-`{host} · {account}` and each storage as **存储** and its name. When the
-export held a site or a storage of a kind this Gluono does not know, the
-faint line **`{count}` 项需要更新版本的 Gluono，已跳过** follows. One red line
+`{host} · {account}` and each storage as **存储** and its name. One red line
 **连不上存储 `{name}`** follows for each storage that failed its check, which
 stays imported. Its one button is **关闭**.

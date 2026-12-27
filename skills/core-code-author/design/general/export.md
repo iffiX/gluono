@@ -28,8 +28,7 @@ encryption: JSON of the parts of `config.json` and `secrets.json` that move.
 | --- | --- |
 | An export holds every site with its scopes, whether git uses its sign-in when that is off, token, refresh token and expiry, and every storage with its address and its key. An SFTP storage's address carries the host key the person accepted, and its key the password, or the private key's text and its passphrase. | A storage's name is the one thing every machine holds equal ([product.md](product.md)). A site's token signs git in on the new machine with no sign-in, and an SFTP storage connects there with no key file and no question about the host's key. |
 | It holds no machine key, no local folder, no parent folder of a clone, no appearance, no start at login and no service port. | Each of these belongs to one machine. |
-| It leaves out every site and storage of a kind this Gluono does not know, and `gluono settings export` and the dialog show how many. | Such an entry is kept for the later Gluono that wrote it ([misc/config.md](../../misc/config.md), "The rules of the format"). A text of it is one more place its key lies. |
-| The payload names its format, `gluono-export`, and the version of the Gluono that wrote it in `gluono`, where an export of 0.1.x has `"version": 1`. A payload of another format, or one whose known field holds a value of the wrong type, is refused with `export_invalid`. A payload of a later Gluono opens, and an import reads what it knows of it. | Every Gluono reads every export since 0.1.0, through the reading of older shapes of `config/older_shape.rs`. |
+| The payload names its format, `gluono-export`, and the version of the Gluono that wrote it in `gluono`, where an export of 0.1.x has `"version": 1`. A payload of another format, or one whose known field holds a value of the wrong type, is refused with `export_invalid`. An import reads what this Gluono knows of a payload and ignores the rest ([misc/config.md](../../misc/config.md), "The rules of the format"). | Every Gluono reads every export since 0.1.0, through the reading of older shapes of `config/older_shape.rs`. |
 | The passphrase and the decrypted payload are held in `Secret` or a type whose `Debug` prints a mask. Neither enters a log, a refusal's parameters or the state document. | The passphrase opens every key the export holds. |
 
 An export holds a site's token in the shape its sign-in stored
@@ -84,9 +83,7 @@ is its plan.
 
 1. The export is opened with the passphrase. A refusal writes nothing.
 1. A site whose host this machine lacks is added, and a storage whose name
-   it lacks is added, each with its token or key. A site or a storage of a
-   kind this Gluono does not know, or whose key is of such a kind, is
-   skipped and counted.
+   it lacks is added, each with its token or key.
 1. A site or a storage the machine has is skipped and named. With
    `--replace`, it is replaced by the export's, with the export's token or
    key.
@@ -107,8 +104,8 @@ is its plan.
 
 | Command | Does |
 | --- | --- |
-| `gluono settings export [--output <file>]` | Asks the passphrase twice with no echo, and refuses it with the sentence of its shortfall. It prints the text on standard output, and one line per site and storage on standard error, then the number it left out, when it left one out. `--output` writes the text to a file only the account reads. |
-| `gluono settings import [<file>] [--replace] [--yes]` | Reads the text from the file, or from standard input up to the armor's last line. It asks the passphrase once, prints what it adds, replaces and skips, and the number of entries of a kind it does not know, asks one `[y/N]` question, then imports. |
+| `gluono settings export [--output <file>]` | Asks the passphrase twice with no echo, and refuses it with the sentence of its shortfall. It prints the text on standard output, and one line per site and storage on standard error. `--output` writes the text to a file only the account reads. |
+| `gluono settings import [<file>] [--replace] [--yes]` | Reads the text from the file, or from standard input up to the armor's last line. It asks the passphrase once, prints what it adds, replaces and skips, asks one `[y/N]` question, then imports. |
 
 | Rule | Reason |
 | --- | --- |
@@ -128,5 +125,4 @@ button in place of the question.
 | --- | --- |
 | `export` refuses a passphrase by the same rule as the command, and the dialog enables its button only once the rule passes. | The service is the rule's one judge, and the dialog's estimate only shows it early. |
 | `export` answers the text to the page and to nothing else. The page shows it for **复制**, and the service keeps it nowhere. | Whoever holds the text and its passphrase holds every token and key. |
-| The dialog of `export` shows the number left out on a line under the counts, and the dialog of `import` shows the number of entries of a kind this Gluono does not know under the groups, each only when it is not 0. | The person learns at the export what the other machine does not receive, and at the import what this one cannot use. |
 | `import` writes, rewrites Gluono's git configuration file and checks each storage as the command does, then starts the refresh of the sites and of the storages it wrote. | The rows show the imported sites and storages in the frame of the press. |

@@ -76,20 +76,17 @@ storage:
 
 ## The rules of the format
 
-From 0.2.0 on, a Gluono reads a file a later Gluono wrote, and every Gluono
-reads every file an earlier one wrote. The rules below hold the two
-directions together.
+Versions move forward. A Gluono reads and rewrites the files of every Gluono
+released before it. A file a later Gluono wrote is not a case a Gluono
+handles, and reading ignores what this Gluono does not know.
 
 | Rule | Reason |
 | --- | --- |
-| Each file, and an export's payload, holds `gluono`: the version of the Gluono that last wrote it, `MAJOR.MINOR.PATCH`. It has no format number. `gluono` is read to tell a shape older than today's, and an issue report prints it. | A format number that never rose while fields were added made an older Gluono call a newer file invalid. The version that wrote a file answers both questions a number was meant for. |
-| Every field is a row of "The field reference" with its meaning and the version it exists since. A field's meaning never changes. A change of meaning is a new field, and a new feature adds a field or a section. | A field read by two versions means one thing to both. |
-| A field or a section this Gluono does not know is not read, and the next write keeps it with its value. This holds in every object Gluono writes. These are the top of each file, each site, each storage and its `address`, each repository and `appearance`, and each site's token and storage's key. The service's log names each such field once per start, by its path and never by its value. | An older Gluono that dropped what it does not know at a write loses what a newer one wrote. A field of `secrets.json` it does not know can hold a secret. |
+| Each file, and an export's payload, holds `gluono`: the version of the Gluono that last wrote it, `MAJOR.MINOR.PATCH`. It has no format number. `gluono` is read to tell a shape older than today's. | The version that wrote a file tells every shape apart, and a format number that never rose while fields were added told none apart. |
+| Every field is a row of "The field reference" with its meaning and the version it exists since. A field's meaning never changes. A change of meaning is a new field, and a new feature adds a field or a section. | A field a later Gluono reads from an earlier one's file means one thing to both. |
+| A field, a section or an entry of a kind this Gluono does not know is not read, and does not fail the reading. A write holds what this Gluono knows. | An export is written in the shape of the Gluono that made it, and the Gluono that imports it takes what it knows. |
 | Every site, every storage's `address` and every storage's key names its `kind`, one value per shape: a key is `s3`, `sftp_password`, `sftp_private_key` or `google_drive`. Nothing is told apart by which fields are present. | Kinds with the same fields, as two cloud drives, are otherwise one shape. |
-| An entry of a kind this Gluono does not know is kept whole and never used. An S3 address of a provider it does not know and an SFTP address of a sign-in it does not know are such entries too. A storage whose address or key is such an entry is listed by its name and its kind with **Needs a newer Gluono**, and has no button. Every use of it is refused with `storage_kind_unknown`, an LFS request with status 404 and words git-lfs prints ([lfs.md](../design/repository/lfs.md), "What the service checks"). A site of such a kind shows the same line and no repository, and git's setup renders nothing for it. Every other site, storage and repository works as if the entry were not there. | A newer machine's configuration copied or exported to an older Gluono keeps working for everything the older one knows. |
-| `MachineConfig::storage_kind_unknown` and `Storage::unknown_kind` of `config/` tell such a storage, and the command line, the service and the export call them. | The window and the command line decide nothing alone ([architecture.md](../design/general/architecture.md)). |
-| The window shows a `language` or a `theme` this Gluono does not know as `system`. A write keeps the value until the person chooses another. | A language a later Gluono adds is no reason to refuse the file. |
-| A file that is no JSON, or whose known field holds a value of the wrong type, is refused with `config_file_invalid`, which names the file and the line. Gluono writes no such file. | The person corrects a file Gluono cannot read, and a write loses what it holds. |
+| A file that is no JSON, or whose known field holds a value of the wrong type or outside its set, is refused with `config_file_invalid`, which names the file and the line. Gluono writes no such file. | The person corrects a file Gluono cannot read, and a write loses what it holds. |
 | Existing fields keep their names and their places. A sample in this page and the order Gluono writes are the same. | A person who compares two files reads one shape. |
 
 ### Reorganizing a shape
@@ -108,14 +105,13 @@ A stored shape only grows, until the user asks for a reorganization.
 A secret is a key or a token: the machine key, a site's `token` and
 `refresh_token`, a storage's `secret_access_key`, an SFTP `password`,
 `private_key` and `passphrase`, and a Google Drive storage's
-`refresh_token`. A field of `secrets.json` this Gluono does
-not know counts as a secret.
+`refresh_token`.
 
 | Rule | Reason |
 | --- | --- |
 | A secret is in `secrets.json` alone. | The state document the window reads, a log and an issue report all draw on `config.json`. One file is then the one to protect. |
-| A secret is the type `Secret`, whose `Debug` prints `Secret(***)` and which has no `Display`. The fields a file keeps unread are `UnknownFields`, whose `Debug` prints their names alone. | A derived `Debug` of a document prints every field into a log line, a key among them. |
-| A secret is never in a log line, a refusal's parameters or the state document. The service's log names a field it does not know by its path. | A log line is the first place a person pastes into an issue. |
+| A secret is the type `Secret`, whose `Debug` prints `Secret(***)` and which has no `Display`. | A derived `Debug` of a document prints every field into a log line, a key among them. |
+| A secret is never in a log line, a refusal's parameters or the state document. | A log line is the first place a person pastes into an issue. |
 | `secrets.json` is owner-only from its creation. On Linux and macOS it is created with mode 600. On Windows it is created empty. Before the first byte is written, `icacls` removes its inherited entries and its explicit entries for SYSTEM and Administrators, and grants the account full control. | A file restricted after its write is readable by others in between. |
 
 ## Writing
@@ -131,9 +127,9 @@ not know counts as a secret.
 
 An export is one passphrase-encrypted text of the sites and the storages
 with their tokens and keys, and an import adds them to another machine. The
-payload follows the rules of this page, and an import skips an entry of a
-kind this Gluono does not know and counts it. What an export holds, its
-format and what an import does are in
+payload follows the rules of this page: an export holds what its Gluono
+knows, in its shape, and an import takes what its Gluono knows. What an
+export holds, its format and what an import does are in
 [export.md](../design/general/export.md).
 
 ## Files of Gluono 0.1.x
@@ -155,9 +151,7 @@ The case `OlderShape::Gluono0_1` reads such a file, or an export of 0.1.x,
 with `kind` `s3` on each key, and the first write gives today's shape.
 `gluono` holds `0.1` until then. A file with `"version": 1` whose key has
 another shape, which only unreleased builds wrote, is refused with
-`config_file_invalid`. A Gluono 0.1.x reads `"version": 1` alone. It refuses a
-file a later Gluono wrote as invalid, and an export of one as no export of
-Gluono's.
+`config_file_invalid`.
 
 ## The field reference
 
@@ -170,7 +164,7 @@ their fields.
 | Field | Is | Since |
 | --- | --- | --- |
 | `gluono` | the version of the Gluono that last wrote the file | 0.2.0 |
-| `sites[]` | the sites, in the order they were added; a site of a kind this Gluono does not know is written after the others | 0.1.0 |
+| `sites[]` | the sites, in the order they were added | 0.1.0 |
 | `sites[].kind` | the site's kind: `github` | 0.1.0 |
 | `sites[].host` | the site's host, as `github.com` | 0.1.0 |
 | `sites[].account` | the account's name on the host | 0.1.0 |

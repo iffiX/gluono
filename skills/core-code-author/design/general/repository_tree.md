@@ -38,9 +38,9 @@ gluono/                The program's parts, side by side.
       config/          The configuration document and the secrets file:
                        document.rs and secrets.rs their types, reader.rs,
                        writer.rs, machine_config.rs the two read together,
-                       unknown_fields.rs what of them this Gluono does
-                       not know, older_shape.rs the reading of an older
-                       shape, config_lock.rs the lock between processes;
+                       known_entries.rs the reading of a list of kinds,
+                       older_shape.rs the reading of an older shape,
+                       config_lock.rs the lock between processes;
                        config_export.rs an export of the sites and
                        storages, config_import.rs its import,
                        export_passphrase.rs the passphrase's rule.
