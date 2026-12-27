@@ -1,7 +1,8 @@
 //! The window program: one window that shows the page the service serves,
 //! the host the page reaches the service through, the program's own
-//! screens, the tray, and the one running copy. Closing the window hides
-//! it, and neither the window nor Quit stops the service.
+//! screens, the tray, the one running copy, and the requests to quit an
+//! install sends. Closing the window hides it, and neither the window nor
+//! Quit stops the service.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -9,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use gluono::config::Theme;
-use gluono::platforms::{PlatformEnvironment, Roots};
+use gluono::platforms::{PlatformEnvironment, QuitReason, QuitRequests, Roots};
 use reqwest::Url;
 use serde_json::Value;
 use tauri::async_runtime::{self, JoinHandle};
@@ -27,7 +28,8 @@ use crate::constants::{
     HOST_CAPABILITY_ID, HOST_EVENTS_RECONNECT_PAUSE, HOST_EVENTS_SILENCE_MAX, HOST_PERMISSIONS,
     HOST_SCRIPT, HOST_URL_SCHEMES, SCREEN_RETRY_PATH, SCREEN_SCHEME, SCREEN_UNREACHABLE_PATH,
     SCREEN_WAITING_PATH, SERVICE_START_WAIT, WINDOW_DEV_IDENTIFIER_SUFFIX, WINDOW_HEIGHT,
-    WINDOW_LABEL, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH, WINDOW_TITLE, WINDOW_WIDTH,
+    WINDOW_LABEL, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH, WINDOW_RETURN_ARGUMENT, WINDOW_TITLE,
+    WINDOW_WIDTH,
 };
 use crate::errors::{HostRefusal, WindowStartError};
 use crate::host_request::{HostAnswer, HostRequest, ServiceClient, service_origin};
@@ -36,6 +38,7 @@ use crate::screen::{Screen, ScreenRenderer};
 use crate::service_events::{ServiceEvents, StreamChange};
 use crate::service_start::{ServiceReach, ServiceStarter};
 use crate::tray::{add_tray, show_window};
+use crate::window_return::record_hidden;
 use crate::window_words::{WindowLanguage, WindowWords};
 
 /// Runs the window program until Quit, and returns its exit code.
@@ -83,7 +86,16 @@ pub fn run(options: WindowOptions) -> Result<i32, WindowStartError> {
         tasks: Mutex::new(Vec::new()),
         has_tray: AtomicBool::new(false),
         is_following: AtomicBool::new(false),
+        state_root: options.roots.state_root.clone(),
+        is_hidden_at_start: options.is_hidden,
+        quit: Mutex::new(QuitState::default()),
     });
+    // Followed from the start, as a web view can take longer to start than
+    // an install waits. A program whose handlers the system rejects is ended
+    // at the install's deadline.
+    if let Ok(requests) = async_runtime::block_on(async { QuitRequests::install() }) {
+        follow_quit_requests(requests, &state);
+    }
     let mut context = tauri::generate_context!();
     if options.dev_root.is_some() {
         context
@@ -95,8 +107,14 @@ pub fn run(options: WindowOptions) -> Result<i32, WindowStartError> {
     let screen_state = Arc::clone(&state);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(
-            |app, _arguments, _folder| {
-                show_window(app);
+            |app, arguments, _folder| {
+                // The start of a returning window leaves the running one as it is.
+                if !arguments
+                    .iter()
+                    .any(|argument| argument == WINDOW_RETURN_ARGUMENT)
+                {
+                    show_window(app);
+                }
             },
         ))
         .plugin(tauri_plugin_dialog::init())
@@ -165,6 +183,9 @@ pub struct WindowOptions {
     pub language: WindowLanguage,
     /// The theme of the screens.
     pub theme: Theme,
+    /// Whether the window starts hidden, the tray up. A window with no tray
+    /// is shown.
+    pub is_hidden: bool,
 }
 
 /// What the commands, the handlers and the tasks of the window program
@@ -191,6 +212,22 @@ struct WindowState {
     has_tray: AtomicBool,
     /// Whether the stream of state documents is followed.
     is_following: AtomicBool,
+    /// The state root, where an upgrade's request to quit records a hidden
+    /// window.
+    state_root: PathBuf,
+    /// Whether the window starts hidden.
+    is_hidden_at_start: bool,
+    /// The program's side of an install's request to quit.
+    quit: Mutex<QuitState>,
+}
+
+/// The program's side of an install's request to quit.
+#[derive(Default)]
+struct QuitState {
+    /// The program, once its window and tray are up.
+    app: Option<AppHandle>,
+    /// Whether a request came.
+    is_requested: bool,
 }
 
 impl WindowState {
@@ -263,6 +300,7 @@ fn setup(app: &AppHandle, state: &Arc<WindowState>) -> tauri::Result<()> {
         .title(WINDOW_TITLE)
         .inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
         .min_inner_size(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
+        .visible(!state.is_hidden_at_start)
         .data_directory(state.webview_root.clone())
         .initialization_script(script)
         .on_navigation(move |url| on_navigation(&navigation_app, &navigation_state, url))
@@ -286,11 +324,57 @@ fn setup(app: &AppHandle, state: &Arc<WindowState>) -> tauri::Result<()> {
     // tray-icon panics where Linux has no AppIndicator library. The window
     // then runs without a tray, and closing it ends the program.
     let tray = catch_unwind(AssertUnwindSafe(|| add_tray(app, &words)));
-    state
-        .has_tray
-        .store(matches!(tray, Ok(Ok(()))), Ordering::SeqCst);
+    let has_tray = matches!(tray, Ok(Ok(())));
+    state.has_tray.store(has_tray, Ordering::SeqCst);
+    if state.is_hidden_at_start && !has_tray {
+        show_window(app);
+    }
     reach_service(app, state);
+    let is_requested = {
+        let mut quit = state.quit.lock().unwrap_or_else(PoisonError::into_inner);
+        quit.app = Some(app.clone());
+        quit.is_requested
+    };
+    if is_requested {
+        app.exit(0);
+    }
     Ok(())
+}
+
+/// Ends the window program at a request to quit, as the tray's Quit does.
+/// At an upgrade's request it first records whether the window is hidden,
+/// for the window the install starts again. A request that comes before the
+/// window and the tray are up records the window as it starts, and the
+/// program ends once they are up, or at the install's deadline.
+fn follow_quit_requests(mut requests: QuitRequests, state: &Arc<WindowState>) {
+    let task_state = Arc::clone(state);
+    state.keep_task(async_runtime::spawn(async move {
+        let reason = requests.next().await;
+        let app = {
+            let mut quit = task_state
+                .quit
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            quit.is_requested = true;
+            quit.app.clone()
+        };
+        if reason == QuitReason::Upgrade {
+            let is_hidden = match &app {
+                Some(app) => {
+                    task_state.has_tray.load(Ordering::SeqCst)
+                        && app
+                            .get_webview_window(WINDOW_LABEL)
+                            .is_some_and(|window| !window.is_visible().unwrap_or(true))
+                }
+                None => task_state.is_hidden_at_start,
+            };
+            // A record that cannot be written returns the window shown.
+            let _ = record_hidden(&task_state.state_root, is_hidden);
+        }
+        if let Some(app) = app {
+            app.exit(0);
+        }
+    }));
 }
 
 /// Follows the service's stream of state documents, once. It starts after

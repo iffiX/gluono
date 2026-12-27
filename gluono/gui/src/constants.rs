@@ -32,6 +32,14 @@ pub const WINDOW_WEBVIEW_DIR_NAME: &str = "webview";
 /// The argument that runs the window program against the `--dev` root.
 pub const WINDOW_DEV_ARGUMENT: &str = "--dev";
 
+/// The argument of the start of a window that an upgrade asked to quit. It
+/// starts hidden when the state root holds `WINDOW_HIDDEN_FILE_NAME`.
+pub const WINDOW_RETURN_ARGUMENT: &str = "--return";
+
+/// The file in the state root of a window that was hidden when an upgrade
+/// asked it to quit.
+pub const WINDOW_HIDDEN_FILE_NAME: &str = "window_hidden";
+
 // --- screen ---
 
 /// The URI scheme of the window program's own screens.
