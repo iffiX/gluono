@@ -14,9 +14,9 @@
 // not set up, whose init dialog opens. ?configure gives the first repository
 // a configure at its push with numbers and the fifth one at its conversion,
 // and ?configure=long the push with numbers of ten digits. ?clone gives
-// tide-gen a clone at its download of LFS files with numbers and lantern
-// one at git's clone, and ?clone=long the download with numbers of ten
-// digits. ?resume gives the first repository with a local folder a clone
+// tide-gen a clone at its download of LFS files, in its folder, with
+// numbers and lantern one at git's clone, and ?clone=long the download with
+// numbers of ten digits. ?resume gives the first repository with a local folder a clone
 // whose download of LFS files has not ended and the second one the
 // continue of that download with numbers, and ?resume=long the continue
 // with numbers of ten digits. ?sftp adds a
@@ -26,7 +26,9 @@
 // ?drive adds a storage on a Google Drive, and ?drive=expired one whose
 // sign-in ended; ?drive_sign_in=done makes a Google sign-in end at once.
 // ?gitlab adds a site on GitLab after the GitHub one, with a path of five
-// long parts and a project whose LFS on GitLab a configure turns off.
+// long parts and a project whose LFS on GitLab a configure turns off, and
+// with ?resume the project of five parts is a clone whose download of LFS
+// files has not ended.
 // ?language=en-US shows the page in that language. A press
 // looks in the top dialog first, a switch is pressed by its name, and a file
 // of a dialog's list by its path. &pick=SFTP picks that row of the top
@@ -120,6 +122,8 @@ window.addEventListener("load", () => {
       const [downloading, cloning] = DEMO_STATE.sites[0].repositories
         .filter((repository) => !repository.folder);
       const is_long = query.get("clone") === "long";
+      downloading.folder = "~/Projects/tide-gen";
+      downloading.is_download_unfinished = true;
       downloading.job = { kind: "clone", percent: is_long ? 12 : 45, step: "download",
         transfer: is_long
           ? { objects: 1234567890, objects_total: 9876543210, bytes: 987.6 * 1024 * GB,
@@ -156,6 +160,15 @@ window.addEventListener("load", () => {
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.has("gitlab")) {
+      if (query.has("resume")) {
+        const deep = DEMO_GITLAB_SITE.repositories
+          .find((repository) => repository.full_name === DEMO_GITLAB_LONG_PATH);
+        deep.folder = "~/Projects/character-turntable-renders";
+        deep.lfs = "storage";
+        deep.storage = "r2-main";
+        deep.patterns = ["*.exr"];
+        deep.is_download_unfinished = true;
+      }
       DEMO_STATE.sites.splice(1, 0, DEMO_GITLAB_SITE);
       DEMO_STATE.storages[0].prefixes.push(DEMO_GITLAB_PREFIX);
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
