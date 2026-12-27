@@ -17,10 +17,9 @@ use crate::cli::{credential, deinit, gui, init, serve};
 use crate::config::{ConfigReader, ConfigWriter, MachineConfig, ServicePorts};
 use crate::constants::{
     DEV_GIT_CONFIG_FILE_NAME, DEV_ROOT_DIR_NAME, ENV_APPDATA, ENV_CARGO_MANIFEST_DIR, ENV_DEV_ROOT,
-    ENV_GIT_CONFIG_GLOBAL, ENV_HOME, ENV_LOCALAPPDATA, ENV_USERDOMAIN, ENV_USERNAME,
-    ENV_USERPROFILE, ENV_XDG_CACHE_HOME, ENV_XDG_CONFIG_HOME, ENV_XDG_STATE_HOME,
-    GIT_SETUP_FILE_NAME, GLUONO_COMMAND, GLUONO_VERSION, SERVICE_DEV_PORT, SERVICE_PORT,
-    SFTP_KNOWN_HOSTS_PATH,
+    ENV_GIT_CONFIG_GLOBAL, ENV_HOME, ENV_LOCALAPPDATA, ENV_USERPROFILE, ENV_XDG_CACHE_HOME,
+    ENV_XDG_CONFIG_HOME, ENV_XDG_STATE_HOME, GIT_SETUP_FILE_NAME, GLUONO_COMMAND, GLUONO_VERSION,
+    SERVICE_DEV_PORT, SERVICE_PORT, SFTP_KNOWN_HOSTS_PATH,
 };
 use crate::constants::{ENV_DEV_SERVICE_PORT, ENV_DEV_SERVICE_SPARE_PORTS, SERVICE_SPARE_PORTS};
 use crate::errors::Refusal;
@@ -267,8 +266,6 @@ fn read_platform_environment() -> PlatformEnvironment {
         user_profile: read_path(ENV_USERPROFILE),
         app_data: read_path(ENV_APPDATA),
         local_app_data: read_path(ENV_LOCALAPPDATA),
-        user_name: read_string(ENV_USERNAME),
-        user_domain: read_string(ENV_USERDOMAIN),
     }
 }
 

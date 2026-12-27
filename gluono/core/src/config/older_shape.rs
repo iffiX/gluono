@@ -222,8 +222,6 @@ mod tests {
             check_key(release, read_secrets.storage_key("lab-minio"));
 
             let platform = platforms::current(PlatformEnvironment {
-                user_name: std::env::var("USERNAME").ok(),
-                user_domain: std::env::var("USERDOMAIN").ok(),
                 ..PlatformEnvironment::default()
             });
             let writer = ConfigWriter::new(root, platform.as_ref());

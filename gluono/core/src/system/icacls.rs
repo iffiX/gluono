@@ -14,14 +14,14 @@ use crate::system::program::run_program;
 ///
 /// # Arguments
 ///
-/// * `account` - The account, as `DOMAIN\name` or `name`.
+/// * `account_sid` - The account's security identifier, as `S-1-5-21-…`.
 ///
 /// # Errors
 ///
 /// * [`ProgramRunError::NotInstalled`] when icacls is not on the `PATH`.
 /// * Any other [`ProgramRunError`] when icacls failed.
-pub fn restrict_to_account(path: &Path, account: &str) -> Result<(), ProgramRunError> {
-    let grant = format!("{account}:F");
+pub fn restrict_to_account(path: &Path, account_sid: &str) -> Result<(), ProgramRunError> {
+    let grant = grant_argument(account_sid);
     let mut arguments = vec![
         path.as_os_str(),
         OsStr::new("/inheritance:r"),
@@ -38,4 +38,32 @@ pub fn restrict_to_account(path: &Path, account: &str) -> Result<(), ProgramRunE
     )?
     .into_success(SYSTEM_ICACLS_PROGRAM)?;
     Ok(())
+}
+
+/// Returns icacls's grant of full control to an account named by its
+/// security identifier, `*S-1-…:F`.
+pub fn grant_argument(account_sid: &str) -> String {
+    format!("*{account_sid}:F")
+}
+
+#[cfg(test)]
+// A test fails by panicking.
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_account_is_granted_by_its_sid() {
+        assert_eq!(
+            grant_argument("S-1-5-21-111-222-333-1000"),
+            "*S-1-5-21-111-222-333-1000:F"
+        );
+    }
 }

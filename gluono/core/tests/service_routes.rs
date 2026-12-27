@@ -281,8 +281,6 @@ impl Service {
 /// of `secrets.json` by.
 fn system_platform() -> Box<dyn Platform> {
     gluono::platforms::current(PlatformEnvironment {
-        user_name: std::env::var("USERNAME").ok(),
-        user_domain: std::env::var("USERDOMAIN").ok(),
         ..PlatformEnvironment::default()
     })
 }

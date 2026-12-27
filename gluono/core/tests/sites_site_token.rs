@@ -37,8 +37,6 @@ const CHILD_EXPECTED: &str = "GLUONO_TEST_CHILD_EXPECTED_TOKEN";
 
 fn platform() -> Box<dyn Platform> {
     platforms::current(PlatformEnvironment {
-        user_name: std::env::var("USERNAME").ok(),
-        user_domain: std::env::var("USERDOMAIN").ok(),
         ..PlatformEnvironment::default()
     })
 }

@@ -147,8 +147,6 @@ mod tests {
         platforms::current(PlatformEnvironment {
             home: Some(scratch.join("home")),
             user_profile: Some(scratch.join("home")),
-            user_name: std::env::var("USERNAME").ok(),
-            user_domain: std::env::var("USERDOMAIN").ok(),
             ..PlatformEnvironment::default()
         })
     }

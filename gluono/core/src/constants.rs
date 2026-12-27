@@ -684,12 +684,6 @@ pub const ENV_APPDATA: &str = "APPDATA";
 /// The local application data directory on Windows.
 pub const ENV_LOCALAPPDATA: &str = "LOCALAPPDATA";
 
-/// The account's name on Windows.
-pub const ENV_USERNAME: &str = "USERNAME";
-
-/// The account's domain on Windows, the computer's name for a local account.
-pub const ENV_USERDOMAIN: &str = "USERDOMAIN";
-
 /// The file git reads as its global configuration in place of the person's.
 pub const ENV_GIT_CONFIG_GLOBAL: &str = "GIT_CONFIG_GLOBAL";
 
@@ -816,14 +810,16 @@ pub const SYSTEM_ID_PROGRAM: &str = "id";
 pub const SYSTEM_REG_PROGRAM: &str = "reg";
 
 /// Windows PowerShell, whose `Start-Process` starts a program detached on
-/// Windows, through the shell, which hands it no handle of this process.
+/// Windows, through the shell, which hands it no handle of this process,
+/// and which names a process's program and owner.
 pub const SYSTEM_POWERSHELL_PROGRAM: &str = "powershell";
 
 /// The program that lists the TCP connections and listeners on Windows.
 pub const SYSTEM_NETSTAT_PROGRAM: &str = "netstat";
 
-/// The program that names a process's program on Windows.
-pub const SYSTEM_TASKLIST_PROGRAM: &str = "tasklist";
+/// The program that prints the security identifier of this process's
+/// account on Windows.
+pub const SYSTEM_WHOAMI_PROGRAM: &str = "whoami";
 
 /// The program that ends a process on Windows.
 pub const SYSTEM_TASKKILL_PROGRAM: &str = "taskkill";
@@ -868,6 +864,10 @@ pub const SYSTEM_PROGRAM_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a launcher that starts a detached program runs before it is
 /// stopped. Windows PowerShell's first start after a log on takes seconds.
 pub const SYSTEM_LAUNCHER_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a query of Windows PowerShell runs before it is stopped. Its
+/// first start after a log on takes seconds.
+pub const SYSTEM_POWERSHELL_QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The longest pause between two checks of a running program.
 pub const SYSTEM_WAIT_STEP_MAX: Duration = Duration::from_millis(20);

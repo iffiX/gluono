@@ -15,12 +15,12 @@ use std::process::{Child, Command};
 use tokio::signal::windows::{CtrlC, CtrlClose, ctrl_c, ctrl_close};
 
 use crate::constants::{
-    ENV_USERNAME, ENV_USERPROFILE, GLUONO_COMMAND, PLATFORM_CACHE_DIR_NAME,
-    PLATFORM_STATE_DIR_NAME, PLATFORM_TITLE_DIR_NAME, SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME,
-    SERVICE_STARTUP_APPROVED_KEY, SERVICE_STARTUP_DISABLED_DATA, SERVICE_STARTUP_ENABLED_DATA,
-    SERVICE_SUBCOMMAND, SERVICE_WINDOWLESS_PROGRAM_NAME, SYSTEM_LAUNCHER_TIMEOUT,
-    SYSTEM_NETSTAT_PROGRAM, SYSTEM_POWERSHELL_PROGRAM, SYSTEM_REG_PROGRAM, SYSTEM_TASKKILL_PROGRAM,
-    SYSTEM_TASKLIST_PROGRAM, SYSTEM_WINDOWS_DETACHED_FLAGS, SYSTEM_WINDOWS_NO_WINDOW_FLAG,
+    ENV_USERPROFILE, GLUONO_COMMAND, PLATFORM_CACHE_DIR_NAME, PLATFORM_STATE_DIR_NAME,
+    PLATFORM_TITLE_DIR_NAME, SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME, SERVICE_STARTUP_APPROVED_KEY,
+    SERVICE_STARTUP_DISABLED_DATA, SERVICE_STARTUP_ENABLED_DATA, SERVICE_SUBCOMMAND,
+    SERVICE_WINDOWLESS_PROGRAM_NAME, SYSTEM_LAUNCHER_TIMEOUT, SYSTEM_NETSTAT_PROGRAM,
+    SYSTEM_POWERSHELL_PROGRAM, SYSTEM_REG_PROGRAM, SYSTEM_TASKKILL_PROGRAM, SYSTEM_WHOAMI_PROGRAM,
+    SYSTEM_WINDOWS_DETACHED_FLAGS, SYSTEM_WINDOWS_NO_WINDOW_FLAG,
 };
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::platforms::{
@@ -28,8 +28,8 @@ use crate::platforms::{
     ServiceUnitRenderer,
 };
 use crate::system::{
-    NetstatOperator, PackageManagerKind, RegOperator, TaskkillOperator, TasklistOperator,
-    restrict_to_account, run_launcher,
+    NetstatOperator, PackageManagerKind, PowershellOperator, RegOperator, TaskkillOperator,
+    WhoamiOperator, restrict_to_account, run_launcher,
 };
 
 /// Returns a path's text with forward slashes and without the `\\?\` prefix,
@@ -137,8 +137,9 @@ pub struct WindowsPlatform {
     environment: PlatformEnvironment,
     reg: RegOperator,
     netstat: NetstatOperator,
-    tasklist: TasklistOperator,
+    powershell: PowershellOperator,
     taskkill: TaskkillOperator,
+    whoami: WhoamiOperator,
 }
 
 impl WindowsPlatform {
@@ -148,8 +149,9 @@ impl WindowsPlatform {
             environment,
             reg: RegOperator::new(SYSTEM_REG_PROGRAM),
             netstat: NetstatOperator::new(SYSTEM_NETSTAT_PROGRAM),
-            tasklist: TasklistOperator::new(SYSTEM_TASKLIST_PROGRAM),
+            powershell: PowershellOperator::new(SYSTEM_POWERSHELL_PROGRAM),
             taskkill: TaskkillOperator::new(SYSTEM_TASKKILL_PROGRAM),
+            whoami: WhoamiOperator::new(SYSTEM_WHOAMI_PROGRAM),
         }
     }
 
@@ -175,20 +177,6 @@ impl WindowsPlatform {
             .query(SERVICE_STARTUP_APPROVED_KEY, SERVICE_RUN_VALUE_NAME)?
             .is_none_or(|data| is_startup_enabled(&data)))
     }
-
-    /// Returns the account as `icacls` names it: `DOMAIN\name`, or `name`.
-    fn account(&self) -> io::Result<String> {
-        let name = self.environment.user_name.as_ref().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("{ENV_USERNAME} is not set"),
-            )
-        })?;
-        Ok(match &self.environment.user_domain {
-            Some(domain) => format!("{domain}\\{name}"),
-            None => name.clone(),
-        })
-    }
 }
 
 impl Platform for WindowsPlatform {
@@ -205,9 +193,9 @@ impl Platform for WindowsPlatform {
     }
 
     fn create_owner_only(&self, path: &Path) -> io::Result<File> {
-        let account = self.account()?;
+        let account_sid = self.whoami.account_sid().map_err(io::Error::other)?;
         let file = File::create_new(path)?;
-        if let Err(error) = restrict_to_account(path, &account) {
+        if let Err(error) = restrict_to_account(path, &account_sid) {
             drop(file);
             // The empty file is removed. The restriction's error is the one returned.
             let _ = std::fs::remove_file(path);
@@ -338,13 +326,20 @@ impl Platform for WindowsPlatform {
     fn stop_service_process(&self, port: u16) -> Result<(), ProgramRunError> {
         let images = [GLUONO_COMMAND, SERVICE_WINDOWLESS_PROGRAM_NAME]
             .map(|program| format!("{program}{}", std::env::consts::EXE_SUFFIX));
-        let account = self.account().map_err(|source| ProgramRunError::Start {
-            program: SYSTEM_TASKLIST_PROGRAM.to_owned(),
-            source,
-        })?;
-        for process in self.netstat.listeners(port)? {
-            let name = self.tasklist.image_name(process, &account)?;
-            if name.is_some_and(|name| images.iter().any(|image| name.eq_ignore_ascii_case(image)))
+        let listeners = self.netstat.listeners(port)?;
+        if listeners.is_empty() {
+            return Ok(());
+        }
+        let account_sid = self.whoami.account_sid()?;
+        for process in listeners {
+            let Some(found) = self.powershell.process(process)? else {
+                continue;
+            };
+            let is_own = found.owner_sid.as_deref() == Some(account_sid.as_str());
+            if is_own
+                && images
+                    .iter()
+                    .any(|image| found.image_name.eq_ignore_ascii_case(image))
             {
                 self.taskkill.end(process)?;
             }
@@ -486,8 +481,6 @@ mod tests {
     fn environment_of(scratch: &Path) -> PlatformEnvironment {
         PlatformEnvironment {
             user_profile: Some(scratch.join("profile")),
-            user_name: std::env::var("USERNAME").ok(),
-            user_domain: std::env::var("USERDOMAIN").ok(),
             ..PlatformEnvironment::default()
         }
     }
@@ -566,15 +559,23 @@ echo   TCP    127.0.0.1:23299        0.0.0.0:0              LISTENING       4343
 exit /b 0\r
 ";
 
-    /// A fake tasklist: every process is `gluono.exe`, or `other.exe` once
-    /// a file `other` exists, or `gluonow.exe` once a file `windowless`
-    /// exists, or of another account once a file `foreign` exists.
-    const FAKE_TASKLIST: &str = "@echo off\r
-echo tasklist %*>>\"%~dp0calls\"\r
-if exist \"%~dp0foreign\" (echo INFO: No tasks are running which match the specified criteria.& exit /b 0)\r
-if exist \"%~dp0other\" (echo \"other.exe\",\"4242\"& exit /b 0)\r
-if exist \"%~dp0windowless\" (echo \"gluonow.exe\",\"4242\"& exit /b 0)\r
-echo \"gluono.exe\",\"4242\"\r
+    /// A fake PowerShell's process query: every process is `gluono.exe` of
+    /// the account of the fake whoami, or `other.exe` once a file `other`
+    /// exists, or `gluonow.exe` once a file `windowless` exists, or of
+    /// another account once a file `foreign` exists.
+    const FAKE_POWERSHELL: &str = "@echo off\r
+echo powershell %*>>\"%~dp0calls\"\r
+if exist \"%~dp0foreign\" (echo gluono.exe^|S-1-5-21-1-2-3-1002& exit /b 0)\r
+if exist \"%~dp0other\" (echo other.exe^|S-1-5-21-1-2-3-1001& exit /b 0)\r
+if exist \"%~dp0windowless\" (echo gluonow.exe^|S-1-5-21-1-2-3-1001& exit /b 0)\r
+echo gluono.exe^|S-1-5-21-1-2-3-1001\r
+exit /b 0\r
+";
+
+    /// A fake whoami of the account `S-1-5-21-1-2-3-1001`.
+    const FAKE_WHOAMI: &str = "@echo off\r
+echo whoami %*>>\"%~dp0calls\"\r
+echo \"sample-pc\\sample\",\"S-1-5-21-1-2-3-1001\"\r
 exit /b 0\r
 ";
 
@@ -618,22 +619,23 @@ exit /b 0\r
         std::fs::write(&reg, FAKE_REG).unwrap();
         let netstat = fake.join("netstat.cmd");
         std::fs::write(&netstat, FAKE_NETSTAT).unwrap();
-        let tasklist = fake.join("tasklist.cmd");
-        std::fs::write(&tasklist, FAKE_TASKLIST).unwrap();
+        let powershell = fake.join("powershell.cmd");
+        std::fs::write(&powershell, FAKE_POWERSHELL).unwrap();
         let taskkill = fake.join("taskkill.cmd");
         std::fs::write(&taskkill, FAKE_TASKKILL).unwrap();
+        let whoami = fake.join("whoami.cmd");
+        std::fs::write(&whoami, FAKE_WHOAMI).unwrap();
         WindowsPlatform {
             environment: PlatformEnvironment {
                 app_data: Some(scratch.join("Roaming")),
                 local_app_data: Some(scratch.join("Local")),
-                user_name: Some("sample".to_owned()),
-                user_domain: Some("SAMPLE-PC".to_owned()),
                 ..PlatformEnvironment::default()
             },
             reg: RegOperator::new(reg.to_str().unwrap()),
             netstat: NetstatOperator::new(netstat.to_str().unwrap()),
-            tasklist: TasklistOperator::new(tasklist.to_str().unwrap()),
+            powershell: PowershellOperator::new(powershell.to_str().unwrap()),
             taskkill: TaskkillOperator::new(taskkill.to_str().unwrap()),
+            whoami: WhoamiOperator::new(whoami.to_str().unwrap()),
         }
     }
 
@@ -702,9 +704,11 @@ exit /b 0\r
             "add {approved_key} /v Gluono /t REG_BINARY /d 020000000000000000000000 /f"
         )));
         assert!(calls.contains(&"netstat -ano -p TCP".to_owned()));
+        assert!(calls.contains(&"whoami /user /fo csv /nh".to_owned()));
         assert!(
-            calls.iter().any(|call| call.replace('"', "")
-                == r"tasklist /FI PID eq 4242 /FI USERNAME eq SAMPLE-PC\sample /FO CSV /NH"),
+            calls.iter().any(|call| call.starts_with("powershell")
+                && call.contains("ProcessId = 4242")
+                && call.contains("GetOwnerSid")),
             "{calls:?}"
         );
         assert!(calls.contains(&"taskkill /PID 4242 /F".to_owned()));
@@ -771,7 +775,7 @@ exit /b 0\r
         platform.stop_service_process(23245).unwrap();
         let calls = calls(scratch.path());
         assert!(
-            calls.iter().any(|call| call.starts_with("tasklist")),
+            calls.iter().any(|call| call.starts_with("powershell")),
             "{calls:?}"
         );
         assert!(

@@ -391,8 +391,6 @@ mod tests {
 
     fn platform() -> Box<dyn Platform> {
         platforms::current(PlatformEnvironment {
-            user_name: std::env::var("USERNAME").ok(),
-            user_domain: std::env::var("USERDOMAIN").ok(),
             ..PlatformEnvironment::default()
         })
     }
@@ -595,8 +593,6 @@ mod tests {
     fn a_new_machine_gets_both_files_and_keeps_its_key() {
         let scratch = tempfile::tempdir().unwrap();
         let platform = platforms::current(PlatformEnvironment {
-            user_name: std::env::var("USERNAME").ok(),
-            user_domain: std::env::var("USERDOMAIN").ok(),
             ..PlatformEnvironment::default()
         });
         let root = scratch.path().join("root");
@@ -619,8 +615,6 @@ mod tests {
                     let root = root.clone();
                     scope.spawn(move || {
                         let platform = platforms::current(PlatformEnvironment {
-                            user_name: std::env::var("USERNAME").ok(),
-                            user_domain: std::env::var("USERDOMAIN").ok(),
                             ..PlatformEnvironment::default()
                         });
                         let reader = ConfigReader::new(&root);

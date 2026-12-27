@@ -21,8 +21,4 @@ pub struct PlatformEnvironment {
     pub app_data: Option<PathBuf>,
     /// `LOCALAPPDATA` on Windows.
     pub local_app_data: Option<PathBuf>,
-    /// `USERNAME`, the account's name on Windows.
-    pub user_name: Option<String>,
-    /// `USERDOMAIN`, the account's domain on Windows.
-    pub user_domain: Option<String>,
 }
