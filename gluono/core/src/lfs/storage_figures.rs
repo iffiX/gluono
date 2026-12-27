@@ -316,7 +316,7 @@ mod tests {
         let listing = [
             at(object_key(&atlas, &oid(1)), 10),
             at(trash_key(&atlas, &oid(2)), 20),
-            at(ObjectKey::parse("_gluono/future/x").unwrap(), 1000),
+            at(ObjectKey::parse("_gluono/other/x").unwrap(), 1000),
             at(
                 ObjectKey::parse("_gluono/check/0123456789abcdef").unwrap(),
                 2000,

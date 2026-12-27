@@ -4,7 +4,7 @@
 //! The shape of Gluono 0.1.x is the first and only case.
 
 use serde::de::DeserializeOwned;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::constants::{
     CONFIG_GLUONO_0_1_VERSION_FIELD, CONFIG_GLUONO_FIELD, CONFIG_KIND_FIELD, STORAGE_KEY_KIND_S3,
@@ -88,52 +88,28 @@ impl OlderShape {
 }
 
 /// Returns JSON of Gluono 0.1.x in today's shape: `gluono` in place of
-/// `version`, first after an export's `format`, and `kind` `s3` on each
-/// storage key, first in it.
+/// `version`, and `kind` `s3` on each storage key.
 fn gluono_0_1_into_today(file: StoredFile, value: Value) -> Value {
-    let Value::Object(fields) = value else {
+    let Value::Object(mut fields) = value else {
         return value;
     };
-    let mut today = Map::with_capacity(fields.len());
-    for (name, field) in fields {
-        if name == CONFIG_GLUONO_0_1_VERSION_FIELD {
-            today.insert(
-                CONFIG_GLUONO_FIELD.to_owned(),
-                Value::String(OlderShape::GLUONO_0_1.to_owned()),
-            );
-            continue;
-        }
-        let is_key_list = match file {
-            StoredFile::Secrets => name == "storages",
-            StoredFile::Export => name == "storage_keys",
-            StoredFile::Config => false,
-        };
-        let field = match field {
-            Value::Array(keys) if is_key_list => {
-                Value::Array(keys.into_iter().map(with_s3_kind).collect())
-            }
-            other => other,
-        };
-        today.insert(name, field);
-    }
-    Value::Object(today)
-}
-
-/// Returns a storage key of Gluono 0.1.x with the `kind` `s3` first in it.
-fn with_s3_kind(key: Value) -> Value {
-    let Value::Object(fields) = key else {
-        return key;
-    };
-    if fields.contains_key(CONFIG_KIND_FIELD) {
-        return Value::Object(fields);
-    }
-    let mut today = Map::with_capacity(fields.len() + 1);
-    today.insert(
-        CONFIG_KIND_FIELD.to_owned(),
-        Value::String(STORAGE_KEY_KIND_S3.to_owned()),
+    fields.remove(CONFIG_GLUONO_0_1_VERSION_FIELD);
+    fields.insert(
+        CONFIG_GLUONO_FIELD.to_owned(),
+        Value::String(OlderShape::GLUONO_0_1.to_owned()),
     );
-    today.extend(fields);
-    Value::Object(today)
+    let key_list = match file {
+        StoredFile::Secrets => Some("storages"),
+        StoredFile::Export => Some("storage_keys"),
+        StoredFile::Config => None,
+    };
+    if let Some(Value::Array(keys)) = key_list.and_then(|name| fields.get_mut(name)) {
+        for key in keys.iter_mut().filter_map(Value::as_object_mut) {
+            key.entry(CONFIG_KIND_FIELD)
+                .or_insert_with(|| Value::String(STORAGE_KEY_KIND_S3.to_owned()));
+        }
+    }
+    Value::Object(fields)
 }
 
 #[cfg(test)]
@@ -239,8 +215,6 @@ mod tests {
             check_storages(release, &document);
             assert_eq!(document.appearance.language, LanguageSetting::Chinese);
             assert_eq!(document.appearance.theme, Theme::Dark);
-            assert!(document.unknown_paths().is_empty(), "{release}");
-            assert!(read_secrets.unknown_paths().is_empty(), "{release}");
             check_key(release, read_secrets.storage_key("lab-minio"));
 
             let platform = platforms::current(PlatformEnvironment {
@@ -258,26 +232,19 @@ mod tests {
                 )
                 .unwrap();
             writer.write_secrets(&machine.secrets).unwrap();
-            let config: Value =
-                serde_json::from_str(&fs::read_to_string(root.join("config.json")).unwrap())
-                    .unwrap();
-            let secrets: Value =
-                serde_json::from_str(&fs::read_to_string(root.join("secrets.json")).unwrap())
-                    .unwrap();
-            for value in [&config, &secrets] {
-                let object = value.as_object().unwrap();
-                assert_eq!(object.keys().next().unwrap(), "gluono", "{release}");
-                assert_eq!(object["gluono"], GLUONO_VERSION, "{release}");
-                assert!(!object.contains_key("version"), "{release}");
-                assert_eq!(OlderShape::of(value), None, "{release}");
+            let mut written = Vec::new();
+            for name in ["config.json", "secrets.json"] {
+                let text = fs::read_to_string(root.join(name)).unwrap();
+                assert!(
+                    text.starts_with(&format!("{{\n  \"gluono\": \"{GLUONO_VERSION}\"")),
+                    "{release} {name}"
+                );
+                let value: Value = serde_json::from_str(&text).unwrap();
+                assert!(value.get("version").is_none(), "{release}");
+                assert_eq!(OlderShape::of(&value), None, "{release}");
+                written.push(value);
             }
-            let key = secrets["storages"][0].as_object().unwrap();
-            assert_eq!(
-                key.keys().collect::<Vec<_>>(),
-                ["kind", "name", "access_key_id", "secret_access_key"],
-                "{release}"
-            );
-            assert_eq!(key["kind"], "s3");
+            assert_eq!(written[1]["storages"][0]["kind"], "s3", "{release}");
             let again = ConfigReader::new(root).read_document().unwrap().unwrap();
             check_storages(release, &again);
             assert_eq!(again.appearance.theme, Theme::Light);
@@ -292,7 +259,7 @@ mod tests {
             assert_eq!(export.storages.len(), 2, "{release}");
             assert_eq!(export.storages[0].name, "lab-minio");
             check_key(release, export.storage_key("lab-minio"));
-            assert!(export.sites.is_empty() && export.unknown_sites.is_empty());
+            assert!(export.sites.is_empty(), "{release}");
         }
     }
 

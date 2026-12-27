@@ -334,7 +334,6 @@ mod tests {
     use super::*;
 
     use crate::config::SiteKind;
-    use crate::config::UnknownFields;
     use crate::git_setup::{GitConfigApplier, helper_command};
     use crate::platforms::{self, PlatformEnvironment};
 
@@ -366,7 +365,6 @@ mod tests {
             account: "sample".to_owned(),
             scopes: None,
             is_used_by_git: true,
-            unknown_fields: UnknownFields::default(),
         }]
     }
 

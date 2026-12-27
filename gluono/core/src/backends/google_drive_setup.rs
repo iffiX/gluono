@@ -5,7 +5,6 @@
 
 use crate::backends::google_drive_api::{DriveApi, DriveKind};
 use crate::backends::{GoogleClient, GoogleEndpoints, GoogleGrant, is_portable_name};
-use crate::config::UnknownFields;
 use crate::config::{GoogleDriveAddress, GoogleDriveKey, is_storage_name};
 use crate::constants::{
     GOOGLE_DRIVE_DEFAULT_FOLDER, GOOGLE_DRIVE_DEFAULT_NAME_PREFIX, GOOGLE_DRIVE_ROOT_ALIAS,
@@ -131,7 +130,6 @@ pub async fn google_drive_address(
         account: account.to_owned(),
         folder: folder.to_owned(),
         folder_id,
-        unknown_fields: UnknownFields::default(),
     })
 }
 
@@ -167,7 +165,6 @@ pub fn google_drive_key(name: &str, grant: &GoogleGrant) -> GoogleDriveKey {
     GoogleDriveKey {
         name: name.to_owned(),
         refresh_token: grant.refresh_token.clone(),
-        unknown_fields: UnknownFields::default(),
     }
 }
 

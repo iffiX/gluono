@@ -37,7 +37,6 @@ use gluono::backends::{
 };
 use gluono::config::{
     Secret, SftpAddress, SftpPassword, SftpSignInKind, Storage, StorageAddress, StorageKey,
-    UnknownFields,
 };
 use gluono::errors::RefusalCode;
 use gluono::errors::{SshFailure, StorageRequestError};
@@ -66,7 +65,6 @@ fn address() -> SftpAddress {
             SftpSignInKind::Key
         },
         host_key: variable("HOST_KEY").unwrap(),
-        unknown_fields: UnknownFields::default(),
     }
 }
 
@@ -91,7 +89,6 @@ fn storage_with(address: SftpAddress, key: &StorageKey) -> Box<dyn Backend> {
     let storage = Storage {
         name: "gluono-sftp-test".to_owned(),
         address: StorageAddress::Sftp(address),
-        unknown_fields: UnknownFields::default(),
     };
     open_backend(&storage, Some(key)).unwrap()
 }
@@ -394,7 +391,6 @@ async fn each_fault_of_a_connection_is_named() {
     let password = StorageKey::SftpPassword(SftpPassword {
         name: "gluono-sftp-test".to_owned(),
         password: Secret::new("gluono-sftp-wrong-password".to_owned()),
-        unknown_fields: UnknownFields::default(),
     });
     let mut by_password = address();
     by_password.sign_in = SftpSignInKind::Password;

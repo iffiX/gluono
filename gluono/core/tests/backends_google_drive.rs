@@ -39,7 +39,7 @@ use gluono::backends::{
     google_drive_key, google_drive_key_again, list_every_object, open_backend,
 };
 use gluono::config::{
-    GoogleDriveAddress, GoogleDriveKey, Secret, Storage, StorageAddress, StorageKey, UnknownFields,
+    GoogleDriveAddress, GoogleDriveKey, Secret, Storage, StorageAddress, StorageKey,
 };
 use gluono::errors::{RefusalCode, StorageRequestError};
 use sha2::{Digest, Sha256};
@@ -117,7 +117,6 @@ fn backend_of(fake: &FakeDrive, address: &GoogleDriveAddress) -> GoogleDriveBack
     let key = GoogleDriveKey {
         name: "drive-iris".to_owned(),
         refresh_token: Secret::new("fake-refresh-token".to_owned()),
-        unknown_fields: UnknownFields::default(),
     };
     GoogleDriveBackend::new(
         "drive-iris",
@@ -250,7 +249,6 @@ fn a_sign_in_again_takes_the_storage_s_own_account_alone() {
         account: "IRIS@example.com".to_owned(),
         folder: "Gluono".to_owned(),
         folder_id: "x".to_owned(),
-        unknown_fields: UnknownFields::default(),
     };
     let key = block_on(google_drive_key_again(
         "drive-iris",
@@ -663,14 +661,11 @@ fn a_build_without_the_google_client_opens_no_google_drive_storage() {
             account: FAKE_GOOGLE_ACCOUNT.to_owned(),
             folder: "Gluono".to_owned(),
             folder_id: "x".to_owned(),
-            unknown_fields: UnknownFields::default(),
         }),
-        unknown_fields: UnknownFields::default(),
     };
     let key = StorageKey::GoogleDrive(GoogleDriveKey {
         name: "drive-iris".to_owned(),
         refresh_token: Secret::new("fake-refresh-token".to_owned()),
-        unknown_fields: UnknownFields::default(),
     });
     let missing = open_backend(&storage, None).err().unwrap();
     assert_eq!(refusal_code(missing), RefusalCode::StorageKeyMissing);
@@ -999,7 +994,6 @@ fn backend_of_real(address: &GoogleDriveAddress) -> GoogleDriveBackend {
     let key = GoogleDriveKey {
         name: "gluono-test".to_owned(),
         refresh_token: Secret::new(variable("REFRESH_TOKEN")),
-        unknown_fields: UnknownFields::default(),
     };
     GoogleDriveBackend::new(
         "gluono-test",
@@ -1081,7 +1075,6 @@ async fn real_a_wrong_refresh_token_ends_the_sign_in() {
     let key = GoogleDriveKey {
         name: "gluono-test".to_owned(),
         refresh_token: Secret::new("1//gluono-test-not-a-token".to_owned()),
-        unknown_fields: UnknownFields::default(),
     };
     let wrong = GoogleDriveBackend::new(
         "gluono-test",

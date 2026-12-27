@@ -39,14 +39,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &SettingsExportArguments) 
             return ExitCode::FAILURE;
         }
     };
-    let mut summary = describe_export(&words, &export);
-    let left_out = ConfigExport::left_out_of(&machine);
-    if left_out > 0 {
-        summary.push(words.word(
-            "export.left_out_kind_unknown",
-            &[("count", &left_out.to_string())],
-        ));
-    }
+    let summary = describe_export(&words, &export);
     match &arguments.output {
         Some(path) => {
             if let Err(error) = write_owner_only(path, &text, invocation.platform.as_ref()) {

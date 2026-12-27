@@ -16,7 +16,6 @@ use crate::backends::{
     DirectoryBackend, GoogleClient, GoogleDriveBackend, GoogleEndpoints, ObjectBody, S3Backend,
     S3Fields, S3Provider, SftpBackend, check_key, check_list_prefix, is_check_key,
 };
-use crate::config::UnknownFields;
 use crate::config::{
     DirectoryAddress, SftpAddress, SftpSignInKind, Storage, StorageAddress, StorageKey,
     is_storage_name,
@@ -43,7 +42,6 @@ pub fn directory_address(path: Option<&Path>) -> Result<(StorageAddress, String)
     }
     let address = StorageAddress::Directory(DirectoryAddress {
         path: path.to_path_buf(),
-        unknown_fields: UnknownFields::default(),
     });
     Ok((address, STORAGE_DIRECTORY_DEFAULT_NAME.to_owned()))
 }
@@ -112,7 +110,6 @@ pub fn sftp_address(
         path: path.to_owned(),
         sign_in,
         host_key: String::new(),
-        unknown_fields: UnknownFields::default(),
     });
     let mut name = SFTP_DEFAULT_NAME_PREFIX.to_owned();
     for c in host.to_lowercase().chars() {
@@ -159,24 +156,17 @@ pub fn s3_address(
 ///
 /// # Errors
 ///
-/// * [`StorageRequestError::Refused`] with the code `storage_kind_unknown`
-///   for a storage whose address or key is of a kind this Gluono does not
-///   know, `storage_key_missing` for an S3 or a Google Drive storage
-///   without a key, `drive_client_missing` for a Google Drive storage in a
-///   build without the Google app's client, or `storage_field_invalid` for
-///   an endpoint that is no address.
+/// * [`StorageRequestError::Refused`] with the code `storage_key_missing`
+///   for an S3 or a Google Drive storage without a key,
+///   `drive_client_missing` for a Google Drive storage in a build without
+///   the Google app's client, or `storage_field_invalid` for an endpoint
+///   that is no address.
 /// * [`StorageRequestError::Transport`] when the HTTP client cannot start.
 pub fn open_backend(
     storage: &Storage,
     key: Option<&StorageKey>,
 ) -> Result<Box<dyn Backend>, StorageRequestError> {
-    if let Some(kind) = storage.unknown_kind(key) {
-        return Err(Refusal::storage_kind_unknown(&storage.name, kind).into());
-    }
     match &storage.address {
-        StorageAddress::Unknown(entry) => {
-            Err(Refusal::storage_kind_unknown(&storage.name, &entry.kind).into())
-        }
         StorageAddress::S3(address) => {
             let Some(StorageKey::S3(key)) = key else {
                 return Err(Refusal::storage_key_missing(&storage.name).into());
@@ -494,33 +484,6 @@ mod tests {
 
     use super::*;
     use crate::config::DirectoryAddress;
-    use crate::errors::RefusalCode;
-
-    #[test]
-    fn a_storage_of_an_unknown_kind_opens_no_backend() {
-        let drive: Storage =
-            serde_json::from_str(r#"{"name": "drive", "address": {"kind": "onedrive"}}"#).unwrap();
-        let nas: Storage = serde_json::from_str(
-            r#"{"name": "lab-nas", "address": {"kind": "directory", "path": "/srv"}}"#,
-        )
-        .unwrap();
-        let key: StorageKey =
-            serde_json::from_str(r#"{"kind": "directory_token", "name": "lab-nas"}"#).unwrap();
-        for (storage, key, kind) in [
-            (&drive, None, "onedrive"),
-            (&nas, Some(&key), "directory_token"),
-        ] {
-            let Err(StorageRequestError::Refused(refusal)) = open_backend(storage, key) else {
-                panic!("{} opened", storage.name);
-            };
-            assert_eq!(refusal.code(), RefusalCode::StorageKindUnknown);
-            assert_eq!(
-                refusal.parameters(),
-                &[("name", storage.name.clone()), ("kind", kind.to_owned())]
-            );
-        }
-        assert!(open_backend(&nas, None).is_ok());
-    }
 
     #[test]
     fn a_key_of_plain_components_parses() {
@@ -589,7 +552,6 @@ mod tests {
                 path: "/volume1/gluono".to_owned(),
                 sign_in: SftpSignInKind::Key,
                 host_key: String::new(),
-                unknown_fields: UnknownFields::default(),
             })
         );
         assert_eq!(name, "sftp-nas-local");
@@ -661,9 +623,7 @@ mod tests {
             name: "lab-nas".to_owned(),
             address: StorageAddress::Directory(DirectoryAddress {
                 path: scratch.path().to_path_buf(),
-                unknown_fields: UnknownFields::default(),
             }),
-            unknown_fields: UnknownFields::default(),
         };
         let backend = open_backend(&storage, None).unwrap();
         check_backend(backend.as_ref()).await.unwrap();
@@ -937,9 +897,7 @@ mod tests {
             name: "lab-nas".to_owned(),
             address: StorageAddress::Directory(DirectoryAddress {
                 path: PathBuf::from(scratch.path()).join("not-mounted"),
-                unknown_fields: UnknownFields::default(),
             }),
-            unknown_fields: UnknownFields::default(),
         };
         let backend = open_backend(&storage, None).unwrap();
         let error = check_backend(backend.as_ref()).await.unwrap_err();

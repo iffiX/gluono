@@ -7,7 +7,6 @@ use std::io;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::config::UnknownFields;
 use crate::config::{
     ConfigLock, ConfigReader, ConfigWriter, Secret, SecretsDocument, Site as SiteEntry, SiteToken,
 };
@@ -331,7 +330,6 @@ pub(crate) fn token_of_grant(site: &SiteEntry, grant: SiteTokenGrant, now: u64) 
         expires_at: grant
             .expires_in
             .map(|lifetime| now.saturating_add(lifetime.as_secs())),
-        unknown_fields: UnknownFields::default(),
     }
 }
 
@@ -401,7 +399,6 @@ mod tests {
             account: "sample-account".to_owned(),
             scopes: None,
             is_used_by_git: true,
-            unknown_fields: UnknownFields::default(),
         }
     }
 
@@ -413,7 +410,6 @@ mod tests {
             token: Secret::new("access-sample".to_owned()),
             refresh_token: refresh_token.map(|value| Secret::new(value.to_owned())),
             expires_at,
-            unknown_fields: UnknownFields::default(),
         });
         secrets
     }

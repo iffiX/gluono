@@ -1,18 +1,18 @@
 //! The configuration document `config.json` and the secrets file
-//! `secrets.json`: their types, what of them this Gluono does not know, the
-//! reading of their older shapes, the reader, the writer and their lock, and
-//! the export and import of their sites and storages.
+//! `secrets.json`: their types, the reading of their older shapes, the
+//! reader, the writer and their lock, and the export and import of their
+//! sites and storages.
 
 mod config_export;
 mod config_import;
 mod config_lock;
 mod document;
 mod export_passphrase;
+mod known_entries;
 mod machine_config;
 mod older_shape;
 mod reader;
 mod secrets;
-mod unknown_fields;
 mod writer;
 
 pub use config_export::ConfigExport;
@@ -33,6 +33,5 @@ pub use secrets::{
     GoogleDriveKey, S3Key, Secret, SecretsDocument, SftpPassword, SftpPrivateKey, SiteToken,
     StorageKey,
 };
-pub use unknown_fields::{UnknownFields, UnknownKind};
 pub(crate) use writer::replace_file;
 pub use writer::{ConfigWriter, write_owner_only};

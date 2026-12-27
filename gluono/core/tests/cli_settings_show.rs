@@ -203,22 +203,25 @@ fn a_chinese_window_leaves_the_command_line_in_english() {
 }
 
 #[test]
-fn a_configuration_of_a_later_gluono_is_read_and_left_as_it_is() {
+fn a_configuration_with_a_section_this_gluono_does_not_know_is_read_and_left_as_it_is() {
     let scratch = tempfile::tempdir().unwrap();
     let dev_root = scratch.path().join("dev");
     fs::create_dir_all(&dev_root).unwrap();
     let config = dev_root.join("config.json");
-    let text = "{\"gluono\": \"9.0.0\", \"profiles\": [], \"sites\": [], \"storages\": [], \
-                \"repositories\": [], \"appearance\": {\"language\": \"en\", \
-                \"theme\": \"sepia\"}, \"is_start_at_login\": true}\n";
-    fs::write(&config, text).unwrap();
+    let text = format!(
+        "{{\"gluono\": \"{}\", \"profiles\": [], \"sites\": [], \"storages\": [], \
+         \"repositories\": [], \"appearance\": {{\"language\": \"en\", \
+         \"theme\": \"dark\"}}, \"is_start_at_login\": true}}\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    fs::write(&config, &text).unwrap();
     let output = gluono(scratch.path())
         .args(["--dev", "settings", "show"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("Theme: sepia"), "{stdout}");
+    assert!(stdout.contains("Theme: Dark"), "{stdout}");
     assert_eq!(fs::read_to_string(&config).unwrap(), text);
 }
 

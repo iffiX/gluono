@@ -30,35 +30,33 @@ pub(super) fn run(invocation: &Invocation, command: &SettingsCommand) -> ExitCod
 }
 
 /// Describes the language setting.
-pub(super) fn describe_language(words: &Words, language: &LanguageSetting) -> String {
+pub(super) fn describe_language(words: &Words, language: LanguageSetting) -> String {
     let name = language_name(words, language);
     words.word("settings.language", &[("language", &name)])
 }
 
 /// Returns a language setting's name.
-pub(super) fn language_name(words: &Words, language: &LanguageSetting) -> String {
+pub(super) fn language_name(words: &Words, language: LanguageSetting) -> String {
     let key = match language {
         LanguageSetting::System => "settings.language_system",
         LanguageSetting::English => "settings.language_en",
         LanguageSetting::Chinese => "settings.language_zh_cn",
-        LanguageSetting::Unknown(text) => return text.clone(),
     };
     words.word(key, &[])
 }
 
 /// Describes the theme setting.
-pub(super) fn describe_theme(words: &Words, theme: &Theme) -> String {
+pub(super) fn describe_theme(words: &Words, theme: Theme) -> String {
     let name = theme_name(words, theme);
     words.word("settings.theme", &[("theme", &name)])
 }
 
 /// Returns a theme's name.
-pub(super) fn theme_name(words: &Words, theme: &Theme) -> String {
+pub(super) fn theme_name(words: &Words, theme: Theme) -> String {
     let key = match theme {
         Theme::System => "settings.theme_system",
         Theme::Dark => "settings.theme_dark",
         Theme::Light => "settings.theme_light",
-        Theme::Unknown(text) => return text.clone(),
     };
     words.word(key, &[])
 }

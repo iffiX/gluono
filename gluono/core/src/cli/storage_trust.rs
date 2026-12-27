@@ -26,7 +26,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageTrustArguments) ->
         print_error(&words.refusal(&refusal));
         ExitCode::FAILURE
     };
-    let storage = match machine.usable_storage(name) {
+    let storage = match machine.storage(name) {
         Ok(storage) => storage.clone(),
         Err(refusal) => return refuse(refusal),
     };

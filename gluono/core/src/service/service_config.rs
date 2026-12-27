@@ -28,9 +28,6 @@ pub(super) struct ServiceConfig {
     /// Each storage's backend, or the refusal of its configuration, keyed by
     /// storage name.
     storages: BTreeMap<String, Result<Arc<dyn Backend>, Refusal>>,
-    /// The path of each field and entry of the two files this Gluono does
-    /// not know, as `config.json sites[0].avatar`. A path holds no value.
-    pub(super) unknown_paths: Vec<String>,
 }
 
 impl ServiceConfig {
@@ -64,23 +61,11 @@ impl ServiceConfig {
                 (storage.name.clone(), backend)
             })
             .collect();
-        let unknown_paths = document
-            .unknown_paths()
-            .into_iter()
-            .map(|path| format!("{CONFIG_FILE_NAME} {path}"))
-            .chain(
-                secrets
-                    .unknown_paths()
-                    .into_iter()
-                    .map(|path| format!("{SECRETS_FILE_NAME} {path}")),
-            )
-            .collect();
         Self {
             words: Words::new(),
             document: Arc::new(document),
             machine_key: Ok(secrets.machine_key),
             storages,
-            unknown_paths,
         }
     }
 
@@ -91,7 +76,6 @@ impl ServiceConfig {
             document: Arc::new(ConfigDocument::default()),
             machine_key: Err(failure),
             storages: BTreeMap::new(),
-            unknown_paths: Vec::new(),
         }
     }
 

@@ -123,7 +123,7 @@ pub(super) fn open_local_clone(
         return Err(fail(words.refusal(&Refusal::lfs_storage_none(&folder))));
     };
     let storage = machine
-        .usable_storage(&storage)
+        .storage(&storage)
         .map_err(|refusal| fail(words.refusal(&refusal)))?;
     let prefix = parse_prefix(&prefix).map_err(|refusal| fail(words.refusal(&refusal)))?;
     Ok(LocalClone {

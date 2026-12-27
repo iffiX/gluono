@@ -24,7 +24,7 @@ use fakes::FakeS3;
 use gluono::backends::{S3Provider, sha256_hex};
 use gluono::config::{
     ConfigDocument, DirectoryAddress, LanguageSetting, S3Address, S3Key, Secret, SecretsDocument,
-    Storage, StorageAddress, StorageKey, UnknownFields,
+    Storage, StorageAddress, StorageKey,
 };
 use gluono::platforms::PlatformEnvironment;
 use gluono::service::{ControlServer, ControlServerOptions};
@@ -208,7 +208,6 @@ fn write_config(config_root: &Path, storages: Vec<Storage>, language: LanguageSe
                 name: storage.name.clone(),
                 access_key_id: "lab-id".to_owned(),
                 secret_access_key: Secret::new(S3_SECRET.to_owned()),
-                unknown_fields: UnknownFields::default(),
             })
         })
         .collect();
@@ -237,9 +236,7 @@ fn directory_storage(name: &str, path: &Path) -> Storage {
         name: name.to_owned(),
         address: StorageAddress::Directory(DirectoryAddress {
             path: path.to_path_buf(),
-            unknown_fields: UnknownFields::default(),
         }),
-        unknown_fields: UnknownFields::default(),
     }
 }
 
@@ -252,9 +249,7 @@ fn s3_storage(name: &str, endpoint: &str) -> Storage {
             bucket: "gluono".to_owned(),
             region: "us-east-1".to_owned(),
             is_path_style: true,
-            unknown_fields: UnknownFields::default(),
         }),
-        unknown_fields: UnknownFields::default(),
     }
 }
 
@@ -1311,47 +1306,4 @@ async fn a_storage_that_fails_fails_the_batch_with_its_words() {
     assert!(log.contains("failure storage_unreachable: "), "{log}");
     assert!(!log.contains(S3_SECRET));
     drop(closed);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_storage_of_an_unknown_kind_is_refused_and_the_others_are_served() {
-    let service = Service::start(|nas| {
-        let mut nas_storage = directory_storage("lab-nas", nas);
-        nas_storage.unknown_fields =
-            serde_json::from_value(json!({ "mount": "planted-mount-value" })).unwrap();
-        let drive: Storage = serde_json::from_value(json!({
-            "name": "drive",
-            "address": { "kind": "onedrive", "folder": "planted-folder-value" },
-        }))
-        .unwrap();
-        vec![nas_storage, drive]
-    })
-    .await;
-    let (data, oid) = object_of(1000, 3);
-    let (status, answer) = service
-        .batch("drive", "upload", &[(&oid, data.len() as u64)])
-        .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
-    assert_eq!(
-        answer["message"],
-        "Storage drive is of kind onedrive, which needs a newer Gluono."
-    );
-    let (status, answer) = service
-        .batch("lab-nas", "upload", &[(&oid, data.len() as u64)])
-        .await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    let log = service.stop().await;
-    let unknown: Vec<&str> = log
-        .lines()
-        .filter_map(|line| line.split_once(" unknown ").map(|(_, path)| path))
-        .collect();
-    assert_eq!(
-        unknown,
-        [
-            "config.json storages[0].mount",
-            "config.json storages[1].address"
-        ],
-        "{log}"
-    );
-    assert!(!log.contains("planted"), "{log}");
 }

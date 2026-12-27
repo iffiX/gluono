@@ -7,7 +7,6 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::config::UnknownFields;
 use crate::config::{
     ConfigDocument, ConfigLock, ConfigReader, ConfigWriter, MachineConfig, SecretsDocument,
     Site as SiteEntry, SiteKind,
@@ -30,7 +29,6 @@ pub fn site_of_sign_in(kind: SiteKind, account: SiteAccount, grant: &SiteTokenGr
         account: account.name,
         scopes: grant.scopes.clone().or(account.scopes),
         is_used_by_git: true,
-        unknown_fields: UnknownFields::default(),
     }
 }
 
@@ -262,7 +260,6 @@ mod tests {
             account: account.to_owned(),
             scopes: None,
             is_used_by_git: true,
-            unknown_fields: UnknownFields::default(),
         }
     }
 

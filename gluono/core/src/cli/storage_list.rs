@@ -1,5 +1,5 @@
 //! `gluono storage list`: prints each storage's name, kind and address,
-//! and whether it is reachable now, or that it needs a newer Gluono.
+//! and whether it is reachable now.
 
 use std::process::ExitCode;
 
@@ -26,9 +26,6 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
     let probes = block_on(async {
         let mut tasks = JoinSet::new();
         for (index, storage) in storages.iter().enumerate() {
-            if machine.storage_kind_unknown(storage).is_some() {
-                continue;
-            }
             let backend = open_backend(storage, machine.secrets.storage_key(&storage.name));
             tasks.spawn(async move {
                 let probed = match backend {
@@ -65,12 +62,6 @@ pub(super) fn run(invocation: &Invocation) -> ExitCode {
         .iter()
         .zip(probes)
         .map(|(storage, probe)| {
-            if let Some(kind) = machine.storage_kind_unknown(storage) {
-                return words.word(
-                    "storage.list_line_kind_unknown",
-                    &[("name", &storage.name), ("kind", kind)],
-                );
-            }
             let state = match probe {
                 Some(Ok(())) => words.word("storage.reachable", &[]),
                 Some(Err(Some(error))) => words.word(

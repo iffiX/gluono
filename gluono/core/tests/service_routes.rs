@@ -1625,7 +1625,6 @@ async fn an_export_of_one_service_is_imported_by_another_and_reaches_no_log() {
             "added_storages": [{ "name": "lab-nas" }, { "name": "lab-minio" }],
             "replaced_storages": [],
             "skipped_storages": [],
-            "unknown_kind_count": 0,
             "unreachable": ["lab-minio"],
         })
     );

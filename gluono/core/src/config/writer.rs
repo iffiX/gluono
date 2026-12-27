@@ -137,7 +137,6 @@ mod tests {
     use super::*;
     use crate::backends::S3Provider;
     use crate::config::S3Key;
-    use crate::config::UnknownFields;
     use crate::config::{
         Appearance, ConfigReader, DirectoryAddress, LanguageSetting, Repository, S3Address, Secret,
         Site, SiteKind, SiteToken, Storage, StorageAddress, StorageKey, Theme,
@@ -162,7 +161,6 @@ mod tests {
                 account: "sample-account".to_owned(),
                 scopes: None,
                 is_used_by_git: true,
-                unknown_fields: UnknownFields::default(),
             }],
             storages: vec![
                 Storage {
@@ -173,29 +171,23 @@ mod tests {
                         bucket: "gluono-main".to_owned(),
                         region: "auto".to_owned(),
                         is_path_style: true,
-                        unknown_fields: UnknownFields::default(),
                     }),
-                    unknown_fields: UnknownFields::default(),
                 },
                 Storage {
                     name: "lab-nas".to_owned(),
                     address: StorageAddress::Directory(DirectoryAddress {
                         path: PathBuf::from("/mnt/nas/gluono"),
-                        unknown_fields: UnknownFields::default(),
                     }),
-                    unknown_fields: UnknownFields::default(),
                 },
             ],
             repositories: vec![Repository {
                 host: "github.com".to_owned(),
                 name: "sample-account/atlas-assets".to_owned(),
                 folder: PathBuf::from("/home/sample/atlas-assets"),
-                unknown_fields: UnknownFields::default(),
             }],
             appearance: Appearance {
                 language: LanguageSetting::Chinese,
                 theme: Theme::Dark,
-                unknown_fields: UnknownFields::default(),
             },
             is_start_at_login: false,
             ..ConfigDocument::default()
@@ -210,13 +202,11 @@ mod tests {
             token: Secret::new("site-token-sample-value".to_owned()),
             refresh_token: Some(Secret::new("site-refresh-sample-value".to_owned())),
             expires_at: Some(1_798_000_000),
-            unknown_fields: UnknownFields::default(),
         });
         secrets.storages.push(StorageKey::S3(S3Key {
             name: "r2-main".to_owned(),
             access_key_id: "sample-key-id".to_owned(),
             secret_access_key: Secret::new("storage-key-sample-value".to_owned()),
-            unknown_fields: UnknownFields::default(),
         }));
         secrets
     }

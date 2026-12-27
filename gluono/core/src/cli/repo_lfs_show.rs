@@ -127,7 +127,7 @@ fn describe_storage_usage(
     prefix: &str,
 ) -> Vec<String> {
     let unknown = |reason: String| vec![words.word("usage.unknown", &[("reason", &reason)])];
-    let entry = match machine.usable_storage(storage) {
+    let entry = match machine.storage(storage) {
         Ok(entry) => entry,
         Err(refusal) => return unknown(words.refusal(&refusal)),
     };

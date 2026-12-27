@@ -165,12 +165,6 @@ fn describe_plan(words: &Words, plan: &ConfigImport) -> Vec<String> {
             )
         }));
     }
-    if plan.unknown_kind_count > 0 {
-        lines.push(words.word(
-            "import.skip_kind_unknown",
-            &[("count", &plan.unknown_kind_count.to_string())],
-        ));
-    }
     lines
 }
 

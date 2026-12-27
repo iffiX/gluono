@@ -39,7 +39,7 @@ use gluono::backends::{
 };
 use gluono::config::{
     S3Address, S3Key, Secret, SftpAddress, SftpPassword, SftpSignInKind, Storage, StorageAddress,
-    StorageKey, UnknownFields,
+    StorageKey,
 };
 use gluono::lfs::{
     LfsBatchRequest, LfsCleanupInput, LfsCleanupPlan, LfsEndpoint, LfsInUse, LfsObjectMove,
@@ -63,13 +63,11 @@ fn s3_backend() -> S3Backend {
         bucket: variable("BUCKET"),
         region: variable("REGION"),
         is_path_style: variable("PATH_STYLE") == "true",
-        unknown_fields: UnknownFields::default(),
     };
     let key = S3Key {
         name: "gluono-trash-test".to_owned(),
         access_key_id: variable("ACCESS_KEY_ID"),
         secret_access_key: Secret::new(variable("SECRET_ACCESS_KEY")),
-        unknown_fields: UnknownFields::default(),
     };
     S3Backend::new(&address, &key).unwrap()
 }
@@ -152,17 +150,14 @@ fn storage() -> Box<dyn Backend> {
         path: sftp("PATH"),
         sign_in: SftpSignInKind::Password,
         host_key: sftp("HOST_KEY"),
-        unknown_fields: UnknownFields::default(),
     };
     let key = StorageKey::SftpPassword(SftpPassword {
         name: "gluono-sftp-test".to_owned(),
         password: Secret::new(sftp("PASSWORD")),
-        unknown_fields: UnknownFields::default(),
     });
     let storage = Storage {
         name: "gluono-sftp-test".to_owned(),
         address: StorageAddress::Sftp(address),
-        unknown_fields: UnknownFields::default(),
     };
     open_backend(&storage, Some(&key)).unwrap()
 }

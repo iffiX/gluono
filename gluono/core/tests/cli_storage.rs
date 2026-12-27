@@ -855,7 +855,7 @@ fn show_refuses_an_unknown_storage_and_names_an_unreachable_one() {
 }
 
 #[test]
-fn a_storage_and_a_site_of_an_unknown_kind_are_listed_and_kept_through_a_change() {
+fn a_storage_and_a_site_of_an_unknown_kind_are_ignored() {
     let scratch = tempfile::tempdir().unwrap();
     let nas = scratch.path().join("nas");
     fs::create_dir_all(&nas).unwrap();
@@ -868,16 +868,14 @@ fn a_storage_and_a_site_of_an_unknown_kind_are_listed_and_kept_through_a_change(
     let mut config: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(root.join("config.json")).unwrap()).unwrap();
     config["sites"] = serde_json::json!([
-        { "kind": "gitlab", "host": "gitlab.com", "account": "sample-account",
-          "group": { "id": 12 } }
+        { "kind": "gitlab", "host": "gitlab.com", "account": "sample-account" }
     ]);
     config["storages"]
         .as_array_mut()
         .unwrap()
         .push(serde_json::json!({
             "name": "drive",
-            "address": { "kind": "onedrive", "folder": "abc" },
-            "is_public_download": false
+            "address": { "kind": "onedrive", "folder": "abc" }
         }));
     config["profiles"] = serde_json::json!([{ "id": 1 }]);
     fs::write(root.join("config.json"), config.to_string()).unwrap();
@@ -892,30 +890,15 @@ fn a_storage_and_a_site_of_an_unknown_kind_are_listed_and_kept_through_a_change(
     assert!(listed.status.success(), "{listed:?}");
     assert_eq!(
         stdout_of(&listed),
-        format!(
-            "lab-nas · directory · {} · connected\ndrive · onedrive · needs a newer Gluono\n",
-            nas.display()
-        )
+        format!("lab-nas · directory · {} · connected\n", nas.display())
     );
     let shown = run(scratch.path(), &["storage", "show", "drive"], "");
-    assert!(shown.status.success(), "{shown:?}");
-    assert_eq!(
-        stdout_of(&shown),
-        "Storage: drive\nKind: onedrive\nState: needs a newer Gluono\n"
-    );
+    assert_eq!(shown.status.code(), Some(1), "{shown:?}");
     let sites = run(scratch.path(), &["repo", "site", "list"], "");
     assert_eq!(
         stdout_of(&sites),
-        "gitlab.com · sample-account · kind gitlab · needs a newer Gluono\n"
+        "No site. Sign in to one with gluono repo site add github.\n"
     );
-    let forget = run(scratch.path(), &["storage", "forget", "drive", "--yes"], "");
-    assert_eq!(forget.status.code(), Some(1), "{forget:?}");
-    assert_eq!(
-        stderr_of(&forget),
-        "Storage drive is of kind onedrive, which needs a newer Gluono.\n"
-    );
-    let clean = run(scratch.path(), &["storage", "clean", "drive", "--yes"], "");
-    assert_eq!(clean.status.code(), Some(1), "{clean:?}");
 
     let other = scratch.path().join("other");
     fs::create_dir_all(&other).unwrap();
@@ -924,16 +907,16 @@ fn a_storage_and_a_site_of_an_unknown_kind_are_listed_and_kept_through_a_change(
             .status
             .success()
     );
-    let after: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(root.join("config.json")).unwrap()).unwrap();
-    assert_eq!(after["sites"], config["sites"]);
-    assert_eq!(after["storages"][1], config["storages"][1]);
-    assert_eq!(after["storages"][2]["name"], "other-nas");
-    assert_eq!(after["profiles"], config["profiles"]);
-    let after_secrets: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(root.join("secrets.json")).unwrap()).unwrap();
-    assert_eq!(after_secrets["storages"], secrets["storages"]);
-    for output in [&listed, &shown, &sites, &forget, &clean] {
+    let after = fs::read_to_string(root.join("config.json")).unwrap();
+    let after_secrets = fs::read_to_string(root.join("secrets.json")).unwrap();
+    for unknown in ["gitlab", "onedrive", "drive", "profiles"] {
+        assert!(!after.contains(unknown), "{unknown} in {after}");
+        assert!(
+            !after_secrets.contains(unknown),
+            "{unknown} in {after_secrets}"
+        );
+    }
+    for output in [&listed, &shown, &sites] {
         assert!(!stdout_of(output).contains("planted"));
         assert!(!stderr_of(output).contains("planted"));
     }

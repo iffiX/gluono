@@ -31,9 +31,7 @@ use gluono::backends::{
     ObjectRange, S3Backend, S3Provider, SignedMethod, check_backend, list_every_object,
     open_backend,
 };
-use gluono::config::{
-    S3Address, S3Key, Secret, Storage, StorageAddress, StorageKey, UnknownFields,
-};
+use gluono::config::{S3Address, S3Key, Secret, Storage, StorageAddress, StorageKey};
 use gluono::errors::StorageRequestError;
 use sha2::{Digest, Sha256};
 use tokio::task::JoinSet;
@@ -53,7 +51,6 @@ fn address() -> S3Address {
         bucket: variable("BUCKET"),
         region: variable("REGION"),
         is_path_style: variable("PATH_STYLE") == "true",
-        unknown_fields: UnknownFields::default(),
     }
 }
 
@@ -62,7 +59,6 @@ fn key_with(secret: &str) -> S3Key {
         name: "gluono-lab-test".to_owned(),
         access_key_id: variable("ACCESS_KEY_ID"),
         secret_access_key: Secret::new(secret.to_owned()),
-        unknown_fields: UnknownFields::default(),
     }
 }
 
@@ -70,7 +66,6 @@ fn storage() -> Box<dyn Backend> {
     let storage = Storage {
         name: "gluono-lab-test".to_owned(),
         address: StorageAddress::S3(address()),
-        unknown_fields: UnknownFields::default(),
     };
     open_backend(
         &storage,
@@ -370,7 +365,6 @@ async fn a_wrong_key_keeps_the_provider_code_and_no_secret() {
     let storage = Storage {
         name: "gluono-lab-test".to_owned(),
         address: StorageAddress::S3(address()),
-        unknown_fields: UnknownFields::default(),
     };
     let wrong_secret = "gluono-lab-wrong-secret-value";
     let wrong = open_backend(&storage, Some(&StorageKey::S3(key_with(wrong_secret)))).unwrap();

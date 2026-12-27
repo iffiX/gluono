@@ -823,7 +823,7 @@ mod tests {
     async fn a_clean_and_an_emptying_leave_keys_outside_the_layout_as_they_are() {
         let scratch = tempfile::tempdir().unwrap();
         let storage = DirectoryBackend::new(scratch.path());
-        let foreign = ["_gluono/future/x", "other/y"];
+        let foreign = ["_gluono/other/x", "other/y"];
         for key in foreign {
             put(&storage, &ObjectKey::parse(key).unwrap(), 3).await;
         }

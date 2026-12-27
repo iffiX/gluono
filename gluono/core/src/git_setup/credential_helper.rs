@@ -136,7 +136,6 @@ impl GitCredentialHelper {
 )]
 mod tests {
     use super::*;
-    use crate::config::UnknownFields;
 
     fn helper() -> GitCredentialHelper {
         GitCredentialHelper::new(
@@ -148,7 +147,6 @@ mod tests {
                     token: Secret::new("token-sample-one".to_owned()),
                     refresh_token: None,
                     expires_at: None,
-                    unknown_fields: UnknownFields::default(),
                 },
                 SiteToken {
                     host: "github.com".to_owned(),
@@ -156,7 +154,6 @@ mod tests {
                     token: Secret::new("token-sample-two".to_owned()),
                     refresh_token: None,
                     expires_at: None,
-                    unknown_fields: UnknownFields::default(),
                 },
             ],
             23245,

@@ -16,7 +16,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &StorageCleanArguments) ->
         Ok(opened) => opened,
         Err(code) => return code,
     };
-    let storage = match machine.usable_storage(&arguments.name) {
+    let storage = match machine.storage(&arguments.name) {
         Ok(storage) => storage.clone(),
         Err(refusal) => {
             print_error(&words.refusal(&refusal));

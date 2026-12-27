@@ -87,9 +87,6 @@ refusal_codes! {
     /// No storage of that name is configured on this machine. Parameter
     /// `name`.
     StorageUnknown => "storage_unknown",
-    /// The storage's address or key is of a kind this Gluono does not know:
-    /// a later Gluono wrote it. Parameters `name` and `kind`.
-    StorageKindUnknown => "storage_kind_unknown",
     /// A repository with a local folder on this machine uses the storage.
     /// Parameters `name` and `repository`.
     StorageInUse => "storage_in_use",
@@ -539,19 +536,6 @@ impl Refusal {
     /// Refuses a storage this machine has not configured.
     pub fn storage_unknown(name: &str) -> Self {
         Self::with_parameters(RefusalCode::StorageUnknown, &[("name", name)])
-    }
-
-    /// Refuses a storage whose address or key is of a kind this Gluono does
-    /// not know.
-    ///
-    /// # Arguments
-    ///
-    /// * `kind` - The kind as the file writes it.
-    pub fn storage_kind_unknown(name: &str, kind: &str) -> Self {
-        Self::with_parameters(
-            RefusalCode::StorageKindUnknown,
-            &[("name", name), ("kind", kind)],
-        )
     }
 
     /// Refuses to forget a storage a repository on this machine uses.

@@ -160,11 +160,11 @@ mod tests {
     }
 
     #[test]
-    fn a_file_of_a_later_gluono_reads_with_its_unknown_fields() {
+    fn a_file_with_a_section_this_gluono_does_not_know_reads() {
         let scratch = tempfile::tempdir().unwrap();
         fs::write(
             scratch.path().join("config.json"),
-            r#"{"gluono": "9.4.0", "profiles": [{"id": 1}], "sites": [], "storages": [],
+            r#"{"gluono": "0.2.0", "profiles": [{"id": 1}], "sites": [], "storages": [],
                 "repositories": [], "appearance": {"language": "system", "theme": "system"},
                 "is_start_at_login": true}"#,
         )
@@ -173,8 +173,13 @@ mod tests {
             .read_document()
             .unwrap()
             .unwrap();
-        assert_eq!(document.gluono, "9.4.0");
-        assert_eq!(document.unknown_paths(), ["profiles"]);
+        assert_eq!(
+            document,
+            ConfigDocument {
+                gluono: "0.2.0".to_owned(),
+                ..ConfigDocument::default()
+            }
+        );
     }
 
     #[test]

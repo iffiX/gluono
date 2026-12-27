@@ -9,56 +9,49 @@ use age::secrecy::SecretString;
 use age::{DecryptError, Decryptor, Encryptor};
 use serde::{Deserialize, Serialize};
 
-use crate::config::document::{SiteEntry, join_sites, serialize_running_version, split_sites};
+use crate::config::document::serialize_running_version;
+use crate::config::known_entries::known_entries;
 use crate::config::older_shape::{StoredFile, read_stored};
 use crate::config::{
-    ExportPassphrase, MachineConfig, Secret, Site, SiteToken, Storage, StorageKey, UnknownKind,
-    is_storage_name,
+    ExportPassphrase, MachineConfig, Secret, Site, SiteToken, Storage, StorageKey, is_storage_name,
 };
 use crate::constants::{EXPORT_ARMOR_BEGIN, EXPORT_FORMAT_NAME, GLUONO_VERSION};
 use crate::errors::Refusal;
 
-/// The payload of an export, under the encryption. Its fields beside these
-/// are read by no Gluono that does not know them.
+/// The payload of an export, under the encryption.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "ConfigExportPayload", into = "ConfigExportPayload")]
 pub struct ConfigExport {
     /// `EXPORT_FORMAT_NAME`.
     pub format: String,
     /// The version of the Gluono that wrote the export, as read. A seal
     /// writes the running version.
+    #[serde(serialize_with = "serialize_running_version")]
     pub gluono: String,
-    /// The sites of a kind this Gluono knows, in the order of `config.json`.
+    /// The sites, in the order of `config.json`.
+    #[serde(deserialize_with = "known_entries")]
     pub sites: Vec<Site>,
-    /// The sites of a kind this Gluono does not know. An import skips them.
-    pub unknown_sites: Vec<UnknownKind>,
     /// The storages, in the order of `config.json`.
+    #[serde(deserialize_with = "known_entries")]
     pub storages: Vec<Storage>,
     /// The token of each site that has one, keyed by host and account.
     pub site_tokens: Vec<SiteToken>,
     /// The key of each storage that has one, keyed by storage name.
+    #[serde(deserialize_with = "known_entries")]
     pub storage_keys: Vec<StorageKey>,
 }
 
 impl ConfigExport {
     /// Returns the export of a machine: its sites and storages with their
     /// tokens and keys. The machine key, the local folders, the appearance
-    /// and start at login stay on the machine, and so does every site and
-    /// storage of a kind this Gluono does not know.
+    /// and start at login stay on the machine.
     pub fn of_machine(machine: &MachineConfig) -> Self {
         let document = &machine.document;
         let secrets = &machine.secrets;
-        let storages: Vec<Storage> = document
-            .storages
-            .iter()
-            .filter(|storage| machine.storage_kind_unknown(storage).is_none())
-            .cloned()
-            .collect();
         Self {
             format: EXPORT_FORMAT_NAME.to_owned(),
             gluono: GLUONO_VERSION.to_owned(),
             sites: document.sites.clone(),
-            unknown_sites: Vec::new(),
+            storages: document.storages.clone(),
             site_tokens: secrets
                 .sites
                 .iter()
@@ -73,23 +66,10 @@ impl ConfigExport {
             storage_keys: secrets
                 .storages
                 .iter()
-                .filter(|key| storages.iter().any(|storage| storage.name == key.name()))
+                .filter(|key| document.storage(key.name()).is_some())
                 .cloned()
                 .collect(),
-            storages,
         }
-    }
-
-    /// Returns how many sites and storages of a machine an export leaves
-    /// out: those of a kind this Gluono does not know.
-    pub fn left_out_of(machine: &MachineConfig) -> usize {
-        machine.document.unknown_sites.len()
-            + machine
-                .document
-                .storages
-                .iter()
-                .filter(|storage| machine.storage_kind_unknown(storage).is_some())
-                .count()
     }
 
     /// Returns whether the export holds no site and no storage.
@@ -206,47 +186,6 @@ impl ConfigExport {
     }
 }
 
-/// An export's payload as the text holds it: the sites of every kind in one
-/// list.
-#[derive(Clone, Serialize, Deserialize)]
-struct ConfigExportPayload {
-    format: String,
-    #[serde(serialize_with = "serialize_running_version")]
-    gluono: String,
-    sites: Vec<SiteEntry>,
-    storages: Vec<Storage>,
-    site_tokens: Vec<SiteToken>,
-    storage_keys: Vec<StorageKey>,
-}
-
-impl From<ConfigExportPayload> for ConfigExport {
-    fn from(payload: ConfigExportPayload) -> Self {
-        let (sites, unknown_sites) = split_sites(payload.sites);
-        Self {
-            format: payload.format,
-            gluono: payload.gluono,
-            sites,
-            unknown_sites,
-            storages: payload.storages,
-            site_tokens: payload.site_tokens,
-            storage_keys: payload.storage_keys,
-        }
-    }
-}
-
-impl From<ConfigExport> for ConfigExportPayload {
-    fn from(export: ConfigExport) -> Self {
-        Self {
-            format: export.format,
-            gluono: export.gluono,
-            sites: join_sites(export.sites, export.unknown_sites),
-            storages: export.storages,
-            site_tokens: export.site_tokens,
-            storage_keys: export.storage_keys,
-        }
-    }
-}
-
 #[cfg(test)]
 // A test fails by panicking.
 #[allow(
@@ -264,7 +203,6 @@ mod tests {
 
     use crate::backends::S3Provider;
     use crate::config::S3Key;
-    use crate::config::UnknownFields;
     use crate::config::{
         ConfigDocument, DirectoryAddress, Repository, S3Address, SecretsDocument, SiteKind,
         StorageAddress,
@@ -289,7 +227,6 @@ mod tests {
                 account: "sample-account".to_owned(),
                 scopes: None,
                 is_used_by_git: true,
-                unknown_fields: UnknownFields::default(),
             }],
             storages: vec![
                 Storage {
@@ -300,24 +237,19 @@ mod tests {
                         bucket: "gluono-main".to_owned(),
                         region: "auto".to_owned(),
                         is_path_style: true,
-                        unknown_fields: UnknownFields::default(),
                     }),
-                    unknown_fields: UnknownFields::default(),
                 },
                 Storage {
                     name: "lab-nas".to_owned(),
                     address: StorageAddress::Directory(DirectoryAddress {
                         path: PathBuf::from("/mnt/nas/gluono"),
-                        unknown_fields: UnknownFields::default(),
                     }),
-                    unknown_fields: UnknownFields::default(),
                 },
             ],
             repositories: vec![Repository {
                 host: "github.com".to_owned(),
                 name: "sample-account/atlas-assets".to_owned(),
                 folder: PathBuf::from("/home/sample/atlas-assets"),
-                unknown_fields: UnknownFields::default(),
             }],
             clone_parent: Some(PathBuf::from("/home/sample")),
             ..ConfigDocument::default()
@@ -329,13 +261,11 @@ mod tests {
             token: Secret::new("planted-site-token".to_owned()),
             refresh_token: Some(Secret::new("planted-refresh-token".to_owned())),
             expires_at: Some(1_798_000_000),
-            unknown_fields: UnknownFields::default(),
         });
         secrets.storages.push(StorageKey::S3(S3Key {
             name: "r2-main".to_owned(),
             access_key_id: "planted-key-id".to_owned(),
             secret_access_key: Secret::new("planted-secret-key".to_owned()),
-            unknown_fields: UnknownFields::default(),
         }));
         MachineConfig { document, secrets }
     }
@@ -461,7 +391,7 @@ mod tests {
                 "site_tokens": [], "storages": [{"name": "Bad Name",
                 "address": {"kind": "directory", "path": "/x"}}]}"#,
         );
-        let unknown_field = sealed_payload(
+        let wrong_type = sealed_payload(
             r#"{"format": "gluono-export", "gluono": "0.2.0", "sites": "github", "storages": [],
                 "site_tokens": [], "storage_keys": []}"#,
         );
@@ -471,7 +401,7 @@ mod tests {
             other,
             not_ours,
             bad_name,
-            unknown_field,
+            wrong_type,
         ] {
             assert_eq!(
                 refusal_code(&text, PASSPHRASE),
@@ -489,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn an_export_of_a_later_gluono_opens_with_what_this_one_knows() {
+    fn an_export_opens_with_what_this_gluono_knows_and_ignores_the_rest() {
         let text = sealed_payload(
             r#"{"format": "gluono-export", "gluono": "0.9.0", "profiles": [{"id": 1}],
                 "sites": [
@@ -497,48 +427,17 @@ mod tests {
                   {"kind": "gitlab", "host": "gitlab.com", "account": "b"}],
                 "storages": [
                   {"name": "lab-nas", "address": {"kind": "directory", "path": "/srv"}},
-                  {"name": "drive", "address": {"kind": "onedrive", "folder": "f"}},
-                  {"name": "r2-main", "address": {"kind": "s3", "provider": "r2",
-                   "endpoint": "https://e", "bucket": "b", "region": "auto",
-                   "is_path_style": true}}],
+                  {"name": "drive", "address": {"kind": "onedrive", "folder": "f"}}],
                 "site_tokens": [],
                 "storage_keys": [
-                  {"kind": "onedrive_token", "name": "drive", "refresh": "planted-drive"},
-                  {"kind": "s3_session", "name": "r2-main", "session": "planted-session"}]}"#,
+                  {"kind": "onedrive_token", "name": "drive", "refresh": "planted-drive"}]}"#,
         );
         let export = ConfigExport::open(&text, &Secret::new(PASSPHRASE.to_owned())).unwrap();
-        assert_eq!(export.gluono, "0.9.0");
         assert_eq!(export.sites.len(), 1);
-        assert_eq!(export.sites[0].unknown_fields.text("avatar"), Some("x.png"));
-        assert_eq!(export.unknown_sites[0].kind, "gitlab");
-        assert_eq!(export.storages.len(), 3);
-        let debug = format!("{export:?}");
-        assert!(!debug.contains("planted"), "{debug}");
-    }
-
-    #[test]
-    fn an_export_leaves_out_and_counts_the_entries_of_an_unknown_kind() {
-        let mut machine = sample_machine();
-        machine.document.unknown_sites.push(
-            serde_json::from_str(r#"{"kind": "gitlab", "host": "gitlab.com", "account": "b"}"#)
-                .unwrap(),
-        );
-        machine.document.storages.push(
-            serde_json::from_str(r#"{"name": "drive", "address": {"kind": "onedrive"}}"#).unwrap(),
-        );
-        machine.secrets.storages.push(
-            serde_json::from_str(r#"{"kind": "onedrive_token", "name": "drive", "refresh": "x"}"#)
-                .unwrap(),
-        );
-        let export = ConfigExport::of_machine(&machine);
-        assert_eq!(ConfigExport::left_out_of(&machine), 2);
-        assert_eq!(export.storages.len(), 2);
-        assert!(export.storage_key("drive").is_none());
-        assert!(export.unknown_sites.is_empty());
-        let json = serde_json::to_string(&export).unwrap();
-        for absent in ["gitlab", "drive"] {
-            assert!(!json.contains(absent), "{absent} in {json}");
-        }
+        assert_eq!(export.sites[0].account, "a");
+        assert_eq!(export.storages.len(), 1);
+        assert_eq!(export.storages[0].name, "lab-nas");
+        assert!(export.storage_keys.is_empty());
     }
 
     #[test]

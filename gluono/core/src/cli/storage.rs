@@ -160,7 +160,6 @@ pub(super) fn address_text(address: &StorageAddress) -> String {
         StorageAddress::Directory(address) => address.path.display().to_string(),
         StorageAddress::Sftp(address) => sftp_location(address),
         StorageAddress::GoogleDrive(address) => google_drive_location(address),
-        StorageAddress::Unknown(_) => String::new(),
     }
 }
 
@@ -176,7 +175,6 @@ pub(super) fn kind_text(address: &StorageAddress) -> String {
             SftpSignInKind::Key => "sftp key".to_owned(),
         },
         StorageAddress::GoogleDrive(_) => STORAGE_KIND_GOOGLE_DRIVE.to_owned(),
-        StorageAddress::Unknown(entry) => entry.kind.clone(),
     }
 }
 

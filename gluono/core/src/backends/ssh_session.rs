@@ -13,7 +13,6 @@ use russh::keys::{HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicK
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 
-use crate::config::UnknownFields;
 use crate::config::{Secret, SftpPrivateKey, StorageKey};
 use crate::constants::{
     SFTP_KEEPALIVE_INTERVAL, SFTP_KEEPALIVE_MAX, SFTP_OPEN_TIMEOUT, SFTP_SUBSYSTEM,
@@ -65,8 +64,7 @@ impl SshSignIn {
                 passphrase: key.passphrase.clone(),
                 decoded: Arc::new(OnceLock::new()),
             }),
-            Some(StorageKey::S3(_) | StorageKey::GoogleDrive(_) | StorageKey::Unknown(_))
-            | None => None,
+            Some(StorageKey::S3(_) | StorageKey::GoogleDrive(_)) | None => None,
         }
     }
 }
@@ -139,7 +137,6 @@ pub(super) fn checked_private_key(
         name: name.to_owned(),
         private_key: Secret::new(text),
         passphrase,
-        unknown_fields: UnknownFields::default(),
     })
 }
 

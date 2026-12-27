@@ -262,9 +262,7 @@ enum LfsRoute {
 /// upload and a verify.
 fn status_of(code: RefusalCode, route: LfsRoute) -> StatusCode {
     match code {
-        RefusalCode::StorageUnknown
-        | RefusalCode::StorageKindUnknown
-        | RefusalCode::ObjectMissing => StatusCode::NOT_FOUND,
+        RefusalCode::StorageUnknown | RefusalCode::ObjectMissing => StatusCode::NOT_FOUND,
         RefusalCode::StorageUnreachable
         | RefusalCode::StorageRefused
         | RefusalCode::StorageAnswerInvalid

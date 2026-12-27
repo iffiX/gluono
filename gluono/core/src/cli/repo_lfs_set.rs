@@ -86,7 +86,12 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
         message: arguments.message.clone(),
     };
     let prefix = repository.as_ref().and_then(prefix_of);
-    let storages = machine.usable_storage_names();
+    let storages: Vec<String> = machine
+        .document
+        .storages
+        .iter()
+        .map(|storage| storage.name.clone())
+        .collect();
     let site_repository = repository
         .as_ref()
         .map(|repository| (repository.host.as_str(), repository.name.as_str()));

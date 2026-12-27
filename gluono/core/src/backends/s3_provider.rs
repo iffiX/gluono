@@ -6,7 +6,6 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
 use crate::config::S3Address;
-use crate::config::UnknownFields;
 use crate::constants::S3_DEFAULT_REGION;
 use crate::errors::Refusal;
 
@@ -224,7 +223,6 @@ impl S3Provider {
             bucket,
             region,
             is_path_style,
-            unknown_fields: UnknownFields::default(),
         })
     }
 }
@@ -360,7 +358,6 @@ mod tests {
             bucket: "gluono".to_owned(),
             region: "cn-hangzhou".to_owned(),
             is_path_style: false,
-            unknown_fields: UnknownFields::default(),
         };
         assert_eq!(
             bucket_address(&address),
