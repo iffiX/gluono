@@ -66,6 +66,7 @@ settings are `packaging/build/tauri_bundle.json`, merged over
 | The tar's `gluono` is linked statically against musl. | It starts on any distribution, Alpine among them. |
 | Every release build passes `--remap-path-prefix` for the checkout and `CARGO_HOME`. | The source paths of the dependencies otherwise stay in the program and name the build machine's folders. |
 | The macOS programs and `Gluono.app` are signed ad hoc (`signingIdentity` `-`), with no certificate. | Apple silicon refuses to start native code with no signature at all. |
+| The MSI and the programs in it are not signed. | A release has no code-signing certificate. The install scripts download each package with no browser, so Windows shows no SmartScreen prompt, and check it against `SHA256SUMS`. |
 | The deb and the rpm depend on `git`, `git-lfs`, the web view and the AppIndicator library. | The package manager installs them in the same transaction as Gluono, under the one `sudo`. |
 | The deb and the rpm depend on `ca-certificates`, the package of the system's root certificates, by that name in both formats. | The service verifies GitHub and every S3 storage over HTTPS with the system's root certificates, and the window's HTTP client reads them when it is built: with none, the window exits at its start. A minimal Debian or Ubuntu has no `ca-certificates`. |
 | The MSI installs for the whole machine, in `C:\Program Files\Gluono`, after one administrator confirmation. | As the deb, the rpm and the dmg: the programs once, and each account's own setup by `gluono init`. |

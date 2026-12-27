@@ -104,6 +104,10 @@ least one place:
 | A copy of another size | the object at its key and the wrong copy | writes the copy again |
 | After the delete | the copy alone | plans nothing, since the listing lacks the object |
 
+No machine locks a storage. Two cleans of one object at once end with the
+object in the trash once: the later move finds the source gone and the copy
+in place.
+
 An SFTP storage's copy writes a temporary file beside the trash key and
 renames it there. A connection that drops during the copy leaves the object
 at its key and that temporary file. No list returns the file, and the

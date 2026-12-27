@@ -177,7 +177,8 @@ warning: Clone succeeded, but checkout failed.
 
 `git clone` exits 128, because `filter.lfs.required` is `true` (E1). The
 working tree has the files git checked out before the first large file, and
-none after it.
+none after it. A machine with no service of Gluono's, a site's CI job among
+them, fails the same way, and `GIT_LFS_SKIP_SMUDGE=1` checks out pointers.
 
 ## The purge
 
