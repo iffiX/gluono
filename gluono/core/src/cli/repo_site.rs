@@ -305,7 +305,7 @@ enum RepoSiteCommand {
     List,
     /// Sign in to a site through the browser with a one-time code.
     Add {
-        /// The site's kind: github.
+        /// The site's kind: github or gitlab.
         kind: String,
     },
     /// Remove a site and its token from this machine.
