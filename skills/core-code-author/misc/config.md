@@ -71,8 +71,8 @@ storage:
 
 ## The rules of the format
 
-A Gluono of any version reads a file a later Gluono wrote, and a later
-Gluono reads every file an earlier one wrote. The rules below hold the two
+From 0.2.0 on, a Gluono reads a file a later Gluono wrote, and every Gluono
+reads every file an earlier one wrote. The rules below hold the two
 directions together (iffi, 2026-12-26: "不要用版本号1 … 协议可以有新的段落单不需要改版本号 … 这里是按胶子的版本号写文件"
 and "或者其实不要版本号也无妨，但是你的字段得定义清楚，不认识的就不读"; the design was
 approved the same day).
@@ -83,7 +83,7 @@ approved the same day).
 | Every field is a row of "The field reference" with its meaning and the version it exists since. A field's meaning never changes. A change of meaning is a new field, and a new feature adds a field or a section. | A field read by two versions means one thing to both. |
 | A field or a section this Gluono does not know is not read, and the next write keeps it with its value. This holds in every object Gluono writes. These are the top of each file, each site, each storage and its `address`, each repository and `appearance`, and each site's token and storage's key. The service's log names each such field once per start, by its path and never by its value. | An older Gluono that dropped what it does not know at a write loses what a newer one wrote. A field of `secrets.json` it does not know can hold a secret. |
 | Every site, every storage's `address` and every storage's key names its `kind`, one value per shape: a key is `s3`, `sftp_password` or `sftp_private_key`. Nothing is told apart by which fields are present. | Kinds with the same fields, as two cloud drives, are otherwise one shape. |
-| An entry of a kind this Gluono does not know is kept whole and never used. An S3 address of a provider it does not know and an SFTP address of a sign-in it does not know are such entries too. A storage whose address or key is such an entry is listed by its name and its kind with **Needs a newer Gluono**, and has no button. Every use of it is refused with `storage_kind_unknown`. A site of such a kind shows the same line and no repository, and git's setup renders nothing for it. Every other site, storage and repository works as if the entry were not there. | A newer machine's configuration copied or exported to an older Gluono keeps working for everything the older one knows. |
+| An entry of a kind this Gluono does not know is kept whole and never used. An S3 address of a provider it does not know and an SFTP address of a sign-in it does not know are such entries too. A storage whose address or key is such an entry is listed by its name and its kind with **Needs a newer Gluono**, and has no button. Every use of it is refused with `storage_kind_unknown`, an LFS request with status 404 and words git-lfs prints ([lfs.md](../design/repository/lfs.md), "What the service checks"). A site of such a kind shows the same line and no repository, and git's setup renders nothing for it. Every other site, storage and repository works as if the entry were not there. | A newer machine's configuration copied or exported to an older Gluono keeps working for everything the older one knows. |
 | `MachineConfig::storage_kind_unknown` and `Storage::unknown_kind` of `config/` tell such a storage, and the command line, the service and the export call them. | The window and the command line decide nothing alone ([architecture.md](../design/general/architecture.md)). |
 | The window shows a `language` or a `theme` this Gluono does not know as `system`. A write keeps the value until the person chooses another. | A language a later Gluono adds is no reason to refuse the file. |
 | A file that is no JSON, or whose known field holds a value of the wrong type, is refused with `config_file_invalid`, which names the file and the line. Gluono writes no such file. | The person corrects a file Gluono cannot read, and a write loses what it holds. |
@@ -99,7 +99,7 @@ A stored shape only grows, until iffi asks for a reorganization (iffi,
 | --- | --- |
 | A reorganization of `config.json`, `secrets.json` or an export's payload comes only in a release that raises a version part. That part is the major version once it is 1 or more, and the minor version while the major version is 0. A patch release never reorganizes. | The major and minor part of `gluono` then tells every shape apart. |
 | A file's shape is the major and minor part of its `gluono`. A file of Gluono 0.1.x is the one with `"version": 1` and no `gluono`. | 0.1.x wrote a format number and no version. |
-| `config/older_shape.rs` holds every reading of a shape older than today's. `read_stored` takes a file's text, and `OlderShape::of` tells its shape from the parsed JSON. `OlderShape::read` brings the JSON of an older shape into today's shape and reads today's document from it. A reorganization adds one case of `OlderShape` there and nowhere else. | The reader, `gluono settings import` and the window's import reach every older shape through one function. |
+| `gluono/core/src/config/older_shape.rs` holds every reading of a shape older than today's. `read_stored` takes a file's text, and `OlderShape::of` tells its shape from the parsed JSON. `OlderShape::read` brings the JSON of an older shape into today's shape and reads today's document from it. A reorganization adds one case of `OlderShape` there and nowhere else. | The reader, `gluono settings import` and the window's import reach every older shape through one function. |
 | A release reads every shape since 0.1.0, until iffi says otherwise. Each case has a test with a file the released program of its version wrote, under `gluono/core/tests/data/`. | A machine left on an old version for a long time still upgrades in one step. |
 
 ## Secrets
@@ -172,7 +172,7 @@ their fields.
 | `sites[].kind` | the site's kind: `github` | 0.1.0 |
 | `sites[].host` | the site's host, as `github.com` | 0.1.0 |
 | `sites[].account` | the account's name on the host | 0.1.0 |
-| `sites[].scopes` | the scopes the sign-in granted, absent for a sign-in that stored none | 0.1.1 |
+| `sites[].scopes` | the scopes the sign-in granted, absent for a sign-in of Gluono 0.1.0 | 0.1.1 |
 | `sites[].is_used_by_git` | whether git uses the site's sign-in; absent means on, and only off is written | 0.1.1 |
 | `storages[]` | the storages, in the order they were added | 0.1.0 |
 | `storages[].name` | the name `.lfsconfig` addresses the storage by | 0.1.0 |
