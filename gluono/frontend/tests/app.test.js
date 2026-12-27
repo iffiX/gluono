@@ -824,3 +824,31 @@ test("a missing git-lfs disables the init button and names the program", () => {
   assert.ok(overlay.descendants().some((node) => node.classList.contains("err")
     && node.textContent === "code.program_unavailable"));
 });
+
+test("a storage of an unknown kind is its name, its kind and one line, with no button", () => {
+  const page = load_page();
+  page.window.gluono_state(storage_document({ name: "drive-archive", kind: "google_drive",
+    is_kind_unknown: true, state: null, address: "", size: 0, objects: 0 }));
+  const row = page.storages_page()[0].children.find((node) => node.classList.contains("feat"));
+  const { buttons, reasons } = storage_buttons(page);
+  assert.deepStrictEqual(buttons, []);
+  assert.deepStrictEqual(reasons, []);
+  const badge = row.descendants().find((node) => node.classList.contains("badge"));
+  assert.strictEqual(text_of(badge), "google_drive");
+  const note = row.descendants().find((node) => node.classList.contains("note"));
+  assert.strictEqual(text_of(note), "storage.kind_unknown");
+  assert.ok(!row.descendants().some((node) => node.classList.contains("sub")));
+});
+
+test("a site of an unknown kind is its kind and account with one line, no switch and no row", () => {
+  const page = load_page();
+  const card = page.site_card({ ...sample_site("ok"), kind: "gitea", label: "gitea",
+    is_kind_unknown: true, repositories: [] });
+  const header = card.children[0];
+  assert.deepStrictEqual(header.children.map((node) => node.tagName), ["H2"]);
+  assert.ok(!card.descendants().some((node) => node.tagName === "BUTTON"));
+  const line = card.children[1];
+  assert.ok(line.classList.contains("reason") && !line.classList.contains("warn"));
+  assert.strictEqual(line.textContent, "site.kind_unknown");
+  assert.strictEqual(card.children.length, 2);
+});

@@ -15,6 +15,8 @@
 // storage on an SFTP server, and ?sftp=changed one whose host shows another
 // key. ?sftp_answer=trust makes the add of an SFTP storage ask to trust the
 // host's key, and ?sftp_answer=<code> refuses it with that code.
+// ?kind_unknown adds a site and a storage of a kind this Gluono does not
+// know, and an export and an import that left out and skipped two such.
 // ?language=en-US shows the page in that language. A press
 // looks in the top dialog first, a switch is pressed by its name, and a file
 // of a dialog's list by its path. &pick=SFTP picks that row of the top
@@ -107,6 +109,11 @@ window.addEventListener("load", () => {
         ? { ...DEMO_SFTP_STORAGE, state: "unreachable", failure: { code: "ssh_host_key_changed",
           parameters: { name: DEMO_SFTP_STORAGE.name, host: "nas.local", ...DEMO_HOST_KEY } } }
         : DEMO_SFTP_STORAGE);
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("kind_unknown")) {
+      DEMO_STATE.sites.push(DEMO_UNKNOWN_SITE);
+      DEMO_STATE.storages.push(DEMO_UNKNOWN_STORAGE);
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.get("theme")) {

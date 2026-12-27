@@ -151,6 +151,16 @@ const DEMO_SFTP_STORAGE = { name: "nas-sftp", kind: "sftp", provider: null, stat
 const DEMO_HOST_KEY = { key_type: "ssh-ed25519",
   fingerprint: "SHA256:3vF8kq0mZ2XyLw1rT7uJpN4bC9dHsE6aGQoV5iYxKlM" };
 
+// A site and a storage of a kind this Gluono does not know, as a later
+// Gluono wrote them. demo_scene.js adds both for ?kind_unknown.
+const DEMO_UNKNOWN_SITE = { kind: "gitea", label: "gitea", is_kind_unknown: true,
+  host: "git.example.com", account: "acme", state: "ok", is_workflow_scope_missing: false,
+  is_used_by_git: false, fetched_at: null, repositories: [], job: null, failure: null };
+const DEMO_UNKNOWN_STORAGE = { name: "drive-archive", kind: "google_drive",
+  is_kind_unknown: true, provider: null, state: null, address: "", size: 0, objects: 0,
+  trash: 0, obsolete: 0, prefixes: [], clean: null, purge: null, job: null, failure: null };
+const DEMO_KIND_UNKNOWN = new URLSearchParams(location.search).has("kind_unknown");
+
 // A site whose sign-in expired, with the list the machine last read.
 // demo_scene.js adds it for ?signed_out.
 const DEMO_SIGNED_OUT_SITE = {
@@ -349,14 +359,16 @@ const DEMO_ANSWERS = {
     }
     return refusal(answer, {});
   },
-  export: () => ({ text: DEMO_EXPORT_TEXT, sites: 1, storages: 3 }),
+  export: () => ({ text: DEMO_EXPORT_TEXT, sites: 1, storages: 3,
+    left_out: DEMO_KIND_UNKNOWN ? 2 : 0 }),
   import: ({ text, passphrase }) => {
     if (!text.includes("BEGIN AGE ENCRYPTED FILE")) return { code: "export_invalid", parameters: {} };
     if (passphrase !== DEMO_PASSPHRASE) return { code: "export_passphrase_wrong", parameters: {} };
     return { added_sites: [{ host: "cnb.cool", account: "acme-lab" }], replaced_sites: [],
       skipped_sites: [{ host: "github.com", account: "acme" }],
       added_storages: [{ name: "b2-archive" }], replaced_storages: [],
-      skipped_storages: [{ name: "r2-main" }, { name: "lab-nas" }], unreachable: ["b2-archive"] };
+      skipped_storages: [{ name: "r2-main" }, { name: "lab-nas" }],
+      unknown_kind_count: DEMO_KIND_UNKNOWN ? 2 : 0, unreachable: ["b2-archive"] };
   },
 };
 const DEMO_HOLD = new URLSearchParams(location.search).has("hold");
