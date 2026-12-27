@@ -18,9 +18,10 @@ set -euo pipefail
 
 [[ $# -eq 1 ]] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 program="$1"
-password='Gluono1-ci-pass' # gitleaks:allow
+# At most 14 characters: `net user` asks a question about a longer one.
+password='Gluono1-cipass' # gitleaks:allow
 passphrase='Gluono1-key-pass' # gitleaks:allow
-work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/gluono-sftp-sftp.XXXXXX")"
+work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/gluono-sftp.XXXXXX")"
 # Prints the server's log when the check fails.
 server_log() {
     if [[ -f "$work/sshd.log" ]]; then
