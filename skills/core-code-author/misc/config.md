@@ -112,7 +112,7 @@ A secret is a key or a token: the machine key, a site's `token` and
 | A secret is in `secrets.json` alone. | The state document the window reads, a log and an issue report all draw on `config.json`. One file is then the one to protect. |
 | A secret is the type `Secret`, whose `Debug` prints `Secret(***)` and which has no `Display`. | A derived `Debug` of a document prints every field into a log line, a key among them. |
 | A secret is never in a log line, a refusal's parameters or the state document. | A log line is the first place a person pastes into an issue. |
-| `secrets.json` is owner-only from its creation. On Linux and macOS it is created with mode 600. On Windows it is created empty. Before the first byte is written, `icacls` removes its inherited entries and its explicit entries for SYSTEM and Administrators, and grants the account full control. | A file restricted after its write is readable by others in between. |
+| `secrets.json` is owner-only from its creation. On Linux and macOS it is created with mode 600. On Windows it is created empty. Before the first byte is written, `icacls` removes its inherited entries and its explicit entries for SYSTEM and Administrators, and grants the account full control. The account is named by its SID, which `whoami /user` reads from the process's own token. | A file restricted after its write is readable by others in between. A name built from `USERDOMAIN` and `USERNAME` is wrong in a session of OpenSSH's server, which sets `USERDOMAIN` to the workgroup, and icacls then fails with error 1332. |
 
 ## Writing
 

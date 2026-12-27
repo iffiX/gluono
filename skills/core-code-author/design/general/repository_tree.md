@@ -86,7 +86,8 @@ gluono/                The program's parts, side by side.
                        program.rs a run with a timeout, git.rs, git_lfs.rs,
                        package_manager.rs, systemctl.rs, launchctl.rs,
                        lsof.rs, kill.rs, reg.rs, netstat.rs,
-                       tasklist.rs, taskkill.rs, icacls.rs, ssh.rs.
+                       powershell.rs, taskkill.rs, whoami.rs, icacls.rs,
+                       ssh.rs.
       platforms/       What differs between Linux, macOS and Windows:
                        platform.rs the interface, linux.rs, macos.rs,
                        windows.rs, unix.rs what Linux and macOS share;
