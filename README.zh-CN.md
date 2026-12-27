@@ -71,7 +71,7 @@ Git LFS 完整保存文件的每个版本，所以每次修改都会让存储变
 
 ## 对比
 
-- **只用 git**：从修改到推送，用的都是 git 自己的命令。编辑器、AI 编程工具和 CI 照旧运行同样的 git 命令。
+- **只用 git**：从修改到推送，用的都是 git 自己的命令。编辑器和 AI 编程工具照旧运行同样的 git 命令。
 - **你的存储**：每个仓库的存储由你选，费用按存储自己的价格算。
 - **标准格式**：大文件是 Git LFS 对象，在仓库里各对应一个指针文件，和任何 LFS 相同。
 - **能清理**：旧版本进回收站，30 天后删除。
@@ -81,7 +81,7 @@ Git LFS 完整保存文件的每个版本，所以每次修改都会让存储变
 | 命令 | ✅ 只有 git 的 | ✅ 只有 git 的 | ❌ 另一套做法：`git annex add`，再同步，文件变成指向 `.git/annex` 的链接 | ❌ 在 git 上再加一层：`dvc add`、`dvc push`，每个数据文件配一个 `.dvc` 文件 |
 | 存储和价格 | ✅ 你自己的任意存储：云端 S3 存储、NAS、文件夹或用 SSH 连接的服务器，价格是存储自己的。添加一次，每个仓库从列表里选。换到另一台机器时，复制一段**导出**用你的口令加密的文字 | ❌ 只能用 GitHub 的：前 10 GiB 免费，之后每 GiB 每月 $0.07 | ❌ 能用你自己的存储，但要手动配置：每个克隆都要用命令启用一个 special remote | ❌ 能用你自己的存储，但要手动配置：每个仓库用命令写入一个 remote，每台机器再配一次密钥 |
 | 上传和下载 | ✅ 限制是存储自己的 | ❌ Free 和 Pro 单个文件最大 2 GB；每月下载前 10 GiB 免费，之后每 GiB $0.0875 | ✅ 限制是存储自己的 | ✅ 限制是存储自己的 |
-| 托管平台、编辑器和 CI | ✅ 标准的 LFS 指针，GitHub、编辑器和 CI 本来就能读 | ✅ 标准的 LFS 指针 | ❌ GitHub 和 GitLab 都不存放 annex 的文件，每个工具都要安装 git-annex，Windows 版有已知问题 | ❌ 托管平台上只有 `.dvc` 文件，每个工具和 CI 任务都要安装 DVC 并运行 `dvc pull` |
+| 托管平台和编辑器 | ✅ 标准的 LFS 指针，GitHub 和编辑器本来就能读 | ✅ 标准的 LFS 指针 | ❌ GitHub 和 GitLab 都不存放 annex 的文件，每个工具都要安装 git-annex，Windows 版有已知问题 | ❌ 托管平台上只有 `.dvc` 文件，每个工具都要安装 DVC 并运行 `dvc pull` |
 | 旧版本 | ✅ **清理**，回收站保留 30 天 | ❌ 一直保留，删除仓库再重建才会清除 | ❌ `git annex dropunused` 直接删除，没有回收站 | ❌ `dvc gc` 直接删除，没有回收站 |
 
 GitHub 的价格和限制读取于 2026-12-23，来自 [GitHub 价格计算器](https://github.com/pricing/calculator)和 GitHub 的页面 [About Git Large File Storage](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage)。

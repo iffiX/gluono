@@ -71,7 +71,7 @@ The trash keeps an object for 30 days before it is deleted, and `gluono repo lfs
 
 ## Comparison
 
-- **Plain git**: the commands between an edit and a push are git's own. Editors, AI coding tools and CI run the same git commands as before.
+- **Plain git**: the commands between an edit and a push are git's own. Editors and AI coding tools run the same git commands as before.
 - **Your storage**: you choose it for each repository, and you pay the storage's own price.
 - **Standard format**: the large files are Git LFS objects, and each one is a pointer file in the repository, as with any LFS.
 - **Cleaning**: old versions go to a trash and are deleted after 30 days.
@@ -81,7 +81,7 @@ The trash keeps an object for 30 days before it is deleted, and `gluono repo lfs
 | Commands | ✅ git's own | ✅ git's own | ❌ another way of working: `git annex add`, a sync, and files as links into `.git/annex` | ❌ a second layer over git: `dvc add`, `dvc push`, and a `.dvc` file for each data file |
 | Storage and its price | ✅ any storage of yours: a cloud S3 storage, a NAS, a folder or a server over SSH, at that storage's price. You add it one time, and each repository picks it from a list. Another machine gets it from one text that **Export** encrypts with your passphrase | ❌ GitHub's alone: 10 GiB free, then $0.07 per GiB each month | ❌ a storage of yours, set up by hand: a special remote that each clone enables by command | ❌ a storage of yours, set up by hand: a remote written by command into each repository, and its keys again on each machine |
 | Upload and download | ✅ your storage's limits | ❌ a file of 2 GB at most on Free and Pro, and 10 GiB of downloads each month, then $0.0875 per GiB | ✅ your storage's limits | ✅ your storage's limits |
-| Sites, editors and CI | ✅ standard LFS pointers, which GitHub, editors and CI already read | ✅ standard LFS pointers | ❌ GitHub and GitLab host no annexed file, every tool needs git-annex, and its Windows port has known problems | ❌ a site shows the `.dvc` files alone, and every tool and CI job installs DVC and runs `dvc pull` |
+| Sites and editors | ✅ standard LFS pointers, which GitHub and editors already read | ✅ standard LFS pointers | ❌ GitHub and GitLab host no annexed file, every tool needs git-annex, and its Windows port has known problems | ❌ a site shows the `.dvc` files alone, and every tool installs DVC and runs `dvc pull` |
 | Old versions | ✅ **Clean**, with a trash of 30 days | ❌ they stay until the repository is deleted and created again | ❌ `git annex dropunused` deletes at once, with no trash | ❌ `dvc gc` deletes at once, with no trash |
 
 GitHub's prices and limits were read on 2026-12-23 from [GitHub's pricing calculator](https://github.com/pricing/calculator) and from GitHub's page [About Git Large File Storage](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage).
