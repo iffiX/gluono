@@ -28,7 +28,7 @@ a `Cargo.toml` names directly is a row of this table, with its job.
 | `tokio` | The async runtime, and the pipes of the programs the async code starts. |
 | `axum` | The local HTTP server. |
 | `reqwest` with `rustls` | The HTTP client to sites, S3 storages, Google's sign-in and the Drive API. No OpenSSL. |
-| `serde`, `serde_json` | The configuration document, the state document, API bodies. |
+| `serde`, `serde_json` with `raw_value` | The configuration document, the state document, API bodies. `raw_value` finds each entry of a list in the file's text, so an entry of an unknown kind is left out and a fault keeps its line. |
 | `clap` | The command line. |
 | `thiserror` | Error kinds. |
 | `sha2`, `hmac` | Object ids and SigV4 signing. |

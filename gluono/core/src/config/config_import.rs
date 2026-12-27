@@ -117,6 +117,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::config::{StoredFile, read_stored};
 
     use crate::config::{
         ConfigDocument, DirectoryAddress, Secret, SecretsDocument, SiteKind, SiteToken,
@@ -255,7 +256,8 @@ mod tests {
 
     #[test]
     fn an_import_takes_what_this_gluono_knows_and_ignores_the_rest() {
-        let export: ConfigExport = serde_json::from_str(
+        let export: ConfigExport = read_stored(
+            StoredFile::Export,
             r#"{"format": "gluono-export", "gluono": "0.9.0",
                 "sites": [{"kind": "gitlab", "host": "gitlab.com", "account": "b"},
                           {"kind": "github", "host": "github.com", "account": "a",

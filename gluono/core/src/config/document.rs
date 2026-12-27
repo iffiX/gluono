@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::backends::S3Provider;
-use crate::config::known_entries::{KindNamed, is_kind_outside, known_entries};
+use crate::config::known_entries::is_kind_outside;
 use crate::constants::{
     GITHUB_KIND_NAME, GLUONO_VERSION, STORAGE_KIND_DIRECTORY, STORAGE_KIND_GOOGLE_DRIVE,
     STORAGE_KIND_S3, STORAGE_KIND_SFTP, STORAGE_NAME_LENGTH_MAX,
@@ -36,10 +36,8 @@ pub struct ConfigDocument {
     #[serde(serialize_with = "serialize_running_version")]
     pub gluono: String,
     /// The sites, in the order they were added.
-    #[serde(deserialize_with = "known_entries")]
     pub sites: Vec<Site>,
     /// The storages, in the order they were added.
-    #[serde(deserialize_with = "known_entries")]
     pub storages: Vec<Storage>,
     /// The repositories with a local folder on this machine.
     pub repositories: Vec<Repository>,
@@ -145,8 +143,10 @@ pub struct Site {
     pub is_used_by_git: bool,
 }
 
-impl KindNamed for Site {
-    fn is_kind_unknown(entry: &Value) -> bool {
+impl Site {
+    /// Returns whether a site, as the file holds it, is of a kind this
+    /// Gluono does not know.
+    pub(crate) fn is_kind_unknown(entry: &Value) -> bool {
         is_kind_outside(Some(entry), &[GITHUB_KIND_NAME])
     }
 }
@@ -191,8 +191,10 @@ pub struct Storage {
     pub address: StorageAddress,
 }
 
-impl KindNamed for Storage {
-    fn is_kind_unknown(entry: &Value) -> bool {
+impl Storage {
+    /// Returns whether a storage, as the file holds it, has an address of a
+    /// kind this Gluono does not know.
+    pub(crate) fn is_kind_unknown(entry: &Value) -> bool {
         is_kind_outside(
             entry.get("address"),
             &[
@@ -342,6 +344,7 @@ pub enum Theme {
 )]
 mod tests {
     use super::*;
+    use crate::config::{StoredFile, read_stored};
 
     #[test]
     fn a_storage_reads_from_the_shape_of_files_md() {
@@ -425,7 +428,7 @@ mod tests {
   "is_start_at_login": true,
   "profiles": [1, 2.5, "three", null]
 }"#;
-        let document: ConfigDocument = serde_json::from_str(text).unwrap();
+        let document: ConfigDocument = read_stored(StoredFile::Config, text).unwrap();
         assert_eq!(document.sites.len(), 1);
         assert_eq!(document.sites[0].account, "a");
         assert_eq!(document.storages.len(), 1);

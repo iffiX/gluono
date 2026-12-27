@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::config::document::serialize_running_version;
-use crate::config::known_entries::{KindNamed, is_kind_outside, known_entries};
+use crate::config::known_entries::is_kind_outside;
 use crate::constants::{
     CONFIG_MACHINE_KEY_BYTES, GLUONO_VERSION, STORAGE_KEY_KIND_GOOGLE_DRIVE, STORAGE_KEY_KIND_S3,
     STORAGE_KEY_KIND_SFTP_PASSWORD, STORAGE_KEY_KIND_SFTP_PRIVATE_KEY,
@@ -27,7 +27,6 @@ pub struct SecretsDocument {
     /// Each storage's key, keyed by storage name: an S3-kind storage's key,
     /// an SFTP storage's password or private key, or a Google Drive
     /// storage's refresh token.
-    #[serde(deserialize_with = "known_entries")]
     pub storages: Vec<StorageKey>,
 }
 
@@ -106,8 +105,10 @@ impl StorageKey {
     }
 }
 
-impl KindNamed for StorageKey {
-    fn is_kind_unknown(entry: &Value) -> bool {
+impl StorageKey {
+    /// Returns whether a key, as the file holds it, is of a kind this Gluono
+    /// does not know.
+    pub(crate) fn is_kind_unknown(entry: &Value) -> bool {
         is_kind_outside(
             Some(entry),
             &[
@@ -198,6 +199,7 @@ impl fmt::Debug for Secret {
 )]
 mod tests {
     use super::*;
+    use crate::config::{StoredFile, read_stored};
 
     #[test]
     fn a_new_machine_key_is_hex_and_differs_each_time() {
@@ -318,7 +320,7 @@ mod tests {
   ],
   "vault": { "salt": "planted-vault-salt" }
 }"#;
-        let secrets: SecretsDocument = serde_json::from_str(text).unwrap();
+        let secrets: SecretsDocument = read_stored(StoredFile::Secrets, text).unwrap();
         assert_eq!(secrets.sites.len(), 1);
         assert_eq!(secrets.storages.len(), 1);
         assert_eq!(secrets.storages[0].name(), "r2-main");

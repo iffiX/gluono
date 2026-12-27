@@ -6,18 +6,20 @@
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::config::known_entries::{remove_unknown_entries, without_unknown_entries};
 use crate::constants::{
     CONFIG_GLUONO_0_1_VERSION_FIELD, CONFIG_GLUONO_FIELD, CONFIG_KIND_FIELD, STORAGE_KEY_KIND_S3,
 };
 
 /// Reads the text of a file or of an export's payload into its document,
-/// whichever shape since Gluono 0.1.0 wrote it.
+/// whichever shape since Gluono 0.1.0 wrote it. An entry of a kind this
+/// Gluono does not know is left out.
 ///
 /// # Errors
 ///
 /// Returns the [`serde_json::Error`] of a text that is no JSON, or that does
 /// not read into the document. An error of a file in today's shape carries
-/// its line.
+/// its line and column.
 pub fn read_stored<T: DeserializeOwned>(
     file: StoredFile,
     text: &str,
@@ -25,7 +27,7 @@ pub fn read_stored<T: DeserializeOwned>(
     let value: Value = serde_json::from_str(text)?;
     match OlderShape::of(&value) {
         Some(shape) => shape.read(file, value),
-        None => serde_json::from_str(text),
+        None => serde_json::from_str(&without_unknown_entries(file, text)?),
     }
 }
 
@@ -76,7 +78,9 @@ impl OlderShape {
         file: StoredFile,
         value: Value,
     ) -> Result<T, serde_json::Error> {
-        serde_json::from_value(self.into_today(file, value))
+        let mut today = self.into_today(file, value);
+        remove_unknown_entries(file, &mut today);
+        serde_json::from_value(today)
     }
 
     /// Returns a file's JSON of this shape in today's shape.

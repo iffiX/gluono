@@ -10,7 +10,6 @@ use age::{DecryptError, Decryptor, Encryptor};
 use serde::{Deserialize, Serialize};
 
 use crate::config::document::serialize_running_version;
-use crate::config::known_entries::known_entries;
 use crate::config::older_shape::{StoredFile, read_stored};
 use crate::config::{
     ExportPassphrase, MachineConfig, Secret, Site, SiteToken, Storage, StorageKey, is_storage_name,
@@ -28,15 +27,12 @@ pub struct ConfigExport {
     #[serde(serialize_with = "serialize_running_version")]
     pub gluono: String,
     /// The sites, in the order of `config.json`.
-    #[serde(deserialize_with = "known_entries")]
     pub sites: Vec<Site>,
     /// The storages, in the order of `config.json`.
-    #[serde(deserialize_with = "known_entries")]
     pub storages: Vec<Storage>,
     /// The token of each site that has one, keyed by host and account.
     pub site_tokens: Vec<SiteToken>,
     /// The key of each storage that has one, keyed by storage name.
-    #[serde(deserialize_with = "known_entries")]
     pub storage_keys: Vec<StorageKey>,
 }
 

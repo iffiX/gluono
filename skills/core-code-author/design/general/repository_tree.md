@@ -38,7 +38,7 @@ gluono/                The program's parts, side by side.
       config/          The configuration document and the secrets file:
                        document.rs and secrets.rs their types, reader.rs,
                        writer.rs, machine_config.rs the two read together,
-                       known_entries.rs the reading of a list of kinds,
+                       known_entries.rs the entries of unknown kinds,
                        older_shape.rs the reading of an older shape,
                        config_lock.rs the lock between processes;
                        config_export.rs an export of the sites and
