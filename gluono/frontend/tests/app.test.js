@@ -658,6 +658,19 @@ test("a file of a list opens to its versions and closes on a second press", () =
   assert.ok(draft.open.has("acme/atlas\ndata/model.bin"));
 });
 
+test("a cut head leaves the room after the characters that fit and its ellipsis", () => {
+  const page = load_page();
+  // A mono text of 7.25 px characters and an ellipsis of 12 px.
+  const width_of = (count) => count * 7.25;
+  assert.strictEqual(page.ellipsis_left_over(100, 12, width_of, 40), 100 - 12 * 7.25 - 12);
+  assert.strictEqual(page.ellipsis_left_over(99, 12, width_of, 40), 0);
+  assert.ok(Math.abs(page.ellipsis_left_over(99.01, 12, width_of, 40) - 0.01) < 1e-9);
+  assert.strictEqual(page.ellipsis_left_over(98.99, 12, width_of, 40), 0);
+  assert.strictEqual(page.ellipsis_left_over(98.9, 12, width_of, 40), 98.9 - 11 * 7.25 - 12);
+  assert.strictEqual(page.ellipsis_left_over(10, 12, width_of, 40), 0);
+  assert.strictEqual(page.ellipsis_left_over(300, 12, width_of, 4), 300 - 4 * 7.25 - 12);
+});
+
 test("the page cuts a commit's id where the command line does", () => {
   const constants = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "constants.rs"), "utf8");
   const [, length] = constants.match(/pub const WORDS_COMMIT_ID_LENGTH: usize = (\d+);/);

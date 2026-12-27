@@ -280,9 +280,88 @@ function card_with_action(title, sub, action, ...children) {
 // and what is before it is cut with an ellipsis when the line is too narrow.
 function path_line(spec, text) {
   const cut = text.lastIndexOf("/", text.length - 2);
-  return h(spec + ".path_line", { title: text },
+  const line = h(spec + ".path_line", { title: text },
     cut > 0 ? cut_text("span.path_head", text.slice(0, cut)) : null,
     cut_text("span.path_tail", cut > 0 ? text.slice(cut) : text));
+  if (cut > 0 && path_line_watch) path_line_watch.observe(line);
+  return line;
+}
+
+// Watches each path line with a head, and moves its tail against the
+// ellipsis of its head whenever the line's size changes.
+const path_line_watch = typeof ResizeObserver === "function"
+  ? new ResizeObserver(fit_path_lines) : null;
+
+// The page font's ellipsis width, by the font of the box that draws it.
+const ellipsis_widths = new Map();
+
+// Moves the tail of each cut path line left by the room its head leaves
+// after the ellipsis, and puts back the tail of a line no longer cut. Every
+// line is measured before any tail moves.
+function fit_path_lines(entries) {
+  const moves = [];
+  for (const { target: line } of entries) {
+    if (!line.isConnected) {
+      path_line_watch.unobserve(line);
+      continue;
+    }
+    const head = line.firstChild;
+    const is_cut = head.scrollWidth > head.clientWidth;
+    moves.push([line.lastChild, is_cut ? head_left_over(head) : 0]);
+  }
+  for (const [tail, shift] of moves) {
+    tail.style.position = shift > 0 ? "relative" : "";
+    tail.style.left = shift > 0 ? -shift + "px" : "";
+  }
+}
+
+// The room a cut head leaves after the characters it shows and its
+// ellipsis, in pixels.
+function head_left_over(head) {
+  const text = head.firstChild.firstChild;
+  const range = document.createRange();
+  return ellipsis_left_over(head.getBoundingClientRect().width, ellipsis_width(head),
+    (count) => {
+      range.setStart(text, 0);
+      range.setEnd(text, count);
+      return range.getBoundingClientRect().width;
+    }, text.length);
+}
+
+// The room a box leaves after the most characters of a text that fit in it
+// with an ellipsis after them, and the ellipsis. A count of characters that
+// fits within a 0.02 px margin counts as fitting: a tail moved short of the
+// ellipsis leaves a gap, and one moved past it covers the ellipsis.
+//
+// * `room` - The box's width.
+// * `ellipsis` - The ellipsis's width.
+// * `width_of` - The width of the text's first characters, by their count.
+// * `length` - The text's characters.
+function ellipsis_left_over(room, ellipsis, width_of, length) {
+  if (width_of(0) + ellipsis > room) return 0;
+  let low = 0;
+  let high = length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (width_of(middle) + ellipsis <= room + 0.02) low = middle;
+    else high = middle - 1;
+  }
+  return Math.max(0, room - width_of(low) - ellipsis);
+}
+
+// The width of the ellipsis a box draws, measured once per font in a
+// probe outside the page's flow.
+function ellipsis_width(box) {
+  const style = getComputedStyle(box);
+  const font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(" ");
+  if (!ellipsis_widths.has(font)) {
+    const probe = h("span", { style: "position:absolute;visibility:hidden;white-space:pre;font:"
+      + font }, "\u2026");
+    document.body.append(probe);
+    ellipsis_widths.set(font, probe.getBoundingClientRect().width);
+    probe.remove();
+  }
+  return ellipsis_widths.get(font);
 }
 
 // Text that an ellipsis cuts, inside a box of its own: the box draws the
