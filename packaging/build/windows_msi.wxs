@@ -3,8 +3,8 @@
      within The Commons Conservancy, MIT or Apache-2.0. Gluono's changes: no
      desktop shortcut, no uninstall shortcut, no launch box on the last page
      and no start of the window after the install, the Start menu entry in
-     the Start menu itself, the install folder in the system Path, and
-     StopGluonoPrograms. -->
+     the Start menu itself, the install folder in the system Path, and the
+     actions of windows_programs.ps1. -->
 <?if $(sys.BUILDARCH)="x86"?>
     <?define Win64 = "no" ?>
     <?define PlatformProgramFilesFolder = "ProgramFilesFolder" ?>
@@ -350,17 +350,33 @@
         </InstallExecuteSequence>
         {{/if}}
 
-        <!-- StopGluonoPrograms: every gluono_gui.exe, then every gluonow.exe
-             and gluono.exe, that runs from the install folder, of every
-             account, stopped as the system before a file is replaced or
-             removed, and looked for again until none runs. Windows refuses to replace a running
-             program's file, and the installer then leaves the new one for the
-             next restart. The command fails the install after 20 rounds. -->
-        <SetProperty Id="StopGluonoPrograms" Before="StopGluonoPrograms" Sequence="execute"
-            Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;$names = @('gluono_gui.exe', 'gluonow.exe', 'gluono.exe'); $programs = @($names | ForEach-Object [\{]Join-Path '[INSTALLDIR]' $_[\}]); for ($try = 0; $try -lt 20; $try++) [\{]$running = @(Get-CimInstance Win32_Process | Where-Object [\{]$programs -contains $_.ExecutablePath[\}] | Sort-Object [\{]$names.IndexOf($_.Name)[\}]); if ($running.Count -eq 0) [\{]exit 0[\}]; foreach ($process in $running) [\{]'Stopping ' + $process.ProcessId + ' ' + $process.ExecutablePath; Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $process.ProcessId -Timeout 10 -ErrorAction SilentlyContinue[\}][\}]; exit 1&quot;" />
-        <CustomAction Id="StopGluonoPrograms" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
+        <!-- The programs of the install folder, of every account, asked to
+             quit before a file is replaced or removed, and started again
+             after an install: windows_programs.ps1, run as the system.
+             build_windows.sh writes the script's text, as UTF-8 in base64,
+             in place of @GLUONO_PROGRAMS_SCRIPT@. An upgrade over another
+             version runs the old MSI's removal at RemoveExistingProducts,
+             right after InstallInitialize and before any deferred action,
+             so before AskGluonoPrograms of the new one: the old one's step
+             is then an upgrade's. A removal's step is quit,
+             and ReturnGluonoPrograms runs after an install alone. A
+             rollback deletes the tasks of the return. -->
+        <Property Id="GluonoProgramsScript" Value="@GLUONO_PROGRAMS_SCRIPT@" />
+        <SetProperty Id="ForgetGluonoReturns" Before="ForgetGluonoReturns" Sequence="execute"
+            Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;&amp; ([\[]scriptblock[\]]::Create([\[]Text.Encoding[\]]::UTF8.GetString([\[]Convert[\]]::FromBase64String('[GluonoProgramsScript]')))) '[INSTALLDIR]' forget&quot;" />
+        <CustomAction Id="ForgetGluonoReturns" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="rollback" Impersonate="no" Return="ignore" />
+        <SetProperty Id="AskGluonoPrograms" Action="SetAskGluonoProgramsUpgrade" Before="AskGluonoPrograms" Sequence="execute"
+            Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;&amp; ([\[]scriptblock[\]]::Create([\[]Text.Encoding[\]]::UTF8.GetString([\[]Convert[\]]::FromBase64String('[GluonoProgramsScript]')))) '[INSTALLDIR]' upgrade&quot;">NOT REMOVE~="ALL" OR UPGRADINGPRODUCTCODE</SetProperty>
+        <SetProperty Id="AskGluonoPrograms" Action="SetAskGluonoProgramsQuit" Before="AskGluonoPrograms" Sequence="execute"
+            Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;&amp; ([\[]scriptblock[\]]::Create([\[]Text.Encoding[\]]::UTF8.GetString([\[]Convert[\]]::FromBase64String('[GluonoProgramsScript]')))) '[INSTALLDIR]' quit&quot;">REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</SetProperty>
+        <CustomAction Id="AskGluonoPrograms" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
+        <SetProperty Id="ReturnGluonoPrograms" Before="ReturnGluonoPrograms" Sequence="execute"
+            Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;&amp; ([\[]scriptblock[\]]::Create([\[]Text.Encoding[\]]::UTF8.GetString([\[]Convert[\]]::FromBase64String('[GluonoProgramsScript]')))) '[INSTALLDIR]' return&quot;">NOT REMOVE~="ALL"</SetProperty>
+        <CustomAction Id="ReturnGluonoPrograms" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="ignore" />
         <InstallExecuteSequence>
-            <Custom Action="StopGluonoPrograms" After="InstallInitialize" />
+            <Custom Action="ForgetGluonoReturns" After="RemoveExistingProducts">NOT REMOVE~="ALL"</Custom>
+            <Custom Action="AskGluonoPrograms" After="ForgetGluonoReturns" />
+            <Custom Action="ReturnGluonoPrograms" Before="InstallFinalize">NOT REMOVE~="ALL"</Custom>
         </InstallExecuteSequence>
 
         <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLDIR]" After="CostFinalize"/>
