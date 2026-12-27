@@ -2,8 +2,8 @@
 
 Gluono: a program for one person's machines that sets up the git already
 installed there, so that a repository's large files live in a storage the
-person chose (S3, R2, MinIO, a directory, SFTP) through standard Git LFS, and
-plain `git add`, `git commit` and `git push` keep working.
+person chose (S3, R2, MinIO, a directory, SFTP, Google Drive) through standard
+Git LFS, and plain `git add`, `git commit` and `git push` keep working.
 
 It is written in Rust, as one Cargo workspace of two crates. `gluono` is the
 program `gluono`: the service on `127.0.0.1:23245`, the command line, and

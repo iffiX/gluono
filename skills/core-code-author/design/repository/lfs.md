@@ -89,6 +89,7 @@ one it saw refused.
 | --- | --- |
 | One hour outlasts the transfers of a batch. | git-lfs sends at most 100 objects in a batch and runs 8 transfers at once. In the lab, a push of 300 objects of 1 MB took three batches. Over two runs on each version, its last signed PUT started 11.5 to 27.9 s after the first batch answer. |
 | An expired address costs a new batch. | git-lfs asks for a new batch after a 403, and the lab saw it give up after 9 to 33 such batches ([storage.md](../storage/storage.md)). |
+| git-lfs drops a request after 30 s with no byte in either direction, its default `lfs.activitytimeout`, and sends it again. The service sets no other value. | A relayed upload ends at the storage after its last byte left git-lfs, and its answer waits for the storage's. A push of four objects of 50 MiB to Google Drive, about 0.3 MiB/s each, had one upload dropped and sent again, 262 MB for 210 MB. A download batch of 100 objects waiting on Google's rate limit was dropped at 30 s and asked again. Both ended right. |
 
 ## What the service checks
 
