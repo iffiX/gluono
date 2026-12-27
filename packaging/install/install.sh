@@ -22,10 +22,11 @@
 # is downloaded. An install over an older one upgrades it, and an install
 # over another build of the same version replaces its files. Before the
 # files change, every account's window and service of the installed Gluono
-# are ended: by the deb's and the rpm's own scripts, and by this script for
-# the disk image and for this account. gluono init then starts this
-# account's service again, or the service manager starts a registered one,
-# and no window is opened.
+# are asked to quit, and what has not quit within 10 s is ended: by the
+# deb's and the rpm's own scripts, by this script for the disk image, and
+# by this script for this account's tar. After the install each service
+# that ran runs again, and each window that ran opens again in its
+# account's session, hidden when it was hidden.
 #
 # GLUONO_VERSION names a release, such as 0.1.0; the latest when unset.
 # GLUONO_ASSET_DIR names a directory that holds SHA256SUMS and the packages;
@@ -33,8 +34,8 @@
 #
 #   --headless    gluono alone, also on a Linux machine with a desktop
 #   --yes         gluono init --yes, and passed on to gluono deinit
-#   --uninstall   gluono deinit, then this account's window is stopped
-#                 and the package is removed
+#   --uninstall   gluono deinit, then the package is removed, which asks
+#                 every account's programs to quit
 set -eu
 
 RELEASES=https://github.com/iffiX/gluono/releases
@@ -50,8 +51,8 @@ MACOS_SERVICE=com.gluono.service
 # The subcommand that removes this account's setup in a Gluono older than
 # 0.1.1, which has no deinit.
 OLD_DEINIT=uninstall
-# How long a stopped process has to end, in seconds.
-PROCESS_STOP_WAIT_S=10
+# How long the programs asked to quit have to quit, in seconds.
+QUIT_WAIT_S=10
 # How long apt-get waits for another program to release its lock, in seconds.
 APT_LOCK_WAIT_S=300
 # What apt prints in C when its package lists name no version of a
@@ -254,17 +255,37 @@ account_pids() {
     fi
 }
 
-# Ends the processes account_pids finds with SIGKILL, as the MSI ends them on
-# Windows, and waits for each to leave.
-stop_processes() {
-    for pid in $(account_pids "$@"); do
-        kill -KILL "$pid" 2>/dev/null || continue
-        waited=0
-        while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt "$PROCESS_STOP_WAIT_S" ]; do
-            sleep 1
-            waited=$((waited + 1))
+# Waits until none of the processes runs, at most QUIT_WAIT_S seconds. The
+# first argument is what runs kill: nothing, or sudo for another account's.
+wait_for_end() {
+    runner=$1
+    shift
+    tenths=0
+    while [ "$tenths" -lt $((QUIT_WAIT_S * 10)) ]; do
+        alive=""
+        for pid in "$@"; do
+            if $runner kill -0 "$pid" 2>/dev/null; then
+                alive=1
+                break
+            fi
         done
+        [ -n "$alive" ] || return 0
+        sleep 0.1
+        tenths=$((tenths + 1))
     done
+}
+
+# Asks this account's processes that account_pids finds to quit with
+# SIGTERM, and ends with SIGKILL those that have not quit within QUIT_WAIT_S.
+quit_processes() {
+    pids=$(account_pids "$@")
+    [ -n "$pids" ] || return 0
+    for pid in $pids; do kill -TERM "$pid" 2>/dev/null || true; done
+    # shellcheck disable=SC2086
+    wait_for_end "" $pids
+    for pid in $pids; do kill -KILL "$pid" 2>/dev/null || true; done
+    # shellcheck disable=SC2086
+    wait_for_end "" $pids
 }
 
 # The ids and accounts of every account's processes that run a program on
@@ -275,34 +296,76 @@ macos_pids() {
     done
 }
 
-# Ends every account's gluono_gui, then gluono, of Gluono.app with SIGKILL,
-# and boots each of those accounts' service out of launchd, which would
-# otherwise start the old program again. On Linux the deb's and the rpm's
-# own scripts do the same.
-stop_macos_programs() {
-    accounts=$(id -u)
-    for program in "$MACOS_WINDOW" "$MACOS_APP/Contents/MacOS/gluono" "$MACOS_LINK"; do
-        found=$(macos_pids "$program")
-        [ -n "$found" ] || continue
-        for pid in $(echo "$found" | cut -d ' ' -f 1); do
-            $as_root kill -KILL "$pid" 2>/dev/null || continue
-            waited=0
-            while $as_root kill -0 "$pid" 2>/dev/null && [ "$waited" -lt "$PROCESS_STOP_WAIT_S" ]; do
-                sleep 1
-                waited=$((waited + 1))
-            done
+# Asks every account's gluono_gui and gluono of Gluono.app to quit, as
+# root: SIGUSR2 to a window at an upgrade, which then records whether it
+# was hidden, and SIGTERM otherwise. A program that has not quit within
+# QUIT_WAIT_S is ended with SIGKILL. Each of those accounts' service is
+# booted out of launchd, which would otherwise start the old program again.
+# At an upgrade, return_windows and return_services name the accounts whose
+# window and whose service under launchd ran. On Linux the deb's and the
+# rpm's own scripts do the same.
+quit_macos_programs() {
+    window_signal=TERM
+    [ "$1" != upgrade ] || window_signal=USR2
+    windows=$(macos_pids "$MACOS_WINDOW")
+    programs=$(macos_pids "$MACOS_APP/Contents/MacOS/gluono"; macos_pids "$MACOS_LINK")
+    accounts=$(printf '%s\n%s\n' "$windows" "$programs" | awk 'NF == 2 { print $2 }' | sort -u)
+    return_windows=""
+    return_services=""
+    if [ "$1" = upgrade ]; then
+        return_windows=$(echo "$windows" | awk 'NF == 2 { print $2 }' | sort -u)
+        for account in $accounts; do
+            if $as_root launchctl print "gui/$account/$MACOS_SERVICE" 2>/dev/null | grep -q 'state = running'; then
+                return_services="$return_services $account"
+            fi
         done
-        accounts="$accounts $(echo "$found" | cut -d ' ' -f 2 | tr '\n' ' ')"
-    done
-    for account in $(echo "$accounts" | tr ' ' '\n' | sort -u); do
+    fi
+    window_pids=$(echo "$windows" | awk 'NF == 2 { print $1 }')
+    program_pids=$(echo "$programs" | awk 'NF == 2 { print $1 }')
+    for pid in $window_pids; do $as_root kill -"$window_signal" "$pid" 2>/dev/null || true; done
+    for pid in $program_pids; do $as_root kill -TERM "$pid" 2>/dev/null || true; done
+    # shellcheck disable=SC2086
+    wait_for_end "$as_root" $window_pids $program_pids
+    for pid in $window_pids $program_pids; do $as_root kill -KILL "$pid" 2>/dev/null || true; done
+    for account in $accounts; do
         $as_root launchctl bootout "gui/$account/$MACOS_SERVICE" 2>/dev/null || true
     done
 }
 
-restart_service() {
+# Starts again what quit_macos_programs named at an upgrade: each account's
+# service, bootstrapped from its agent, and each window as
+# `gluono_gui --return`, opened as that account in its session. An account
+# with no session gets nothing, and its agent starts at its next log on.
+return_macos_programs() {
+    for account in $return_services; do
+        name=$(id -un "$account" 2>/dev/null) || continue
+        home=$(dscl . -read "/Users/$name" NFSHomeDirectory 2>/dev/null | awk '{ print $2 }')
+        [ -n "$home" ] || continue
+        $as_root launchctl bootstrap "gui/$account" "$home/Library/LaunchAgents/$MACOS_SERVICE.plist" \
+            >/dev/null 2>&1 || true
+    done
+    for account in $return_windows; do
+        name=$(id -un "$account" 2>/dev/null) || continue
+        $as_root launchctl asuser "$account" sudo -u "$name" open -a "$MACOS_APP" --args --return \
+            >/dev/null 2>&1 || true
+    done
+}
+
+# Runs the deb's own preinst before apt-get, as dpkg runs it at an upgrade.
+# A Gluono older than this script ends every program in its prerm, which
+# dpkg runs before the new preinst could ask them to quit and record them.
+quit_before_deb() {
+    dpkg-deb --control "$1" "$work/control" 2>/dev/null && [ -f "$work/control/preinst" ] || return 0
+    $as_root sh "$work/control/preinst" upgrade
+}
+
+# Starts this account's registered service: restarts the tar's, which runs
+# on from the replaced file.
+start_service() {
     case "$kind" in
-        macos) launchctl kickstart -k "gui/$(id -u)/$MACOS_SERVICE" ;;
-        *) systemctl --user restart "$LINUX_SERVICE" ;;
+        macos) launchctl kickstart "gui/$(id -u)/$MACOS_SERVICE" ;;
+        tar) systemctl --user restart "$LINUX_SERVICE" ;;
+        *) systemctl --user start "$LINUX_SERVICE" ;;
     esac
 }
 
@@ -377,11 +440,9 @@ uninstall() {
     "$program" "$deinit" --yes </dev/null || code=$?
     [ "$code" = 0 ] || echo "gluono $deinit exited with $code; the package is removed all the same." >&2
     for kind in $kinds; do
-        window=$(window_of "$kind")
-        [ -z "$window" ] || stop_processes "$window"
         case "$kind" in
             macos)
-                stop_macos_programs
+                quit_macos_programs removal
                 $as_root rm -rf "$MACOS_APP"
                 if [ -L "$MACOS_LINK" ]; then
                     $as_root rm -f "$MACOS_LINK"
@@ -477,16 +538,26 @@ main() {
         *) package="$(pwd)/$package" ;;
     esac
 
+    program=$(program_of "$kind")
+    window=$(window_of "$kind")
     was_running=""
+    had_service=""
     if service_is_running; then
         was_running=1
-    elif [ "$system" = Linux ]; then
-        # With no service manager to restart it; gluono init starts the new one.
-        stop_processes "$(program_of "$kind")" serve
+    elif [ -n "$(account_pids "$program" serve)" ] \
+        && { [ -z "$window" ] || [ -z "$(account_pids "$window")" ]; }; then
+        # A service with no service manager and no window to start it again.
+        had_service=1
     fi
-    window=$(window_of "$kind")
-    [ -z "$window" ] || stop_processes "$window"
-    [ "$kind" != macos ] || stop_macos_programs
+    case "$kind" in
+        tar) [ -n "$was_running" ] || quit_processes "$program" serve ;;
+        deb)
+            if installed_kinds | grep -q '^deb$'; then
+                quit_before_deb "$package"
+            fi
+            ;;
+        macos) quit_macos_programs upgrade ;;
+    esac
     echo "Installing $name"
     case "$kind" in
         deb)
@@ -500,7 +571,6 @@ main() {
         tar) install_tar "$package" ;;
         macos) install_macos "$package" ;;
     esac
-    program=$(program_of "$kind")
     echo "Installed $program"
     case "$kind" in
         tar)
@@ -516,8 +586,12 @@ main() {
     elif ! "$program" init </dev/null && service_is_registered; then
         was_running=1
     fi
+    [ "$kind" != macos ] || return_macos_programs
     if [ -n "$was_running" ]; then
-        restart_service || fail "Gluono's service could not be restarted, and may still run the earlier program."
+        start_service || fail "Gluono's service could not be started, and may still run the earlier program."
+    fi
+    if [ -n "$had_service" ] && [ -z "$(account_pids "$program" serve)" ]; then
+        nohup "$program" serve </dev/null >/dev/null 2>&1 &
     fi
 }
 

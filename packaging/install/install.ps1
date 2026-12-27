@@ -11,11 +11,13 @@
 # nothing and changes nothing, starts the service of an account that is set
 # up, and prints the one line of an account that is not. With --yes it sets
 # the account up. An install over an installed Gluono upgrades it,
-# the same build included: the MSI stops the programs of the install folder
-# of every account, the script checks that gluono.exe reports the MSI's
-# version, and `gluono init` starts this account's service, or the script
-# starts a registered one. A further account of the machine runs a gluono
-# command or the window, which requires its init.
+# the same build included: the MSI asks the programs of the install folder
+# of every account to quit and ends what has not quit within 10 s, and
+# starts each service and window that ran again in its account's desktop
+# session. The script checks that gluono.exe reports the MSI's version, and
+# `gluono init` starts this account's service, or the script starts a
+# registered one. A further account of the machine runs a gluono command
+# or the window, which requires its init.
 #
 # $env:GLUONO_VERSION names a release, such as 0.1.0; the latest when unset.
 # $env:GLUONO_ASSET_DIR names a directory that holds SHA256SUMS and the
@@ -169,7 +171,11 @@ function Install-Gluono {
         return
     }
     $null | & $program init
-    if ($LASTEXITCODE -ne 0 -and
+    $initCode = $LASTEXITCODE
+    # The service of this account, which the MSI started again when it ran.
+    $serving = @(Get-CimInstance Win32_Process -Filter "Name = 'gluonow.exe'" |
+        Where-Object { $_.CommandLine -match '\sserve(\s|$)' })
+    if ($initCode -ne 0 -and $serving.Count -eq 0 -and
         (Get-ItemProperty -Path $GluonoRunKey -Name $GluonoRunValue -ErrorAction SilentlyContinue)) {
         Start-Process -FilePath (Join-Path $product.Folder 'gluonow.exe') -ArgumentList 'serve'
     }
