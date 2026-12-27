@@ -1,29 +1,38 @@
 # install.ps1 on Windows, for real, from a directory of a release's files:
 # the MSI's tables with no launch box and no start of the window after the
-# install, an MSI with a changed byte refused, an install, an upgrade over itself
-# without --yes and with no terminal, an upgrade from another build with this account's service, the window and
-# a second account's service running, an uninstall, and what each one
-# leaves. The release's gluono is checked for the Google client: with
+# install, and its actions that ask the programs to quit and start them
+# again in order, an MSI with a changed byte refused, an install, an
+# upgrade from an older release with the window running, an upgrade over
+# itself without --yes and with no terminal and the service alone running,
+# an upgrade from another build with this account's service, the window
+# and a second account's service running, an upgrade back with the window
+# hidden to the tray, an uninstall, and what each one leaves. After each
+# upgrade the service and the window that ran run again as new processes,
+# the window started with --return and shown or hidden as it was; the
+# second account, which has no desktop session, gets nothing.
+# The release's gluono is checked for the Google client: with
 # $env:GLUONO_GOOGLE_CLIENT_REQUIRED set to true, as a tagged release sets it,
 # a program without it fails the check.
 #
-#   install_check.ps1 <directory of the release's files> <directory of another build's MSI>
+#   install_check.ps1 <directory of the release's files> <directory of another build's MSI> [<directory of an older release's files>]
 #
 # Each step prints its time, and each msiexec run prints what Restart
-# Manager and StopGluonoPrograms did, from msiexec's log. The check changes
+# Manager and the MSI's actions did, from msiexec's log. The check changes
 # the machine's programs, its Path and its accounts, this account's git
 # configuration and its Run value, and a second account whose service the
 # check's own scheduled task starts, and runs on a CI runner alone.
 
 param(
     [Parameter(Mandatory = $true)][string]$Release,
-    [Parameter(Mandatory = $true)][string]$OtherBuild
+    [Parameter(Mandatory = $true)][string]$OtherBuild,
+    [string]$OlderRelease
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Release = (Resolve-Path -LiteralPath $Release).Path
 $OtherBuild = (Resolve-Path -LiteralPath $OtherBuild).Path
+if ($OlderRelease) { $OlderRelease = (Resolve-Path -LiteralPath $OlderRelease).Path }
 $Script = Join-Path $Release 'install.ps1'
 $ServiceWaitSeconds = 30
 $WindowWaitSeconds = 10
@@ -69,18 +78,18 @@ function Wait-Status {
 # Runs install.ps1 as a person pastes it, with its options, in a PowerShell
 # of its own, and returns its exit code.
 function Invoke-Script {
-    param([string]$AssetDir, [string[]]$Options)
+    param([string]$AssetDir, [string[]]$Options, [string]$ScriptPath = $Script)
     $env:GLUONO_ASSET_DIR = $AssetDir
     $quoted = ($Options | ForEach-Object { "'$_'" }) -join ' '
-    $command = "& ([scriptblock]::Create((Get-Content -Raw -LiteralPath '$Script'))) $quoted"
+    $command = "& ([scriptblock]::Create((Get-Content -Raw -LiteralPath '$ScriptPath'))) $quoted"
     & pwsh -NoProfile -NonInteractive -Command $command | Out-Host
     return $LASTEXITCODE
 }
 
-# What Restart Manager and StopGluonoPrograms did in the last msiexec run,
+# What Restart Manager and the MSI's actions did in the last msiexec run,
 # and each action that took 5 s or more.
 function Write-MsiexecLines {
-    Select-String -LiteralPath $MsiexecLog -Pattern 'RESTART MANAGER|WixQuietExec64|Stopping \d+|reboot|in use|exit code|Exit code' |
+    Select-String -LiteralPath $MsiexecLog -Pattern 'RESTART MANAGER|WixQuietExec64|GluonoPrograms|GluonoReturns|Stopping \d+|Asked \d+|Programs asked|No request pipe|Recorded the return|Started gluono_return|Services started again|No desktop session|Deleted the task|reboot|in use|exit code|Exit code' |
         ForEach-Object { "msiexec: $($_.Line.Trim())" }
     $starts = @{}
     foreach ($line in Get-Content -LiteralPath $MsiexecLog) {
@@ -92,6 +101,14 @@ function Write-MsiexecLines {
                 $took = ($time - $starts[$Matches[3]]).TotalSeconds
                 if ($took -ge 5) { "msiexec: $($Matches[3]) took $took s" }
             }
+        }
+    }
+    # The 40 lines before the first action that failed.
+    $lines = @(Get-Content -LiteralPath $MsiexecLog)
+    for ($index = 0; $index -lt $lines.Count; $index++) {
+        if ($lines[$index] -match 'Return value 3\.') {
+            $lines[[Math]::Max(0, $index - 40)..$index] | ForEach-Object { "msiexec failed: $_" }
+            break
         }
     }
 }
@@ -192,9 +209,65 @@ function Start-Window {
     return $started.Id
 }
 
+# The window processes of this account: gluono_gui.exe.
+function Get-WindowProcesses {
+    @(Get-FolderProcesses | Where-Object { $_.Name -eq 'gluono_gui.exe' } |
+        Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User -eq $env:USERNAME })
+}
+
+# Whether a process has a visible main window, read in this session.
+function Test-WindowShown {
+    param([int]$ProcessId)
+    $process = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+    return [bool]($process -and $process.MainWindowHandle -ne [IntPtr]::Zero)
+}
+
+# Waits until the window an upgrade started again runs, checks that it is a
+# new process of this account started with --return and shown or hidden
+# as asked, and returns its process id.
+function Test-WindowReturned {
+    param([int[]]$Before, [bool]$IsHidden)
+    $deadline = (Get-Date).AddSeconds($ServiceWaitSeconds)
+    do {
+        Start-Sleep -Seconds 1
+        $window = Get-WindowProcesses | Where-Object { $Before -notcontains $_.ProcessId } | Select-Object -First 1
+    } until ($window -or (Get-Date) -gt $deadline)
+    if (-not $window) { throw 'the window did not open again' }
+    Write-Host "window: $($Before -join ', ') before, $($window.ProcessId) after, session $($window.SessionId), $($window.CommandLine)"
+    if ($window.CommandLine -notmatch '\s--return(\s|$)') { throw "the window $($window.ProcessId) was not started with --return" }
+    if ($window.SessionId -ne $script:Session) {
+        Write-Host "the window runs in session $($window.SessionId), and this check in $($script:Session): shown or hidden is not read"
+        return $window.ProcessId
+    }
+    $deadline = (Get-Date).AddSeconds($WindowWaitSeconds)
+    while (-not (Test-WindowShown $window.ProcessId) -and (Get-Date) -lt $deadline -and -not $IsHidden) { Start-Sleep -Seconds 1 }
+    if ($IsHidden) { Start-Sleep -Seconds 3 }
+    $shown = Test-WindowShown $window.ProcessId
+    Write-Host "the window is shown: $shown"
+    if ($shown -eq $IsHidden) { throw "the window is shown: $shown, and was to be hidden: $IsHidden" }
+    return $window.ProcessId
+}
+
+# Checks that no task of the return is left.
+function Test-NoReturnTasks {
+    $tasks = @(Get-ScheduledTask -TaskName 'gluono_return_*' -ErrorAction SilentlyContinue)
+    Write-Output "tasks of the return left: $($tasks.Count)"
+    if ($tasks.Count -ne 0) { throw "tasks of the return are left: $($tasks.TaskName -join ', ')" }
+}
+
 $PathBefore = [Environment]::GetEnvironmentVariable('Path', 'Machine')
 $UserPathBefore = [Environment]::GetEnvironmentVariable('Path', 'User')
 $marker = Get-Date
+$Session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+
+Write-Step 'the sessions of the runner'
+Write-Output "this check: session $Session, account $env:USERNAME"
+Get-CimInstance Win32_Process -Filter "Name = 'explorer.exe'" | ForEach-Object {
+    "explorer.exe: session $($_.SessionId), account $((Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User)"
+}
+$lua = (Get-ItemProperty -Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -ErrorAction SilentlyContinue).EnableLUA
+Write-Output "User Account Control, EnableLUA: $lua"
+Write-Took
 
 Write-Step "the MSI's tables: no launch box, no start of the window"
 $msi = (Get-ChildItem -LiteralPath $Release -Filter 'gluono_*_windows_x86_64.msi' | Select-Object -First 1).FullName
@@ -214,6 +287,22 @@ if (@($exitEvents | Where-Object { $_ -match 'LaunchApplication' }).Count -ne 0)
 if ($launchSequence.Count -ne 0) { throw 'InstallExecuteSequence names LaunchApplication' }
 if ($launchAction.Count -ne 0) { throw 'the CustomAction table holds LaunchApplication' }
 if (($secure -join '') -match 'AUTOLAUNCHAPP|LAUNCHAPPARGS') { throw 'SecureCustomProperties names a launch property' }
+$order = @{}
+$sequence = Get-MsiRows $msi 'SELECT Action, Sequence FROM InstallExecuteSequence' 2
+foreach ($row in $sequence) {
+    $fields = $row -split ' \| '
+    $order[$fields[0]] = [int]$fields[1]
+}
+foreach ($action in @('InstallInitialize', 'RemoveExistingProducts', 'ForgetGluonoReturns', 'AskGluonoPrograms', 'InstallFiles', 'ReturnGluonoPrograms', 'InstallFinalize', 'StopGluonoPrograms')) {
+    Write-Output "InstallExecuteSequence: $action $($order[$action])"
+}
+if ($order.ContainsKey('StopGluonoPrograms')) { throw 'the MSI still holds StopGluonoPrograms' }
+if (-not ($order['InstallInitialize'] -lt $order['RemoveExistingProducts'] -and
+        $order['RemoveExistingProducts'] -lt $order['ForgetGluonoReturns'] -and $order['ForgetGluonoReturns'] -lt $order['AskGluonoPrograms'] -and
+        $order['AskGluonoPrograms'] -lt $order['InstallFiles'] -and $order['InstallFiles'] -lt $order['ReturnGluonoPrograms'] -and
+        $order['ReturnGluonoPrograms'] -lt $order['InstallFinalize'])) {
+    throw 'the actions of the return are out of order'
+}
 Write-Took
 
 Write-Step 'refused: the MSI with its last byte changed'
@@ -230,10 +319,36 @@ if ($code -eq 0) { throw 'the changed MSI was installed' }
 if (Test-Path -LiteralPath $Program) { throw "$Program exists after the refusal" }
 Write-Took
 
-Write-Step 'install'
+if ($OlderRelease) {
+    Write-Step 'install of the older release, with its own install.ps1'
+    $code = Invoke-Script $OlderRelease @('--yes') (Join-Path $OlderRelease 'install.ps1')
+    if ($code -ne 0) { throw "the older release's install.ps1 exited with $code" }
+    & $Program --version
+    Wait-Status '^Service: .* Gluono '
+    Write-Took
+    Write-Step 'upgrade from the older release, with the service and the window running'
+    $windowPid = Start-Window
+    $servicePid = Get-ServicePid
+    Write-FolderProcesses
+    $before = @(Get-FolderProcesses | ForEach-Object { $_.ProcessId })
+} else {
+    Write-Step 'install'
+}
 $code = Invoke-Script $Release @('--yes')
 Write-MsiexecLines
 if ($code -ne 0) { throw "install.ps1 exited with $code" }
+if ($OlderRelease) {
+    $left = @($before | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+    if ($left.Count -ne 0) { throw "the upgrade left $($left -join ', ') running" }
+    Wait-Status '^Service: .* Gluono '
+    $newPid = Get-ServicePid
+    $windows = @(Get-WindowProcesses)
+    Write-Output "service process: $servicePid, then $newPid; window $windowPid, then $(@($windows | ForEach-Object { $_.ProcessId }) -join ', ')"
+    if (-not $newPid -or $newPid -eq $servicePid) { throw 'the upgrade left the old service running, or started none' }
+    # The older MSI's removal ends every program before the new MSI asks.
+    if ($windows.Count -ne 0) { throw 'a window opened again after an upgrade from the older release' }
+    Test-NoReturnTasks
+}
 & $Program --version
 Get-ChildItem -LiteralPath $Folder | ForEach-Object { $_.Name }
 foreach ($file in $Programs) {
@@ -272,6 +387,8 @@ if (($before -join "`n") -ne ($after -join "`n")) { throw 'config.json or secret
 $newPid = Get-ServicePid
 Write-Output "service process: $servicePid, then $newPid"
 if (-not $newPid -or $newPid -eq $servicePid) { throw 'the upgrade left the old service running, or started none' }
+if ((Get-WindowProcesses).Count -ne 0) { throw 'a window opened after an upgrade with no window running' }
+Test-NoReturnTasks
 if ((Get-PathEntries).Count -ne 1) { throw 'the system Path names the folder more than once after the upgrade' }
 Write-Took
 
@@ -330,9 +447,44 @@ Wait-Status '^Service: .* Gluono '
 Test-ServiceRunValue
 $newPid = Get-ServicePid
 Write-Output "service process: $servicePid, then $newPid; window $windowPid stopped; $SecondName's service $secondPid stopped"
+if (-not $newPid -or $newPid -eq $servicePid) { throw 'the upgrade left the old service running, or started none' }
+$windowPid = Test-WindowReturned -Before $before -IsHidden $false
+$secondLeft = @(Get-FolderProcesses | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User -eq $SecondName })
+Write-Output "$SecondName's programs after the upgrade: $($secondLeft.Count)"
+if ($secondLeft.Count -ne 0) { throw "$SecondName, with no desktop session, runs a program again" }
+Test-NoReturnTasks
 & $Program --version
 Unregister-ScheduledTask -TaskName $SecondTask -Confirm:$false
 & net.exe user $SecondName /delete | Out-Null
+Write-Took
+
+Write-Step 'upgrade back to the release, with the window hidden to the tray'
+$window = Get-Process -Id $windowPid
+$isHidden = $false
+if ($window.SessionId -eq $Session) {
+    [void]$window.CloseMainWindow()
+    $deadline = (Get-Date).AddSeconds($WindowWaitSeconds)
+    while ((Test-WindowShown $windowPid) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+    if (-not (Get-Process -Id $windowPid -ErrorAction SilentlyContinue)) { throw "the window $windowPid ended at its close" }
+    if (Test-WindowShown $windowPid) {
+        # A window that stays shown at the close is upgraded shown.
+        Write-Output "the window $windowPid is still shown after its close: the upgrade runs with it shown"
+    } else {
+        $isHidden = $true
+        Write-Output "window $windowPid hidden to the tray"
+    }
+}
+$servicePid = Get-ServicePid
+$before = @(Get-FolderProcesses | ForEach-Object { $_.ProcessId })
+$code = Invoke-Script $Release @()
+Write-MsiexecLines
+if ($code -ne 0) { throw "install.ps1 exited with $code" }
+Wait-Status '^Service: .* Gluono '
+$newPid = Get-ServicePid
+Write-Output "service process: $servicePid, then $newPid"
+if (-not $newPid -or $newPid -eq $servicePid) { throw 'the upgrade left the old service running, or started none' }
+$windowPid = Test-WindowReturned -Before $before -IsHidden $isHidden
+Test-NoReturnTasks
 Write-Took
 
 Write-Step 'uninstall'
@@ -344,6 +496,9 @@ if ($code -ne 0) { throw "install.ps1 --uninstall exited with $code" }
 foreach ($file in $Programs) {
     if (Test-Path -LiteralPath $file) { throw "$file is still there" }
 }
+if (Get-Process -Id $windowPid -ErrorAction SilentlyContinue) { throw "the window $windowPid runs after the uninstall" }
+if ((Get-FolderProcesses).Count -ne 0) { throw 'a program of the install folder runs after the uninstall' }
+Test-NoReturnTasks
 $listening = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $port -State Listen -ErrorAction SilentlyContinue
 if ($listening) { throw "something still listens on $address" }
 if (Get-ItemProperty -LiteralPath $RunKey -Name $RunValueName -ErrorAction SilentlyContinue) { throw "the Run value $RunValueName is still there" }

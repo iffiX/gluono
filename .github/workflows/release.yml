@@ -288,19 +288,27 @@ jobs:
         with:
           name: check-macos-other-build
           path: other_build
+      # The first upgrade of the check is from this published release.
+      - name: Download the files of the release 0.1.1
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.1.1 --repo "$GITHUB_REPOSITORY" --dir older \
+            -p SHA256SUMS -p install.sh -p install.ps1 -p '*_macos_universal.dmg' -p '*_windows_x86_64.msi'
       - name: Install, upgrade and uninstall on macOS
         if: runner.os == 'macOS'
         env:
           GLUONO_GOOGLE_CLIENT_REQUIRED: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
         run: |
           (cd other_build && shasum -a 256 gluono_*_macos_universal.dmg > SHA256SUMS)
-          packaging/ci/install_check.sh release --other other_build
+          packaging/ci/install_check.sh release --older older --other other_build
       - name: Install, upgrade and uninstall on Windows
         if: runner.os == 'Windows'
         env:
           GLUONO_GOOGLE_CLIENT_REQUIRED: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
         shell: pwsh
-        run: packaging/ci/install_check.ps1 release other_build
+        run: packaging/ci/install_check.ps1 release other_build older
 
   publish:
     name: publish the GitHub release

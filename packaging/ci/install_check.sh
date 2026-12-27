@@ -4,17 +4,25 @@
 # upgrade over itself without --yes and with no terminal, an uninstall, and
 # the files each one leaves.
 #
-#   install_check.sh <directory of the release's files> [--other <directory>] [--second <account>] [--push-clone] [<install.sh option>...]
+#   install_check.sh <directory of the release's files> [--older <directory>] [--other <directory>] [--second <account>] [--push-clone] [<install.sh option>...]
 #
-# With --other, a directory of another build of the same version, with its
-# SHA256SUMS: the release's install.sh installs that build first, then the
-# release's over it, and the installed gluono and gluono_gui must be the
-# package's, byte for byte, and the service the new gluono. Before each
-# upgrade the window runs; it must end before the new gluono_gui is in
-# place, and none runs after the install. With --second, on Linux with the
-# deb or the rpm, another account runs `gluono init` and its window before
-# each upgrade and the uninstall: both must end, and its service must not
-# start again. The options,
+# With --older, a directory of an older release's files: its own install.sh
+# installs it first, and the release's install.sh upgrades it with the
+# window running. With --other, a directory of another build of the same
+# version, with its SHA256SUMS: the release's install.sh installs that
+# build, then the release's over it, and the installed gluono and
+# gluono_gui must be the package's, byte for byte, and the service the new
+# gluono. Before each upgrade the window runs; it must end before the new
+# gluono_gui is in place. After the upgrade it runs again, as a new process
+# started with --return, where the install starts an account's programs
+# again: on macOS, and on Linux for an account whose systemd manager runs.
+# Elsewhere none runs after the install. Before the upgrade of the release
+# over the other build the window runs hidden, started as an upgrade
+# starts it, and after it the window must be hidden; it is shown in every
+# other upgrade. With --second, on Linux with the deb or the rpm, another
+# account runs `gluono init` and its window, hidden, before each upgrade
+# and the uninstall: both must end, and run again after an upgrade by the
+# same rule. The options,
 # such as --headless, go to install.sh beside --yes, and alone for the
 # upgrade over itself. With --push-clone, the
 # lab's client scripts at /lab push 1 MB and 20 MB through the installed
@@ -32,13 +40,19 @@ set -euo pipefail
 trap 'echo "install_check.sh: line $LINENO exited with $?" >&2' ERR
 
 usage() {
-    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
 [[ $# -ge 1 && -f "$1/SHA256SUMS" ]] || usage
 release="$(cd "$1" && pwd)"
 shift
+older=""
+if [[ "${1:-}" == --older ]]; then
+    [[ $# -ge 2 && -f "$2/SHA256SUMS" ]] || usage
+    older="$(cd "$2" && pwd)"
+    shift 2
+fi
 other=""
 if [[ "${1:-}" == --other ]]; then
     [[ $# -ge 2 && -f "$2/SHA256SUMS" ]] || usage
@@ -58,8 +72,12 @@ if [[ "${1:-}" == --push-clone ]]; then
 fi
 options=("$@")
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# Whether this account's window runs hidden before the next upgrade.
+hide_window=""
 SERVICE_WAIT=30
 WINDOW_WAIT=10
+# How long a window that should stay hidden is watched for showing.
+HIDDEN_WAIT=4
 
 step() {
     echo
@@ -93,6 +111,36 @@ config_root() {
     fi
 }
 
+# The state root of an account's home, as files.md places it.
+state_root_of() {
+    if [[ "$(uname -s)" == Darwin ]]; then
+        echo "$1/Library/Logs/Gluono"
+    else
+        echo "$1/.local/state/gluono"
+    fi
+}
+
+# Whether a process shows a window: "shown", "hidden", or "unknown" where
+# nothing reads it. On macOS a window of the process on the screen, on
+# Linux a viewable X window of the process.
+window_state() {
+    local pid="$1" id count=0
+    if [[ "$(uname -s)" == Darwin ]]; then
+        count="$(osascript -l JavaScript -e "ObjC.import('CoreGraphics'); ObjC.import('Foundation');
+            ObjC.deepUnwrap(ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(1, 0)))
+                .filter(w => w.kCGWindowOwnerPID == $pid && w.kCGWindowLayer == 0).length")" ||
+            { echo unknown; return; }
+    elif [[ -n "${DISPLAY:-}" ]] && command -v xdotool >/dev/null && command -v xwininfo >/dev/null; then
+        for id in $(xdotool search --all --pid "$pid" --name '^Gluono$' 2>/dev/null); do
+            [[ "$(xwininfo -id "$id")" != *"Map State: IsViewable"* ]] || count=$((count + 1))
+        done
+    else
+        echo unknown
+        return
+    fi
+    if ((count > 0)); then echo shown; else echo hidden; fi
+}
+
 # The sha256 of config.json and secrets.json.
 kept_files() {
     (cd "$(config_root)" && shasum -a 256 config.json secrets.json 2>/dev/null ||
@@ -106,11 +154,11 @@ service_address() {
 
 # The pids of this account's `gluono serve` processes, on Linux.
 serve_pids() {
-    local proc
+    local proc pattern='(^|/)gluono serve( |$)'
     [[ -d /proc/self ]] || return 0
     for proc in /proc/[0-9]*; do
         [[ -O "$proc" ]] || continue
-        tr '\0' ' ' < "$proc/cmdline" 2>/dev/null | grep -Eq '(^|/)gluono serve( |$)' || continue
+        [[ "$(tr '\0' ' ' < "$proc/cmdline" 2>/dev/null)" =~ $pattern ]] || continue
         echo "${proc#/proc/}"
     done
 }
@@ -287,14 +335,42 @@ wait_for_output() {
     [[ -n "$("$@")" ]]
 }
 
+# Prints a window's state once it is shown, polling up to WINDOW_WAIT seconds
+# when it should be shown and HIDDEN_WAIT seconds when it should stay hidden.
+settled_window_state() {
+    local pid="$1" expected="$2" state deadline
+    deadline=$((SECONDS + $([[ "$expected" == shown ]] && echo "$WINDOW_WAIT" || echo "$HIDDEN_WAIT")))
+    state="$(window_state "$pid")"
+    until [[ "$state" != hidden ]] || ((SECONDS >= deadline)); do
+        sleep 0.5
+        state="$(window_state "$pid")"
+    done
+    echo "$state"
+}
+
 # Starts this account's window, and the second account's service and window
 # where they apply, before an upgrade or the uninstall; a watcher writes the
 # moment each window ends.
 start_programs() {
     watchers=()
     if [[ -n "$window" ]]; then
-        # Started from a subshell, so that it is no child of the check.
-        ( "$window" > "$work/window.log" 2>&1 & )
+        # A window is started again hidden, or shown when the last upgrade
+        # left it hidden.
+        if [[ -n "$(window_pids)" && (-n "$hide_window" ||
+            "$(window_state "$(window_pids | head -n 1)")" == hidden) ]]; then
+            for pid in $(window_pids); do kill -TERM "$pid"; done
+            until [[ -z "$(window_pids)" ]]; do sleep 0.5; done
+        fi
+        if [[ -z "$(window_pids)" ]]; then
+            local hidden=()
+            if [[ -n "$hide_window" ]]; then
+                mkdir -p "$(state_root_of "$HOME")"
+                : > "$(state_root_of "$HOME")/window_hidden"
+                hidden=(--return)
+            fi
+            # Started from a subshell, so that it is no child of the check.
+            ( "$window" ${hidden[@]+"${hidden[@]}"} > "$work/window.log" 2>&1 & )
+        fi
         wait_for_output window_pids || { echo "the window does not run" >&2; cat "$work/window.log" >&2; exit 1; }
         rm -f "$work/window_end"
         watch_end "$(window_pids | head -n 1)" "$work/window_end" &
@@ -310,7 +386,11 @@ start_programs() {
         fi
         wait_for_output second_service_pids || { echo "$second's service does not run" >&2; cat "$work/second_install" >&2; exit 1; }
         if [[ -n "$window" ]]; then
-            as_second sh -c '"$0" > /dev/null 2>&1 &' "$window"
+            if [[ -z "$(second_window_pids)" ]]; then
+                # Hidden, as an upgrade starts a window that was hidden.
+                as_second sh -c 'mkdir -p "$1" && : > "$1/window_hidden" && "$0" --return > /dev/null 2>&1 &' \
+                    "$window" "$(state_root_of "$(eval echo "~$second")")"
+            fi
             wait_for_output second_window_pids || { echo "$second's window does not run" >&2; exit 1; }
             rm -f "$work/second_window_end"
             watch_end "$(second_window_pids | head -n 1)" "$work/second_window_end" &
@@ -318,14 +398,83 @@ start_programs() {
         fi
         echo "$second's service $(second_service_pids | xargs), window $(second_window_pids | xargs)"
     fi
-    [[ -z "$window" ]] || echo "window $(window_pids | xargs)"
+    old_windows="$(window_pids | xargs)"
+    if [[ -n "$window" ]]; then
+        echo "window $old_windows, $(settled_window_state "$(window_pids | head -n 1)" \
+            "$([[ -n "$hide_window" ]] && echo hidden || echo shown)")"
+    fi
+}
+
+# Whether an upgrade starts an account's programs again: on macOS, and on
+# Linux with the deb or the rpm when the account's systemd manager runs.
+returns_for() {
+    [[ "$(uname -s)" != Darwin ]] || return 0
+    [[ "$program" == /usr/bin/gluono ]] && sudo test -S "/run/user/$1/systemd/private"
+}
+
+# The arguments of a process.
+process_arguments() {
+    if [[ -d /proc/self ]]; then
+        sudo cat "/proc/$1/cmdline" 2>/dev/null | tr '\0' ' '
+    else
+        ps -o args= -p "$1"
+    fi
+}
+
+# Checks after an upgrade that each program that ran before runs again as
+# a new process where returns_for says so, and that none runs elsewhere: the
+# window started with --return, the service of the installed program.
+check_programs_returned() {
+    local pid expected state
+    if [[ -n "$window" ]]; then
+        if returns_for "$(id -u)"; then
+            wait_for_output window_pids || { echo "the window did not open again" >&2; exit 1; }
+            pid="$(window_pids | head -n 1)"
+            [[ " $old_windows " != *" $pid "* ]] || { echo "the window $pid ran before the install" >&2; exit 1; }
+            [[ "$(process_arguments "$pid")" == *--return* ]] || {
+                echo "the window $pid was not started with --return: $(process_arguments "$pid")" >&2
+                exit 1
+            }
+            expected="$([[ -n "$hide_window" ]] && echo hidden || echo shown)"
+            state="$(settled_window_state "$pid" "$expected")"
+            echo "window: $old_windows before, $pid after, $(process_arguments "$pid"), $state"
+            if [[ "$state" != "$expected" && "$state" != unknown ]]; then
+                echo "the window $pid is $state, and was $expected" >&2
+                exit 1
+            fi
+        else
+            [[ -z "$(window_pids)" ]] || { echo "a window runs after the install: $(window_pids | xargs)" >&2; exit 1; }
+            echo "window processes of this account: 0, as no systemd manager starts it again"
+        fi
+    fi
+    if [[ -n "$second_applies" ]]; then
+        if returns_for "$(id -u "$second")"; then
+            wait_for_output second_service_pids || { echo "$second's service did not start again" >&2; exit 1; }
+            [[ -z "$window" ]] || wait_for_output second_window_pids || {
+                echo "$second's window did not open again" >&2
+                exit 1
+            }
+            pid="$(second_window_pids | head -n 1)"
+            state="$([[ -z "$pid" ]] || settled_window_state "$pid" hidden)"
+            echo "$second's service $(second_service_pids | xargs), window $pid, $state"
+            if [[ -n "$window" && "$state" == shown ]]; then
+                echo "$second's window $pid is shown, and was hidden" >&2
+                exit 1
+            fi
+        else
+            [[ -z "$(second_window_pids)" ]] || { echo "$second's window runs: $(second_window_pids | xargs)" >&2; exit 1; }
+            [[ -z "$(second_service_pids)" ]] || { echo "$second's service runs: $(second_service_pids | xargs)" >&2; exit 1; }
+            echo "$second's service and window processes: 0, as no systemd manager starts them again"
+        fi
+    fi
 }
 
 # Checks after an upgrade or the uninstall that every window started before
-# ended before the new gluono_gui was in place, that no window runs, and
-# that the second account's service ended and did not start again.
+# ended before the new gluono_gui was in place. After the uninstall, no
+# window runs, and the second account's service ended and did not start
+# again.
 check_programs_ended() {
-    local watcher deadline=$((SECONDS + WINDOW_WAIT)) end placed
+    local watcher deadline=$((SECONDS + WINDOW_WAIT)) end placed is_upgrade="${1:-}"
     for watcher in ${watchers[@]+"${watchers[@]}"}; do
         while kill -0 "$watcher" 2>/dev/null && ((SECONDS < deadline)); do sleep 0.5; done
         if kill -0 "$watcher" 2>/dev/null; then
@@ -344,6 +493,10 @@ check_programs_ended() {
                 exit 1
             }
         done
+    fi
+    if [[ -n "$is_upgrade" ]]; then
+        check_programs_returned
+        return
     fi
     if [[ -n "$window" ]]; then
         [[ -z "$(window_pids)" ]] || { echo "a window runs after the install: $(window_pids | xargs)" >&2; exit 1; }
@@ -390,17 +543,39 @@ if command -v gluono >/dev/null 2>&1; then
 fi
 took
 
+# The programs of an install, from its output.
+read_programs() {
+    program="$(sed -n 's/^Installed //p' "$1" | tail -n 1)"
+    [[ -x "$program" ]] || { echo "no program at '$program'" >&2; exit 1; }
+    "$program" --version
+    window="$(window_program)"
+    second_applies=""
+    if [[ -n "$second" && -d /proc/self && "$program" == /usr/bin/gluono ]]; then
+        second_applies=1
+    fi
+}
+
+if [[ -n "$older" ]]; then
+    step "install of the older release, with its own install.sh"
+    GLUONO_ASSET_DIR="$older" sh "$older/install.sh" --yes ${options[@]+"${options[@]}"} | tee "$work/older"
+    read_programs "$work/older"
+    wait_for_status '^Service: .* Gluono '
+    took
+fi
+
 first="${other:-$release}"
-step "install${other:+ of the other build}"
+step "${older:+upgrade from the older release, the programs running: }install${other:+ of the other build}"
+if [[ -n "$older" ]]; then
+    old_service="$(service_pids | xargs)"
+    start_programs
+fi
 GLUONO_ASSET_DIR="$first" sh "$release/install.sh" --yes ${options[@]+"${options[@]}"} | tee "$work/install"
-program="$(sed -n 's/^Installed //p' "$work/install" | tail -n 1)"
-[[ -x "$program" ]] || { echo "no program at '$program'" >&2; exit 1; }
-"$program" --version
+read_programs "$work/install"
 check_programs_of "$first" "$work/install"
-window="$(window_program)"
-second_applies=""
-if [[ -n "$second" && -d /proc/self && "$program" == /usr/bin/gluono ]]; then
-    second_applies=1
+if [[ -n "$older" ]]; then
+    check_programs_ended upgrade
+    wait_for_status '^Service: .* Gluono '
+    check_service_is_new "$old_service"
 fi
 took
 
@@ -424,14 +599,15 @@ if [[ -n "$push_clone" ]]; then
 fi
 
 if [[ -n "$other" ]]; then
-    step "the release's build over the other build of the same version"
+    step "the release's build over the other build of the same version, the window hidden"
+    hide_window=1
     before="$(kept_files)"
     old_service="$(service_pids | xargs)"
     old_program="$(sha256_of "$program")"
     start_programs
     GLUONO_ASSET_DIR="$release" sh "$release/install.sh" --yes ${options[@]+"${options[@]}"} > "$work/other_upgrade"
     tail -n 3 "$work/other_upgrade"
-    check_programs_ended
+    check_programs_ended upgrade
     check_programs_of "$release" "$work/other_upgrade"
     [[ "$(sha256_of "$program")" != "$old_program" ]] || {
         echo "the two builds have the same gluono: the step proves nothing" >&2
@@ -440,6 +616,7 @@ if [[ -n "$other" ]]; then
     wait_for_status '^Service: .* Gluono '
     check_service_is_new "$old_service"
     [[ "$before" == "$(kept_files)" ]] || { echo "config.json or secrets.json changed" >&2; exit 1; }
+    hide_window=""
     took
 fi
 
@@ -449,7 +626,7 @@ old_service="$(service_pids | xargs)"
 start_programs
 GLUONO_ASSET_DIR="$release" sh "$release/install.sh" ${options[@]+"${options[@]}"} < /dev/null > "$work/upgrade"
 tail -n 3 "$work/upgrade"
-check_programs_ended
+check_programs_ended upgrade
 check_programs_of "$release" "$work/upgrade"
 wait_for_status '^Service: .* Gluono '
 check_service_is_new "$old_service"
