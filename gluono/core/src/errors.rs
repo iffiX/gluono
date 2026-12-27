@@ -1771,6 +1771,16 @@ pub enum RepositoryCloneError {
         #[source]
         source: io::Error,
     },
+    /// The record of a download that has not ended could not be written or
+    /// removed.
+    #[error("cannot write or remove {}", .path.display())]
+    Record {
+        /// The record's file.
+        path: PathBuf,
+        /// The cause.
+        #[source]
+        source: io::Error,
+    },
     /// `config.json` could not be read or written.
     #[error(transparent)]
     Config(#[from] ConfigFileError),

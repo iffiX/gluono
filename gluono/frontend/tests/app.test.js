@@ -281,6 +281,44 @@ test("a running configure names its step on its button and its transfer on the r
   assert.deepStrictEqual(reasons(no_rate), ["transfer.progress_no_rate"]);
 });
 
+test("a clone whose download has not ended offers its continue, which runs as a clone's download", async () => {
+  const page = load_page();
+  const asked = [];
+  page.window.gluono_bridge.ask = async (action, parameters) => {
+    asked.push([action, parameters]);
+    return null;
+  };
+  const site = sample_site("ok");
+  site.repositories[1].is_download_unfinished = true;
+  const buttons = (row) => row.descendants().filter((node) => node.tagName === "BUTTON");
+  const reasons = (row) => row.descendants().filter((node) => node.classList.contains("reason"))
+    .map(text_of);
+  let rows = rows_of(page.site_card(site)).block.children;
+  assert.deepStrictEqual(buttons(rows[1]).map(text_of),
+    ["button.details", "button.continue_download", "button.configure_lfs"]);
+  assert.ok(!buttons(rows[1])[1].hasAttribute("disabled"));
+  assert.ok(!buttons(rows[1])[2].hasAttribute("disabled"));
+  assert.deepStrictEqual(reasons(rows[1]), ["folder.download_unfinished"]);
+  assert.deepStrictEqual(buttons(rows[2]).map(text_of), ["button.details", "button.configure_lfs"]);
+  await buttons(rows[1])[1].onclick();
+  assert.strictEqual(JSON.stringify(asked), JSON.stringify([["continue_clone",
+    { host: "github.com", repository: "fake-account/lantern" }]]));
+  const transfer = { objects: 900, objects_total: 2000, bytes: 1200000000, rate: 3100000 };
+  site.repositories[1].job = { kind: "clone", percent: 45, step: "download", transfer };
+  rows = rows_of(page.site_card(site)).block.children;
+  assert.strictEqual(text_of(buttons(rows[1])[1]), "job.clone_download");
+  assert.ok(buttons(rows[1])[1].hasAttribute("disabled"));
+  assert.ok(buttons(rows[1])[2].hasAttribute("disabled"));
+  assert.deepStrictEqual(reasons(rows[1]), ["transfer.progress"]);
+  site.repositories[1].is_download_unfinished = false;
+  rows = rows_of(page.site_card(site)).block.children;
+  assert.strictEqual(text_of(buttons(rows[1])[1]), "job.clone_download");
+  site.repositories[1].job = null;
+  rows = rows_of(page.site_card(site)).block.children;
+  assert.deepStrictEqual(buttons(rows[1]).map(text_of), ["button.details", "button.configure_lfs"]);
+  assert.ok(!buttons(rows[1])[1].hasAttribute("disabled"));
+});
+
 test("a sign-in without the workflow scope shows its line alone, and its rows stay live", () => {
   const page = load_page();
   const card = page.site_card({ ...sample_site("ok"), is_workflow_scope_missing: true });

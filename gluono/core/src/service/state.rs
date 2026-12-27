@@ -4,7 +4,7 @@
 //! secrets, the local clones' LFS states and what the service holds. No key,
 //! no token and no signed address is in it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -203,6 +203,9 @@ fn compose_repository(
             .unwrap_or_default(),
         is_gluono_identity: local.is_some_and(|held| held.is_gluono_identity),
         is_push_due: local.is_some_and(|held| held.is_push_due),
+        is_download_unfinished: folder.is_some_and(|folder| {
+            local_state.is_some() && inputs.unfinished_folders.contains(folder)
+        }),
         lfs_settings: local
             .map(|held| {
                 held.lfs_settings
@@ -399,6 +402,9 @@ pub(super) struct ControlInputs<'a> {
     /// the folder as recorded, `None` for a folder that cannot be read. A
     /// recorded folder not on disk is absent.
     pub(super) local_states: &'a BTreeMap<PathBuf, Option<LfsState>>,
+    /// The local folders of `document` on disk whose download of LFS files
+    /// has not ended, keyed by the folder as recorded.
+    pub(super) unfinished_folders: &'a BTreeSet<PathBuf>,
     /// The configuration root.
     pub(super) config_dir: &'a Path,
     /// The service's port.
@@ -564,6 +570,9 @@ pub struct ControlRepository {
     /// Whether a push of the local clone's branch has commits to send,
     /// `false` with no local clone.
     pub is_push_due: bool,
+    /// Whether the local clone's download of LFS files has not ended,
+    /// `false` with no local clone.
+    pub is_download_unfinished: bool,
     /// The settings of the local clone's own git configuration that give
     /// git-lfs an LFS address, which a configure to a storage removes.
     pub lfs_settings: Vec<ControlLfsSetting>,
@@ -970,6 +979,7 @@ mod tests {
             secrets,
             model,
             local_states: &local_states,
+            unfinished_folders: &BTreeSet::new(),
             config_dir: Path::new("/config"),
             port: 23246,
         })
@@ -1037,6 +1047,7 @@ mod tests {
             secrets: &secrets(),
             model: &model,
             local_states: &local_states,
+            unfinished_folders: &BTreeSet::new(),
             config_dir: Path::new("/config"),
             port: 23246,
         });
@@ -1060,6 +1071,35 @@ mod tests {
     }
 
     #[test]
+    fn a_local_clone_whose_download_has_not_ended_says_so() {
+        let document = document();
+        let local_states = BTreeMap::from([(
+            PathBuf::from("/work/atlas"),
+            Some(LfsState::SiteLfs {
+                tracked_patterns: vec![TrackedPattern::top("*.bin")],
+            }),
+        )]);
+        let unfinished = BTreeSet::from([PathBuf::from("/work/atlas")]);
+        let model = model();
+        let composed = |unfinished_folders: &BTreeSet<PathBuf>| {
+            compose_state(&ControlInputs {
+                document: &document,
+                secrets: &secrets(),
+                model: &model,
+                local_states: &local_states,
+                unfinished_folders,
+                config_dir: Path::new("/config"),
+                port: 23246,
+            })
+        };
+        let state = composed(&unfinished);
+        assert!(state.sites[0].repositories[0].is_download_unfinished);
+        assert!(!state.sites[0].repositories[1].is_download_unfinished);
+        let state = composed(&BTreeSet::new());
+        assert!(!state.sites[0].repositories[0].is_download_unfinished);
+    }
+
+    #[test]
     fn a_recorded_folder_not_on_disk_takes_the_site_s_state_and_folder_missing() {
         let document = document();
         let mut model = model();
@@ -1073,6 +1113,7 @@ mod tests {
             secrets: &secrets(),
             model: &model,
             local_states: &BTreeMap::new(),
+            unfinished_folders: &BTreeSet::new(),
             config_dir: Path::new("/config"),
             port: 23246,
         });
@@ -1126,6 +1167,7 @@ mod tests {
                 secrets,
                 model: &model(),
                 local_states: &BTreeMap::new(),
+                unfinished_folders: &BTreeSet::new(),
                 config_dir: Path::new("/config"),
                 port: 23246,
             })
@@ -1178,6 +1220,7 @@ mod tests {
                 "suggestions",
                 "is_gluono_identity",
                 "is_push_due",
+                "is_download_unfinished",
                 "lfs_settings",
                 "lfs_server",
                 "leftover_files",

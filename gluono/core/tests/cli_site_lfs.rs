@@ -573,3 +573,196 @@ fn a_folder_recorded_in_another_spelling_finds_its_site_lfs_answer() {
     }
     assert_eq!(lab.lfs_requests(), 1);
 }
+
+/// Returns the contents of the LFS file of a number.
+fn part(n: usize) -> String {
+    format!("atlas part {n}\n").repeat(300)
+}
+
+#[test]
+fn a_configure_of_a_clone_whose_download_stopped_keeps_its_pointers_and_a_continue_ends_it() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    lab.remote("atlas");
+    let first = "atlas model, version one\n".repeat(400);
+    let folder = lab.repository("atlas", &first);
+    lab.git(&folder, &["config", "lfs.url", DEAD_LFS_URL]);
+    for n in 0..6 {
+        lab.commit_file(&folder, &format!("part{n}.bin"), &part(n));
+    }
+    lab.run_gluono(&folder, SET_ON_NAS_PUSH);
+    let hidden: Vec<(PathBuf, PathBuf)> = (3..6)
+        .map(|n| {
+            let oid = lfs_oid(&part(n));
+            let stored = lab.stored("atlas", &oid);
+            let aside = lab.path().join(&oid);
+            fs::rename(&stored, &aside).unwrap();
+            (stored, aside)
+        })
+        .collect();
+    let parent = lab.path().join("clones");
+    fs::create_dir_all(&parent).unwrap();
+    let repository = format!("{FAKE_ACCOUNT}/atlas");
+    let parent_text = parent.to_str().unwrap().to_owned();
+    let clone_arguments = [
+        "repo",
+        "clone",
+        repository.as_str(),
+        "--into",
+        parent_text.as_str(),
+        "--yes",
+    ];
+    let stopped = lab.gluono(lab.path(), &clone_arguments);
+    assert_eq!(stopped.status.code(), Some(1), "{stopped:?}");
+    assert!(
+        stderr_of(&stopped).contains("lacks LFS files."),
+        "{stopped:?}"
+    );
+    let clone = parent.join("atlas");
+    let pointers: Vec<(String, Vec<u8>)> = (3..6)
+        .map(|n| {
+            let name = format!("part{n}.bin");
+            let bytes = fs::read(clone.join(&name)).unwrap();
+            assert!(bytes.starts_with(b"version https://git-lfs"), "{name}");
+            (name, bytes)
+        })
+        .collect();
+    let shown = stdout_of(&lab.run_gluono(&clone, &["repo", "lfs", "show"]));
+    assert!(shown.contains("LFS: storage lab-nas"), "{shown}");
+
+    let cover = "atlas cover\n".repeat(300);
+    fs::write(clone.join("cover.psd"), &cover).unwrap();
+    lab.git(&clone, &["add", "cover.psd"]);
+    lab.git(&clone, &["commit", "-q", "-m", "Cover."]);
+    let track = [
+        "repo",
+        "lfs",
+        "set",
+        "--storage",
+        "lab-nas",
+        "--track",
+        "*.psd",
+        "--track",
+        "*.tif",
+        "--push",
+        "--yes",
+    ];
+    lab.run_gluono(&clone, &track);
+    assert_eq!(
+        fs::read_to_string(lab.stored("atlas", &lfs_oid(&cover))).unwrap(),
+        cover
+    );
+    assert_eq!(lab.git(&clone, &["status", "--porcelain"]), "");
+    let untrack = [
+        "repo",
+        "lfs",
+        "set",
+        "--storage",
+        "lab-nas",
+        "--untrack",
+        "*.tif",
+        "--push",
+        "--yes",
+    ];
+    lab.run_gluono(&clone, &untrack);
+    for (name, bytes) in &pointers {
+        assert_eq!(&fs::read(clone.join(name)).unwrap(), bytes, "{name}");
+    }
+    assert_eq!(lab.git(&clone, &["status", "--porcelain"]), "");
+    let remote = lab.path().join("remotes").join("atlas.git");
+    assert_eq!(
+        lab.git(&remote, &["rev-parse", "main"]),
+        lab.git(&clone, &["rev-parse", "HEAD"])
+    );
+
+    for (stored, aside) in hidden {
+        fs::rename(aside, stored).unwrap();
+    }
+    let local_objects = clone.join(".git").join("lfs").join("objects");
+    let held: Vec<String> = [first.clone(), part(0), part(1), part(2), cover.clone()]
+        .iter()
+        .map(|contents| lfs_oid(contents))
+        .collect();
+    for oid in &held {
+        assert!(
+            local_objects
+                .join(&oid[0..2])
+                .join(&oid[2..4])
+                .join(oid)
+                .is_file()
+        );
+    }
+    let blocked: Vec<(PathBuf, PathBuf)> = held
+        .iter()
+        .map(|oid| {
+            let stored = lab.stored("atlas", oid);
+            let aside = lab.path().join(format!("held-{oid}"));
+            fs::rename(&stored, &aside).unwrap();
+            (stored, aside)
+        })
+        .collect();
+    let count_objects = || {
+        fs::read_dir(&local_objects)
+            .unwrap()
+            .flatten()
+            .flat_map(|first| fs::read_dir(first.path()).unwrap().flatten())
+            .flat_map(|second| fs::read_dir(second.path()).unwrap().flatten())
+            .count()
+    };
+    assert_eq!(count_objects(), held.len());
+    lab.run_gluono(lab.path(), &clone_arguments);
+    assert_eq!(count_objects(), held.len() + 3);
+    for (stored, aside) in blocked {
+        fs::rename(aside, stored).unwrap();
+    }
+    assert_eq!(fs::read_to_string(clone.join("model.bin")).unwrap(), first);
+    for n in 0..6 {
+        let path = clone.join(format!("part{n}.bin"));
+        assert_eq!(fs::read_to_string(path).unwrap(), part(n));
+    }
+    assert_eq!(lab.git(&clone, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn the_first_storage_of_a_clone_whose_download_stopped_names_the_objects_no_place_holds() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    lab.remote("field-notes");
+    let contents = "field notes, pushed without LFS\n".repeat(200);
+    let folder = lab.repository("field-notes", &contents);
+    lab.git(
+        &folder,
+        &["push", "-q", "--no-verify", "-u", "origin", "main"],
+    );
+    let parent = lab.path().join("clones");
+    fs::create_dir_all(&parent).unwrap();
+    let repository = format!("{FAKE_ACCOUNT}/field-notes");
+    let stopped = lab.gluono(
+        lab.path(),
+        &[
+            "repo",
+            "clone",
+            &repository,
+            "--into",
+            parent.to_str().unwrap(),
+            "--yes",
+        ],
+    );
+    assert_eq!(stopped.status.code(), Some(1), "{stopped:?}");
+    let clone = parent.join("field-notes");
+    assert!(clone.join(".git").join("gluono-download").is_file());
+    let set = lab.gluono(&clone, SET_ON_NAS_PUSH);
+    assert!(set.status.success(), "{set:?}");
+    let oid = lfs_oid(&contents);
+    assert_eq!(
+        stderr_of(&set),
+        format!(
+            "1 LFS objects of the site's branches are on no LFS server and missing from this \
+             clone: {oid}.\n"
+        )
+    );
+    assert!(!lab.stored("field-notes", &oid).exists());
+    assert_eq!(lab.git(&clone, &["status", "--porcelain"]), "");
+}

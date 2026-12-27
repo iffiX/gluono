@@ -36,7 +36,7 @@ use crate::lfs::{
 use crate::lfs::{list_clean, list_trash, read_in_use};
 use crate::service::configure_progress::ConfigureProgress;
 use crate::service::failure_codes::{
-    clone_refusal, config_refusal, lfs_refusal, setup_refusal, site_request_refusal,
+    clone_refusal, config_refusal, git_refusal, lfs_refusal, setup_refusal, site_request_refusal,
     site_token_refusal, storage_refusal, usage_refusal,
 };
 use crate::service::service_log::error_chain;
@@ -50,8 +50,9 @@ use crate::service::state_store::{ControlEnvironment, ControlStore};
 use crate::service::trash_purge::take_back_line;
 use crate::service::update_check::{is_newer_version, latest_release};
 use crate::sites::{
-    RepositoryCloneEvent, RepositoryCloneStep, SiteState, add_site, clone_repository, fetch_site,
-    https_clone_address, list_repositories, site_kind_host, site_of, site_of_sign_in, site_state,
+    RepositoryCloneEvent, RepositoryCloneStep, RepositoryCloned, SiteState, add_site,
+    clone_repository, continue_clone, fetch_site, https_clone_address, list_repositories,
+    site_kind_host, site_of, site_of_sign_in, site_state,
 };
 use crate::system::GitProgram;
 
@@ -873,13 +874,23 @@ pub(super) async fn cancel_sign_in(store: &Arc<ControlStore>) {
     store.publish().await;
 }
 
-/// Starts a clone of a repository into a parent folder, unless a job runs
-/// on the repository.
+/// Where a clone job starts: a new clone under a parent folder, or the
+/// continue of the download of a clone's folder.
+#[derive(Debug, Clone)]
+pub(super) enum CloneStart {
+    /// A new clone under this parent folder.
+    New(PathBuf),
+    /// The download of the LFS files this clone's folder lacks.
+    Continue(PathBuf),
+}
+
+/// Starts a clone of a repository, or the continue of its download, unless
+/// a job runs on the repository.
 pub(super) async fn start_clone(
     store: &Arc<ControlStore>,
     host: &str,
     full_name: &str,
-    parent: PathBuf,
+    start: CloneStart,
 ) {
     let key = repository_key(host, full_name);
     let is_started = store.change(|model| {
@@ -932,31 +943,40 @@ pub(super) async fn start_clone(
                     published_at = Some(Instant::now());
                 }
             };
-            clone_repository(
-                &environment.config_root,
-                environment.platform.as_ref(),
-                &environment.git,
-                &host_name,
-                &repository,
-                &https_clone_address(&host_name, &repository),
-                &parent,
-                &mut on_event,
-                &cancel,
-            )
+            match &start {
+                CloneStart::New(parent) => clone_repository(
+                    &environment.config_root,
+                    environment.platform.as_ref(),
+                    &environment.git,
+                    &host_name,
+                    &repository,
+                    &https_clone_address(&host_name, &repository),
+                    parent,
+                    &mut on_event,
+                    &cancel,
+                ),
+                CloneStart::Continue(folder) => {
+                    continue_clone(&environment.git, folder, &mut on_event, &cancel)
+                }
+            }
             .map_err(|error| clone_refusal(&environment.config_root, &error))
         })
         .await
-        .unwrap_or(Ok(None));
-        let folder = match cloned {
-            Ok(folder) => folder,
-            Err(refusal) => {
-                cloning.change(|model| {
-                    let held = model.repositories.entry(key.clone()).or_default();
-                    held.failure = Some(logged(&cloning, refusal));
-                });
-                None
+        .unwrap_or(Ok(RepositoryCloned::Cancelled));
+        let (folder, failure) = match cloned {
+            Ok(RepositoryCloned::Done(folder)) => (Some(folder), None),
+            Ok(RepositoryCloned::Cancelled) => (None, None),
+            Ok(RepositoryCloned::DownloadStopped { folder, failure }) => {
+                (Some(folder), failure.as_ref().map(git_refusal))
             }
+            Err(refusal) => (None, Some(refusal)),
         };
+        if let Some(refusal) = failure {
+            cloning.change(|model| {
+                let held = model.repositories.entry(key.clone()).or_default();
+                held.failure = Some(logged(&cloning, refusal));
+            });
+        }
         if let Some(folder) = &folder {
             read_local_clone(&cloning, &host, &full_name, folder).await;
             read_push_due(&cloning, &host, &full_name, folder).await;

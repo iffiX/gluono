@@ -2,7 +2,7 @@
 //! the document composed whole after each change and sent to every stream,
 //! and the jobs, each an owned task that stops with the service.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use crate::config::ConfigReader;
 use crate::constants::{CONFIG_FILE_NAME, CONTROL_CONFIG_POLL_INTERVAL, SECRETS_FILE_NAME};
 use crate::git_setup::AccountSetup;
-use crate::lfs::LfsState;
+use crate::lfs::{LfsState, is_download_unfinished};
 use crate::platforms::Platform;
 use crate::service::service_log::ServiceLog;
 use crate::service::state::{ControlInputs, ControlState, compose_state};
@@ -160,6 +160,11 @@ impl ControlStore {
                 (record.folder.clone(), state)
             })
             .collect();
+        let unfinished_folders: BTreeSet<PathBuf> = local_states
+            .keys()
+            .filter(|folder| is_download_unfinished(folder))
+            .cloned()
+            .collect();
         let mut last = locked(&self.last);
         let state = {
             let model = locked(&self.model);
@@ -168,6 +173,7 @@ impl ControlStore {
                 secrets: &secrets,
                 model: &model,
                 local_states: &local_states,
+                unfinished_folders: &unfinished_folders,
                 config_dir: &environment.config_root,
                 port: environment.port,
             })

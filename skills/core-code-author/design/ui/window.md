@@ -77,7 +77,8 @@ A row is the unit the repositories and the storages are listed in:
 | A button that starts a job is that job's indicator until the job ends: a spinner, the in-progress word as its label, and disabled. | The person sees what is happening where they pressed. |
 | A second request for a job that runs is dropped by the service and never returned to the page as a code. | The person is told nothing about a press the page did not let them make. |
 | A button that cannot act in the current state is disabled, and the row's reason line says why in one sentence. | A grey button without a reason is a puzzle. |
-| A button neither appears nor disappears with a transient state. A repository row has exactly the buttons "Repositories" names for its two states. | A moving target cannot be pressed. |
+| A repository row's buttons keep one order, **详情** first. A clone whose download of LFS files has not ended has **详情**, **继续下载**, **配置 LFS**. | The clone is not whole until its download ends, so the button that completes it comes before the one that configures it. |
+| A button neither appears nor disappears with a transient state. A repository row has exactly the buttons "Repositories" names for its three states. | A moving target cannot be pressed. A clone whose download of LFS files has not ended stays so until the download ends, across a closed window and a restart. It is a state and not a transient one. |
 | A failed action writes its code's wording on the row's error line. The line stays until the next press on that row or a refresh. | The person reads what failed where they pressed. |
 | A running job survives a page switch, and its page shows it again when reopened. | The job runs in the service, and the page is a view of it. |
 | A row's buttons go, left to right: **详情**, **配置 LFS**, the verbs, the red actions. | What shows and sets sits apart from what acts, and what removes sits at the end. |
@@ -86,7 +87,7 @@ Every button wears one of four looks:
 
 | Look | For | Gluono's buttons |
 | --- | --- | --- |
-| Accent | a verb that does something | **克隆**, **登录**, **打开浏览器**, **添加** (a storage), **提交**, **测试并添加**, **信任** (a host key), **初始化** (in its dialog) |
+| Accent | a verb that does something | **克隆**, **继续下载**, **登录**, **打开浏览器**, **添加** (a storage), **提交**, **测试并添加**, **信任** (a host key), **初始化** (in its dialog) |
 | Bordered | what shows or sets something, and a standalone action | **详情**, **配置 LFS**, **选择本地仓库**, **添加** (a pattern), **选择** (a key file), **信任新密钥**, **打开控制台**, **导出**, **导入**, **↻ 检查更新**, the refresh button |
 | Borderless | a minor action beside a main one | **取消**, **退出** (in the init dialog) |
 | Red | what removes | **清理**, **清空回收站**, **忘记**, **移入回收站**, **永久删除** |
@@ -135,20 +136,25 @@ its account beside it in mono, and one row per repository.
 | State line | the LFS state: **未使用 LFS**, **平台 LFS** or **存储 `{name}`** |
 | Mono line | the local folder, or **未选择本地仓库** |
 
-A row has one of two button sets, and the LFS state changes neither:
+A row has one of three button sets, and the LFS state changes none:
 
 | Local folder | Buttons |
 | --- | --- |
 | None | **选择本地仓库**, **克隆** |
 | Chosen | **详情**, **配置 LFS** |
+| Chosen, its download of LFS files not ended or running | **详情**, **继续下载**, **配置 LFS** |
 
 **选择本地仓库** takes a folder that is a git clone whose remote is this
 repository, and otherwise writes the reason on the row. **克隆** takes a
 parent folder, which the service remembers from the last clone, and clones
 over HTTPS with Gluono as git's credential helper. While it runs, its button
-shows the progress, **正在克隆 62%**. While git-lfs downloads the LFS files,
-it shows **正在下载**, and the download's measure is on the reason line, as
-for a configure. At its end the row has the chosen-folder buttons.
+shows the progress, **正在克隆 62%**. The row then has its folder. While
+git-lfs downloads the LFS files, **继续下载** shows **正在下载**, and the
+download's measure is on the reason line, as for a configure. At its end the
+row has the chosen-folder buttons. A download that stopped leaves the line
+**LFS 文件未下载完** on the reason line and **继续下载** enabled, which
+downloads the files the folder lacks. While the download runs, **配置 LFS**
+is disabled, as during any job of the row.
 While a configure runs, **配置 LFS** names its step, as **正在推送**, and a
 step that moves objects puts its measure on the reason line:
 **44% · 4040/8984 个对象 · 1.1 GB · 3 MB/s**.

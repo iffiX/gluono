@@ -117,6 +117,7 @@ pub(super) fn clone_refusal(config_root: &Path, error: &RepositoryCloneError) ->
         RepositoryCloneError::Refused(refusal) => refusal.clone(),
         RepositoryCloneError::Git(error) => git_refusal(error),
         RepositoryCloneError::Remove { path, .. } => Refusal::folder_exists(path),
+        RepositoryCloneError::Record { path, .. } => Refusal::config_file_failed(path),
         RepositoryCloneError::Config(error) => config_refusal(error),
         RepositoryCloneError::Lock(_) => lock_refusal(config_root),
     }

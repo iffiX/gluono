@@ -1,6 +1,7 @@
 //! Drives `sites/repository_clone.rs` with the system's git: a clone of a
 //! local bare repository with its progress, the folder and the parent it
-//! records, and each refusal, failure and cancel.
+//! records, each refusal, failure and cancel, and the continue of a
+//! download of LFS files that did not end.
 
 // A test fails by panicking.
 #![allow(
@@ -16,13 +17,15 @@ mod fakes;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gluono::config::ConfigReader;
-use gluono::errors::{ProgramRunError, RefusalCode, RepositoryCloneError};
+use gluono::errors::{GitCommandError, ProgramRunError, RefusalCode, RepositoryCloneError};
+use gluono::lfs::is_download_unfinished;
 use gluono::platforms::{self, Platform, PlatformEnvironment};
 use gluono::sites::{
-    RepositoryCloneEvent, RepositoryCloneStep, clone_repository, https_clone_address,
+    RepositoryCloneEvent, RepositoryCloneStep, RepositoryCloned, clone_repository, continue_clone,
+    https_clone_address,
 };
 use gluono::system::GitOperator;
 
@@ -110,7 +113,7 @@ impl Scratch {
         parent: &Path,
         percents: &mut Vec<u8>,
         is_cancelled: bool,
-    ) -> Result<Option<PathBuf>, RepositoryCloneError> {
+    ) -> Result<RepositoryCloned, RepositoryCloneError> {
         let mut events = Vec::new();
         let cloned = self.clone_with_events(address, parent, &mut events, is_cancelled);
         percents.extend(events.iter().filter_map(|event| match event {
@@ -126,7 +129,7 @@ impl Scratch {
         parent: &Path,
         events: &mut Vec<RepositoryCloneEvent>,
         is_cancelled: bool,
-    ) -> Result<Option<PathBuf>, RepositoryCloneError> {
+    ) -> Result<RepositoryCloned, RepositoryCloneError> {
         clone_repository(
             &self.config_root(),
             platform().as_ref(),
@@ -194,6 +197,25 @@ fn platform() -> Box<dyn Platform> {
     })
 }
 
+/// Returns the folder of a clone that ended.
+fn done(cloned: RepositoryCloned) -> PathBuf {
+    match cloned {
+        RepositoryCloned::Done(folder) => folder,
+        other => panic!("not a clone that ended: {other:?}"),
+    }
+}
+
+/// Returns the transfers among a clone's events.
+fn transfers(events: &[RepositoryCloneEvent]) -> Vec<gluono::system::GitLfsProgress> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            RepositoryCloneEvent::Transfer(progress) => Some(*progress),
+            _ => None,
+        })
+        .collect()
+}
+
 fn refusal_code(error: RepositoryCloneError) -> RefusalCode {
     match error {
         RepositoryCloneError::Refused(refusal) => refusal.code(),
@@ -207,10 +229,11 @@ fn a_clone_reports_its_progress_and_records_its_folder_and_parent() {
         return;
     };
     let mut percents = Vec::new();
-    let folder = scratch
-        .clone(&scratch.address(), &scratch.parent(), &mut percents, false)
-        .unwrap()
-        .unwrap();
+    let folder = done(
+        scratch
+            .clone(&scratch.address(), &scratch.parent(), &mut percents, false)
+            .unwrap(),
+    );
     assert_eq!(folder, scratch.parent().join("atlas"));
     assert!(folder.join("file7.txt").is_file());
     assert_eq!(percents.last(), Some(&100));
@@ -278,7 +301,10 @@ fn a_failed_or_cancelled_clone_leaves_no_folder_and_records_nothing() {
     let cancelled = scratch
         .clone(&scratch.address(), &scratch.parent(), &mut Vec::new(), true)
         .unwrap();
-    assert_eq!(cancelled, None);
+    assert!(
+        matches!(cancelled, RepositoryCloned::Cancelled),
+        "{cancelled:?}"
+    );
     assert!(!scratch.parent().join("atlas").exists());
     assert!(!scratch.config_root().join("config.json").exists());
 }
@@ -296,10 +322,12 @@ fn a_clone_downloads_its_lfs_files_as_a_step_of_its_own() {
     fs::write(&config, format!("{text}{LFS_FILTER}")).unwrap();
     let address = scratch.lfs_remote();
     let mut events = Vec::new();
-    let folder = scratch
-        .clone_with_events(&address, &scratch.parent(), &mut events, false)
-        .unwrap()
-        .unwrap();
+    let folder = done(
+        scratch
+            .clone_with_events(&address, &scratch.parent(), &mut events, false)
+            .unwrap(),
+    );
+    assert!(!is_download_unfinished(&folder));
     for n in 0..30 {
         let path = folder.join(format!("model{n}.bin"));
         assert_eq!(fs::read_to_string(path).unwrap(), lfs_contents(n));
@@ -329,26 +357,203 @@ fn a_clone_downloads_its_lfs_files_as_a_step_of_its_own() {
         (30, 30),
         "{transfers:?}"
     );
+}
 
-    let objects = scratch.path().join("lfs.git").join("lfs");
-    fs::remove_dir_all(objects).unwrap();
-    let other = scratch.path().join("other");
-    fs::create_dir_all(&other).unwrap();
-    let error = scratch
-        .clone(&address, &other, &mut Vec::new(), false)
-        .unwrap_err();
-    match error {
-        RepositoryCloneError::Git(gluono::errors::GitCommandError::Failed { command, .. }) => {
-            assert_eq!(command, "lfs pull");
-        }
-        other => panic!("not a failed download: {other:?}"),
+/// Moves the stored objects of the LFS files of numbers aside, and returns
+/// where they went.
+fn hide_objects(scratch: &Scratch, numbers: std::ops::Range<usize>) -> Vec<(PathBuf, PathBuf)> {
+    let objects = scratch.path().join("lfs.git").join("lfs").join("objects");
+    let aside = scratch.path().join("aside");
+    fs::create_dir_all(&aside).unwrap();
+    numbers
+        .map(|n| {
+            let oid = fakes::lfs_oid(&lfs_contents(n));
+            let stored = objects.join(&oid[0..2]).join(&oid[2..4]).join(&oid);
+            let moved = aside.join(&oid);
+            fs::rename(&stored, &moved).unwrap();
+            (stored, moved)
+        })
+        .collect()
+}
+
+#[test]
+fn a_download_that_stops_keeps_the_clone_and_its_continue_fetches_the_rest() {
+    let Some(scratch) = Scratch::new() else {
+        return;
+    };
+    if !has_git_lfs(&scratch) {
+        return;
     }
-    assert!(!other.join("atlas").exists());
+    let config = scratch.path().join("gitconfig");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(&config, format!("{text}{LFS_FILTER}")).unwrap();
+    let address = scratch.lfs_remote();
+    let hidden = hide_objects(&scratch, 18..30);
+    let mut events = Vec::new();
+    let stopped = scratch
+        .clone_with_events(&address, &scratch.parent(), &mut events, false)
+        .unwrap();
+    let folder = match stopped {
+        RepositoryCloned::DownloadStopped {
+            folder,
+            failure: Some(GitCommandError::Failed { command, .. }),
+        } => {
+            assert_eq!(command, "lfs pull");
+            folder
+        }
+        other => panic!("not a download that stopped: {other:?}"),
+    };
+    assert_eq!(folder, scratch.parent().join("atlas"));
+    assert!(is_download_unfinished(&folder));
+    let status = fakes::git(scratch.path(), &scratch.path().join("gitconfig"))
+        .arg("-C")
+        .arg(&folder)
+        .args(["status", "--porcelain"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8(status.stdout).unwrap(), "");
     let document = ConfigReader::new(&scratch.config_root())
         .read_document()
         .unwrap()
         .unwrap();
+    assert_eq!(document.repositories[0].folder, folder);
     assert_eq!(document.clone_parent, Some(scratch.parent()));
+    let local_objects = folder.join(".git").join("lfs").join("objects");
+    let count_local = || {
+        walk_files(&local_objects)
+            .iter()
+            .filter(|path| path.file_name().unwrap().len() == 64)
+            .count()
+    };
+    assert_eq!(count_local(), 18);
+
+    let mut events = Vec::new();
+    let again = scratch
+        .clone_with_events(&address, &scratch.parent(), &mut events, false)
+        .unwrap();
+    assert!(
+        matches!(
+            again,
+            RepositoryCloned::DownloadStopped {
+                failure: Some(_),
+                ..
+            }
+        ),
+        "{again:?}"
+    );
+    assert_eq!(
+        events.first(),
+        Some(&RepositoryCloneEvent::Started(
+            RepositoryCloneStep::Download
+        ))
+    );
+    assert_eq!(count_local(), 18);
+
+    for (stored, moved) in hidden {
+        fs::rename(moved, stored).unwrap();
+    }
+    let mut events = Vec::new();
+    let continued = done(
+        scratch
+            .clone_with_events(&address, &scratch.parent(), &mut events, false)
+            .unwrap(),
+    );
+    assert_eq!(continued, folder);
+    let last = *transfers(&events).last().unwrap();
+    assert_eq!((last.objects, last.objects_total), (12, 12), "{events:?}");
+    assert_eq!(count_local(), 30);
+    assert!(!is_download_unfinished(&folder));
+    for n in 0..30 {
+        let path = folder.join(format!("model{n}.bin"));
+        assert_eq!(fs::read_to_string(path).unwrap(), lfs_contents(n));
+    }
+    let error = scratch
+        .clone(&address, &scratch.parent(), &mut Vec::new(), false)
+        .unwrap_err();
+    assert_eq!(refusal_code(error), RefusalCode::FolderExists);
+}
+
+#[test]
+fn a_cancelled_download_keeps_the_clone_and_continues_from_its_folder() {
+    let Some(scratch) = Scratch::new() else {
+        return;
+    };
+    if !has_git_lfs(&scratch) {
+        return;
+    }
+    let config = scratch.path().join("gitconfig");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(&config, format!("{text}{LFS_FILTER}")).unwrap();
+    let address = scratch.lfs_remote();
+    let cancel = AtomicBool::new(false);
+    let cloned = clone_repository(
+        &scratch.config_root(),
+        platform().as_ref(),
+        &scratch.git(),
+        "github.com",
+        "acme/atlas",
+        &address,
+        &scratch.parent(),
+        &mut |event| {
+            if event == RepositoryCloneEvent::Started(RepositoryCloneStep::Download) {
+                cancel.store(true, Ordering::SeqCst);
+            }
+        },
+        &cancel,
+    )
+    .unwrap();
+    let folder = match cloned {
+        RepositoryCloned::DownloadStopped {
+            folder,
+            failure: None,
+        } => folder,
+        other => panic!("not a cancelled download: {other:?}"),
+    };
+    assert!(is_download_unfinished(&folder));
+    let mut events = Vec::new();
+    let continued = continue_clone(
+        &scratch.git(),
+        &folder,
+        &mut |event| events.push(event),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(done(continued), folder);
+    assert!(!is_download_unfinished(&folder));
+    for n in 0..30 {
+        let path = folder.join(format!("model{n}.bin"));
+        assert_eq!(fs::read_to_string(path).unwrap(), lfs_contents(n));
+    }
+
+    let elsewhere = scratch.path().join("elsewhere");
+    fs::create_dir_all(elsewhere.join("atlas").join(".git")).unwrap();
+    fs::write(
+        elsewhere.join("atlas").join(".git").join("gluono-download"),
+        "",
+    )
+    .unwrap();
+    let error = scratch
+        .clone(&address, &elsewhere, &mut Vec::new(), false)
+        .unwrap_err();
+    assert_eq!(refusal_code(error), RefusalCode::FolderExists);
+}
+
+/// Returns every file under a folder.
+fn walk_files(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .flat_map(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                walk_files(&path)
+            } else {
+                vec![path]
+            }
+        })
+        .collect()
 }
 
 #[test]
@@ -357,10 +562,12 @@ fn a_clone_with_no_tracked_pattern_has_no_download_step() {
         return;
     };
     let mut events = Vec::new();
-    scratch
-        .clone_with_events(&scratch.address(), &scratch.parent(), &mut events, false)
-        .unwrap()
-        .unwrap();
+    let folder = done(
+        scratch
+            .clone_with_events(&scratch.address(), &scratch.parent(), &mut events, false)
+            .unwrap(),
+    );
+    assert!(!is_download_unfinished(&folder));
     assert!(
         !events.contains(&RepositoryCloneEvent::Started(
             RepositoryCloneStep::Download

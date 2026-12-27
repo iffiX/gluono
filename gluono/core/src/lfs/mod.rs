@@ -2,7 +2,8 @@
 //! repository, the LFS state they give it, and configuring them: the
 //! suggestion, the plan and its applier, and what each pattern matches. The
 //! pointer file, the objects each ref uses, what a clean moves, and the
-//! trash. git-lfs's Batch API and the transfers the service relays.
+//! trash. git-lfs's Batch API and the transfers the service relays. The
+//! record of a clone whose download of LFS files has not ended.
 
 mod attribute_files;
 mod batch;
@@ -10,6 +11,7 @@ mod cleanup_plan;
 mod configure_applier;
 mod configure_leftover;
 mod configure_plan;
+mod download_record;
 mod file_versions;
 mod git_attributes;
 mod lfs_config;
@@ -38,6 +40,9 @@ pub use configure_leftover::LfsConfigureLeftover;
 pub use configure_plan::{
     LfsAddressSetting, LfsAttributesBytes, LfsCommittedFiles, LfsConfigureChoice, LfsConfigurePlan,
     LfsPlannedFile, LfsStorageChoice, shown_address,
+};
+pub use download_record::{
+    clear_download_unfinished, is_download_unfinished, mark_download_unfinished,
 };
 pub use file_versions::{LfsFileVersion, read_file_versions};
 pub use git_attributes::parse_tracked_patterns;

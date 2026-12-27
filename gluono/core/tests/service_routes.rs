@@ -1072,6 +1072,18 @@ async fn each_refusal_is_its_code_and_its_status() {
             "site_unknown",
         ),
         (
+            "continue_clone",
+            json!({ "host": "gitlab.com", "repository": "a/b" }),
+            StatusCode::NOT_FOUND,
+            "site_unknown",
+        ),
+        (
+            "continue_clone",
+            json!({ "host": "github.com", "repository": "fake-account/atlas" }),
+            StatusCode::NOT_FOUND,
+            "repository_unknown",
+        ),
+        (
             "configure_lfs",
             json!({
                 "host": "github.com", "repository": "fake-account/atlas", "storage": "lab-nas",

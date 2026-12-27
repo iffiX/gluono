@@ -427,6 +427,13 @@ pub const LFS_CONVERT_INDEX_FILE_NAME: &str = "gluono-convert-index-";
 /// before its first write to the end of its first commit.
 pub const LFS_RUN_RECORD_FILE_NAME: &str = "gluono-configure.json";
 
+/// The git directory of a clone Gluono made, inside its folder.
+pub const LFS_CLONE_GIT_DIR_NAME: &str = ".git";
+
+/// The record a clone keeps in its git directory from before the download
+/// of its LFS files to the end of that download.
+pub const LFS_DOWNLOAD_RECORD_FILE_NAME: &str = "gluono-download";
+
 /// The file a configure run locks in the repository's git directory while
 /// it runs. A run the system stopped holds no lock.
 pub const LFS_RUN_LOCK_FILE_NAME: &str = "gluono-configure.lock";
@@ -866,6 +873,10 @@ pub const SYSTEM_GIT_FETCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 /// How long a walk of a repository's history runs before it is stopped.
 pub const SYSTEM_GIT_HISTORY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// How long `git update-index --refresh` runs before it is stopped. It reads
+/// again each file whose size or time the index does not match.
+pub const SYSTEM_GIT_REFRESH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 /// The option of `git log` that writes a commit's time in the local time
 /// zone, as the page writes a moment.

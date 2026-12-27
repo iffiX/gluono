@@ -28,7 +28,7 @@ use crate::lfs::{LfsConfigureApplier, LfsConfigureChoice, LfsConfigurePlan, LfsS
 use crate::service::failure_codes::{
     config_refusal, lfs_refusal, local_folder_refusal, storage_refusal,
 };
-use crate::service::jobs::start_init;
+use crate::service::jobs::{CloneStart, start_init};
 use crate::service::jobs::{
     cancel_sign_in, read_local_clone, read_machine, read_push_due, refresh_storage_of_folder,
     rewrite_git_setup, start_clean, start_clone, start_configure, start_google_sign_in,
@@ -100,6 +100,7 @@ async fn run_document_action(
         }
         "choose_local_folder" => choose_folder(store, parse(action, body)?).await,
         "clone_repository" => clone(store, parse(action, body)?).await,
+        "continue_clone" => continue_download(store, parse(action, body)?).await,
         "configure_lfs" => configure(store, parse(action, body)?).await,
         "read_push_due" => push_due(store, parse(action, body)?).await,
         "sign_in" => {
@@ -269,7 +270,43 @@ async fn clone(store: &Arc<ControlStore>, parameters: CloneParameters) -> Result
         store,
         &parameters.host,
         &parameters.repository,
-        parameters.parent,
+        CloneStart::New(parameters.parent),
+    )
+    .await;
+    Ok(())
+}
+
+/// Starts the download of the LFS files a repository's local folder lacks,
+/// of a site of this machine that is signed in.
+async fn continue_download(
+    store: &Arc<ControlStore>,
+    parameters: RepositoryParameters,
+) -> Result<(), Refusal> {
+    let machine = read_machine(store).await?;
+    if !machine
+        .document
+        .sites
+        .iter()
+        .any(|site| site.host == parameters.host)
+    {
+        return Err(Refusal::site_unknown(&parameters.host));
+    }
+    let folder = local_folder_of(
+        &machine.document.repositories,
+        &parameters.host,
+        &parameters.repository,
+    )
+    .map(Path::to_path_buf)
+    .ok_or_else(Refusal::repository_unknown)?;
+    if !folder.is_dir() {
+        return Err(Refusal::folder_missing(&folder));
+    }
+    check_signed_in(&machine.document, &machine.secrets, &parameters.host)?;
+    start_clone(
+        store,
+        &parameters.host,
+        &parameters.repository,
+        CloneStart::Continue(folder),
     )
     .await;
     Ok(())

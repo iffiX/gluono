@@ -24,6 +24,7 @@ use crate::constants::{
 use crate::constants::{
     LFS_ATTRIBUTES_PATHSPEC, LFS_POINTER_SIZE_MAX, LFS_PUSH_OBJECTS_PER_RUN,
     SYSTEM_GIT_FETCH_TIMEOUT, SYSTEM_GIT_HISTORY_TIMEOUT, SYSTEM_GIT_LOCAL_TIME_FORMAT,
+    SYSTEM_GIT_REFRESH_TIMEOUT,
 };
 use crate::errors::{GitCommandError, ProgramRunError};
 use crate::system::git_lfs::{GitLfsProgress, parse_progress};
@@ -1800,6 +1801,54 @@ impl GitOperator {
             },
             cancel,
         )
+    }
+
+    /// Brings the index's record of each file whose bytes equal the index up
+    /// to date: those `git diff-files` names, by size and time, and `git diff`
+    /// does not, by content through the filters, are written again with
+    /// `git update-index --stdin`. A file whose bytes differ stays as it is.
+    /// git-lfs does this for the files it wrote at its end alone, so a
+    /// download that stopped leaves files git status names though their
+    /// bytes are right.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ProgramRunError`] when git failed.
+    pub fn refresh_index(&self, folder: &Path) -> Result<(), ProgramRunError> {
+        let listed = self
+            .run_long_in(
+                folder,
+                &["diff-files", "--name-only", "-z"],
+                SYSTEM_GIT_REFRESH_TIMEOUT,
+            )?
+            .into_success(SYSTEM_GIT_PROGRAM)?;
+        let changed = self
+            .run_long_in(
+                folder,
+                &["diff", "--name-only", "-z"],
+                SYSTEM_GIT_REFRESH_TIMEOUT,
+            )?
+            .into_success(SYSTEM_GIT_PROGRAM)?;
+        let changed: BTreeSet<&str> = changed.stdout.split('\0').collect();
+        let mut input = Vec::new();
+        for path in listed.stdout.split('\0') {
+            if !path.is_empty() && !changed.contains(&path) {
+                input.extend_from_slice(path.as_bytes());
+                input.push(0);
+            }
+        }
+        if input.is_empty() {
+            return Ok(());
+        }
+        self.run_in_with_input(
+            folder,
+            &["update-index", "-q", "-z", "--stdin"],
+            &[],
+            &input,
+            Some(SYSTEM_GIT_REFRESH_TIMEOUT),
+        )?
+        .into_success(SYSTEM_GIT_PROGRAM)
+        .map(drop)
     }
 
     /// Clones a repository into a folder that does not exist, with the

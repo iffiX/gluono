@@ -1,8 +1,10 @@
 //! `gluono repo clone`: clones a repository of a site over HTTPS into a new
-//! folder under a parent folder, then downloads its LFS files, as the
-//! window's clone does, and records the folder as the repository's local
-//! folder. The progress is printed on a terminal alone, and Ctrl+C stops
-//! the clone and removes its folder.
+//! folder under a parent folder, records the folder as the repository's
+//! local folder, then downloads its LFS files, as the window's clone does.
+//! Run again on a clone whose download did not end, it downloads the LFS
+//! files the clone lacks. The progress is printed on a terminal alone.
+//! Ctrl+C stops the clone and removes its folder, or stops the download and
+//! keeps the folder.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -21,14 +23,17 @@ use crate::cli::repo_lfs_set::ProgressLine;
 use crate::cli::settings::describe_config_error;
 use crate::cli::storage::block_on;
 use crate::errors::RepositoryCloneError;
+use crate::lfs::is_download_unfinished;
 use crate::platforms::StopSignal;
 use crate::sites::{
-    RepositoryCloneEvent, RepositoryCloneStep, clone_repository, https_clone_address,
+    RepositoryCloneEvent, RepositoryCloneStep, RepositoryCloned, clone_folder, clone_repository,
+    https_clone_address,
 };
 use crate::system::GitLfsProgress;
 use crate::words::{Words, size_text};
 
-/// Asks, then clones the repository and records its folder. A site whose
+/// Asks, then clones the repository and records its folder, or downloads
+/// the LFS files of its clone whose download did not end. A site whose
 /// sign-in expired is refused first.
 pub(super) fn run(invocation: &Invocation, arguments: &RepoCloneArguments) -> ExitCode {
     let (machine, _, _, words) = match open_machine(invocation) {
@@ -51,13 +56,24 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoCloneArguments) -> Ex
         },
     };
     let parent = std::path::absolute(&parent).unwrap_or(parent);
-    let name = repository.rsplit('/').next().unwrap_or(repository);
+    let folder = match clone_folder(&parent, repository) {
+        Ok(folder) => folder,
+        Err(refusal) => {
+            print_error(&words.refusal(&refusal));
+            return ExitCode::FAILURE;
+        }
+    };
     let address = https_clone_address(&site.host, repository);
+    let question_key = if is_download_unfinished(&folder) {
+        "repo.clone_continue_question"
+    } else {
+        "repo.clone_question"
+    };
     let question = words.word(
-        "repo.clone_question",
+        question_key,
         &[
             ("address", &address),
-            ("folder", &parent.join(name).display().to_string()),
+            ("folder", &folder.display().to_string()),
         ],
     );
     if let Err(code) = confirm(&words, &question, arguments.is_yes) {
@@ -131,7 +147,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoCloneArguments) -> Ex
         }
     };
     match cloned {
-        Ok(Some(folder)) => {
+        Ok(RepositoryCloned::Done(folder)) => {
             print_lines(&[words.word(
                 "repo.cloned",
                 &[
@@ -141,8 +157,21 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoCloneArguments) -> Ex
             )]);
             ExitCode::SUCCESS
         }
-        Ok(None) => {
+        Ok(RepositoryCloned::Cancelled) => {
             print_error(&words.word("repo.clone_stopped", &[]));
+            ExitCode::FAILURE
+        }
+        Ok(RepositoryCloned::DownloadStopped { folder, failure }) => {
+            if let Some(error) = &failure {
+                print_git_error(&words, error);
+            }
+            print_error(&words.word(
+                "repo.clone_unfinished",
+                &[
+                    ("folder", &folder.display().to_string()),
+                    ("repository", repository),
+                ],
+            ));
             ExitCode::FAILURE
         }
         Err(error) => {
@@ -176,6 +205,13 @@ fn print_clone_error(words: &Words, error: &RepositoryCloneError) {
     match error {
         RepositoryCloneError::Refused(refusal) => print_error(&words.refusal(refusal)),
         RepositoryCloneError::Git(error) => print_git_error(words, error),
+        RepositoryCloneError::Record { path, source } => print_error(&words.word(
+            "failure.write",
+            &[
+                ("file", &path.display().to_string()),
+                ("error", &source.to_string()),
+            ],
+        )),
         RepositoryCloneError::Remove { path, source } => print_error(&words.word(
             "failure.remove",
             &[

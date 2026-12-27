@@ -16,7 +16,10 @@
 // and ?configure=long the push with numbers of ten digits. ?clone gives
 // tide-gen a clone at its download of LFS files with numbers and lantern
 // one at git's clone, and ?clone=long the download with numbers of ten
-// digits. ?sftp adds a
+// digits. ?resume gives the first repository with a local folder a clone
+// whose download of LFS files has not ended and the second one the
+// continue of that download with numbers, and ?resume=long the continue
+// with numbers of ten digits. ?sftp adds a
 // storage on an SFTP server, and ?sftp=changed one whose host shows another
 // key. ?sftp_answer=trust makes the add of an SFTP storage ask to trust the
 // host's key, and ?sftp_answer=<code> refuses it with that code.
@@ -123,6 +126,19 @@ window.addEventListener("load", () => {
             rate: 123.4 * GB }
           : { objects: 900, objects_total: 2000, bytes: 1.2 * GB, rate: 3.1 * MB } };
       cloning.job = { kind: "clone", percent: 62, step: "clone", transfer: null };
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("resume")) {
+      const [unfinished, continuing] = DEMO_STATE.sites[0].repositories
+        .filter((repository) => repository.folder);
+      const is_long = query.get("resume") === "long";
+      unfinished.is_download_unfinished = true;
+      continuing.is_download_unfinished = true;
+      continuing.job = { kind: "clone", percent: is_long ? 12 : 45, step: "download",
+        transfer: is_long
+          ? { objects: 1234567890, objects_total: 9876543210, bytes: 987.6 * 1024 * GB,
+            rate: 123.4 * GB }
+          : { objects: 900, objects_total: 2000, bytes: 1.2 * GB, rate: 3.1 * MB } };
       present(JSON.parse(JSON.stringify(DEMO_STATE)));
     }
     if (query.has("sftp")) {

@@ -637,11 +637,15 @@ function site_card(site) {
 }
 
 // A repository's row: two buttons with no local folder, two others with one.
+// A clone whose download of LFS files has not ended, or runs, has the
+// download's button between them.
 function repository_row(site, repository, is_busy) {
   const job = repository.job;
   const is_signed_out = site.state === "sign_in_expired";
   const is_disabled = is_busy || is_signed_out || Boolean(job);
   const target = { host: site.host, repository: repository.full_name };
+  const clone_job = job && job.kind === "clone" ? job : null;
+  const is_unfinished = Boolean(repository.is_download_unfinished);
   return row({
     dot: (repository.lfs === "none" || repository.lfs === "unknown" ? "off" : "ok")
       + (is_busy || job ? ".pulse" : ""),
@@ -649,21 +653,26 @@ function repository_row(site, repository, is_busy) {
     badges: [{ text: word("visibility." + (repository.is_public ? "public" : "private")) }],
     note: lfs_word(repository),
     sub: repository.folder || word("folder.none"),
-    reason: job && job.transfer ? transfer_line(job) : null,
+    reason: job && job.transfer ? transfer_line(job)
+      : is_unfinished && !job ? word("folder.download_unfinished") : null,
     error: repository.failure ? failure_word(repository.failure) : null,
     actions: repository.folder
       ? [button("bordered", "button.details", () => {
         view.repository = { site: site.kind + "/" + site.account, name: repository.name };
         draw();
       }, { disabled: is_busy || is_signed_out }),
+        is_unfinished || clone_job
+          ? job_button("", "button.continue_download", clone_job,
+            () => ask("continue_clone", target), { disabled: is_disabled })
+          : null,
         job_button("bordered", "button.configure_lfs",
           job && job.kind === "configure" ? job : null,
-          () => configure_dialog(site, repository), { disabled: is_disabled })]
+          () => configure_dialog(site, repository), { disabled: is_disabled })].filter(Boolean)
       : [button("bordered", "button.choose_folder", async () => {
         const folder = await window.gluono_bridge.pick_folder();
         if (folder) ask("choose_local_folder", { ...target, folder });
       }, { disabled: is_disabled }),
-        job_button("", "button.clone", job && job.kind === "clone" ? job : null, async () => {
+        job_button("", "button.clone", clone_job, async () => {
           const parent = await window.gluono_bridge.pick_folder(state.machine.clone_parent);
           if (parent) ask("clone_repository", { ...target, parent });
         }, { disabled: is_disabled })],
