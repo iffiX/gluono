@@ -647,11 +647,9 @@ mod tests {
             SshFailure::SubsystemMissing
         );
         task.abort();
-        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let closed_port = closed.local_addr().unwrap().port();
-        drop(closed);
+        // No server listens on port 0, and a connection to it fails at once.
         assert_eq!(
-            failure_of(open_sftp_channel(&target(closed_port, &host_key, password)).await),
+            failure_of(open_sftp_channel(&target(0, &host_key, password)).await),
             SshFailure::HostUnreachable
         );
     }
