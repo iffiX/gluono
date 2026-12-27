@@ -1,11 +1,11 @@
 # Security / 安全
 
-Gluono holds the keys of your storages and the token of your GitHub sign-in,
+Gluono holds the keys of your storages and the tokens of your site sign-ins,
 and it sets up git on every machine it runs on. A hole in Gluono is a hole in
 each of those. Scan it as hard as you like, by hand or with any AI tool, and
 report what you find privately.
 
-胶子保管你的存储密钥和 GitHub 登录的令牌，还配置每台装了它的机器上的 git。
+胶子保管你的存储密钥和托管平台登录的令牌，还配置每台装了它的机器上的 git。
 它的漏洞就是这些东西的漏洞。欢迎随意扫描，手工也好，用任何 AI 工具也好，发现
 问题请私下报告。
 
