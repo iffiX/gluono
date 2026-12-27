@@ -28,7 +28,7 @@ use crate::constants::{
 use crate::errors::{GitCommandError, ProgramRunError};
 use crate::system::git_lfs::{GitLfsProgress, parse_progress};
 use crate::system::program::{ProgramBytesOutput, run_program_streamed, run_program_with_input};
-use crate::system::program::{ProgramOutput, run_program};
+use crate::system::program::{ProgramOutput, run_program, run_program_fields};
 
 /// Returns the version in `git --version`'s output.
 fn parse_version(stdout: &str) -> Option<String> {
@@ -175,37 +175,6 @@ fn parse_path_commit(line: &str) -> Option<GitPathCommit> {
         committed_at: seconds.parse().ok()?,
         time: time.to_owned(),
     })
-}
-
-/// Returns the commits of `git log -c --raw -z --format=%H %ct %cd`'s
-/// output with the files each changes, or `None` for an output of another
-/// shape. A file's blob is the last id of its raw line, all zeros where the
-/// commit deletes it.
-fn parse_history_changes(stdout: &str) -> Option<Vec<GitCommitChanges>> {
-    let mut commits: Vec<GitCommitChanges> = Vec::new();
-    let mut fields = stdout.split('\0');
-    while let Some(field) = fields.next() {
-        let field = field.trim_start_matches('\n');
-        if field.is_empty() {
-            continue;
-        }
-        if !field.starts_with(':') {
-            commits.push(GitCommitChanges {
-                commit: parse_path_commit(field)?,
-                files: Vec::new(),
-            });
-            continue;
-        }
-        let path = fields.next()?;
-        let ids: Vec<&str> = field.split(' ').collect();
-        let blob = ids.len().checked_sub(2).and_then(|index| ids.get(index))?;
-        let is_deleted = blob.bytes().all(|byte| byte == b'0');
-        commits.last_mut()?.files.push(GitChangedFile {
-            path: path.to_owned(),
-            blob: (!is_deleted).then(|| (*blob).to_owned()),
-        });
-    }
-    Some(commits)
 }
 
 /// Returns the fields of an output whose fields each end with a NUL.
@@ -963,16 +932,18 @@ impl GitOperator {
         })
     }
 
-    /// Returns the commits of every ref's history, each before its
-    /// parents, with the files it changes. A merge names a file only where
-    /// its file differs from every parent's. Renames count as a delete and
-    /// an add.
+    /// Passes each commit of every ref's history to a callback, each before
+    /// its parents, with the files it changes. A merge names a file only
+    /// where its file differs from every parent's. Renames count as a delete
+    /// and an add. Git's output is read as it arrives.
     ///
     /// # Arguments
     ///
     /// * `paths` - The paths, relative to the top folder and taken
-    ///   literally, of the only files to return, with the commits that
-    ///   change them, or none for every file of every commit.
+    ///   literally, of the only files to pass, with the commits that change
+    ///   them, or none for every file of every commit.
+    /// * `on_commit` - Called on another thread with each commit. A commit
+    ///   passed before a failure is part of a history never read whole.
     ///
     /// # Errors
     ///
@@ -984,31 +955,55 @@ impl GitOperator {
         &self,
         folder: &Path,
         paths: &[&str],
-    ) -> Result<Vec<GitCommitChanges>, ProgramRunError> {
+        on_commit: &mut (dyn FnMut(GitCommitChanges) + Send),
+    ) -> Result<(), ProgramRunError> {
         let mut arguments = vec![
-            "--literal-pathspecs",
-            "log",
-            "--all",
-            "--full-history",
-            "--topo-order",
-            "--no-renames",
-            "-c",
-            "--raw",
-            "-r",
-            "--root",
-            "--no-abbrev",
-            "-z",
-            SYSTEM_GIT_LOCAL_TIME_FORMAT,
-            "--format=%H %ct %cd",
-            "--",
+            OsStr::new("-C"),
+            folder.as_os_str(),
+            OsStr::new("--literal-pathspecs"),
         ];
-        arguments.extend_from_slice(paths);
-        let output = self
-            .run_long_in(folder, &arguments, SYSTEM_GIT_HISTORY_TIMEOUT)?
-            .into_success(SYSTEM_GIT_PROGRAM)?;
-        parse_history_changes(&output.stdout).ok_or_else(|| ProgramRunError::UnexpectedOutput {
-            program: SYSTEM_GIT_PROGRAM.to_owned(),
-        })
+        arguments.extend(
+            [
+                "log",
+                "--all",
+                "--full-history",
+                "--topo-order",
+                "--no-renames",
+                "-c",
+                "--raw",
+                "-r",
+                "--root",
+                "--no-abbrev",
+                "-z",
+                SYSTEM_GIT_LOCAL_TIME_FORMAT,
+                "--format=%H %ct %cd",
+                "--",
+            ]
+            .map(OsStr::new),
+        );
+        arguments.extend(paths.iter().map(OsStr::new));
+        let global_config = self.global_config.as_deref().map(Path::as_os_str);
+        let parameters = self.parameters();
+        let mut reader = HistoryChangesReader::new(on_commit);
+        let status = run_program_fields(
+            SYSTEM_GIT_PROGRAM,
+            &arguments,
+            &git_environment(global_config, parameters.as_deref()),
+            SYSTEM_GIT_HISTORY_TIMEOUT,
+            0,
+            &mut |field| reader.field(field),
+        )?;
+        if !status.success() {
+            return Err(ProgramRunError::Failed {
+                program: SYSTEM_GIT_PROGRAM.to_owned(),
+                code: status.code(),
+            });
+        }
+        reader
+            .finish()
+            .ok_or_else(|| ProgramRunError::UnexpectedOutput {
+                program: SYSTEM_GIT_PROGRAM.to_owned(),
+            })
     }
 
     /// Returns the path of a folder relative to the top folder of its
@@ -1982,6 +1977,80 @@ pub struct GitChangedFile {
     pub blob: Option<String>,
 }
 
+/// Reads the fields of `git log -c --raw -z --format=%H %ct %cd`'s output
+/// one by one, and passes each commit on with the files it changes once
+/// the next commit starts. A file's blob is the last id of its raw line,
+/// all zeros where the commit deletes it.
+struct HistoryChangesReader<'a> {
+    on_commit: &'a mut (dyn FnMut(GitCommitChanges) + Send),
+    /// The commit whose files are being read.
+    commit: Option<GitCommitChanges>,
+    /// The blob of a raw line whose path is the next field.
+    raw_blob: Option<Option<String>>,
+    is_valid: bool,
+}
+
+impl<'a> HistoryChangesReader<'a> {
+    fn new(on_commit: &'a mut (dyn FnMut(GitCommitChanges) + Send)) -> Self {
+        Self {
+            on_commit,
+            commit: None,
+            raw_blob: None,
+            is_valid: true,
+        }
+    }
+
+    /// Reads a field. A field of another shape makes the whole output
+    /// invalid, and the fields after it are ignored.
+    fn field(&mut self, field: &str) {
+        if self.is_valid && self.read(field).is_none() {
+            self.is_valid = false;
+        }
+    }
+
+    /// Passes the last commit on, and returns `None` when the output had
+    /// another shape.
+    fn finish(mut self) -> Option<()> {
+        if !self.is_valid || self.raw_blob.is_some() {
+            return None;
+        }
+        if let Some(commit) = self.commit.take() {
+            (self.on_commit)(commit);
+        }
+        Some(())
+    }
+
+    fn read(&mut self, field: &str) -> Option<()> {
+        if let Some(blob) = self.raw_blob.take() {
+            self.commit.as_mut()?.files.push(GitChangedFile {
+                path: field.to_owned(),
+                blob,
+            });
+            return Some(());
+        }
+        let field = field.trim_start_matches('\n');
+        if field.is_empty() {
+            return Some(());
+        }
+        if !field.starts_with(':') {
+            let next = GitCommitChanges {
+                commit: parse_path_commit(field)?,
+                files: Vec::new(),
+            };
+            if let Some(commit) = self.commit.replace(next) {
+                (self.on_commit)(commit);
+            }
+            return Some(());
+        }
+        self.commit.as_ref()?;
+        let ids: Vec<&str> = field.split(' ').collect();
+        let blob = ids.len().checked_sub(2).and_then(|index| ids.get(index))?;
+        let is_deleted = blob.bytes().all(|byte| byte == b'0');
+        self.raw_blob = Some((!is_deleted).then(|| (*blob).to_owned()));
+        Some(())
+    }
+}
+
 /// An object's type and size, as `git cat-file --batch-check` prints them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitObjectHeader {
@@ -2132,6 +2201,31 @@ mod tests {
         assert_eq!(keys, ["a.b", "include.path", "credential.helper", "x.flag"]);
     }
 
+    /// Returns the commits a history reader passes on for an output, or
+    /// `None` for an output of another shape.
+    fn read_history(stdout: &str) -> Option<Vec<GitCommitChanges>> {
+        let mut commits = Vec::new();
+        let mut on_commit = |commit| commits.push(commit);
+        let mut reader = HistoryChangesReader::new(&mut on_commit);
+        let mut fields: Vec<&str> = stdout.split('\0').collect();
+        if fields.last() == Some(&"") {
+            fields.pop();
+        }
+        for field in fields {
+            reader.field(field);
+        }
+        reader.finish()?;
+        Some(commits)
+    }
+
+    /// Returns the commits of a clone's history, every file of each.
+    fn walk_history(git: &GitOperator, folder: &Path, paths: &[&str]) -> Vec<GitCommitChanges> {
+        let mut commits = Vec::new();
+        git.history_changes(folder, paths, &mut |commit| commits.push(commit))
+            .unwrap();
+        commits
+    }
+
     #[test]
     fn a_raw_history_gives_each_commit_its_changed_files_and_their_blobs() {
         let stdout = "m1 300 2026-12-24 19:40\0\0\
@@ -2142,7 +2236,7 @@ mod tests {
                       d1 150 2026-12-24 19:20\0\n\
                       :100644 000000 f1 0000000 D\0gone.bin\0\
                       e1 100 2026-12-24 19:10\0";
-        let commits = parse_history_changes(stdout).unwrap();
+        let commits = read_history(stdout).unwrap();
         let shape: Vec<String> = commits
             .iter()
             .map(|commit| {
@@ -2169,15 +2263,10 @@ mod tests {
                 "e1 100 2026-12-24 19:10 []",
             ]
         );
-        assert_eq!(parse_history_changes(""), Some(Vec::new()));
-        assert_eq!(
-            parse_history_changes(":100644 100644 a0 a1 M\0a.bin\0"),
-            None
-        );
-        assert_eq!(
-            parse_history_changes("m1 300 x\0:100644 100644 a0 a1 M"),
-            None
-        );
+        assert_eq!(read_history(""), Some(Vec::new()));
+        assert_eq!(read_history(":100644 100644 a0 a1 M\0a.bin\0"), None);
+        assert_eq!(read_history("m1 300 x\0:100644 100644 a0 a1 M"), None);
+        assert_eq!(read_history("m1 300 x\0bad\0"), None);
     }
 
     #[test]
@@ -2279,11 +2368,8 @@ mod tests {
         assert_eq!(contents[1].as_deref(), Some(&b"two\n"[..]));
         assert_eq!(contents[2], None);
         assert_eq!(contents[3], None);
-        let commits = git.history_changes(&folder, &[]).unwrap();
-        assert_eq!(
-            git.history_changes(&folder, &["sub/a.bin"]).unwrap().len(),
-            2
-        );
+        let commits = walk_history(&git, &folder, &[]);
+        assert_eq!(walk_history(&git, &folder, &["sub/a.bin"]).len(), 2);
         let changed: Vec<&GitCommitChanges> = commits
             .iter()
             .filter(|commit| commit.files.iter().any(|file| file.path == "sub/a.bin"))

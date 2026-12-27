@@ -713,6 +713,10 @@ pub const SYSTEM_LAUNCHER_TIMEOUT: Duration = Duration::from_secs(30);
 /// The longest pause between two checks of a running program.
 pub const SYSTEM_WAIT_STEP_MAX: Duration = Duration::from_millis(20);
 
+/// The bytes of a program's output read at once when its fields are read
+/// as they arrive.
+pub const SYSTEM_OUTPUT_READ_BYTES: usize = 64 * 1024;
+
 /// How long a package manager runs before it is stopped.
 pub const SYSTEM_PACKAGE_INSTALL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 

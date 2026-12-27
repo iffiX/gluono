@@ -220,6 +220,7 @@ its pointer (`file_versions.rs`). A commit's time is in the local time zone,
 | An object goes under the first path in byte order its clone's history lists it at, or under its oid when the history has none. | The figures count it there ("The figures"). |
 | A trash's repository with no local folder here has the count and the bytes of its objects alone. | Its history is on no disk of this machine. |
 | The versions of a repository's files come from one walk of every ref's history: one `git log` gives the files each commit changes, and two `git cat-file` read their pointers, however many files the list has. Up to 16 files are named on git's command line, and more walk every file. | One `git log` per file took 112 s for a plan of 2,000 files over 8,000 commits, and one walk takes 0.6 s. Git matches each named file against each commit's changes, so many named files walk slower than every file. |
+| The output of that `git log` is read as it arrives, and only the changes of the listed files are kept. | A walk of every file lists each commit's every change. Read whole, 20,200 commits of 31 changes each took 150 MB, and read as they arrive 21 MB. |
 
 | Command | Does |
 | --- | --- |

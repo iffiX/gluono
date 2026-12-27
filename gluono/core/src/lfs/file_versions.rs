@@ -17,7 +17,8 @@ use crate::system::{GitOperator, GitPathCommit};
 /// commits' pointers name, each one with the first commit in the history's
 /// order that names it. A commit whose file is no pointer names none, and a
 /// file no commit changes has none. Git walks the history once for all the
-/// files, named on its command line when they are few.
+/// files, named on its command line when they are few, and only the changes
+/// of the files are kept from its output.
 ///
 /// # Arguments
 ///
@@ -43,7 +44,7 @@ pub fn read_file_versions(
         Vec::new()
     };
     let mut changes: BTreeMap<String, Vec<(GitPathCommit, Option<String>)>> = BTreeMap::new();
-    for commit in git.history_changes(folder, &named)? {
+    git.history_changes(folder, &named, &mut |commit| {
         for file in commit.files {
             if paths.contains(file.path.as_str()) {
                 changes
@@ -52,7 +53,7 @@ pub fn read_file_versions(
                     .push((commit.commit.clone(), file.blob));
             }
         }
-    }
+    })?;
     let blobs: BTreeSet<&str> = changes
         .values()
         .flatten()

@@ -1,7 +1,7 @@
 //! Runs a program with a timeout and collects its standard output.
 
 use std::ffi::OsStr;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::constants::{ENV_GIT_LOCAL_VARIABLES, SYSTEM_WAIT_STEP_MAX};
+use crate::constants::{ENV_GIT_LOCAL_VARIABLES, SYSTEM_OUTPUT_READ_BYTES, SYSTEM_WAIT_STEP_MAX};
 use crate::errors::ProgramRunError;
 use crate::platforms::hide_console_window;
 
@@ -76,6 +76,74 @@ pub(crate) fn run_program(
         status,
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
     })
+}
+
+/// Runs a program to its exit, and stops it when it runs past its timeout.
+/// Its standard input is empty and its standard error is discarded. Each
+/// field of its standard output is passed to a callback as it arrives.
+///
+/// # Arguments
+///
+/// * `program` - The program's name, looked up on the `PATH`.
+/// * `environment` - Variables set for the program on top of this process's.
+/// * `separator` - The byte that ends a field. The last field may lack it.
+/// * `on_field` - Called on another thread with each field, without its
+///   separator and with invalid UTF-8 replaced, in the order of the output.
+///
+/// # Errors
+///
+/// * [`ProgramRunError::NotInstalled`] when no such program is on the `PATH`.
+/// * [`ProgramRunError::Start`] when it could not be started.
+/// * [`ProgramRunError::Wait`] when its exit or its output could not be read.
+/// * [`ProgramRunError::TimedOut`] when it ran past `timeout`.
+pub(crate) fn run_program_fields(
+    program: &str,
+    arguments: &[&OsStr],
+    environment: &[(&str, &OsStr)],
+    timeout: Duration,
+    separator: u8,
+    on_field: &mut (dyn FnMut(&str) + Send),
+) -> Result<ExitStatus, ProgramRunError> {
+    let mut command = program_command(program, arguments, environment);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    hide_console_window(&mut command);
+    let mut child = command.spawn().map_err(|source| match source.kind() {
+        io::ErrorKind::NotFound => ProgramRunError::NotInstalled {
+            program: program.to_owned(),
+        },
+        _ => ProgramRunError::Start {
+            program: program.to_owned(),
+            source,
+        },
+    })?;
+    let stdout = child.stdout.take();
+    let (waited, read) = thread::scope(|scope| {
+        let reader = scope.spawn(move || read_fields(stdout, separator, on_field));
+        let waited = wait_with_timeout(&mut child, timeout);
+        if !matches!(waited, Ok(Some(_))) {
+            // A killed program closes its output, and the reader then returns.
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let read = reader
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("the output reader stopped")));
+        (waited, read)
+    });
+    let wait_error = |source| ProgramRunError::Wait {
+        program: program.to_owned(),
+        source,
+    };
+    let status = waited
+        .map_err(wait_error)?
+        .ok_or_else(|| ProgramRunError::TimedOut {
+            program: program.to_owned(),
+        })?;
+    read.map_err(wait_error)?;
+    Ok(status)
 }
 
 /// Runs a program on this process's terminal to its exit, and stops it when
@@ -485,6 +553,30 @@ fn wait_with_timeout(child: &mut Child, timeout: Duration) -> io::Result<Option<
     }
 }
 
+/// Reads a pipe to its end and passes each field a separator ends to a
+/// callback, and the rest at the end.
+fn read_fields(
+    pipe: Option<impl Read>,
+    separator: u8,
+    on_field: &mut (dyn FnMut(&str) + Send),
+) -> io::Result<()> {
+    let Some(pipe) = pipe else {
+        return Ok(());
+    };
+    let mut reader = BufReader::with_capacity(SYSTEM_OUTPUT_READ_BYTES, pipe);
+    let mut field = Vec::new();
+    loop {
+        field.clear();
+        if reader.read_until(separator, &mut field)? == 0 {
+            return Ok(());
+        }
+        if field.last() == Some(&separator) {
+            field.pop();
+        }
+        on_field(&String::from_utf8_lossy(&field));
+    }
+}
+
 /// Reads a pipe to its end.
 fn read_pipe(pipe: Option<impl Read>) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -662,6 +754,62 @@ mod tests {
         .unwrap();
         assert!(output.status.success());
         assert!(output.stdout.contains("1 passed"), "{}", output.stdout);
+    }
+
+    #[test]
+    fn a_program_s_fields_arrive_one_by_one_and_its_timeout_stops_it() {
+        let mut lines = Vec::new();
+        let status = run_program_fields(
+            &this_test_binary(),
+            &[
+                OsStr::new("--exact"),
+                OsStr::new("system::program::tests::sleeper"),
+            ],
+            &[],
+            Duration::from_secs(60),
+            b'\n',
+            &mut |line| lines.push(line.to_owned()),
+        )
+        .unwrap();
+        assert!(status.success());
+        assert!(
+            lines.iter().any(|line| line.contains("1 passed")),
+            "{lines:?}"
+        );
+        assert!(!lines.iter().any(|line| line.contains('\n')), "{lines:?}");
+        let started = Instant::now();
+        let error = run_program_fields(
+            &this_test_binary(),
+            &[
+                OsStr::new("--exact"),
+                OsStr::new("system::program::tests::sleeper"),
+            ],
+            &[(SLEEP_VARIABLE, OsStr::new("60"))],
+            Duration::from_millis(300),
+            b'\n',
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(
+            matches!(error, ProgramRunError::TimedOut { .. }),
+            "{error:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(30));
+    }
+
+    #[test]
+    fn a_field_split_across_reads_arrives_whole_and_the_last_needs_no_separator() {
+        let mut output = b"a\0".to_vec();
+        output.extend(vec![b'x'; SYSTEM_OUTPUT_READ_BYTES + 10]);
+        output.extend(b"\0\0last");
+        let mut fields = Vec::new();
+        read_fields(Some(io::Cursor::new(output)), 0, &mut |field| {
+            fields.push(field.to_owned());
+        })
+        .unwrap();
+        let lengths: Vec<usize> = fields.iter().map(String::len).collect();
+        assert_eq!(lengths, [1, SYSTEM_OUTPUT_READ_BYTES + 10, 0, 4]);
+        assert_eq!(fields[3], "last");
     }
 
     fn attached(_command: &mut Command) {}
