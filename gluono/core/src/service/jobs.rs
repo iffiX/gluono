@@ -435,6 +435,10 @@ pub(super) async fn read_local_clone(
                 .flat_map(|committed| &committed.leftover)
                 .flat_map(LfsConfigureLeftover::named_files)
                 .collect(),
+            leftover_index_lock: committed
+                .iter()
+                .flat_map(|committed| &committed.leftover)
+                .find_map(|leftover| leftover.index_lock_name().map(str::to_owned)),
             lfs_server: committed
                 .and_then(|committed| committed.other_server_address(environment.named_port))
                 .map(|address| shown_address(&address)),
@@ -454,6 +458,7 @@ pub(super) async fn read_local_clone(
             held.lfs_settings = read.lfs_settings;
             held.lfs_server = read.lfs_server;
             held.leftover_files = read.leftover_files;
+            held.leftover_index_lock = read.leftover_index_lock;
         });
     }
 }

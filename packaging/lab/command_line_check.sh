@@ -33,7 +33,9 @@
 #   killed        on m1, a configure stopped by a signal in its commit's
 #                 hook, then a configure of another pattern that puts back
 #                 what the first left and commits; a kill of the whole group
-#                 leaves git's index.lock, which git's words name
+#                 leaves git's index.lock, which the next configure names and
+#                 removes before it restores; a lock with no stopped run is
+#                 left, and git's words name it
 #
 # The lab is taken down when the suite ends, whether it passed or not.
 set -euo pipefail
@@ -420,17 +422,23 @@ check "nothing left" "$(git status --porcelain=v1 .gitattributes .lfsconfig; ls 
 head="$(git rev-parse HEAD)"
 stop_in_hook '*.again' KILL
 check "a kill of the group leaves git's lock" "$(ls .git/index.lock)" ".git/index.lock"
-if gluono repo lfs set --track '*.third' --yes > /tmp/locked.txt 2>&1; then
-    echo "FAIL a run passed git's lock"; failed=1
-else
-    grep -q 'index.lock' /tmp/locked.txt && echo "PASS git's words name its lock" || { cat /tmp/locked.txt; failed=1; }
-fi
-rm .git/index.lock
 gluono repo lfs set --track '*.third' --yes > /tmp/killed.txt
+grep -q "Removes git's lock .git/index.lock, left by the interrupted configure." /tmp/killed.txt \
+    && echo "PASS the plan names git's lock" || { echo "FAIL the lock's line"; cat /tmp/killed.txt; failed=1; }
 grep -q 'The last configure was interrupted. This run first restores' /tmp/killed.txt \
     && echo "PASS the plan names the leftover" || { echo "FAIL the plan"; cat /tmp/killed.txt; failed=1; }
+check "git's lock removed" "$(ls .git/index.lock 2>/dev/null || true)" ""
 check "one commit" "$(git rev-list --count "$head"..HEAD)" "1"
 check "the third pattern alone" "$(git show HEAD:.gitattributes | grep -c 'again\|third')" "1"
 check "nothing left" "$(git status --porcelain=v1 .gitattributes .lfsconfig; ls .git | grep 'gluono-' | grep -v lock || true)" ""
+touch .git/index.lock
+if gluono repo lfs set --track '*.fourth' --yes > /tmp/locked.txt 2>&1; then
+    echo "FAIL a run passed a lock of git's with no stopped run"; failed=1
+else
+    grep -q 'index.lock' /tmp/locked.txt && echo "PASS git's words name a lock with no stopped run" \
+        || { cat /tmp/locked.txt; failed=1; }
+fi
+check "a lock with no stopped run stays" "$(ls .git/index.lock)" ".git/index.lock"
+rm .git/index.lock
 exit "$failed"
 SCRIPT

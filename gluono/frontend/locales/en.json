@@ -162,6 +162,7 @@
   "configure.convert_note": "Whether files already committed move to LFS in a second commit",
   "configure.files": "Files",
   "configure.identity": "git has no name and email set. This commit uses {name} <{email}>",
+  "configure.index_lock": "Removes git's lock {file}, left by the interrupted configure",
   "configure.leftover": "The last configure was interrupted. This run first restores: {files}",
   "configure.message": "Commit message",
   "configure.pattern_add": "*.psd or assets/**",

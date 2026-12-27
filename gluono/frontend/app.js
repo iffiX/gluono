@@ -533,14 +533,14 @@ function default_message(draft, before) {
 // place, greyed, and nothing in it can be pressed. With a push due, its push
 // switch alone can be pressed.
 function commit_block(draft, redraw, files, message, is_disabled, identity, is_push_due,
-  leftover) {
+  leftover = []) {
   const is_push_open = is_disabled && is_push_due;
   const push = toggle(word("configure.push"), draft.is_push, null,
     () => { draft.is_push = !draft.is_push; redraw(); }, is_disabled && !is_push_open);
   push.classList.add("push");
   const node = block(word("configure.commit"),
     field("configure.files", h(".sub", null, files.join("  "))),
-    leftover,
+    ...leftover,
     field("configure.message", text_input({ disabled: Boolean(is_disabled),
       value: is_disabled ? "" : message,
       oninput: (event) => { draft.message = event.target.value; } })),
@@ -553,12 +553,20 @@ function commit_block(draft, redraw, files, message, is_disabled, identity, is_p
   return node;
 }
 
-// The amber line of the commit block that names what a configure the system
-// stopped left, which this commit puts back first.
-function leftover_line(repository) {
+// The amber lines of the commit block that name what a configure the system
+// stopped left: git's lock of the index this commit removes, then the files
+// it restores first.
+function leftover_lines(repository) {
   const files = repository.leftover_files || [];
-  if (!files.length) return null;
-  return h(".reason.warn", null, word("configure.leftover", { files: files.join(", ") }));
+  return [
+    repository.leftover_index_lock
+      ? h(".reason.warn", null, word("configure.index_lock",
+        { file: repository.leftover_index_lock }))
+      : null,
+    files.length
+      ? h(".reason.warn", null, word("configure.leftover", { files: files.join(", ") }))
+      : null,
+  ];
 }
 
 // The amber line of the commit block when git has no identity the person
@@ -777,7 +785,8 @@ function configure_dialog(site, repository) {
     const patterns = draft.patterns.map((item) => item.pattern);
     const files = configure_files(is_new, draft, repository);
     const is_changed = is_new ? draft.patterns.length > 0
-      : files.length > 0 || Boolean((repository.leftover_files || []).length);
+      : files.length > 0 || Boolean((repository.leftover_files || []).length)
+        || Boolean(repository.leftover_index_lock);
     const is_ready = is_changed || (draft.is_push && draft.is_push_due);
     const message = draft.message != null ? draft.message : default_message(draft, before);
     async function commit() {
@@ -810,7 +819,7 @@ function configure_dialog(site, repository) {
           ...patterns_editor(draft, redraw)),
         commit_block(draft, redraw, files.length ? files : [".gitattributes"], message,
           !is_changed, identity_line(repository), draft.is_push_due,
-          leftover_line(repository)),
+          leftover_lines(repository)),
         answer_line(draft.answer),
       ],
       actions: [

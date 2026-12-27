@@ -13,9 +13,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::constants::{
     LFS_ADDRESS_SETTINGS_PATTERN, LFS_ATTRIBUTES_FILE_NAME, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME,
-    LFS_CONFIG_FILE_NAME, LFS_CONVERT_INDEX_FILE_NAME, LFS_INFO_ATTRIBUTES_LABEL,
-    LFS_INFO_ATTRIBUTES_NAME, LFS_LOCAL_OBJECTS_DIR, LFS_RUN_LOCK_FILE_NAME, LFS_RUN_LOCK_STEP,
-    LFS_RUN_LOCK_WAIT, LFS_RUN_RECORD_FILE_NAME,
+    LFS_CONFIG_FILE_NAME, LFS_CONVERT_INDEX_FILE_NAME, LFS_INDEX_LOCK_NAME,
+    LFS_INFO_ATTRIBUTES_LABEL, LFS_INFO_ATTRIBUTES_NAME, LFS_LOCAL_OBJECTS_DIR,
+    LFS_RUN_LOCK_FILE_NAME, LFS_RUN_LOCK_STEP, LFS_RUN_LOCK_WAIT, LFS_RUN_RECORD_FILE_NAME,
 };
 use crate::errors::{GitCommandError, LfsConfigureError, Refusal, RepositoryLfsError};
 use crate::lfs::configure_leftover::{
@@ -870,19 +870,37 @@ impl<'a> LfsConfigureApplier<'a> {
         };
         let temporary_files = temporary_paths
             .into_iter()
-            .map(|path| LfsTemporaryFile {
-                name: path.strip_prefix(&self.folder).map_or_else(
-                    |_| path.display().to_string(),
-                    |relative| relative.to_string_lossy().replace('\\', "/"),
-                ),
-                path,
-            })
+            .map(|path| self.left_file(path))
             .collect();
+        let index_lock = if recorded.is_some() {
+            let lock = self
+                .git
+                .git_path(&self.folder, LFS_INDEX_LOCK_NAME)
+                .map_err(GitCommandError::from)?;
+            fs::symlink_metadata(&lock)
+                .is_ok()
+                .then(|| self.left_file(lock))
+        } else {
+            None
+        };
         Ok(Some(LfsConfigureLeftover {
             put_backs,
             temporary_files,
             is_recorded: recorded.is_some(),
+            index_lock,
         }))
+    }
+
+    /// Returns a file a stopped run left, named by its path from the top
+    /// folder with `/` between its parts, or by its whole path outside it.
+    fn left_file(&self, path: PathBuf) -> LfsTemporaryFile {
+        LfsTemporaryFile {
+            name: path.strip_prefix(&self.folder).map_or_else(
+                |_| path.display().to_string(),
+                |relative| relative.to_string_lossy().replace('\\', "/"),
+            ),
+            path,
+        }
     }
 
     /// Returns each file of a record as it is now.
@@ -929,14 +947,18 @@ impl<'a> LfsConfigureApplier<'a> {
         Ok(found)
     }
 
-    /// Puts back each file and index entry of a stopped run's leftover,
-    /// removes its temporary files, then its record. A stop in between
-    /// leaves the record, and the next run finds the rest.
+    /// Removes git's lock of the index a stopped run left, puts back each
+    /// file and index entry of its leftover, removes its temporary files,
+    /// then its record. A stop in between leaves the record, and the next
+    /// run finds the rest.
     fn remove_leftover(
         &self,
         leftover: &LfsConfigureLeftover,
         paths: &LfsRunPaths,
     ) -> Result<(), RepositoryLfsError> {
+        if let Some(lock) = &leftover.index_lock {
+            remove_if_present(&lock.path)?;
+        }
         for put_back in &leftover.put_backs {
             let Some(bytes) = &put_back.bytes else {
                 continue;
@@ -1545,6 +1567,52 @@ mod tests {
                 assert_eq!(String::from_utf8_lossy(&bytes), edited);
             }
         }
+    }
+
+    #[test]
+    fn git_s_lock_a_stopped_run_left_is_named_and_removed_before_the_restore() {
+        let Some(clone) = Scratch::new() else {
+            return;
+        };
+        let first = clone.plan(&["*.psd"], false);
+        assert!(clone.apply(&first, Some(LfsRunPoint::Added)).is_none());
+        // git stopped with the run, holding its lock of the index.
+        let lock = clone.folder.join(".git/index.lock");
+        fs::write(&lock, b"").unwrap();
+        let second = clone.plan(&["*.bin"], false);
+        let leftover = second.leftover.as_ref().unwrap();
+        assert_eq!(leftover.index_lock_name(), Some(".git/index.lock"));
+        assert_eq!(leftover.named_files(), [".lfsconfig", ".gitattributes"]);
+        clone.apply(&second, None).unwrap().unwrap();
+        assert!(!lock.exists());
+        assert_eq!(
+            clone.head_attributes(),
+            "*.bin filter=lfs diff=lfs merge=lfs -text\n"
+        );
+        assert_eq!(clone.run(&["status", "--porcelain"]), "");
+        assert!(clone.run_files().is_empty(), "{:?}", clone.run_files());
+    }
+
+    #[test]
+    fn git_s_lock_with_no_record_of_a_stopped_run_is_left_and_refuses_as_before() {
+        let Some(clone) = Scratch::new() else {
+            return;
+        };
+        let lock = clone.folder.join(".git/index.lock");
+        fs::write(&lock, b"").unwrap();
+        let plan = clone.plan(&["*.bin"], false);
+        assert_eq!(plan.leftover, None);
+        let error = clone.apply(&plan, None).unwrap().unwrap_err();
+        assert!(
+            matches!(
+                error,
+                LfsConfigureError::Commit(RepositoryLfsError::Git(GitCommandError::Failed { .. }))
+            ),
+            "{error:?}"
+        );
+        assert!(lock.exists());
+        assert!(!clone.folder.join(".gitattributes").exists());
+        assert!(!clone.folder.join(".lfsconfig").exists());
     }
 
     #[test]

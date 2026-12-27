@@ -57,6 +57,9 @@ pub struct LfsConfigureLeftover {
     pub(crate) temporary_files: Vec<LfsTemporaryFile>,
     /// Whether a record of the stopped run is there to remove.
     pub(crate) is_recorded: bool,
+    /// git's lock of the index, which a git the stopped run started left,
+    /// or `None`.
+    pub(crate) index_lock: Option<LfsTemporaryFile>,
 }
 
 impl LfsConfigureLeftover {
@@ -69,9 +72,20 @@ impl LfsConfigureLeftover {
             .chain(self.temporary_files.iter().map(|file| file.name.clone()))
             .collect()
     }
+
+    /// Returns git's lock of the index that the run removes, as a path from
+    /// the top folder, or `None`.
+    pub fn index_lock_name(&self) -> Option<&str> {
+        self.index_lock.as_ref().map(|lock| lock.name.as_str())
+    }
+
+    /// Returns whether the run removes or puts back anything.
+    pub fn is_named(&self) -> bool {
+        !self.put_backs.is_empty() || !self.temporary_files.is_empty() || self.index_lock.is_some()
+    }
 }
 
-/// A temporary file a stopped configure run left.
+/// A temporary file a stopped configure run left, its own or its git's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LfsTemporaryFile {
     /// The path from the top folder with `/` between its parts, or the whole

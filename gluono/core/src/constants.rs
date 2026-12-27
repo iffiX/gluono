@@ -353,6 +353,10 @@ pub const LFS_RUN_LOCK_WAIT: Duration = Duration::from_secs(2);
 /// The pause between two tries of a configure run's lock.
 pub const LFS_RUN_LOCK_STEP: Duration = Duration::from_millis(50);
 
+/// git's lock of a clone's index, as `git rev-parse --git-path` takes it.
+/// A configure removes it with the leftover of a stopped run alone.
+pub const LFS_INDEX_LOCK_NAME: &str = "index.lock";
+
 /// The middle of the name of the file a configure writes beside another
 /// and renames over it: `<name>.gluono-<process id>.tmp`.
 pub const LFS_TEMPORARY_FILE_INFIX: &str = ".gluono-";

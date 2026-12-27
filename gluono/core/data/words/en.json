@@ -227,6 +227,7 @@
   "lfs.plan_upload": "Before the push, uploads the LFS objects of the site's branches that this clone has.",
   "lfs.plan_setting": "Removes {key} = {value} from the clone's git configuration.",
   "lfs.plan_replace": "Replaces the LFS server {address} in .lfsconfig.",
+  "lfs.plan_index_lock": "Removes git's lock {file}, left by the interrupted configure.",
   "lfs.plan_leftover": "The last configure was interrupted. This run first restores: {files}.",
   "lfs.plan_identity": "git has no name and email set. The commits use {name} <{email}>.",
   "lfs.question": "Make these commits?",

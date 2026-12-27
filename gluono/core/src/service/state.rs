@@ -234,6 +234,7 @@ fn compose_repository(
         leftover_files: local
             .map(|held| held.leftover_files.clone())
             .unwrap_or_default(),
+        leftover_index_lock: local.and_then(|held| held.leftover_index_lock.clone()),
         job: held.and_then(repository_job),
         failure: match missing {
             Some(folder) => Some(ControlFailure::of(&Refusal::folder_missing(folder))),
@@ -631,6 +632,9 @@ pub struct ControlRepository {
     /// The files a configure run the system stopped left in the local
     /// clone, which the next configure puts back or removes.
     pub leftover_files: Vec<String>,
+    /// git's lock of the index that the next configure removes with that
+    /// leftover, as a path from the top folder, or `None`.
+    pub leftover_index_lock: Option<String>,
     /// The job running on the repository.
     pub job: Option<ControlJob>,
     /// The failure of the last action on the repository.
@@ -1306,6 +1310,7 @@ mod tests {
                 "lfs_settings",
                 "lfs_server",
                 "leftover_files",
+                "leftover_index_lock",
                 "job",
                 "failure",
             ])

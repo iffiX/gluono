@@ -127,6 +127,9 @@ pub(super) struct RepositoryModel {
     /// The files a configure run the system stopped left, which the next
     /// configure puts back or removes.
     pub(super) leftover_files: Vec<String>,
+    /// git's lock of the index that the next configure removes with that
+    /// leftover, as a path from the top folder, or `None`.
+    pub(super) leftover_index_lock: Option<String>,
     /// The job running on the repository, with its percentage.
     pub(super) job: Option<(JobKind, Option<u8>)>,
     /// The step of a running configure or clone, with the progress of its

@@ -154,7 +154,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
     let has_leftover = plan
         .leftover
         .as_ref()
-        .is_some_and(|leftover| !leftover.named_files().is_empty());
+        .is_some_and(LfsConfigureLeftover::is_named);
     if plan.files.is_empty() && !plan.is_convert && !has_leftover {
         let is_push_due = plan.is_push
             && match applier.is_push_due(site_repository) {
@@ -386,6 +386,13 @@ fn describe_plan(
     lines.push(words.word("lfs.patterns", &[("patterns", &patterns)]));
     if let Some(address) = &plan.replaced_address {
         lines.push(words.word("lfs.plan_replace", &[("address", &shown_address(address))]));
+    }
+    if let Some(lock) = plan
+        .leftover
+        .as_ref()
+        .and_then(LfsConfigureLeftover::index_lock_name)
+    {
+        lines.push(words.word("lfs.plan_index_lock", &[("file", lock)]));
     }
     let left = plan
         .leftover
