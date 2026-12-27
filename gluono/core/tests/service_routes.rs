@@ -251,6 +251,20 @@ impl Service {
         }
     }
 
+    /// Reads the stream until a document passes a check, failing the test
+    /// when a repository's job shows no progress for `WAIT`.
+    async fn wait_for_job(&self, full_name: &str, check: impl Fn(&Value) -> bool) -> Value {
+        let mut events = self.events().await;
+        let mut progress = JobProgress::new();
+        loop {
+            let document = events.next(progress.deadline).await;
+            if check(&document) {
+                return document;
+            }
+            progress.read(&document, full_name);
+        }
+    }
+
     /// Stops the service and returns the text of its log.
     async fn stop(mut self) -> String {
         if let Some(stop) = self.stop.take() {
@@ -399,6 +413,39 @@ impl Events {
                 .unwrap()
                 .expect("the stream ended");
             self.text.push_str(std::str::from_utf8(&chunk).unwrap());
+        }
+    }
+}
+
+/// The last progress a repository's job showed, and the deadline of its
+/// next progress.
+struct JobProgress {
+    shown: Value,
+    deadline: Instant,
+}
+
+impl JobProgress {
+    fn new() -> Self {
+        Self {
+            shown: Value::Null,
+            deadline: Instant::now() + WAIT,
+        }
+    }
+
+    /// Moves the deadline when a document shows a new job, a new step, a
+    /// count that rose or the job's end.
+    fn read(&mut self, document: &Value, full_name: &str) {
+        let job = &row(document, full_name)["job"];
+        let transfer = &job["transfer"];
+        let shown = json!([
+            job["kind"],
+            job["step"],
+            transfer["objects"],
+            transfer["bytes"]
+        ]);
+        if shown != self.shown {
+            self.shown = shown;
+            self.deadline = Instant::now() + WAIT;
         }
     }
 }
@@ -2192,7 +2239,7 @@ async fn a_configure_s_push_shows_its_step_and_rising_numbers_and_ends_with_no_j
         json!({ "host": "github.com", "repository": "fake-account/atlas", "parent": parent });
     service.ask_ok("clone_repository", clone).await;
     service
-        .wait_for(|document| {
+        .wait_for_job("fake-account/atlas", |document| {
             let atlas = row(document, "fake-account/atlas");
             atlas["job"].is_null() && atlas["folder"].is_string()
         })
@@ -2213,11 +2260,12 @@ async fn a_configure_s_push_shows_its_step_and_rising_numbers_and_ends_with_no_j
         row(&answer, "fake-account/atlas")["job"]["kind"],
         "configure"
     );
-    let deadline = Instant::now() + WAIT;
+    let mut progress = JobProgress::new();
     let mut steps: Vec<String> = Vec::new();
     let mut pushed: Vec<(u64, u64, u64)> = Vec::new();
     let last = loop {
-        let document = events.next(deadline).await;
+        let document = events.next(progress.deadline).await;
+        progress.read(&document, "fake-account/atlas");
         let job = &row(&document, "fake-account/atlas")["job"];
         if job.is_null() {
             if steps.is_empty() {
