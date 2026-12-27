@@ -200,6 +200,7 @@ missing service manager when the account has none.
 | The rendered units | Unit tests of `service_unit.rs`, as text. |
 | The registration on each system | Unit tests in `platforms/` against a fake `systemctl`, `launchctl` and `reg`: registered, on, off, read back, removed, removed twice, no session. The stop of a service with none against a fake process directory, `lsof` and shell. |
 | A real init and deinit | `packaging/lab/install_check.sh`, in a container with systemd and in one without. `packaging/ci/service_check.sh` on each CI runner. |
+| The deinit's request to quit | Unit tests of `service_quit.rs` against a held lock, and of the pipe's delivery in `platforms/windows.rs`. `packaging/lab/deinit_check.sh`: the tar on Ubuntu 22.04 with systemd and without, idle and during a push of 20 MB and of 300 MB. |
 | The host and the stream, with no web view | Unit tests of `host_request.rs` and `service_events.rs` against a local server. |
 | The window in WebKitGTK | `gluono/gui/tests/window.rs` against a fake service, under a virtual display in the container of `packaging/lab/gui_check.sh`. |
 | The real page in the window | The step `page` of `packaging/lab/gui_check.sh`: `gluono_gui` against `gluono --dev serve`, its storage row, `set_theme` from the page, and a pushed document (`packaging/lab/gui/page_session.sh`). |
