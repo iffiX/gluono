@@ -53,13 +53,15 @@ renders:
 [credential "https://github.com"]
 	helper =
 	helper = /usr/local/bin/gluono credential
+[lfs "http://127.0.0.1:23245"]
+	activitytimeout = 300
 [url "https://github.com/"]
 	insteadOf = git@github.com:
 	insteadOf = ssh://git@github.com/
 ```
 
 An account whose service moved to 23247, because another account's service
-holds 23245, gets the service's own address in both places:
+holds 23245, gets the service's own address in all three places:
 
 ```ini
 [credential "http://127.0.0.1:23247"]
@@ -68,6 +70,8 @@ holds 23245, gets the service's own address in both places:
 [credential "https://github.com"]
 	helper =
 	helper = /usr/local/bin/gluono credential
+[lfs "http://127.0.0.1:23247"]
+	activitytimeout = 300
 [url "http://127.0.0.1:23247/"]
 	insteadOf = http://127.0.0.1:23245/
 [url "https://github.com/"]
@@ -81,8 +85,16 @@ holds 23245, gets the service's own address in both places:
 | One `[credential "<address>"]` for the service, and one for each site's host | git runs the helpers set for an address for that address alone. A host that is no site of Gluono's keeps the person's own helpers. |
 | `helper =` before Gluono's helper | An empty value resets the helpers git has read so far. E2 showed that a generic helper written before Gluono's lines is never asked. |
 | The service's address is `http://127.0.0.1:<port>`, with the port the account's service listens on | E2 showed that git matches the address of `.lfsconfig` as written. `localhost` gets no helper. With the rewrite below, git asks for the rewritten address. |
+| `[lfs "http://127.0.0.1:<port>"]` with `activitytimeout = 300`, the port the account's service listens on | git-lfs drops a request after 30 s with no byte in either direction ([lfs.md](../repository/lfs.md), "The lifetime of an action"). A relayed upload's answer waits for the storage, and a batch waits on a storage's rate limit. A lab experiment ran git 2.34.1 with git-lfs 3.0.2, and git 2.56.1 with git-lfs 3.8.1, against a server whose answer waited 45 s. With this section, a PUT, a batch and a GET each ended in 45 s, with one request. Without it, the PUT was sent again at 30 s, and the batch and the GET were still waiting after 100 s. The section names the address after the rewrite below. On a service moved to 23247, a section of 23245 had no effect, and one of 23247 did. A section of `https://` had no effect. A transfer to any other address keeps 30 s. |
 | `[url "http://127.0.0.1:<port>/"]` with `insteadOf = http://127.0.0.1:23245/`, only when the account's port is another than 23245 | Every repository names 23245, on every machine and under every account. An experiment of the work file ran git 2.34.1 with git-lfs 3.0.2, and git 2.56.1 with git-lfs 3.8.1. git-lfs sent the locks query, the locks verify and the batch to the rewritten port, and none to 23245. A machine with one account has no such section, and its file is what it was before. |
 | One `[url "https://<host>/"]` for each site, with `git@<host>:` and `ssh://git@<host>/` | E5 showed that both SSH forms then go over HTTPS: a clone, each submodule and git-lfs's endpoint. A machine without an SSH key clones from a site. |
+
+git-lfs takes the value of the address's section before the general
+`lfs.activitytimeout`, so the `[lfs]` value of the person's file no
+longer reaches the service. Of two sections of the same address, git takes the last value.
+`git config --global lfs.http://127.0.0.1:23245.activitytimeout 600`
+appends a section after the include, and its value wins until an init
+moves the include to the end again.
 
 The text depends on nothing but its inputs. A dry run prints it, and a
 test compares it whole for no site, one site and two sites.

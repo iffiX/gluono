@@ -1,13 +1,15 @@
 //! Renders Gluono's own git configuration file from the sites and the
 //! service's ports: the LFS filter, the credential helper of each address,
-//! the service's own address in place of the one repositories name, and the
-//! HTTPS addresses in place of each site's SSH addresses.
+//! git-lfs's wait for the service, the service's own address in place of
+//! the one repositories name, and the HTTPS addresses in place of each
+//! site's SSH addresses.
 
 use std::fmt::Write;
 
 use crate::config::{ServicePorts, Site};
 use crate::constants::{
-    ENV_DEV_ROOT, GIT_SETUP_HELPER_SUBCOMMAND, GIT_SETUP_SSH_USER, SERVICE_HOST,
+    ENV_DEV_ROOT, GIT_SETUP_HELPER_SUBCOMMAND, GIT_SETUP_LFS_ACTIVITY_TIMEOUT_SECONDS,
+    GIT_SETUP_SSH_USER, SERVICE_HOST,
 };
 
 /// Returns the service's address as git's credential configuration names
@@ -178,6 +180,12 @@ impl GitConfigRenderer {
                 config_subsection(&url)
             );
         }
+        // Writing to a String does not fail.
+        let _ = write!(
+            text,
+            "[lfs {}]\n\tactivitytimeout = {GIT_SETUP_LFS_ACTIVITY_TIMEOUT_SECONDS}\n",
+            config_subsection(&service_url(self.service_ports.own))
+        );
         if self.service_ports.is_moved() {
             // Writing to a String does not fail.
             let _ = write!(
@@ -296,7 +304,9 @@ mod tests {
             renderer(&[]).render(),
             format!(
                 "{HEAD}[credential \"http://127.0.0.1:23245\"]\n\
-                 \thelper =\n\thelper = /usr/local/bin/gluono credential\n"
+                 \thelper =\n\thelper = /usr/local/bin/gluono credential\n\
+                 [lfs \"http://127.0.0.1:23245\"]\n\
+                 \tactivitytimeout = 300\n"
             )
         );
     }
@@ -310,6 +320,8 @@ mod tests {
                  \thelper =\n\thelper = /usr/local/bin/gluono credential\n\
                  [credential \"https://github.com\"]\n\
                  \thelper =\n\thelper = /usr/local/bin/gluono credential\n\
+                 [lfs \"http://127.0.0.1:23245\"]\n\
+                 \tactivitytimeout = 300\n\
                  [url \"https://github.com/\"]\n\
                  \tinsteadOf = git@github.com:\n\
                  \tinsteadOf = ssh://git@github.com/\n"
@@ -342,6 +354,16 @@ mod tests {
         assert!(text.find("[url \"https://github.com/\"]").unwrap() < example);
         assert!(text[example..].contains("\tinsteadOf = git@git.example.org:\n"));
         assert_eq!(text.matches("\thelper =\n").count(), 3);
+        assert_eq!(text.matches("[lfs ").count(), 1);
+    }
+
+    #[test]
+    fn git_lfs_waits_longer_for_the_service_s_own_address_alone() {
+        let text = renderer(&[site("github.com", "sample-account")]).render();
+        assert_eq!(text.matches("activitytimeout").count(), 1);
+        assert!(text.contains("[lfs \"http://127.0.0.1:23245\"]\n\tactivitytimeout = 300\n"));
+        assert!(!text.contains("[lfs]"));
+        assert!(!text.contains("[lfs \"https://"));
     }
 
     #[test]
@@ -366,6 +388,8 @@ mod tests {
                  \thelper =\n\thelper = /usr/local/bin/gluono credential\n\
                  [credential \"https://github.com\"]\n\
                  \thelper =\n\thelper = /usr/local/bin/gluono credential\n\
+                 [lfs \"http://127.0.0.1:23247\"]\n\
+                 \tactivitytimeout = 300\n\
                  [url \"http://127.0.0.1:23247/\"]\n\
                  \tinsteadOf = http://127.0.0.1:23245/\n\
                  [url \"https://github.com/\"]\n\

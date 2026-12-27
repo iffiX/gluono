@@ -985,6 +985,13 @@ pub const GIT_SETUP_SERVICE_USERNAME: &str = "gluono";
 /// The account the SSH addresses of a site name, as in `git@github.com:`.
 pub const GIT_SETUP_SSH_USER: &str = "git";
 
+/// The seconds git-lfs waits for a byte from this account's service before
+/// it drops a request, against its default of 30. A relayed upload to
+/// Google Drive, or to an SFTP server without `fsync@openssh.com`, answers
+/// after its last byte reaches the storage, and a batch waits on Google's
+/// rate limit.
+pub const GIT_SETUP_LFS_ACTIVITY_TIMEOUT_SECONDS: u32 = 300;
+
 /// The most cells the line diff of a plan compares, the lines removed times
 /// the lines added between the first and the last line that differ. A
 /// larger diff lists every line of that part as removed, then as added.
