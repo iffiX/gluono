@@ -22,6 +22,7 @@ use crate::lfs::{
     LfsObjectMove, LfsTrash, LfsVersionList, list_clean, local_clones_of, plan_storage_clean,
     read_clean_usages,
 };
+use crate::sites::canonical_folder;
 use crate::system::GitOperator;
 use crate::words::{Words, size_text};
 
@@ -40,8 +41,7 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsCleanArguments) ->
         Ok(clone) => clone,
         Err(code) => return code,
     };
-    let canonical = |folder: &PathBuf| std::fs::canonicalize(folder).unwrap_or(folder.clone());
-    let this_folder = canonical(&clone.folder);
+    let this_folder = canonical_folder(&clone.folder);
     let mut clones = vec![(clone.folder.clone(), clone.prefix.clone())];
     clones.extend(
         local_clones_of(
@@ -50,7 +50,9 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsCleanArguments) ->
             &clone.storage.name,
         )
         .into_iter()
-        .filter(|(folder, prefix)| *prefix == clone.prefix && canonical(folder) != this_folder),
+        .filter(|(folder, prefix)| {
+            *prefix == clone.prefix && canonical_folder(folder) != this_folder
+        }),
     );
     clean_storage(
         &words,

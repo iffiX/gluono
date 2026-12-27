@@ -13,6 +13,14 @@ use crate::errors::{LocalFolderError, ProgramRunError, Refusal};
 use crate::platforms::Platform;
 use crate::system::GitOperator;
 
+/// Returns the one form of a local folder's path that every spelling of the
+/// folder shares: its canonical path, through every symbolic link and with
+/// Windows's long names. A path that cannot be made canonical, as of a
+/// folder that no longer exists, is returned as it is written.
+pub fn canonical_folder(folder: &Path) -> PathBuf {
+    fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
+}
+
 /// Returns whether a remote's address is a repository of a host. The
 /// HTTPS, SSH and `git@host:` forms all count, with or without `.git`.
 ///
@@ -138,11 +146,11 @@ pub fn repository_of_folder(
     git: &GitOperator,
     folder: &Path,
 ) -> Result<Option<FolderRepository>, ProgramRunError> {
-    let canonical = fs::canonicalize(folder).ok();
+    let canonical = canonical_folder(folder);
     let recorded = document
         .repositories
         .iter()
-        .find(|record| canonical.is_some() && fs::canonicalize(&record.folder).ok() == canonical);
+        .find(|record| record.folder == folder || canonical_folder(&record.folder) == canonical);
     if let Some(record) = recorded {
         return Ok(Some(FolderRepository {
             host: record.host.clone(),
@@ -230,6 +238,28 @@ pub struct FolderRepository {
 )]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_s_spellings_share_one_canonical_form() {
+        let scratch = tempfile::tempdir().unwrap();
+        let folder = scratch.path().join("atlas");
+        fs::create_dir_all(&folder).unwrap();
+        let canonical = fs::canonicalize(&folder).unwrap();
+        assert_eq!(canonical_folder(&folder), canonical);
+        assert_eq!(canonical_folder(&canonical), canonical);
+        assert_eq!(
+            canonical_folder(&folder.join("..").join("atlas")),
+            canonical
+        );
+        #[cfg(unix)]
+        {
+            let link = scratch.path().join("link");
+            std::os::unix::fs::symlink(scratch.path(), &link).unwrap();
+            assert_eq!(canonical_folder(&link.join("atlas")), canonical);
+        }
+        let gone = scratch.path().join("gone");
+        assert_eq!(canonical_folder(&gone), gone);
+    }
 
     #[test]
     fn the_https_and_ssh_forms_of_a_repository_count() {

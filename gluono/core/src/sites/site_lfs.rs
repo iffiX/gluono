@@ -24,7 +24,9 @@ use crate::lfs::{
     read_listed_pointers,
 };
 use crate::platforms::Platform;
-use crate::sites::{Site, SiteAddresses, is_remote_of, site_of, usable_site_token};
+use crate::sites::{
+    Site, SiteAddresses, canonical_folder, is_remote_of, site_of, usable_site_token,
+};
 use crate::system::GitOperator;
 
 /// Returns the remotes of a clone whose address names the site's
@@ -375,7 +377,8 @@ impl SiteLfsCache {
             .map(|answer| answer.held_object.is_some())
     }
 
-    /// Stores an answer of a clone, in place of the one before.
+    /// Stores an answer of a clone, in place of the one before under any
+    /// spelling of its folder. The folder is stored in its canonical form.
     ///
     /// # Arguments
     ///
@@ -394,10 +397,13 @@ impl SiteLfsCache {
         tips: Vec<String>,
         held_object: Option<&Oid>,
     ) -> io::Result<()> {
+        let canonical = canonical_folder(folder);
         let mut file = self.read();
-        file.answers.retain(|answer| answer.folder != folder);
+        file.answers.retain(|answer| {
+            answer.folder != folder && canonical_folder(&answer.folder) != canonical
+        });
         file.answers.push(SiteLfsAnswer {
-            folder: folder.to_path_buf(),
+            folder: canonical,
             host: repository.0.to_owned(),
             name: repository.1.to_owned(),
             tips,
@@ -409,13 +415,16 @@ impl SiteLfsCache {
         replace_file(&self.path, &file, |temporary| File::create_new(temporary))
     }
 
-    /// Returns the stored answer of a clone, whatever its tips.
+    /// Returns the stored answer of a clone, whatever its tips. The folder
+    /// matches in its canonical form, or as written.
     fn stored(&self, folder: &Path, repository: (&str, &str)) -> Option<SiteLfsAnswer> {
         let (host, name) = repository;
-        self.read()
-            .answers
-            .into_iter()
-            .find(|answer| answer.folder == folder && answer.host == host && answer.name == name)
+        let canonical = canonical_folder(folder);
+        self.read().answers.into_iter().find(|answer| {
+            (answer.folder == canonical || answer.folder == folder)
+                && answer.host == host
+                && answer.name == name
+        })
     }
 
     /// Returns the stored answers, none when the file is missing, unreadable
@@ -506,6 +515,61 @@ mod tests {
         assert_eq!(cache.answer(folder, ATLAS, &tips(&["c3"])), Some(true));
         let other = ("github.com", "acme/lantern");
         assert_eq!(cache.answer(folder, other, &tips(&["b2"])), None);
+    }
+
+    #[test]
+    fn an_answer_is_found_under_every_spelling_of_its_folder() {
+        let scratch = tempfile::tempdir().unwrap();
+        let cache = SiteLfsCache::new(&scratch.path().join("cache"));
+        let folder = scratch.path().join("atlas");
+        fs::create_dir_all(&folder).unwrap();
+        let spelled = folder.join("..").join("atlas");
+        cache
+            .store(&spelled, ATLAS, tips(&["a1"]), Some(&oid('a')))
+            .unwrap();
+        assert_eq!(cache.answer(&folder, ATLAS, &tips(&["a1"])), Some(true));
+        let canonical = fs::canonicalize(&folder).unwrap();
+        assert_eq!(cache.answer(&canonical, ATLAS, &tips(&["a1"])), Some(true));
+        #[cfg(unix)]
+        {
+            let link = scratch.path().join("link");
+            std::os::unix::fs::symlink(scratch.path(), &link).unwrap();
+            let linked = link.join("atlas");
+            assert_eq!(cache.answer(&linked, ATLAS, &tips(&["a1"])), Some(true));
+            cache.store(&linked, ATLAS, tips(&["b2"]), None).unwrap();
+            assert_eq!(cache.read().answers.len(), 1);
+            assert_eq!(cache.answer(&folder, ATLAS, &tips(&["b2"])), Some(false));
+        }
+        let gone = scratch.path().join("gone");
+        cache.store(&gone, ATLAS, tips(&["c3"]), None).unwrap();
+        assert_eq!(cache.answer(&gone, ATLAS, &tips(&["c3"])), Some(false));
+    }
+
+    #[test]
+    fn an_answer_written_with_the_folder_as_spelled_is_still_found() {
+        let scratch = tempfile::tempdir().unwrap();
+        let folder = scratch.path().join("atlas");
+        fs::create_dir_all(&folder).unwrap();
+        let spelled = folder.join("..").join("atlas");
+        let file = SiteLfsFile {
+            gluono: GLUONO_VERSION.to_owned(),
+            answers: vec![SiteLfsAnswer {
+                folder: spelled.clone(),
+                host: ATLAS.0.to_owned(),
+                name: ATLAS.1.to_owned(),
+                tips: tips(&["a1"]),
+                held_object: None,
+            }],
+        };
+        fs::write(
+            scratch.path().join(SITES_LFS_CACHE_FILE_NAME),
+            serde_json::to_string(&file).unwrap(),
+        )
+        .unwrap();
+        let cache = SiteLfsCache::new(scratch.path());
+        assert_eq!(cache.answer(&spelled, ATLAS, &tips(&["a1"])), Some(false));
+        cache.store(&folder, ATLAS, tips(&["b2"]), None).unwrap();
+        assert_eq!(cache.read().answers.len(), 1);
     }
 
     #[test]

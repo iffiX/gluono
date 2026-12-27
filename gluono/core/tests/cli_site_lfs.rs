@@ -492,3 +492,84 @@ fn site_lfs_whose_object_no_branch_reaches_is_asked_again() {
     assert!(lab.listed("tide-gen").contains(" no LFS "));
     assert_eq!(lab.lfs_requests(), 3);
 }
+
+/// Returns another spelling of a folder: its path through a symbolic link
+/// to its parent on Linux and macOS, and its short name on Windows.
+#[cfg(unix)]
+fn other_spelling(folder: &Path) -> PathBuf {
+    let parent = folder.parent().unwrap();
+    let link = parent.with_file_name(format!(
+        "{}-link",
+        parent.file_name().unwrap().to_str().unwrap()
+    ));
+    std::os::unix::fs::symlink(parent, &link).unwrap();
+    link.join(folder.file_name().unwrap())
+}
+
+/// Returns another spelling of a folder: its path through a symbolic link
+/// to its parent on Linux and macOS, and its short name on Windows.
+#[cfg(windows)]
+fn other_spelling(folder: &Path) -> PathBuf {
+    let script = format!(
+        "(New-Object -ComObject Scripting.FileSystemObject).GetFolder('{}').ShortPath",
+        folder.display()
+    );
+    let output = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let short = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim());
+    if std::env::var_os("CI").is_some() {
+        // Each runner of CI keeps short names, and its temporary folder has one.
+        assert!(short.to_str().unwrap().contains('~'), "{short:?}");
+    }
+    short
+}
+
+#[test]
+fn a_folder_recorded_in_another_spelling_finds_its_site_lfs_answer() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    lab.remote("atlas");
+    let contents = "atlas map\n".repeat(300);
+    let folder = lab.repository("atlas", &contents);
+    lab.git(&folder, &["push", "-q", "-u", "origin", "main"]);
+    let spelled = other_spelling(&folder);
+    let repository = format!("{FAKE_ACCOUNT}/atlas");
+    lab.run_gluono(
+        lab.path(),
+        &[
+            "repo",
+            "folder",
+            &repository,
+            spelled.to_str().unwrap(),
+            "--yes",
+        ],
+    );
+    let document: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(lab.path().join("dev").join("config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        document["repositories"][0]["folder"],
+        spelled.to_str().unwrap()
+    );
+    lab.fake
+        .state()
+        .lfs_held
+        .insert((repository.clone(), lfs_oid(&contents)));
+    let listed = lab.listed("atlas");
+    assert!(listed.contains(" site LFS "), "{listed}");
+    assert_eq!(lab.lfs_requests(), 1);
+    for current in [&folder, &spelled] {
+        let shown = stdout_of(&lab.run_gluono(current, &["repo", "lfs", "show"]));
+        assert!(
+            shown.contains(&format!("Repository: {repository} on github.com\n")),
+            "{shown}"
+        );
+        assert!(shown.contains("LFS: site LFS\n"), "{shown}");
+    }
+    assert_eq!(lab.lfs_requests(), 1);
+}

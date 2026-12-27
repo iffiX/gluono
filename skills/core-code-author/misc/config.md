@@ -188,7 +188,7 @@ their fields.
 | `repositories[]` | the repositories with a local folder on this machine | 0.1.0 |
 | `repositories[].host` | the host of the repository's site | 0.1.0 |
 | `repositories[].name` | the repository, as `owner/name` | 0.1.0 |
-| `repositories[].folder` | the local clone's folder | 0.1.0 |
+| `repositories[].folder` | the local clone's folder, as it was given; another spelling of the same folder matches it | 0.1.0 |
 | `clone_parent` | the parent folder of the last clone, absent before the first | 0.1.0 |
 | `appearance.language` | `system`, `en` or `zh-CN` | 0.1.0 |
 | `appearance.theme` | `system`, `light` or `dark` | 0.1.0 |

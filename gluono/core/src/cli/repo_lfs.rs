@@ -23,7 +23,7 @@ use crate::errors::{
     GitCommandError, ObjectMoveError, ProgramRunError, Refusal, RepositoryLfsError,
 };
 use crate::lfs::{LfsStorageAddress, read_folder_storage};
-use crate::sites::{FolderRepository, local_folder_of, repository_of_folder};
+use crate::sites::{FolderRepository, canonical_folder, local_folder_of, repository_of_folder};
 use crate::system::GitOperator;
 use crate::words::Words;
 
@@ -169,11 +169,11 @@ pub(super) fn repository_path(
 ) -> Result<String, Refusal> {
     let outside = || Refusal::lfs_path_outside(path);
     let relative: PathBuf = if path.is_absolute() {
-        let canonical_folder = std::fs::canonicalize(&clone.folder).unwrap_or(clone.folder.clone());
+        let canonical = canonical_folder(&clone.folder);
         match path.strip_prefix(&clone.folder) {
             Ok(relative) => relative.to_path_buf(),
             Err(_) => path
-                .strip_prefix(&canonical_folder)
+                .strip_prefix(&canonical)
                 .map_err(|_| outside())?
                 .to_path_buf(),
         }
