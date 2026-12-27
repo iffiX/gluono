@@ -218,7 +218,7 @@ row.
 | Dot | green while the storage answers, red while it does not |
 | Title | the name, and its kind as a badge |
 | State line | **已连接** or **无法连接**, the size, **过时** and its size, **回收站** and its size, parted by ` · ` |
-| Mono line | the address |
+| Mono line | the address, a Google Drive storage's `<account>/<folder>` |
 | Reason lines | **`{names}` 正在使用** while a repository with a local folder uses it; **没有过时对象** while **清理** is disabled, and **回收站是空的** while **清空回收站** is |
 | Failure line | the code the storage's last check or job ended in, in red |
 
@@ -234,6 +234,13 @@ An SFTP storage whose host shows another key, the failure
 **清空回收站**, pressed twice ([ui_behavior.md](ui_behavior.md)). The failure
 line names the host and the new key's fingerprint, and the second press,
 **再按一次信任**, makes the storage accept that key from then on.
+
+A Google Drive storage whose sign-in ended, the failure
+`drive_sign_in_expired`, shows **登录** in accent in place of **清理** and
+**清空回收站**. It opens the sign-in dialog over the storage's name, and a
+sign-in that names the storage's account writes its new key and removes the
+failure. Nothing signs in again unasked: Google refused the key, and
+the person's browser alone can grant a new one.
 
 **忘记** removes the storage's configuration and key from this machine
 alone, and the storage's objects stay. **清理** opens the clean dialog over
@@ -307,7 +314,8 @@ and **初始化**, which commits the dialog and wears the glow.
 
 ### Sign in
 
-**登录**, over the site kind's name, shows **验证码** with the site's one-time
+**登录**, over the site kind's name, or over the storage's name for a
+Google Drive storage signed in again, shows **验证码** with the site's one-time
 code in large mono, the hint **在浏览器打开的页面里输入**, and an amber dot with
 **等待授权**. Its buttons are **取消** and **打开浏览器**. The person types the
 code into the site's own page, and the service receives the token from the
@@ -353,7 +361,7 @@ patterns only go.
 
 **类型** is a picker of the kinds in this order, each with its domain as the
 detail: Cloudflare R2, Amazon S3, Backblaze B2, 腾讯云 COS, 阿里云 OSS, MinIO,
-通用 S3, a rule, then **目录** and **SFTP**.
+通用 S3, a rule, then **目录**, **SFTP** and **Google Drive**.
 
 **连接** shows the fields of the kind picked, named as its own console names
 them, and **打开控制台** at the block's top right where the kind has a console:
@@ -369,6 +377,7 @@ them, and **打开控制台** at the block's top right where the kind has a cons
 | 通用 S3 | the endpoint, **区域**, **存储桶**, **Access Key ID**, **Secret Access Key**, the switch **路径风格地址** | no |
 | **目录** | **路径** | no |
 | **SFTP** | **主机**, **用户**, **端口**, **路径**, **登录方式**, then **密码**, or **密钥文件** with **选择** and **口令** | no |
+| **Google Drive** | **账户** with **登录**, then **文件夹**, `Gluono` when empty | no |
 
 The block's last line is **地址**, the address the fields compose, its label
 over it and the address breaking after a slash. A part between two slashes
@@ -379,12 +388,18 @@ the fields under it follow the method: **密码** a secret field, **密钥** a
 path field with **选择** at its right, which opens the system's file dialog,
 and **口令**, a secret field left empty for a key with no passphrase. The
 key file is read when the person presses **测试并添加**, and the storage keeps
-its text. R2 takes a pair of S3 keys,
+its text. Google Drive's **账户** is the sign-in block of a site inside the
+field: **登录** starts the sign-in, then **验证码**, the wait and
+**打开浏览器** follow under the label, and a sign-in that ends shows the
+account it named in place of them. **测试并添加** is disabled until then.
+Its address is `<account>/<folder>`. Closing the dialog drops the sign-in
+the service holds. R2 takes a pair of S3 keys,
 never a Cloudflare API token: a token that manages an account is too
 dangerous, and the account is not always the person's own.
 
 **名称** is last, its default `<kind>-<bucket>` from the kind's short name,
-or `sftp-<host>` for SFTP,
+`sftp-<host>` for SFTP, or `drive-<the account's part before its @>` for
+Google Drive,
 with the hint **写入每个仓库的 .lfsconfig，每台机器上必须相同**. The buttons
 are **取消** and **测试并添加**.
 

@@ -31,7 +31,10 @@ repositories name was held:
     { "name": "sftp-nas-local",
       "address": { "kind": "sftp", "host": "nas.local", "user": "backup", "port": 2222,
                    "path": "/volume1/gluono", "sign_in": "key",
-                   "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA..." } }
+                   "host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA..." } },
+    { "name": "drive-iris",
+      "address": { "kind": "google_drive", "account": "iris@example.com",
+                   "folder": "Gluono", "folder_id": "<folder-id>" } }
   ],
   "repositories": [
     { "host": "github.com", "name": "sample-account/atlas-assets", "folder": "/home/iris/atlas-assets" }
@@ -56,7 +59,8 @@ storage:
   "storages": [
     { "kind": "s3", "name": "r2-main", "access_key_id": "<key-id>", "secret_access_key": "<secret>" },
     { "kind": "sftp_private_key", "name": "sftp-nas-local", "private_key": "<key file's text>",
-      "passphrase": "<passphrase>" }
+      "passphrase": "<passphrase>" },
+    { "kind": "google_drive", "name": "drive-iris", "refresh_token": "<refresh-token>" }
   ]
 }
 ```
@@ -65,6 +69,7 @@ storage:
 | --- | --- |
 | A storage's `address` is its kind's. An S3 address keeps the `provider` and the `endpoint`, `region` and `is_path_style` composed from the provider's fields, as [storage.md](../design/storage/storage.md) says. | The S3 kind reads the composed fields alone, and the provider names the fields the window shows. |
 | An SFTP address keeps the `host`, the `user`, the `port`, the `path` and the sign-in method `sign_in`, `password` or `key`. It also keeps the `host_key` the person accepted, as a line of `known_hosts` with no host and no comment. Its key is an `sftp_password`, or an `sftp_private_key` with its `passphrase` when the key has one. | A public key is no secret, and an issue report that draws on `config.json` shows which key the machine trusts. What signs in stays in the one file to protect ([storage.md](../design/storage/storage.md), "The SFTP kind"). |
+| A Google Drive address keeps the `account` its sign-in named, the `folder`'s name and the `folder_id` every request names the folder by. Its key is a `google_drive` key, the sign-in's `refresh_token`. | The account and the folder are no secret, and the row shows them. The access token is held in a process's memory alone ([storage.md](../design/storage/storage.md), "The Google Drive kind"). |
 | A site's `scopes` are the scopes its sign-in granted, and absent for a sign-in of Gluono 0.1.0 ([sites.md](../design/repository/sites.md), "Signing in"). A new sign-in replaces them. | They are no secret, and an issue report shows them. |
 | A site's `refresh_token` and `expires_at` are present for a token that expires, and absent for one that does not. Their life is in [sites.md](../design/repository/sites.md). | A site stores what its sign-in returned. |
 | `service_port` is absent while the service listens on the port repositories name. The service writes it, inside the lock `config.lock`, when it moves to a spare port ([lfs.md](../design/repository/lfs.md), "Starting and stopping"). | Another account of the machine can hold the port. A machine with one account has a `config.json` with no such field. |
@@ -80,7 +85,7 @@ directions together.
 | Each file, and an export's payload, holds `gluono`: the version of the Gluono that last wrote it, `MAJOR.MINOR.PATCH`. It has no format number. `gluono` is read to tell a shape older than today's, and an issue report prints it. | A format number that never rose while fields were added made an older Gluono call a newer file invalid. The version that wrote a file answers both questions a number was meant for. |
 | Every field is a row of "The field reference" with its meaning and the version it exists since. A field's meaning never changes. A change of meaning is a new field, and a new feature adds a field or a section. | A field read by two versions means one thing to both. |
 | A field or a section this Gluono does not know is not read, and the next write keeps it with its value. This holds in every object Gluono writes. These are the top of each file, each site, each storage and its `address`, each repository and `appearance`, and each site's token and storage's key. The service's log names each such field once per start, by its path and never by its value. | An older Gluono that dropped what it does not know at a write loses what a newer one wrote. A field of `secrets.json` it does not know can hold a secret. |
-| Every site, every storage's `address` and every storage's key names its `kind`, one value per shape: a key is `s3`, `sftp_password` or `sftp_private_key`. Nothing is told apart by which fields are present. | Kinds with the same fields, as two cloud drives, are otherwise one shape. |
+| Every site, every storage's `address` and every storage's key names its `kind`, one value per shape: a key is `s3`, `sftp_password`, `sftp_private_key` or `google_drive`. Nothing is told apart by which fields are present. | Kinds with the same fields, as two cloud drives, are otherwise one shape. |
 | An entry of a kind this Gluono does not know is kept whole and never used. An S3 address of a provider it does not know and an SFTP address of a sign-in it does not know are such entries too. A storage whose address or key is such an entry is listed by its name and its kind with **Needs a newer Gluono**, and has no button. Every use of it is refused with `storage_kind_unknown`, an LFS request with status 404 and words git-lfs prints ([lfs.md](../design/repository/lfs.md), "What the service checks"). A site of such a kind shows the same line and no repository, and git's setup renders nothing for it. Every other site, storage and repository works as if the entry were not there. | A newer machine's configuration copied or exported to an older Gluono keeps working for everything the older one knows. |
 | `MachineConfig::storage_kind_unknown` and `Storage::unknown_kind` of `config/` tell such a storage, and the command line, the service and the export call them. | The window and the command line decide nothing alone ([architecture.md](../design/general/architecture.md)). |
 | The window shows a `language` or a `theme` this Gluono does not know as `system`. A write keeps the value until the person chooses another. | A language a later Gluono adds is no reason to refuse the file. |
@@ -102,7 +107,8 @@ A stored shape only grows, until the user asks for a reorganization.
 
 A secret is a key or a token: the machine key, a site's `token` and
 `refresh_token`, a storage's `secret_access_key`, an SFTP `password`,
-`private_key` and `passphrase`. A field of `secrets.json` this Gluono does
+`private_key` and `passphrase`, and a Google Drive storage's
+`refresh_token`. A field of `secrets.json` this Gluono does
 not know counts as a secret.
 
 | Rule | Reason |
@@ -173,7 +179,7 @@ their fields.
 | `storages[]` | the storages, in the order they were added | 0.1.0 |
 | `storages[].name` | the name `.lfsconfig` addresses the storage by | 0.1.0 |
 | `storages[].address` | the storage's kind and the address of that kind | 0.1.0 |
-| `storages[].address.kind` | `s3` and `directory`; `sftp` since 0.2.0 | 0.1.0 |
+| `storages[].address.kind` | `s3` and `directory`; `sftp` and `google_drive` since 0.2.0 | 0.1.0 |
 | `storages[].address.provider` | of `s3`: `r2`, `aws`, `b2`, `cos`, `oss`, `minio` or `s3` | 0.1.0 |
 | `storages[].address.endpoint` | of `s3`: the service's address | 0.1.0 |
 | `storages[].address.bucket` | of `s3`: the bucket | 0.1.0 |
@@ -185,6 +191,9 @@ their fields.
 | `storages[].address.port` | of `sftp`: the server's port | 0.2.0 |
 | `storages[].address.sign_in` | of `sftp`: `password` or `key` | 0.2.0 |
 | `storages[].address.host_key` | of `sftp`: the server's public key the person accepted | 0.2.0 |
+| `storages[].address.account` | of `google_drive`: the e-mail address of the account the sign-in named | 0.2.0 |
+| `storages[].address.folder` | of `google_drive`: the folder's name in My Drive when the storage was added | 0.2.0 |
+| `storages[].address.folder_id` | of `google_drive`: the folder's id | 0.2.0 |
 | `repositories[]` | the repositories with a local folder on this machine | 0.1.0 |
 | `repositories[].host` | the host of the repository's site | 0.1.0 |
 | `repositories[].name` | the repository, as `owner/name` | 0.1.0 |
@@ -208,13 +217,14 @@ their fields.
 | `sites[].refresh_token` | the token that renews `token`, for a token that expires | 0.1.0 |
 | `sites[].expires_at` | when `token` expires, in seconds since the Unix epoch | 0.1.0 |
 | `storages[]` | each storage's key, keyed by the storage's name | 0.1.0 |
-| `storages[].kind` | `s3`, `sftp_password` or `sftp_private_key` | 0.2.0 |
+| `storages[].kind` | `s3`, `sftp_password`, `sftp_private_key` or `google_drive` | 0.2.0 |
 | `storages[].name` | the storage's name, as in `config.json` | 0.1.0 |
 | `storages[].access_key_id` | of `s3`: the key's id, as the provider's console names it | 0.1.0 |
 | `storages[].secret_access_key` | of `s3`: the key's secret | 0.1.0 |
 | `storages[].password` | of `sftp_password`: the account's password | 0.2.0 |
 | `storages[].private_key` | of `sftp_private_key`: the key file's text | 0.2.0 |
 | `storages[].passphrase` | of `sftp_private_key`: the key's passphrase, absent for a key without one | 0.2.0 |
+| `storages[].refresh_token` | of `google_drive`: the refresh token of the storage's sign-in | 0.2.0 |
 
 ### An export's payload
 

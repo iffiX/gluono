@@ -19,6 +19,7 @@ Beside that table:
 | A program's own name is kept: **git credential helper**, never 凭据助手; **git**, **git-lfs**. | The person reads git's own name in git's own output and documents. |
 | A storage provider's field is named as that provider's console names it: **Access Key ID** and **Secret Access Key** for R2, **keyID** and **applicationKey** for B2, **SecretId** and **SecretKey** for COS. | The person copies the value from that console, under that name. |
 | An SFTP storage's fields are named as `ssh`'s configuration names them: **主机**, **用户**, **端口**, **路径** for `Host`, `User`, `Port` and the directory, then **密码**, or **密钥文件** and **口令** for `IdentityFile` and its passphrase. | The person copies the values from their `~/.ssh/config` and their server. |
+| A Google Drive storage's fields are named as Drive names them: **账户** and **文件夹**. | The person finds the folder in Drive under that name. |
 
 ## Controls
 

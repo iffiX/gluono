@@ -4,10 +4,12 @@ A storage is one configured place for LFS objects, and `gluono/core/src/backends
 is the code that reads and writes it. Each storage kind implements the trait
 `Backend` of `backends/backend.rs`, and the service, the trash and the
 command line call that trait without knowing the kind. The kinds are `s3`,
-`directory` and `sftp`. The S3 kind takes several providers, signs its
-requests with SigV4, and times out and retries by the rules here. The SFTP
-kind speaks SFTP version 3 over an SSH connection that Gluono opens itself,
-signed in with a password or a private key.
+`directory`, `sftp` and `google_drive`. The S3 kind takes several providers,
+signs its requests with SigV4, and times out and retries by the rules here.
+The SFTP kind speaks SFTP version 3 over an SSH connection that Gluono opens
+itself, signed in with a password or a private key. The Google Drive kind
+keeps its objects in a folder of the person's Drive, signed in to Google
+with a one-time code.
 
 The fields of a storage in `config.json` and its key in `secrets.json` are
 in [misc/config.md](../../misc/config.md). Why the product has storages at all is in
@@ -28,7 +30,7 @@ its kind. It matches on the address's `kind` and returns a
 | `delete` | Deletes an object. A missing object is a success. |
 | `copy` | Writes a new object at a target key with a source's bytes. |
 | `probe` | Checks that the storage is reachable with its key. `storage list` shows the result. |
-| `signed_address` | Returns an address for one GET or PUT, valid for a lifetime, that anyone sends without the storage's key. The directory and SFTP kinds return `SigningUnsupported`. |
+| `signed_address` | Returns an address for one GET or PUT, valid for a lifetime, that anyone sends without the storage's key. The directory, SFTP and Google Drive kinds return `SigningUnsupported`. |
 
 | Rule | Reason |
 | --- | --- |
@@ -45,6 +47,7 @@ its kind. It matches on the address's `kind` and returns a
 | `s3` | An object of a bucket at its key, every request signed with SigV4 by `s3_signature.rs`. | Yes |
 | `directory` | A file under the root at the path its key names. | No. The service relays the bytes. |
 | `sftp` | A file under a directory of an SFTP server at the path its key names. | No. The service relays the bytes. |
+| `google_drive` | A file of a Drive folder at the path its key names, one Drive folder per component. | No. The service relays the bytes. |
 
 | Rule | Reason |
 | --- | --- |
@@ -100,6 +103,49 @@ from differs: `~/.ssh/known_hosts` under `HOME` on Linux and macOS, and
 under `USERPROFILE` on Windows, where OpenSSH keeps it. CI runs the suite of
 the kind against an OpenSSH server on Linux, macOS and Windows, with a
 password and with a key.
+
+## The Google Drive kind
+
+`backends/google_drive.rs` holds the operations and
+`google_drive_api.rs` their requests to the Drive API v3.
+`google_oauth.rs` is Google's sign-in: the device flow with its one-time
+code, and the refresh of an access token. `google_drive_setup.rs` holds what
+`storage add`, `storage sign-in` and the window's add share: the folder's
+name, the default name, the account and the folder of a new storage. The
+timeouts and repeats of its requests are in "Requests, timeouts and
+retries".
+
+An address is the account's e-mail address, the folder's name and the
+folder's id. The refresh token of the storage's sign-in is its key in
+`secrets.json` ([misc/config.md](../../misc/config.md)). The access token it
+renews is held in the memory of a process alone.
+
+| Rule | Reason |
+| --- | --- |
+| A storage signs in through Google's device flow with the scope `drive.file` and no other. The person enters a one-time code on Google's page, as for a site ([sites.md](../repository/sites.md), "Signing in"). | `drive.file` reaches the files Gluono made alone, is a scope Google grants an app without a review, and is one of the two Drive scopes the device flow takes. |
+| Each Google Drive storage has its own sign-in, so two storages can be two accounts. | The key belongs to the storage, as every other kind's does. |
+| The app's client id and client secret are compiled in from the build's environment, `GLUONO_GOOGLE_CLIENT_ID` and `GLUONO_GOOGLE_CLIENT_SECRET`, read in `constants.rs`. A build without them adds and opens no Google Drive storage, and refuses with `drive_client_missing`. | Google refuses a refresh without the client secret. The secret is in no file of the repository. |
+| A process refreshes the access token at its first request and when the token ends within 5 minutes. A refresh writes nothing. A 401 refreshes once and repeats the request once. | Google returns no new refresh token, and an access token lasts an hour. |
+| A refresh Google refuses with `invalid_grant` ends the sign-in. Every request of that storage in that process is refused with `drive_sign_in_expired`, and nothing tries the refresh again. The storage's row shows the code and **登录** in place of **清理** and **清空回收站**. `gluono storage sign-in` and the row's **登录** sign in again, and the new sign-in must name the storage's account, else `drive_account_mismatch`. | A refused refresh token is final. The folder's files belong to that account, so another account finds none of them. |
+| `storage add` finds the folder of the name given, `Gluono` by default, at the top of My Drive among the folders Gluono made, or makes one. Every request names the folder by its id. | Under `drive.file` Gluono sees the folders it made alone, so a second machine of the same account finds the first one's folder. A folder renamed in Drive keeps working. |
+| A key is found by a walk of its components by name and parent. The ids of the folders found are kept for the life of the process, and a request that finds a kept folder gone reads the folders again once. | Drive names a file by its id, and a folder's name is no path. A lookup costs 0.14 s, and each kept folder saves one. |
+| Drive holds two files of one name in one folder, which two writers at one moment make. A read takes the one made first, by `createdTime` then by id, and a list shows that one alone. A write keeps that one and deletes the others. Two folders of one name are read the same way, and a write moves the later folders' files into the first one and deletes each later folder once it is empty. | Two creates of one name at one moment both succeed. A read that takes one rule gives one object on every machine. A folder is deleted with everything under it, and Drive refuses a `drive.file` sign-in the delete of a folder of many files with `appNotAuthorizedToChild`, so it is deleted empty alone. |
+| A write uploads the object's bytes in one request of a resumable session, the stream read once. An existing file at the key gets the new bytes and keeps its id. The answer names the `size` and the `sha256Checksum` Drive stored, and both must equal the bytes sent, else the write fails with `AnswerInvalid`. | The lab measured the checksum in the upload's answer equal to the local SHA-256 at once, so nothing is downloaded to check an object. An upload cut before its end leaves nothing at the key, or the old bytes. |
+| The session's address is the upload's credential and goes into no error, log line or document. The request that sends the bytes has no token. | Anyone with the address can finish the upload for a week. An access token that ends during a long upload stops nothing. |
+| A copy is Drive's `files.copy` into the target's folder, made first. A delete is a permanent delete, and a missing file is a success. | Drive's trash is no place for Gluono's objects: Gluono has a trash in the storage, and Drive's trash counts against the account's space. |
+| A list walks the folders in key order by component, reading the children of up to 50 folders in one request and up to 4 requests at once. A page ends with its last key as the next position. | A folder costs one request, and an object's key has four folders above it. Drive's page tokens expire within hours. |
+| A probe reads the storage's folder by its id. A folder gone or in Drive's trash fails with `drive_folder_missing`. | A folder the person deleted in Drive fails every write later. |
+| 403 `storageQuotaExceeded` is refused with `drive_quota_exceeded`. | The person frees space or buys more, and a repeat gets the same answer. |
+
+Two machines that write one new path at one moment can each make its folder
+and its file. The rules above give one reading, and the next write removes
+the extra file. Nothing stops the two writes themselves.
+
+The kind is the same on the three systems. CI runs its tests against a fake
+of the Drive API on each system. `gluono/core/tests/backends_google_drive.rs`
+also holds a suite ignored in a plain run, which
+`packaging/lab/storage_check.sh drive` runs against a real account, and
+`packaging/lab/trash_check.sh drive` runs the trash's suite there.
 
 ## The providers
 
@@ -174,6 +220,7 @@ trash starts the 30 days it waits there. It is one fact of the kind,
 | `s3` | The object's `Last-Modified`, from a stat or from its entry in a list. |
 | `directory` | The file's modification time. |
 | `sftp` | The file's modification time, in whole seconds. |
+| `google_drive` | The file's `modifiedTime`, which an upload, an overwrite and a copy set to the moment they end. |
 
 | Rule | Reason |
 | --- | --- |
@@ -196,14 +243,17 @@ trash starts the 30 days it waits there. It is one fact of the kind,
 | An SFTP flush, close of a written file, or copy on the server | no limit |
 | A dead SSH connection, noticed by the keepalives of the session | 60 s, four keepalives 15 s apart |
 | Attempts of an SFTP request that sends no object's bytes, a copy among them | 3, each on a connection that has not failed, after 0.5 s and then 1 s |
+| A Google Drive upload, from start to end, with no wait for the next bytes of its answer | 60 s, and 1 s more for each 64 KiB |
+| Attempts of a Google Drive request that sends no object's bytes | 3, after 0.5 s and then 1 s, and one more after a 401 and a refresh. After a rate limit, 7, after 1 s doubling to 32 s, each with up to 1 s more at random |
 
 | Rule | Reason |
 | --- | --- |
-| A small request is repeated after a failed connection, a timeout, a status 5xx or a 429. Any other status is returned at once. | These are the failures a second attempt can pass. A 403 repeats the same refusal. |
+| A small request is repeated after a failed connection, a timeout, a status 5xx or a 429. A Google Drive request is also repeated after a 403 of the reason `userRateLimitExceeded` or `rateLimitExceeded`, and waits after it and after a 429 as the row above says. Any other status is returned at once. | These are the failures a second attempt can pass. Any other 403 repeats the same refusal. Google's rate limits count a minute: the lab's take-back of 1,000 objects met `rateLimitExceeded`, which 0.5 s and 1 s of pause do not pass. |
 | A request that streams an object is sent once. | Its source is a stream read once. git-lfs repeats the whole transfer, and the service returns an error for a failed relay. |
 | A stalled transfer fails after 60 s without new bytes, and a slow one runs to its end. | A 6 GiB object on a slow line takes hours, and only a stall is a fault. |
+| A Google Drive upload waits for no next bytes of its answer, and ends after 60 s and 1 s for each 64 KiB of the object. | Google answers once the last byte is in, so the wait for an answer's next bytes covers the whole upload. The lab's push of four objects of 50 MiB at once, about 0.3 MiB/s each, failed each one after 60 s. The limit stops an upload that stalls. |
 | Each repeat signs the request again. | A signature includes its moment, and S3 rejects one 15 minutes old. |
-| An SFTP request is repeated after a dropped connection or a reply that timed out alone. An SSH open that waited its whole 30 s is returned at once as `ssh_timed_out`, and so are a status of the server, such as `SSH_FX_PERMISSION_DENIED`, a refused sign-in, a host key that is unknown or changed, and a host that is unknown or unreachable. | A new connection passes a dropped one, and a second attempt gets the same refusal. A host that let one open wait 30 s lets the next wait as long: against an address that never answers, a read of the trash waited 91.5 s with three attempts and 30.0 s with one. |
+| An SFTP request is repeated after a dropped or timed-out connection alone. A status of the server, such as `SSH_FX_PERMISSION_DENIED`, a refused sign-in, a host key that is unknown or changed, and a host that is unknown or unreachable are returned at once. | A new connection passes a dropped one, and a second attempt gets the same refusal. |
 | An SFTP flush, the close of a written file and a copy on the server wait with no limit. | Their time grows with the object's size. A flush of 2 GiB on the lab's disk of 33 MB/s ran past 60 s. |
 
 ## Signed addresses
@@ -224,6 +274,7 @@ its own. The caller passes the lifetime.
 | --- | --- |
 | A storage's name is lowercase letters, digits and hyphens, at most 63, neither starting nor ending with a hyphen. | The name is part of every `.lfsconfig` address of the storage, a path component of a URL. |
 | `storage add` reads an S3 storage's secret key from standard input, or from a prompt with no echo on a terminal. No flag takes it. | A flag is saved in the shell's history and shown in the process list of the machine. |
+| `storage add --kind google_drive` prints the one-time code and the address, as `gluono repo site add` does, then waits for the person. The folder is found or made after the question, and the default name is `drive-` and the account's part before its `@`. | A machine with no browser signs in from any other device. The folder appears in the person's Drive only once they said yes. |
 | `storage add` puts, stats, gets and deletes `_gluono/check/` and a random number of 16 hex digits, and writes the storage only when all four passed. Two checks of one storage at once then use two objects. | A storage that cannot do all four fails the first push of every repository on it. |
 | The check lists `_gluono/check/` before its put. After its put, stat, get and delete passed, it deletes each listed check object stored a day or more before the check's object. Both moments are the storage's `stored_at`. A failed list or delete of these fails no add. | A check killed between its put and its delete leaves its object, and nothing else deletes it. A younger object is another machine's check in flight, and the machine's clock can differ from the storage's. |
 | `storage add` writes `secrets.json`, then `config.json`. `forget` writes them in the other order. | A crash between the two writes then leaves a key without a storage, which nothing reads, and never a storage without its key. |

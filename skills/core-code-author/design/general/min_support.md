@@ -27,7 +27,7 @@ a `Cargo.toml` names directly is a row of this table, with its job.
 | --- | --- |
 | `tokio` | The async runtime, and the pipes of the programs the async code starts. |
 | `axum` | The local HTTP server. |
-| `reqwest` with `rustls` | The HTTP client to sites and S3 storages. No OpenSSL. |
+| `reqwest` with `rustls` | The HTTP client to sites, S3 storages, Google's sign-in and the Drive API. No OpenSSL. |
 | `serde`, `serde_json` with `preserve_order` | The configuration document, the state document, API bodies. `preserve_order` keeps the fields of the two files that Gluono does not know in the order they were read. |
 | `clap` | The command line. |
 | `thiserror` | Error kinds. |

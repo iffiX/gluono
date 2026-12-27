@@ -52,13 +52,15 @@ gluono/                The program's parts, side by side.
                        repository_clone.rs a clone, local_folder.rs a
                        repository's local folder.
       backends/        One module per storage kind (s3.rs, directory.rs,
-                       sftp.rs) behind the trait of backend.rs;
-                       object_body.rs an object's stream, object_layout.rs
-                       the keys; s3_signature.rs the SigV4 signer,
-                       s3_provider.rs the providers, s3_xml.rs and
+                       sftp.rs, google_drive.rs) behind the trait of
+                       backend.rs; object_body.rs an object's stream,
+                       object_layout.rs the keys; s3_signature.rs the SigV4
+                       signer, s3_provider.rs the providers, s3_xml.rs and
                        s3_date.rs what S3 writes and reads;
                        sftp_connection.rs one SFTP connection,
-                       sftp_packet.rs its packets.
+                       sftp_packet.rs its packets; google_oauth.rs Google's
+                       sign-in, google_drive_api.rs the Drive API's requests,
+                       google_drive_setup.rs a new storage's folder.
       lfs/             The LFS side: batch.rs the Batch API, pointer.rs the
                        pointer file, relay.rs the transfers that pass
                        through the service; lfs_config.rs `.lfsconfig`,

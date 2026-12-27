@@ -59,7 +59,7 @@ A batch stats each object in the storage, 16 at once, and returns one
 answer per object in the request's order. A download then moves the objects
 missing at their keys back from the trash, also 16 at once.
 
-| Object | S3 kind | Directory and SFTP kinds |
+| Object | S3 kind | Directory, SFTP and Google Drive kinds |
 | --- | --- | --- |
 | download, stored | a signed GET | a GET of the service |
 | download, missing, in the trash | moved back to its key ([cleaning.md](../storage/cleaning.md), "Taking back"), then a signed GET | moved back to its key, then a GET of the service |
@@ -105,7 +105,7 @@ one it saw refused.
 
 | Rule | Reason |
 | --- | --- |
-| A relayed upload streams to the storage. Its length and its SHA-256 are checked chunk by chunk, and a failed check fails the stream before its last bytes reach the storage. The PUT then returns the refusal with 400. | The directory and SFTP kinds then remove their temporary file, and the S3 kind sends an incomplete body the storage drops. The storage keeps nothing of a failed upload. |
+| A relayed upload streams to the storage. Its length and its SHA-256 are checked chunk by chunk, and a failed check fails the stream before its last bytes reach the storage. The PUT then returns the refusal with 400. | The directory and SFTP kinds then remove their temporary file, and the S3 kind and the Google Drive kind send an incomplete body the storage drops. The storage keeps nothing of a failed upload. |
 | Before a refusal is returned, the rest of a body no route read is read and dropped. The bounds are 64 MiB and 10 s. A longer or slower body is cut with its connection after the refusal. When the request has the header `Expect: 100-continue` and no route started to read its body, nothing of the body is read. `service/server.rs` does it for every route. | A connection closed with bytes unread ends in a reset, and a client still sending can lose the refusal. The client reqwest lost 99 to 100 of 100 refusals of 3 MB uploads, and 10% of 50 KB ones on a loaded machine. The server sends `100 Continue` at the first read of a body. Reading and dropping 64 MiB took 50 ms on loopback, as long as an accepted upload of that size. The 10 s let a client send 64 MiB at 6.4 MiB/s. |
 | The SHA-256 is updated on the request's task, one chunk at a time. | A chunk is at most a few hundred KiB. The SHA-256 of 256 KiB took 0.13 ms on the development machine. |
 | An upload of size 0 needs the oid of no bytes. | A body of no bytes reaches no check of the stream. |
@@ -125,8 +125,8 @@ names the storage alone.
 | `storage_unknown`, `storage_kind_unknown`, and `object_missing` of a relayed GET or a verify | 404 |
 | `storage_name_invalid`, `prefix_invalid`, `oid_invalid`, `batch_invalid`, `transfer_unsupported`, `hash_algo_unsupported` of a batch or a relayed GET | 422 |
 | `storage_name_invalid`, `prefix_invalid`, `oid_invalid`, `batch_invalid`, `upload_length_mismatch`, `upload_hash_mismatch`, `object_size_mismatch` of a relayed PUT or a verify | 400 |
-| `storage_unreachable`, `storage_refused`, `storage_answer_invalid` | 502 |
-| `storage_key_missing`, `service_config_unreadable` | 500 |
+| `storage_unreachable`, `storage_refused`, `storage_answer_invalid`, `drive_sign_in_expired`, `drive_quota_exceeded`, `drive_folder_missing` | 502 |
+| `storage_key_missing`, `drive_client_missing`, `service_config_unreadable` | 500 |
 | `machine_key_missing` | 401 |
 | `machine_key_wrong`, `host_refused` | 403 |
 

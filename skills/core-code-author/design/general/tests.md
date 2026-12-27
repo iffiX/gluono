@@ -20,6 +20,13 @@ are in `gluono/core/tests/backends_sftp.rs`, ignored in a plain run:
 `packaging/lab/storage_check.sh` runs them against the lab's server, and
 `packaging/ci/sftp_check.sh` against a server on each CI runner.
 
+The tests of the Google Drive kind are in
+`gluono/core/tests/backends_google_drive.rs`, against the fake of Google's
+sign-in and of the Drive API in `gluono/core/tests/fakes/google_drive.rs`.
+Its tests against a real account are ignored in a plain run, and
+`packaging/lab/storage_check.sh drive` and `trash_check.sh drive` run them
+with a client and a sign-in the environment names.
+
 No test of the first three blocks writes outside its scratch directory,
 reads the developer's git configuration, or connects to an address other
 than loopback. The developer's own repositories and storages stay out of
