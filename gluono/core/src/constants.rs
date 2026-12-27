@@ -615,6 +615,22 @@ pub const PLATFORM_LINUX_PROCESS_STATUS: &str = "/proc/self/status";
 /// and the TCP table `net/tcp`.
 pub const PLATFORM_LINUX_PROC_ROOT: &str = "/proc";
 
+/// The start of the pipe a Gluono program on Windows reads a request to
+/// quit from. The program's process id ends the name.
+pub const PLATFORM_QUIT_PIPE_PREFIX: &str = r"\\.\pipe\gluono_quit_";
+
+/// The message of a request to quit.
+pub const PLATFORM_QUIT_MESSAGE: &str = "quit";
+
+/// The message of a request to quit for an upgrade.
+pub const PLATFORM_QUIT_UPGRADE_MESSAGE: &str = "upgrade";
+
+/// The most bytes a request to quit reads from its pipe.
+pub const PLATFORM_QUIT_MESSAGE_MAX_BYTES: u64 = 16;
+
+/// How long a connection to the pipe has to send its message and close.
+pub const PLATFORM_QUIT_READ_TIMEOUT: Duration = Duration::from_secs(1);
+
 // --- words ---
 
 /// The command line's catalog, in English.

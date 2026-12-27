@@ -1,7 +1,7 @@
 //! Windows: the roots under the account's application data, the
 //! owner-only file as an access list that grants this account alone, the
-//! console events that stop the service, and the service as a value of
-//! the account's `Run` key, which Windows starts at its log on.
+//! console events and the pipe that stop a program, and the service as a
+//! value of the account's `Run` key, which Windows starts at its log on.
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -12,10 +12,13 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
+use tokio::io::AsyncReadExt;
+use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 use tokio::signal::windows::{CtrlC, CtrlClose, ctrl_c, ctrl_close};
 
 use crate::constants::{
-    ENV_USERPROFILE, GLUONO_COMMAND, PLATFORM_CACHE_DIR_NAME, PLATFORM_STATE_DIR_NAME,
+    ENV_USERPROFILE, GLUONO_COMMAND, PLATFORM_CACHE_DIR_NAME, PLATFORM_QUIT_MESSAGE_MAX_BYTES,
+    PLATFORM_QUIT_PIPE_PREFIX, PLATFORM_QUIT_READ_TIMEOUT, PLATFORM_STATE_DIR_NAME,
     PLATFORM_TITLE_DIR_NAME, SERVICE_RUN_KEY, SERVICE_RUN_VALUE_NAME, SERVICE_STARTUP_APPROVED_KEY,
     SERVICE_STARTUP_DISABLED_DATA, SERVICE_STARTUP_ENABLED_DATA, SERVICE_SUBCOMMAND,
     SERVICE_WINDOWLESS_PROGRAM_NAME, SYSTEM_LAUNCHER_TIMEOUT, SYSTEM_NETSTAT_PROGRAM,
@@ -24,7 +27,7 @@ use crate::constants::{
 };
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::platforms::{
-    Platform, PlatformEnvironment, Roots, ServiceRegistration, ServiceUnitPlace,
+    Platform, PlatformEnvironment, QuitReason, Roots, ServiceRegistration, ServiceUnitPlace,
     ServiceUnitRenderer,
 };
 use crate::system::{
@@ -398,18 +401,18 @@ impl Platform for WindowsPlatform {
     }
 }
 
-/// Returns whether the file's access list has one entry, not inherited.
-/// The console events that stop the service on Windows: Ctrl+C and the
-/// console's closing.
+/// What stops the service on Windows: Ctrl+C, the console's closing, and a
+/// request to quit on the program's pipe.
 #[derive(Debug)]
 pub struct StopSignal {
     interrupt: CtrlC,
     close: CtrlClose,
+    quit: QuitRequests,
 }
 
 impl StopSignal {
-    /// Installs the handlers of both events. It runs inside the async
-    /// runtime.
+    /// Installs the handlers of both events and creates the pipe. It runs
+    /// inside the async runtime.
     ///
     /// # Errors
     ///
@@ -418,18 +421,98 @@ impl StopSignal {
         Ok(Self {
             interrupt: ctrl_c()?,
             close: ctrl_close()?,
+            quit: QuitRequests::install()?,
         })
     }
 
-    /// Waits for the first of the two events.
+    /// Waits for the first of the two events or a request to quit.
     pub async fn received(mut self) {
         tokio::select! {
             _ = self.interrupt.recv() => {}
             _ = self.close.recv() => {}
+            _ = self.quit.next() => {}
         }
     }
 }
 
+/// The requests to quit that a Gluono program takes on Windows: a message
+/// on the pipe `\\.\pipe\gluono_quit_<process id>`. The pipe's default
+/// access list lets the system, the administrators and the program's own
+/// account write to it, and every other account read alone.
+#[derive(Debug)]
+pub struct QuitRequests {
+    name: String,
+    server: Option<NamedPipeServer>,
+}
+
+impl QuitRequests {
+    /// Creates the pipe. It runs inside the async runtime. A pipe that
+    /// cannot be created, as when another program holds its name, leaves a
+    /// program that waits for no request.
+    ///
+    /// # Errors
+    ///
+    /// Returns no error on Windows. The signature is the one of Linux and
+    /// macOS.
+    pub fn install() -> io::Result<Self> {
+        let name = format!("{PLATFORM_QUIT_PIPE_PREFIX}{}", std::process::id());
+        let server = quit_pipe(&name, true).ok();
+        Ok(Self { name, server })
+    }
+
+    /// Waits for the next request, and returns its reason. A connection
+    /// that sends no request within its time is closed, and the pipe waits
+    /// for the next one.
+    pub async fn next(&mut self) -> QuitReason {
+        loop {
+            let Some(server) = self.server.as_mut() else {
+                return std::future::pending().await;
+            };
+            let is_connected = server.connect().await.is_ok();
+            let next = quit_pipe(&self.name, false).ok();
+            let Some(mut connection) = std::mem::replace(&mut self.server, next) else {
+                continue;
+            };
+            if !is_connected {
+                continue;
+            }
+            let message = tokio::time::timeout(
+                PLATFORM_QUIT_READ_TIMEOUT,
+                read_quit_message(&mut connection),
+            )
+            .await
+            .unwrap_or_default();
+            if let Some(reason) = QuitReason::from_message(&message) {
+                return reason;
+            }
+        }
+    }
+}
+
+/// Creates an instance of a request pipe that the server reads alone.
+fn quit_pipe(name: &str, is_first: bool) -> io::Result<NamedPipeServer> {
+    ServerOptions::new()
+        .first_pipe_instance(is_first)
+        .access_outbound(false)
+        .reject_remote_clients(true)
+        .create(name)
+}
+
+/// Reads a connection's bytes until it closes or sends the most a message
+/// holds.
+async fn read_quit_message(connection: &mut NamedPipeServer) -> Vec<u8> {
+    let mut message = Vec::new();
+    let mut chunk = [0_u8; 16];
+    while (message.len() as u64) < PLATFORM_QUIT_MESSAGE_MAX_BYTES {
+        match connection.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => message.extend(chunk.iter().take(read)),
+        }
+    }
+    message
+}
+
+/// Returns whether the file's access list has one entry, not inherited.
 #[cfg(test)]
 pub(super) fn is_owner_only(path: &Path) -> bool {
     use crate::constants::{SYSTEM_ICACLS_PROGRAM, SYSTEM_PROGRAM_TIMEOUT};
@@ -819,5 +902,30 @@ exit /b 0\r
             "{error:?}"
         );
         assert!(!fake.join("run").exists());
+    }
+
+    #[tokio::test]
+    async fn a_word_on_the_pipe_is_a_request_to_quit() {
+        use tokio::io::AsyncWriteExt;
+        use tokio::net::windows::named_pipe::ClientOptions;
+
+        let mut requests = QuitRequests::install().unwrap();
+        let name = format!("{PLATFORM_QUIT_PIPE_PREFIX}{}", std::process::id());
+        let sender = tokio::spawn(async move {
+            for message in [&b"hello"[..], b"upgrade"] {
+                let mut client = loop {
+                    match ClientOptions::new().read(false).write(true).open(&name) {
+                        Ok(client) => break client,
+                        Err(_) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+                    }
+                };
+                client.write_all(message).await.unwrap();
+            }
+        });
+        let reason = tokio::time::timeout(std::time::Duration::from_secs(10), requests.next())
+            .await
+            .unwrap();
+        assert_eq!(reason, QuitReason::Upgrade);
+        sender.await.unwrap();
     }
 }

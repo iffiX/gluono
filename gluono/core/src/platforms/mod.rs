@@ -1,8 +1,9 @@
 //! What differs between Linux, macOS and Windows: the roots Gluono writes
 //! under, a file only its owner reads, the signals that stop the service,
 //! the end of a program with every program it started, the files a process
-//! holds open, and the service's registration with the system's service
-//! manager. Each system's implementation is compiled on that system alone.
+//! holds open, the requests to quit an install sends, and the service's
+//! registration with the system's service manager. Each system's
+//! implementation is compiled on that system alone.
 
 mod environment;
 #[cfg(target_os = "linux")]
@@ -10,6 +11,7 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod platform;
+mod quit_request;
 mod roots;
 mod service_unit;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -37,14 +39,15 @@ pub use linux::LinuxPlatform;
 #[cfg(target_os = "macos")]
 pub use macos::MacosPlatform;
 pub use platform::Platform;
+pub use quit_request::QuitReason;
 pub use roots::Roots;
 pub use service_unit::{ServiceRegistration, ServiceUnitPlace, ServiceUnitRenderer};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use unix::StopSignal;
-#[cfg(target_os = "windows")]
-pub use windows::StopSignal;
+pub use unix::{QuitRequests, StopSignal};
 #[cfg(target_os = "windows")]
 pub use windows::WindowsPlatform;
+#[cfg(target_os = "windows")]
+pub use windows::{QuitRequests, StopSignal};
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 compile_error!("Gluono builds for Linux, macOS and Windows.");

@@ -1,6 +1,6 @@
 //! The owner-only file of Linux and macOS, mode 600 from its creation, the
-//! signals that stop the service, and the file and the process of the
-//! service's registration.
+//! signals that stop the service and ask the window to quit, and the file
+//! and the process of the service's registration.
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -15,6 +15,7 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 use crate::constants::PLATFORM_OWNER_ONLY_MODE;
 use crate::errors::{ProgramRunError, Refusal, ServiceRegistrationError};
 use crate::git_setup::replace_file;
+use crate::platforms::QuitReason;
 use crate::system::program::spawn_detached;
 
 /// Creates a new file of mode 600.
@@ -142,6 +143,38 @@ impl StopSignal {
     }
 }
 
+/// The requests to quit that the window program takes on Linux and macOS:
+/// SIGTERM, and SIGUSR2 for an upgrade. Only root and the program's own
+/// account can send them.
+#[derive(Debug)]
+pub struct QuitRequests {
+    terminate: Signal,
+    upgrade: Signal,
+}
+
+impl QuitRequests {
+    /// Installs the handlers of both signals. It runs inside the async
+    /// runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`io::Error`] of a handler the system rejects.
+    pub fn install() -> io::Result<Self> {
+        Ok(Self {
+            terminate: signal(SignalKind::terminate())?,
+            upgrade: signal(SignalKind::user_defined2())?,
+        })
+    }
+
+    /// Waits for the next request, and returns its reason.
+    pub async fn next(&mut self) -> QuitReason {
+        tokio::select! {
+            _ = self.terminate.recv() => QuitReason::Quit,
+            _ = self.upgrade.recv() => QuitReason::Upgrade,
+        }
+    }
+}
+
 /// Returns whether the file's mode is 600.
 #[cfg(test)]
 pub(super) fn is_owner_only(path: &Path) -> bool {
@@ -180,5 +213,27 @@ mod tests {
         std::fs::write(&path, b"{}").unwrap();
         let error = create_owner_only(&path).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    }
+
+    #[tokio::test]
+    async fn sigusr2_is_a_request_to_quit_for_an_upgrade() {
+        use crate::constants::SYSTEM_PROGRAM_TIMEOUT;
+        use crate::system::program::run_program;
+
+        let mut requests = QuitRequests::install().unwrap();
+        let process = std::process::id().to_string();
+        let arguments = [
+            OsStr::new("-c"),
+            OsStr::new("kill -USR2 \"$0\""),
+            OsStr::new(&process),
+        ];
+        run_program("sh", &arguments, &[], SYSTEM_PROGRAM_TIMEOUT)
+            .unwrap()
+            .into_success("sh")
+            .unwrap();
+        let reason = tokio::time::timeout(std::time::Duration::from_secs(10), requests.next())
+            .await
+            .unwrap();
+        assert_eq!(reason, QuitReason::Upgrade);
     }
 }
