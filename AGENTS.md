@@ -170,6 +170,12 @@ page named beside it.
 - **UI names are the field's technical terms as nouns, and hints carry no
   filler.** The names are fixed in product.md.
   ([design/ui/ui_text.md](skills/core-code-author/design/ui/ui_text.md))
+- **No person, round or real machine in a tracked file.** No owner's name
+  outside the copyright line, the README's author line and the repository's
+  address. No round's number, no date of a decision, nobody named as having
+  decided. An example's person is `iris`, its account `sample-account`, its
+  address `127.0.0.1` or a documentation range. The identity scan checks it.
+  ([agent_work_rule/commit.md](skills/core-code-author/agent_work_rule/commit.md))
 - **Documents open with a definition and never end with a summary.** No
   "note that", no recap section, no em dash inside a sentence, no verb a
   machine does not perform. ([doc-author/SKILL.md](skills/doc-author/SKILL.md))
