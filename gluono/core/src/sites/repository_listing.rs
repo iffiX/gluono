@@ -328,10 +328,10 @@ async fn read_site_lfs_state(
         return Ok(Some(state));
     };
     match implementation
-        .lfs_holds_any(token, repository, std::slice::from_ref(&pointer))
+        .lfs_held_object(token, repository, std::slice::from_ref(&pointer))
         .await
     {
-        Ok(is_held) => Ok(state.with_site_objects(Some(is_held))),
+        Ok(held) => Ok(state.with_site_objects(Some(held.is_some()))),
         Err(_) => Ok(Some(state)),
     }
 }

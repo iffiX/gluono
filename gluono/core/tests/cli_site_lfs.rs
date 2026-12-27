@@ -438,3 +438,57 @@ fn a_site_that_cannot_be_asked_refuses_a_storage_and_nothing_is_written() {
     assert_eq!(stderr_of(&refused), "github.com cannot be reached.\n");
     assert!(!gone.join(".lfsconfig").exists());
 }
+
+#[test]
+fn site_lfs_whose_object_no_branch_reaches_is_asked_again() {
+    let Some(lab) = Lab::new() else {
+        return;
+    };
+    lab.remote("tide-gen");
+    let folder = lab.repository("tide-gen", &"tide model\n".repeat(200));
+    lab.git(&folder, &["rm", "-q", "model.bin"]);
+    lab.git(&folder, &["commit", "-q", "-m", "No model on main."]);
+    lab.git(
+        &folder,
+        &["push", "-q", "--no-verify", "-u", "origin", "main"],
+    );
+    lab.git(&folder, &["checkout", "-q", "-b", "assets"]);
+    let asset = "tide asset, on a branch alone\n".repeat(100);
+    lab.commit_file(&folder, "asset.bin", &asset);
+    lab.git(&folder, &["push", "-q", "--no-verify", "origin", "assets"]);
+    let repository = format!("{FAKE_ACCOUNT}/tide-gen");
+    lab.fake
+        .state()
+        .lfs_held
+        .insert((repository.clone(), lfs_oid(&asset)));
+    assert!(lab.listed("tide-gen").contains(" site LFS "));
+    assert_eq!(lab.lfs_requests(), 1);
+    let cache = lab.path().join("dev").join("cache").join("site_lfs.json");
+    let cache: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(cache).unwrap()).unwrap();
+    assert_eq!(cache["version"], 2);
+    assert_eq!(cache["answers"][0]["held_object"], lfs_oid(&asset));
+
+    let second = "tide asset, a second file\n".repeat(100);
+    lab.commit_file(&folder, "second.bin", &second);
+    lab.git(&folder, &["push", "-q", "--no-verify", "origin", "assets"]);
+    assert!(lab.listed("tide-gen").contains(" site LFS "));
+    assert_eq!(lab.lfs_requests(), 1);
+
+    lab.git(&folder, &["checkout", "-q", "main"]);
+    lab.git(&folder, &["push", "-q", "origin", "--delete", "assets"]);
+    lab.git(&folder, &["branch", "-q", "-D", "assets"]);
+    assert!(lab.listed("tide-gen").contains(" no LFS "));
+    assert_eq!(lab.lfs_requests(), 1);
+
+    lab.git(&folder, &["checkout", "-q", "-b", "assets"]);
+    lab.commit_file(&folder, "asset.bin", &asset);
+    lab.git(&folder, &["push", "-q", "--no-verify", "origin", "assets"]);
+    assert!(lab.listed("tide-gen").contains(" site LFS "));
+    assert_eq!(lab.lfs_requests(), 2);
+    let replaced = "tide asset, a new version\n".repeat(100);
+    lab.commit_file(&folder, "asset.bin", &replaced);
+    lab.git(&folder, &["push", "-q", "--no-verify", "origin", "assets"]);
+    assert!(lab.listed("tide-gen").contains(" no LFS "));
+    assert_eq!(lab.lfs_requests(), 3);
+}

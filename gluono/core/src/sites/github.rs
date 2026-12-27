@@ -10,6 +10,7 @@ use reqwest::{Client, Response, StatusCode};
 use serde::Deserialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 
+use crate::backends::Oid;
 use crate::config::Secret;
 use crate::constants::{
     GITHUB_API_VERSION, GITHUB_CLIENT_ID, GITHUB_DEVICE_GRANT_TYPE, GITHUB_HOST, GITHUB_KIND_NAME,
@@ -398,14 +399,14 @@ impl GithubSite {
     }
 
     /// Asks the repository's LFS Batch API for a download of objects, and
-    /// returns whether it holds any of them. An action's address is never
+    /// returns the first of them it holds. An action's address is never
     /// read into a value.
     async fn ask_lfs(
         &self,
         token: &Secret,
         repository: &str,
         objects: &[LfsPointer],
-    ) -> Result<bool, SiteRequestError> {
+    ) -> Result<Option<Oid>, SiteRequestError> {
         let address = format!("{}/{repository}{GITHUB_LFS_BATCH_PATH}", self.web);
         for chunk in objects.chunks(SITES_LFS_OBJECTS_PER_REQUEST) {
             let body = serde_json::json!({
@@ -452,15 +453,20 @@ impl GithubSite {
                 });
             }
             let answer: LfsBatchAnswer = read_json(response).await?;
-            if answer
+            let held = answer
                 .objects
                 .iter()
-                .any(|object| object.actions.is_some() && object.error.is_none())
-            {
-                return Ok(true);
+                .filter(|object| object.actions.is_some() && object.error.is_none())
+                .find_map(|object| {
+                    chunk
+                        .iter()
+                        .find(|pointer| object.oid.as_deref() == Some(pointer.oid.as_str()))
+                });
+            if let Some(pointer) = held {
+                return Ok(Some(pointer.oid.clone()));
             }
         }
-        Ok(false)
+        Ok(None)
     }
 
     async fn fetch_blob(
@@ -536,12 +542,12 @@ impl Site for GithubSite {
         Box::pin(self.fetch_tree(token, repository))
     }
 
-    fn lfs_holds_any<'a>(
+    fn lfs_held_object<'a>(
         &'a self,
         token: &'a Secret,
         repository: &'a str,
         objects: &'a [LfsPointer],
-    ) -> SiteFuture<'a, Result<bool, SiteRequestError>> {
+    ) -> SiteFuture<'a, Result<Option<Oid>, SiteRequestError>> {
         Box::pin(self.ask_lfs(token, repository, objects))
     }
 
@@ -566,6 +572,8 @@ struct LfsBatchAnswer {
 /// actions and the error are skipped unread.
 #[derive(Deserialize)]
 struct LfsBatchObjectAnswer {
+    #[serde(default)]
+    oid: Option<String>,
     #[serde(default)]
     actions: Option<IgnoredAny>,
     #[serde(default)]

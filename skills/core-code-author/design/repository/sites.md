@@ -210,8 +210,8 @@ plan all call it.
 | The question is git-lfs's batch request, a `download` of the objects to `https://github.com/<owner>/<name>.git/info/lfs/objects/batch`, with the token as the password of the user `x-access-token`. An object the answer gives an action and no error is held. | It is the request git-lfs itself sends before a download. |
 | A request names at most 100 objects, `SITES_LFS_OBJECTS_PER_REQUEST`, and the requests stop at the first object held. The answer's addresses are read for their presence alone, and never printed, logged or stored. | One held object settles the state. An action's address is signed and lets anyone download the object. |
 | A 401 of the LFS endpoint is a failed request, and no token is renewed or dropped for it. | Only the API tells that the site rejected a token ("The token's life"), and a token that does not expire is gone once dropped. |
-| A refresh sends one request per local clone, about the first 100 objects of its branch tips, when no stored answer applies. Tips whose trees hold no LFS pointer store that the site holds none, with no request. `site_lfs.json` of the cache root stores the answer with the tips. | A refresh has a bound per repository, and the tips are what a clone checks out. |
-| A stored answer that the site holds an object applies at any tips of that folder and repository. One that it holds none applies at its own tips alone. | Site LFS stays fixed once its objects are there, and a push can add the first object. |
+| A refresh sends one request per local clone, about the first 100 objects of its branch tips, when no stored answer applies. Tips whose trees hold no LFS pointer store that the site holds none, with no request. `site_lfs.json` of the cache root stores the answer with the tips and the object held. | A refresh has a bound per repository, and the tips are what a clone checks out. |
+| A stored answer that the site holds an object names that object, and the listing applies it at any tips of that folder and repository. A refresh whose tips moved lists the pointers of the tips' trees. With the object among them it stores the answer again with the new tips and sends no request. Without it, it asks as with no answer. One that it holds none applies at its own tips alone. | A push of the person's own keeps site LFS with no request, and a push can add the first object. Once every branch that used LFS objects is deleted, the site holds objects no branch uses, and the repository takes a storage. |
 | The listing of the state sends no request. Without a stored answer that applies, the state is unknown, and `gluono repo lfs show` prints `LFS state unknown`. | The window draws the state many times a refresh, and `gluono repo lfs show` stays offline. |
 | A plan that gives such a repository a storage checks exactly: it fetches each remote of the site, then sends every object the site's branches reach. A fetch or a request that fails refuses the plan with `site_unreachable` and the host, before anything is written ([configure.md](configure.md), "The plan"). | A storage chosen on a guess leaves the site's objects behind for good. |
 | A repository with no local folder and tracked patterns reads one file of its default branch. It is the first of 126 to 145 bytes, the sizes of an LFS pointer, that is no attributes file and no `.lfsconfig`. No such file gives no LFS. A file that is no pointer, or a request that fails, gives site LFS, and a pointer is checked with one request. | A pointer in the tree is the one sign of an upload that one request checks. Reading every pointer of a tree has no bound. |
@@ -222,10 +222,11 @@ On GitHub, a refresh of a site costs one request per 100 repositories for
 the listing. A repository with no local folder that changed since the last
 read costs one request for its tree and one per `.gitattributes`. A top
 `.lfsconfig` costs one more, and a tree with tracked patterns and a file of
-a pointer's size costs two more. A local clone costs one request while its
-stored answer is that the site holds none and its tips moved, and none
-otherwise. GitHub answers a cut listing when the tree passes 100,000
-entries or 7 MB.
+a pointer's size costs two more. A local clone whose tips moved costs one
+request when its stored answer is that the site holds none. It also costs
+one when the object the site held is one no tip's tree points at any more.
+Otherwise it costs none. GitHub answers a cut listing when the tree passes
+100,000 entries or 7 MB.
 
 | 100 repositories with no folder, each with a top `.gitattributes`, 10 with `.lfsconfig`, 90 with a pointer-sized file | Requests |
 | --- | --- |
@@ -270,4 +271,4 @@ and no token.
 | A local folder's state is read again on every listing, cache or not. | It costs one git process and the attributes files, and no request. |
 | A repository's revision is the moment of its last push and its default branch, both from the listing. A revision equal to the one its cached state was read at keeps that state, unknown among them, at no request. A repository read from its local folder has no revision in the cache. | A push to any branch moves the moment, so an equal pair means the default branch did not change. |
 | The cache's shape is `SITES_CACHE_FORMAT_VERSION`, and a file of another shape is fetched again. | A cache from an older Gluono holds no revision, or a state read with no request to the site's LFS. |
-| The answers of the sites' LFS are `site_lfs.json` of the cache root, one per local folder with its host, repository and tips. Its shape is `SITES_LFS_CACHE_FORMAT_VERSION`, and a file of another shape holds no answer. | A lost answer costs one request at the next refresh. |
+| The answers of the sites' LFS are `site_lfs.json` of the cache root, one per local folder with its host, repository, tips and object held. Its shape is `SITES_LFS_CACHE_FORMAT_VERSION`, and a file of another shape holds no answer. | A lost answer costs one request at the next refresh. |

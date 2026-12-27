@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::backends::Oid;
 use crate::config::{Secret, SiteKind};
 use crate::constants::{
     GITHUB_API_ADDRESS, GITHUB_HOST, GITHUB_KIND_NAME, GITHUB_LABEL, GITHUB_WEB_ADDRESS,
@@ -191,10 +192,10 @@ pub trait Site: Send + Sync {
         repository: &'a str,
     ) -> SiteFuture<'a, Result<SiteTree, SiteRequestError>>;
 
-    /// Returns whether the site's own LFS holds any of a repository's
-    /// objects. It asks about `SITES_LFS_OBJECTS_PER_REQUEST` objects a
-    /// request at most, and stops at the first object held. A kind with no
-    /// LFS of its own holds none.
+    /// Returns the first of a repository's objects the site's own LFS
+    /// holds, or `None` when it holds none of them. It asks about
+    /// `SITES_LFS_OBJECTS_PER_REQUEST` objects a request at most, and stops
+    /// at the first object held. A kind with no LFS of its own holds none.
     ///
     /// # Arguments
     ///
@@ -207,12 +208,12 @@ pub trait Site: Send + Sync {
     /// * [`SiteRequestError::Refused`] with the code `site_rate_limited` when
     ///   the site's rate limit is reached.
     /// * Any other [`SiteRequestError`] when a request failed.
-    fn lfs_holds_any<'a>(
+    fn lfs_held_object<'a>(
         &'a self,
         token: &'a Secret,
         repository: &'a str,
         objects: &'a [LfsPointer],
-    ) -> SiteFuture<'a, Result<bool, SiteRequestError>>;
+    ) -> SiteFuture<'a, Result<Option<Oid>, SiteRequestError>>;
 
     /// Returns the text of a blob of a repository, by its id.
     ///

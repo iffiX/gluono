@@ -226,7 +226,7 @@ pub const SITES_LFS_CACHE_FILE_NAME: &str = "site_lfs.json";
 
 /// The shape of the file of the sites' LFS answers this Gluono reads and
 /// writes. A file of another shape is ignored.
-pub const SITES_LFS_CACHE_FORMAT_VERSION: u32 = 1;
+pub const SITES_LFS_CACHE_FORMAT_VERSION: u32 = 2;
 
 /// The smallest size of a pointer file: its version line, its oid line and
 /// a size line of one digit.

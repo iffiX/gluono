@@ -1,9 +1,9 @@
 //! Whether a site's own LFS holds the objects of a repository with a local
 //! folder: read from the clone's remote-tracking branches of the site and
 //! the answers the site's LFS gave, which the cache root stores by folder
-//! and repository with the branch tips they were asked for. A refresh asks
-//! about the objects of the tips, and a configure about every object of the
-//! branches after a fetch.
+//! and repository with the branch tips they were asked for and the object
+//! held. A refresh asks about the objects of the tips, and a configure about
+//! every object of the branches after a fetch.
 
 use std::fs::{self, File};
 use std::io;
@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::backends::Oid;
 use crate::config::{Secret, Site as SiteEntry, replace_file};
 use crate::constants::{
     SITES_LFS_CACHE_FILE_NAME, SITES_LFS_CACHE_FORMAT_VERSION, SITES_LFS_OBJECTS_PER_REQUEST,
@@ -104,9 +105,10 @@ pub fn read_folder_lfs_state(
 
 /// Asks the site's LFS about the objects of a local clone's site branch
 /// tips, and stores the answer, when the clone's state depends on it and no
-/// stored answer is of the current tips. It asks at most
-/// `SITES_LFS_OBJECTS_PER_REQUEST` objects in one request. A failure leaves
-/// the stored answers as they are.
+/// stored answer is of the current tips. A stored object held that a tip's
+/// tree still points at is stored again with the tips, with no request. It
+/// asks at most `SITES_LFS_OBJECTS_PER_REQUEST` objects in one request. A
+/// failure leaves the stored answers as they are.
 ///
 /// # Arguments
 ///
@@ -143,17 +145,18 @@ pub async fn refresh_site_objects(
     let Some((tips, pointers)) = question else {
         return Ok(());
     };
-    let is_held = implementation
-        .lfs_holds_any(token, repository.1, &pointers)
+    let held = implementation
+        .lfs_held_object(token, repository.1, &pointers)
         .await?;
     // A cache that cannot be written asks again at the next refresh.
-    let _ = SiteLfsCache::new(cache_root).store(folder, repository, tips, is_held);
+    let _ = SiteLfsCache::new(cache_root).store(folder, repository, tips, held.as_ref());
     Ok(())
 }
 
 /// Returns the tips and the pointers a refresh asks about, or `None` when
 /// nothing is asked. A clone whose tips hold no pointer stores that the site
-/// holds none.
+/// holds none, and one whose tips still point at the stored object held
+/// stores it again with the tips.
 fn tip_question(
     git: &GitOperator,
     cache_root: &Path,
@@ -171,16 +174,24 @@ fn tip_question(
         return None;
     }
     let cache = SiteLfsCache::new(cache_root);
-    if cache.answer(folder, (host, name), &branches.tips).is_some() {
+    let stored = cache.stored(folder, (host, name));
+    if stored
+        .as_ref()
+        .is_some_and(|answer| answer.tips == branches.tips)
+    {
         return None;
     }
     let mut revisions = vec!["--no-walk".to_owned()];
     revisions.extend(branches.revisions());
     let revisions: Vec<&str> = revisions.iter().map(String::as_str).collect();
     let mut pointers = read_listed_pointers(git, folder, &revisions).ok()?;
-    if pointers.is_empty() {
+    let still_held = stored
+        .and_then(|answer| answer.held_object)
+        .and_then(|held| pointers.iter().find(|pointer| pointer.oid.as_str() == held))
+        .map(|pointer| pointer.oid.clone());
+    if still_held.is_some() || pointers.is_empty() {
         // A cache that cannot be written lists the tips again at the next refresh.
-        let _ = cache.store(folder, (host, name), branches.tips, false);
+        let _ = cache.store(folder, (host, name), branches.tips, still_held.as_ref());
         return None;
     }
     pointers.truncate(SITES_LFS_OBJECTS_PER_REQUEST);
@@ -228,7 +239,7 @@ pub async fn site_objects_of_plan(
     let cache = SiteLfsCache::new(request.cache_root);
     if pointers.is_empty() {
         // A cache that cannot be written leaves the refresh to ask.
-        let _ = cache.store(request.folder, (host, repository), tips, false);
+        let _ = cache.store(request.folder, (host, repository), tips, None);
         return Ok(Some(false));
     }
     let token_refusal = |error: SiteTokenError| match error {
@@ -247,13 +258,13 @@ pub async fn site_objects_of_plan(
     )
     .await
     .map_err(token_refusal)?;
-    let is_held = implementation
-        .lfs_holds_any(&token, repository, &pointers)
+    let held = implementation
+        .lfs_held_object(&token, repository, &pointers)
         .await
         .map_err(request_refusal)?;
     // A cache that cannot be written leaves the refresh to ask.
-    let _ = cache.store(request.folder, (host, repository), tips, is_held);
-    Ok(Some(is_held))
+    let _ = cache.store(request.folder, (host, repository), tips, held.as_ref());
+    Ok(Some(held.is_some()))
 }
 
 /// What [`site_objects_of_plan`] reads: the machine's roots and sites, and
@@ -350,8 +361,8 @@ impl SiteLfsCache {
 
     /// Returns whether the site holds an object of a clone, or `None`
     /// without a stored answer that applies. An answer that the site holds
-    /// one applies at any tips, and one that it holds none at its own tips
-    /// alone.
+    /// one applies at any tips until a refresh asks again, and one that it
+    /// holds none at its own tips alone.
     ///
     /// # Arguments
     ///
@@ -360,13 +371,9 @@ impl SiteLfsCache {
     /// * `tips` - The clone's site branches, as `<object> <ref>` in byte
     ///   order.
     pub fn answer(&self, folder: &Path, repository: (&str, &str), tips: &[String]) -> Option<bool> {
-        let (host, name) = repository;
-        self.read()
-            .answers
-            .into_iter()
-            .find(|answer| answer.folder == folder && answer.host == host && answer.name == name)
-            .filter(|answer| answer.is_held || answer.tips == tips)
-            .map(|answer| answer.is_held)
+        self.stored(folder, repository)
+            .filter(|answer| answer.held_object.is_some() || answer.tips == tips)
+            .map(|answer| answer.held_object.is_some())
     }
 
     /// Stores an answer of a clone, in place of the one before.
@@ -375,6 +382,8 @@ impl SiteLfsCache {
     ///
     /// * `repository` - The site's host and the repository, as `github.com`
     ///   and `owner/name`.
+    /// * `held_object` - The object the site's LFS holds, or `None` when it
+    ///   holds none of the objects asked.
     ///
     /// # Errors
     ///
@@ -384,7 +393,7 @@ impl SiteLfsCache {
         folder: &Path,
         repository: (&str, &str),
         tips: Vec<String>,
-        is_held: bool,
+        held_object: Option<&Oid>,
     ) -> io::Result<()> {
         let mut file = self.read();
         file.answers.retain(|answer| answer.folder != folder);
@@ -393,12 +402,21 @@ impl SiteLfsCache {
             host: repository.0.to_owned(),
             name: repository.1.to_owned(),
             tips,
-            is_held,
+            held_object: held_object.map(|oid| oid.as_str().to_owned()),
         });
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent)?;
         }
         replace_file(&self.path, &file, |temporary| File::create_new(temporary))
+    }
+
+    /// Returns the stored answer of a clone, whatever its tips.
+    fn stored(&self, folder: &Path, repository: (&str, &str)) -> Option<SiteLfsAnswer> {
+        let (host, name) = repository;
+        self.read()
+            .answers
+            .into_iter()
+            .find(|answer| answer.folder == folder && answer.host == host && answer.name == name)
     }
 
     /// Returns the stored answers, none when the file is missing, unreadable
@@ -438,8 +456,9 @@ struct SiteLfsAnswer {
     /// The clone's site branches it was asked for, as `<object> <ref>` in
     /// byte order.
     tips: Vec<String>,
-    /// Whether the site's LFS holds an object of the clone.
-    is_held: bool,
+    /// The oid of the object the site's LFS holds, or `None` when it holds
+    /// none of the objects asked.
+    held_object: Option<String>,
 }
 
 #[cfg(test)]
@@ -463,20 +482,27 @@ mod tests {
 
     const ATLAS: (&str, &str) = ("github.com", "acme/atlas");
 
+    /// Returns the oid of 64 repeats of a hex digit.
+    fn oid(digit: char) -> Oid {
+        Oid::parse(&digit.to_string().repeat(64)).unwrap()
+    }
+
     #[test]
     fn a_held_answer_holds_at_any_tips_and_a_none_held_one_at_its_own() {
         let scratch = tempfile::tempdir().unwrap();
         let cache = SiteLfsCache::new(scratch.path());
         let folder = Path::new("/work/atlas");
         assert_eq!(cache.answer(folder, ATLAS, &tips(&["a1"])), None);
-        cache.store(folder, ATLAS, tips(&["a1"]), false).unwrap();
+        cache.store(folder, ATLAS, tips(&["a1"]), None).unwrap();
         assert_eq!(cache.answer(folder, ATLAS, &tips(&["a1"])), Some(false));
         assert_eq!(cache.answer(folder, ATLAS, &tips(&["b2"])), None);
         assert_eq!(
             cache.answer(Path::new("/work/other"), ATLAS, &tips(&["a1"])),
             None
         );
-        cache.store(folder, ATLAS, tips(&["b2"]), true).unwrap();
+        cache
+            .store(folder, ATLAS, tips(&["b2"]), Some(&oid('b')))
+            .unwrap();
         assert_eq!(cache.answer(folder, ATLAS, &tips(&["b2"])), Some(true));
         assert_eq!(cache.answer(folder, ATLAS, &tips(&["c3"])), Some(true));
         let other = ("github.com", "acme/lantern");
@@ -484,24 +510,43 @@ mod tests {
     }
 
     #[test]
+    fn a_held_answer_stores_the_object_and_its_tips() {
+        let scratch = tempfile::tempdir().unwrap();
+        let cache = SiteLfsCache::new(scratch.path());
+        let folder = Path::new("/work/atlas");
+        cache
+            .store(folder, ATLAS, tips(&["b2"]), Some(&oid('b')))
+            .unwrap();
+        let stored = cache.stored(folder, ATLAS).unwrap();
+        assert_eq!(stored.tips, tips(&["b2"]));
+        assert_eq!(stored.held_object, Some("b".repeat(64)));
+        let text = fs::read_to_string(scratch.path().join(SITES_LFS_CACHE_FILE_NAME)).unwrap();
+        let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(file["version"], SITES_LFS_CACHE_FORMAT_VERSION);
+        assert_eq!(file["answers"][0]["held_object"], "b".repeat(64));
+        cache.store(folder, ATLAS, tips(&["c3"]), None).unwrap();
+        assert_eq!(cache.stored(folder, ATLAS).unwrap().held_object, None);
+    }
+
+    #[test]
     fn a_file_of_another_shape_holds_no_answer() {
         let scratch = tempfile::tempdir().unwrap();
-        fs::write(
-            scratch.path().join(SITES_LFS_CACHE_FILE_NAME),
-            r#"{"version": 99, "answers": []}"#,
-        )
-        .unwrap();
-        let cache = SiteLfsCache::new(scratch.path());
-        assert_eq!(
-            cache.answer(Path::new("/work"), ATLAS, &tips(&["a1"])),
-            None
-        );
-        cache
-            .store(Path::new("/work"), ATLAS, tips(&["a1"]), false)
-            .unwrap();
-        assert_eq!(
-            cache.answer(Path::new("/work"), ATLAS, &tips(&["a1"])),
-            Some(false)
-        );
+        let first_shape = r#"{"version": 1, "answers": [{"folder": "/work", "host": "github.com",
+            "name": "acme/atlas", "tips": ["a1 refs/remotes/origin/main"], "is_held": true}]}"#;
+        for text in [r#"{"version": 99, "answers": []}"#, first_shape] {
+            fs::write(scratch.path().join(SITES_LFS_CACHE_FILE_NAME), text).unwrap();
+            let cache = SiteLfsCache::new(scratch.path());
+            assert_eq!(
+                cache.answer(Path::new("/work"), ATLAS, &tips(&["a1"])),
+                None
+            );
+            cache
+                .store(Path::new("/work"), ATLAS, tips(&["a1"]), None)
+                .unwrap();
+            assert_eq!(
+                cache.answer(Path::new("/work"), ATLAS, &tips(&["a1"])),
+                Some(false)
+            );
+        }
     }
 }
