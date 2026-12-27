@@ -5,7 +5,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use gluono::cli::read_window_invocation;
-use gluono::config::{Appearance, ConfigReader, LanguageSetting, Theme};
+use gluono::config::{ConfigDocument, ConfigReader};
 use gluono::constants::GLUONO_COMMAND;
 use gluono::words::Words;
 
@@ -46,10 +46,7 @@ fn start(is_dev: bool) -> Result<i32, WindowStartError> {
     let webview_root = invocation.roots.cache_root.join(WINDOW_WEBVIEW_DIR_NAME);
     let appearance = match ConfigReader::new(&invocation.roots.config_root).read_document() {
         Ok(Some(document)) => document.appearance,
-        _ => Appearance {
-            language: LanguageSetting::System,
-            theme: Theme::System,
-        },
+        _ => ConfigDocument::default().appearance,
     };
     let program = std::env::current_exe()
         .map(|program| program.with_file_name(format!("{GLUONO_COMMAND}{EXE_SUFFIX}")))

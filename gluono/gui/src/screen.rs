@@ -65,7 +65,7 @@ impl ScreenRenderer {
             }
         };
         let theme = match self.theme {
-            Theme::System => "system",
+            Theme::System | Theme::Unknown(_) => "system",
             Theme::Light => "light",
             Theme::Dark => "dark",
         };

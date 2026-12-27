@@ -33,7 +33,7 @@ impl WindowLanguage {
         match setting {
             LanguageSetting::English => Self::English,
             LanguageSetting::Chinese => Self::Chinese,
-            LanguageSetting::System => match system_locale {
+            LanguageSetting::System | LanguageSetting::Unknown(_) => match system_locale {
                 Some(locale) if locale.starts_with("zh") => Self::Chinese,
                 _ => Self::English,
             },
@@ -125,6 +125,10 @@ mod tests {
         assert_eq!(from(None), WindowLanguage::English);
         assert_eq!(
             WindowLanguage::from_setting(LanguageSetting::Chinese, Some("en-US")),
+            WindowLanguage::Chinese
+        );
+        assert_eq!(
+            WindowLanguage::from_setting(LanguageSetting::Unknown("ja".to_owned()), Some("zh-CN")),
             WindowLanguage::Chinese
         );
     }
