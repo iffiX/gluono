@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The SFTP kind on a CI runner, against an OpenSSH server on the runner's
-# loopback: an account glu032ci that signs in with a password, and the
+# loopback: an account gluonoci that signs in with a password, and the
 # runner's own account that signs in with a key that has a passphrase.
 # After `gluono --dev init`, `gluono storage add --kind sftp` adds one
 # storage of each, the first by the host key's fingerprint and the second
@@ -18,9 +18,9 @@ set -euo pipefail
 
 [[ $# -eq 1 ]] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 program="$1"
-password='Glu032-ci-pass' # gitleaks:allow
-passphrase='Glu032-key-pass' # gitleaks:allow
-work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/glu032-sftp.XXXXXX")"
+password='Gluono1-ci-pass' # gitleaks:allow
+passphrase='Gluono1-key-pass' # gitleaks:allow
+work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/gluono-sftp-sftp.XXXXXX")"
 # Prints the server's log when the check fails.
 server_log() {
     if [[ -f "$work/sshd.log" ]]; then
@@ -50,22 +50,22 @@ case "$(uname -s)" in
         cp "$work/user_key.pub" /c/ProgramData/ssh/administrators_authorized_keys
         MSYS2_ARG_CONV_EXCL='*' icacls.exe 'C:\ProgramData\ssh\administrators_authorized_keys' \
             /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' >/dev/null
-        MSYS2_ARG_CONV_EXCL='*' net.exe user glu032ci "$password" /add >/dev/null
+        MSYS2_ARG_CONV_EXCL='*' net.exe user gluonoci "$password" /add >/dev/null
         # The runner's sshd lets in only the groups its AllowGroups names.
-        MSYS2_ARG_CONV_EXCL='*' net.exe localgroup glu032ssh /add >/dev/null
-        MSYS2_ARG_CONV_EXCL='*' net.exe localgroup glu032ssh glu032ci /add >/dev/null
+        MSYS2_ARG_CONV_EXCL='*' net.exe localgroup gluonossh /add >/dev/null
+        MSYS2_ARG_CONV_EXCL='*' net.exe localgroup gluonossh gluonoci /add >/dev/null
         if grep -qi '^AllowGroups' /c/ProgramData/ssh/sshd_config; then
-            sed -i 's/^\(AllowGroups .*\)$/\1 glu032ssh/I' /c/ProgramData/ssh/sshd_config
+            sed -i 's/^\(AllowGroups .*\)$/\1 gluonossh/I' /c/ProgramData/ssh/sshd_config
             powershell -NoProfile -Command 'Restart-Service sshd'
         fi
-        mkdir -p /c/glu032ci/store /c/glu032ci/readonly
-        MSYS2_ARG_CONV_EXCL='*' icacls.exe 'C:\glu032ci\store' /grant 'glu032ci:(OI)(CI)F' >/dev/null
-        MSYS2_ARG_CONV_EXCL='*' icacls.exe 'C:\glu032ci\readonly' /inheritance:r \
+        mkdir -p /c/gluonoci/store /c/gluonoci/readonly
+        MSYS2_ARG_CONV_EXCL='*' icacls.exe 'C:\gluonoci\store' /grant 'gluonoci:(OI)(CI)F' >/dev/null
+        MSYS2_ARG_CONV_EXCL='*' icacls.exe 'C:\gluonoci\readonly' /inheritance:r \
             /grant 'Administrators:(OI)(CI)F' /grant 'SYSTEM:(OI)(CI)F' /grant 'Users:(OI)(CI)RX' >/dev/null
         host_key=/c/ProgramData/ssh/ssh_host_ed25519_key.pub
         root="/$(native "$work/store")"
-        password_root=/C:/glu032ci/store
-        readonly_path=/C:/glu032ci/readonly
+        password_root=/C:/gluonoci/store
+        readonly_path=/C:/gluonoci/readonly
         # The runner's account is an administrator, who writes everywhere.
         key_readonly_path=""
         known="127.0.0.1"
@@ -80,21 +80,21 @@ case "$(uname -s)" in
         [[ -n "$sftp_server" ]] || { echo "no sftp-server on this runner" >&2; exit 1; }
         case "$(uname -s)" in
             Darwin)
-                sudo sysadminctl -addUser glu032ci -password "$password" >/dev/null 2>&1
+                sudo sysadminctl -addUser gluonoci -password "$password" >/dev/null 2>&1
                 # sshd lets in only the members of this group when it exists.
                 if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then
-                    sudo dseditgroup -o edit -a glu032ci -t user com.apple.access_ssh
+                    sudo dseditgroup -o edit -a gluonoci -t user com.apple.access_ssh
                 fi
                 ;;
             *)
-                sudo useradd -m glu032ci
-                echo "glu032ci:$password" | sudo chpasswd
+                sudo useradd -m gluonoci
+                echo "gluonoci:$password" | sudo chpasswd
                 sudo mkdir -p /run/sshd
                 ;;
         esac
-        sudo mkdir -p /tmp/glu032ci/store /tmp/glu032ci/readonly
-        sudo chown glu032ci /tmp/glu032ci/store
-        sudo chmod 755 /tmp/glu032ci /tmp/glu032ci/readonly
+        sudo mkdir -p /tmp/gluonoci/store /tmp/gluonoci/readonly
+        sudo chown gluonoci /tmp/gluonoci/store
+        sudo chmod 755 /tmp/gluonoci /tmp/gluonoci/readonly
         ssh-keygen -q -t ed25519 -N "" -f "$work/host_key"
         cp "$work/user_key.pub" "$work/authorized_keys"
         printf '%s\n' \
@@ -105,9 +105,9 @@ case "$(uname -s)" in
         sudo /usr/sbin/sshd -f "$work/sshd_config" -E "$work/sshd.log"
         host_key="$work/host_key.pub"
         root="$work/store"
-        password_root=/tmp/glu032ci/store
-        readonly_path=/tmp/glu032ci/readonly
-        key_readonly_path=/tmp/glu032ci/readonly
+        password_root=/tmp/gluonoci/store
+        readonly_path=/tmp/gluonoci/readonly
+        key_readonly_path=/tmp/gluonoci/readonly
         known="[127.0.0.1]:$port"
         ;;
 esac
@@ -131,17 +131,17 @@ export GLUONO_DEV_ROOT="$work/dev"
 # Git Bash turns an argument or a variable that starts with /C: into a path of
 # its own. An SFTP path is the server's, and passes as it is.
 printf '%s\n' "$password" | MSYS2_ARG_CONV_EXCL='*' "$program" --dev storage add --kind sftp \
-    --host 127.0.0.1 --port "$port" --user glu032ci --path "$password_root" --name ci-password --yes \
+    --host 127.0.0.1 --port "$port" --user gluonoci --path "$password_root" --name ci-password --yes \
     && { echo "an unknown host key was trusted with --yes alone" >&2; exit 1; }
 printf '%s\n' "$password" | MSYS2_ARG_CONV_EXCL='*' "$program" --dev storage add --kind sftp \
-    --host 127.0.0.1 --port "$port" --user glu032ci --path "$password_root" --name ci-password --yes \
+    --host 127.0.0.1 --port "$port" --user gluonoci --path "$password_root" --name ci-password --yes \
     --host-key "$fingerprint"
 echo "$known $host_key_text" >> ~/.ssh/known_hosts
 printf '%s\n' "$passphrase" | MSYS2_ARG_CONV_EXCL='*' "$program" --dev storage add --kind sftp \
     --host 127.0.0.1 --port "$port" --user "$account" --path "$root" --key-file "$(native "$work/user_key")" \
     --name ci-key --yes
 "$program" --dev storage list | tee "$work/list.txt"
-grep -q '^ci-password · sftp password · sftp://glu032ci@127.0.0.1.* · connected$' "$work/list.txt"
+grep -q '^ci-password · sftp password · sftp://gluonoci@127.0.0.1.* · connected$' "$work/list.txt"
 grep -q '^ci-key · sftp key · sftp://.* · connected$' "$work/list.txt"
 
 # Runs the suite of backends_sftp.rs with the sign-in the arguments name.
@@ -154,7 +154,7 @@ suite() {
         "$@" cargo test -p gluono --test backends_sftp -- --ignored --test-threads 1 --nocapture
 }
 echo "== the suite of backends_sftp.rs, signed in by a password"
-suite env GLUONO_TEST_SFTP_USER=glu032ci GLUONO_TEST_SFTP_PATH="$password_root" \
+suite env GLUONO_TEST_SFTP_USER=gluonoci GLUONO_TEST_SFTP_PATH="$password_root" \
     GLUONO_TEST_SFTP_READONLY_PATH="$readonly_path" GLUONO_TEST_SFTP_PASSWORD="$password" \
     GLUONO_TEST_SFTP_KEY_FILE= GLUONO_TEST_SFTP_KEY_PASSPHRASE=
 echo "== the suite of backends_sftp.rs, signed in by a key with a passphrase"

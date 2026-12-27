@@ -35,7 +35,7 @@ const KEY: &str = "77696e646f772074657374206b6579206f6620676c756f6e6f20302e312e3
 const PAGE: &str = include_str!("fake_page/index.html");
 const PAGE_SCRIPT: &str = include_str!("fake_page/fake_page.js");
 
-/// The policy R012's page is assumed to send.
+/// The policy the page is assumed to send.
 const PAGE_POLICY: &str = "default-src 'self'";
 
 /// How long a step of the window waits before it fails.

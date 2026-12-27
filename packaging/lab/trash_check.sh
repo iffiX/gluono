@@ -9,7 +9,7 @@
 #                                        host of `lab.sh up <NNN>
 #                                        <variant>`, new when none is named
 #
-# Each run writes its objects under a prefix glu010-<random>/atlas of the
+# Each run writes its objects under a prefix gluono-trash-<random>/atlas of the
 # bucket `gluono` or of the account's storage, and deletes them at its end.
 # The purge acts on the whole trash, so the suite runs against the lab alone.
 set -euo pipefail

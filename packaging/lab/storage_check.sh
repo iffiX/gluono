@@ -17,7 +17,7 @@
 #
 #   GLUONO_TEST_S3_SECRET_ACCESS_KEY="$(cat <key-file>)" storage_check.sh env
 #
-# Every object the suite writes is under a key starting with glu005-, and
+# Every object the suite writes is under a key starting with gluono-lab-, and
 # the suite deletes each one it wrote. The signed PUT sends 200 MB.
 set -euo pipefail
 
@@ -75,7 +75,7 @@ lab() {
     suite="$(build)"
     docker cp "$suite" "$m1:/tmp/backends_s3"
     docker cp "$(gluono_program)" "$m1:/tmp/gluono"
-    local shared=/srv/git/glu005-signed
+    local shared=/srv/git/gluono-lab-signed
     docker exec "$m1" mkdir -p "$shared"
     local style
     for style in true false; do
@@ -111,29 +111,29 @@ lab() {
     step "gluono storage add, list and forget on m1"
     docker exec -i "$m1" bash -s <<'SCRIPT'
 set -euo pipefail
-export GLUONO_DEV_ROOT=/tmp/glu005-dev LC_ALL=C
-rm -rf "$GLUONO_DEV_ROOT" /tmp/glu005-nas && mkdir -p /tmp/glu005-nas
+export GLUONO_DEV_ROOT=/tmp/gluono-lab-dev LC_ALL=C
+rm -rf "$GLUONO_DEV_ROOT" /tmp/gluono-lab-nas && mkdir -p /tmp/gluono-lab-nas
 g=/tmp/gluono
 $g --dev init --yes > /dev/null
-printf '12345678\n' | $g --dev storage add --yes --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name glu005-minio
-printf 'wrong\n' | $g --dev storage add --yes --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name glu005-wrong && exit 1
+printf '12345678\n' | $g --dev storage add --yes --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name gluono-lab-minio
+printf 'wrong\n' | $g --dev storage add --yes --kind s3 --provider minio --endpoint http://minio:9000 --bucket gluono --access-key-id gluono --name gluono-lab-wrong && exit 1
 echo "== a check object of 2 days and one of 23 hours: the add deletes the first"
-mkdir -p /tmp/glu005-nas/_gluono/check
-touch -d '2 days ago' /tmp/glu005-nas/_gluono/check/00000000000000aa
-touch -d '23 hours ago' /tmp/glu005-nas/_gluono/check/00000000000000bb
-$g --dev storage add --yes --kind directory --path /tmp/glu005-nas --name glu005-nas
-test "$(ls /tmp/glu005-nas/_gluono/check)" = 00000000000000bb
-rm -r /tmp/glu005-nas/_gluono
-$g --dev storage add --yes --kind directory --path /tmp/glu005-missing --name glu005-missing && exit 1
+mkdir -p /tmp/gluono-lab-nas/_gluono/check
+touch -d '2 days ago' /tmp/gluono-lab-nas/_gluono/check/00000000000000aa
+touch -d '23 hours ago' /tmp/gluono-lab-nas/_gluono/check/00000000000000bb
+$g --dev storage add --yes --kind directory --path /tmp/gluono-lab-nas --name gluono-lab-nas
+test "$(ls /tmp/gluono-lab-nas/_gluono/check)" = 00000000000000bb
+rm -r /tmp/gluono-lab-nas/_gluono
+$g --dev storage add --yes --kind directory --path /tmp/gluono-lab-missing --name gluono-lab-missing && exit 1
 $g --dev storage list
 grep -c 12345678 "$GLUONO_DEV_ROOT/config.json" && exit 1
 grep -c 12345678 "$GLUONO_DEV_ROOT/secrets.json"
 stat -c '%a %n' "$GLUONO_DEV_ROOT/secrets.json"
-echo n | $g --dev storage forget glu005-minio && exit 1
-$g --dev storage forget --yes glu005-minio
-$g --dev storage forget --yes glu005-nas
+echo n | $g --dev storage forget gluono-lab-minio && exit 1
+$g --dev storage forget --yes gluono-lab-minio
+$g --dev storage forget --yes gluono-lab-nas
 $g --dev storage list
-rm -rf "$GLUONO_DEV_ROOT" /tmp/glu005-nas
+rm -rf "$GLUONO_DEV_ROOT" /tmp/gluono-lab-nas
 SCRIPT
     docker exec "$m1" rm -rf "$shared" /tmp/backends_s3
     docker inspect "$p-sftp" >/dev/null
@@ -167,67 +167,67 @@ SCRIPT
     step "gluono storage add, list, trust, export, import and forget of SFTP storages on m1"
     docker exec -i "$m1" bash -s <<'SCRIPT'
 set -euo pipefail
-export GLUONO_DEV_ROOT=/tmp/glu032-dev LC_ALL=C
-rm -rf "$GLUONO_DEV_ROOT" /tmp/glu032-import
+export GLUONO_DEV_ROOT=/tmp/gluono-sftp-dev LC_ALL=C
+rm -rf "$GLUONO_DEV_ROOT" /tmp/gluono-sftp-import
 g=/tmp/gluono
 $g --dev init --yes > /dev/null
 echo "== a password, a key, a key with a passphrase"
 printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono
-$g --dev storage add --yes --kind sftp --host sftp --user jailed --path /data --key-file ~/.ssh/id_ed25519 --name glu032-key
+$g --dev storage add --yes --kind sftp --host sftp --user jailed --path /data --key-file ~/.ssh/id_ed25519 --name gluono-sftp-key
 printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user limited --path /srv/limited \
-    --key-file ~/.ssh/id_passphrase --name glu032-passphrase
+    --key-file ~/.ssh/id_passphrase --name gluono-sftp-passphrase
 echo "== refusals"
-printf 'wrong\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name glu032-wrong && exit 1
-$g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --key-file ~/.ssh/id_other --name glu032-refused && exit 1
+printf 'wrong\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name gluono-sftp-wrong && exit 1
+$g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --key-file ~/.ssh/id_other --name gluono-sftp-refused && exit 1
 printf 'wrong\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono \
-    --key-file ~/.ssh/id_passphrase --name glu032-passphrase-wrong && exit 1
-printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/glu032-missing --name glu032-missing && exit 1
-printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path srv/gluono --name glu032-relative && exit 1
-printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/readonly --name glu032-readonly && exit 1
-printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --port 1 --user user --path /srv/gluono --name glu032-closed && exit 1
-printf '123\n' | $g --dev storage add --yes --kind sftp --host glu032-no-such-host.invalid --user user --path /srv/gluono --name glu032-nohost && exit 1
+    --key-file ~/.ssh/id_passphrase --name gluono-sftp-passphrase-wrong && exit 1
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono-sftp-missing --name gluono-sftp-missing && exit 1
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path srv/gluono --name gluono-sftp-relative && exit 1
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/readonly --name gluono-sftp-readonly && exit 1
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --port 1 --user user --path /srv/gluono --name gluono-sftp-closed && exit 1
+printf '123\n' | $g --dev storage add --yes --kind sftp --host gluono-sftp-no-such-host.invalid --user user --path /srv/gluono --name gluono-sftp-nohost && exit 1
 echo "== an unknown host key: refused with --yes alone, added with --host-key"
-mv ~/.ssh/known_hosts ~/.ssh/known_hosts.glu032
+mv ~/.ssh/known_hosts ~/.ssh/known_hosts.gluono-sftp
 fingerprint="$(ssh-keyscan -t ed25519 sftp 2>/dev/null | ssh-keygen -lf - | cut -d' ' -f2)"
-printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name glu032-unknown 2> /tmp/glu032-unknown.txt && exit 1
-cat /tmp/glu032-unknown.txt
-grep -q "$fingerprint" /tmp/glu032-unknown.txt
-printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name glu032-unknown \
-    --host-key "SHA256:glu032-wrong" && exit 1
-printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name glu032-unknown \
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name gluono-sftp-unknown 2> /tmp/gluono-sftp-unknown.txt && exit 1
+cat /tmp/gluono-sftp-unknown.txt
+grep -q "$fingerprint" /tmp/gluono-sftp-unknown.txt
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name gluono-sftp-unknown \
+    --host-key "SHA256:gluono-sftp-wrong" && exit 1
+printf '123\n' | $g --dev storage add --yes --kind sftp --host sftp --user user --path /srv/gluono --name gluono-sftp-unknown \
     --host-key "$fingerprint"
-mv ~/.ssh/known_hosts.glu032 ~/.ssh/known_hosts
+mv ~/.ssh/known_hosts.gluono-sftp ~/.ssh/known_hosts
 echo "== a changed host key: refused, then trusted by its fingerprint"
 other="$(cut -d' ' -f1,2 ~/.ssh/id_other.pub)"
 held="$(grep -o '"host_key": "[^"]*"' "$GLUONO_DEV_ROOT/config.json" | head -n 1 | cut -d'"' -f4)"
 sed -i "s|$held|$other|g" "$GLUONO_DEV_ROOT/config.json"
-$g --dev storage list | tee /tmp/glu032-list.txt
-grep -q "^glu032-key · sftp key · .* · unreachable: .*$fingerprint" /tmp/glu032-list.txt
-$g --dev storage trust glu032-key --yes && exit 1
-$g --dev storage trust glu032-key --host-key "SHA256:glu032-wrong" && exit 1
-for name in sftp-sftp glu032-key glu032-passphrase glu032-unknown; do
+$g --dev storage list | tee /tmp/gluono-sftp-list.txt
+grep -q "^gluono-sftp-key · sftp key · .* · unreachable: .*$fingerprint" /tmp/gluono-sftp-list.txt
+$g --dev storage trust gluono-sftp-key --yes && exit 1
+$g --dev storage trust gluono-sftp-key --host-key "SHA256:gluono-sftp-wrong" && exit 1
+for name in sftp-sftp gluono-sftp-key gluono-sftp-passphrase gluono-sftp-unknown; do
     $g --dev storage trust "$name" --host-key "$fingerprint"
 done
-$g --dev storage trust glu032-key --host-key "$fingerprint"
-$g --dev storage list | tee /tmp/glu032-list.txt
-grep -q "^glu032-key · sftp key · .* · connected$" /tmp/glu032-list.txt
-test "$(grep -c ' · connected$' /tmp/glu032-list.txt)" = 4
+$g --dev storage trust gluono-sftp-key --host-key "$fingerprint"
+$g --dev storage list | tee /tmp/gluono-sftp-list.txt
+grep -q "^gluono-sftp-key · sftp key · .* · connected$" /tmp/gluono-sftp-list.txt
+test "$(grep -c ' · connected$' /tmp/gluono-sftp-list.txt)" = 4
 echo "== nothing secret in config.json"
 grep -c '"sign_in"' "$GLUONO_DEV_ROOT/config.json"
 grep -c 'PRIVATE KEY' "$GLUONO_DEV_ROOT/config.json" && exit 1
 grep -c '"password":' "$GLUONO_DEV_ROOT/config.json" && exit 1
 grep -c 'PRIVATE KEY' "$GLUONO_DEV_ROOT/secrets.json"
 echo "== an export on this root, an import on another with no key file and no known_hosts"
-printf 'Glu032-Export-Pass1\n' | $g --dev settings export --output /tmp/glu032-export.age
-mv ~/.ssh ~/.ssh.glu032
-GLUONO_DEV_ROOT=/tmp/glu032-import $g --dev init --yes > /dev/null
-printf 'Glu032-Export-Pass1\n' | GLUONO_DEV_ROOT=/tmp/glu032-import $g --dev settings import /tmp/glu032-export.age --yes
-GLUONO_DEV_ROOT=/tmp/glu032-import $g --dev storage list | tee /tmp/glu032-list.txt
-test "$(grep -c ' · connected$' /tmp/glu032-list.txt)" = 4
-mv ~/.ssh.glu032 ~/.ssh
-for name in sftp-sftp glu032-key glu032-passphrase glu032-unknown; do $g --dev storage forget --yes "$name"; done
+printf 'Gluono-Export-Pass1\n' | $g --dev settings export --output /tmp/gluono-sftp-export.age
+mv ~/.ssh ~/.ssh.gluono-sftp
+GLUONO_DEV_ROOT=/tmp/gluono-sftp-import $g --dev init --yes > /dev/null
+printf 'Gluono-Export-Pass1\n' | GLUONO_DEV_ROOT=/tmp/gluono-sftp-import $g --dev settings import /tmp/gluono-sftp-export.age --yes
+GLUONO_DEV_ROOT=/tmp/gluono-sftp-import $g --dev storage list | tee /tmp/gluono-sftp-list.txt
+test "$(grep -c ' · connected$' /tmp/gluono-sftp-list.txt)" = 4
+mv ~/.ssh.gluono-sftp ~/.ssh
+for name in sftp-sftp gluono-sftp-key gluono-sftp-passphrase gluono-sftp-unknown; do $g --dev storage forget --yes "$name"; done
 $g --dev storage list
-rm -rf "$GLUONO_DEV_ROOT" /tmp/glu032-import /tmp/glu032-export.age /tmp/glu032-*.txt
+rm -rf "$GLUONO_DEV_ROOT" /tmp/gluono-sftp-import /tmp/gluono-sftp-export.age /tmp/gluono-sftp-*.txt
 SCRIPT
     step "the first SFTP add deleted the check object of 2 days and kept the other"
     test "$(docker exec "$p-sftp" ls /srv/gluono/_gluono/check)" = 00000000000000bb
@@ -277,9 +277,9 @@ env_storage() {
     printf '%s\n' "$GLUONO_TEST_S3_SECRET_ACCESS_KEY" | "$g" --dev storage add --yes --kind s3 --provider s3 \
         --endpoint "$GLUONO_TEST_S3_ENDPOINT" --region "$GLUONO_TEST_S3_REGION" \
         --bucket "$GLUONO_TEST_S3_BUCKET" "${style_flag[@]}" \
-        --access-key-id "$GLUONO_TEST_S3_ACCESS_KEY_ID" --name glu005-env
+        --access-key-id "$GLUONO_TEST_S3_ACCESS_KEY_ID" --name gluono-lab-env
     "$g" --dev storage list
-    "$g" --dev storage forget --yes glu005-env
+    "$g" --dev storage forget --yes gluono-lab-env
     step "env: every case passed"
 }
 

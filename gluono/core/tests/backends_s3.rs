@@ -56,7 +56,7 @@ fn address() -> S3Address {
 
 fn key_with(secret: &str) -> S3Key {
     S3Key {
-        name: "glu005-test".to_owned(),
+        name: "gluono-lab-test".to_owned(),
         access_key_id: variable("ACCESS_KEY_ID"),
         secret_access_key: Secret::new(secret.to_owned()),
     }
@@ -64,7 +64,7 @@ fn key_with(secret: &str) -> S3Key {
 
 fn storage() -> Box<dyn Backend> {
     let storage = Storage {
-        name: "glu005-test".to_owned(),
+        name: "gluono-lab-test".to_owned(),
         address: StorageAddress::S3(address()),
     };
     open_backend(
@@ -74,9 +74,9 @@ fn storage() -> Box<dyn Backend> {
     .unwrap()
 }
 
-/// Returns a new key prefix of the suite, `glu005-<test>-<random>/`.
+/// Returns a new key prefix of the suite, `gluono-lab-<test>-<random>/`.
 fn new_prefix(test: &str) -> String {
-    format!("glu005-{test}-{:08x}/", getrandom::u32().unwrap())
+    format!("gluono-lab-{test}-{:08x}/", getrandom::u32().unwrap())
 }
 
 fn key(text: &str) -> ObjectKey {
@@ -322,13 +322,13 @@ async fn the_check_deletes_a_check_object_a_day_older_than_its_own() {
     let number = getrandom::u32().unwrap();
     let old = format!("_gluono/check/0000000{number:08x}a");
     let young = format!("_gluono/check/0000000{number:08x}b");
-    let stray = format!("_gluono/check/glu005-{number:08x}");
+    let stray = format!("_gluono/check/gluono-lab-{number:08x}");
     let storage = Aged {
         inner: storage(),
         aged: vec![old.clone(), stray.clone()],
     };
     for text in [&old, &young, &stray] {
-        let body = ObjectBody::from_bytes(Bytes::from_static(b"glu005\n"));
+        let body = ObjectBody::from_bytes(Bytes::from_static(b"gluono-lab\n"));
         storage.put(&key(text), body).await.unwrap();
     }
     check_backend(&storage).await.unwrap();
@@ -363,14 +363,14 @@ fn assert_provider_refusal(error: &StorageRequestError, secret: &str) {
 #[ignore = "needs a real S3 storage; run by packaging/lab/storage_check.sh"]
 async fn a_wrong_key_keeps_the_provider_code_and_no_secret() {
     let storage = Storage {
-        name: "glu005-test".to_owned(),
+        name: "gluono-lab-test".to_owned(),
         address: StorageAddress::S3(address()),
     };
-    let wrong_secret = "glu005-wrong-secret-value";
+    let wrong_secret = "gluono-lab-wrong-secret-value";
     let wrong = open_backend(&storage, Some(&StorageKey::S3(key_with(wrong_secret)))).unwrap();
     let error = wrong
         .put(
-            &key("glu005-wrong/a"),
+            &key("gluono-lab-wrong/a"),
             ObjectBody::from_bytes(Bytes::from_static(b"x")),
         )
         .await
@@ -378,7 +378,7 @@ async fn a_wrong_key_keeps_the_provider_code_and_no_secret() {
     assert_provider_refusal(&error, wrong_secret);
     let real_secret = variable("SECRET_ACCESS_KEY");
     let mut wrong_id = key_with(&real_secret);
-    wrong_id.access_key_id = "glu005-no-such-key".to_owned();
+    wrong_id.access_key_id = "gluono-lab-no-such-key".to_owned();
     let error = open_backend(&storage, Some(&StorageKey::S3(wrong_id)))
         .unwrap()
         .probe()

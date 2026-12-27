@@ -460,7 +460,7 @@ mod tests {
 
     use super::*;
 
-    const PASSWORD: &str = "glu032-test-password";
+    const PASSWORD: &str = "gluono-sftp-test-password";
 
     /// Returns a new Ed25519 key.
     fn new_key() -> PrivateKey {
@@ -552,7 +552,7 @@ mod tests {
         SshTarget {
             host: "127.0.0.1".to_owned(),
             port,
-            user: "glu032".to_owned(),
+            user: "gluono-sftp".to_owned(),
             sign_in,
             host_key: host_key.clone(),
         }
@@ -593,7 +593,7 @@ mod tests {
                 .await
                 .is_ok()
         );
-        let wrong = SshSignIn::Password(Secret::new("glu032-wrong".to_owned()));
+        let wrong = SshSignIn::Password(Secret::new("gluono-sftp-wrong".to_owned()));
         assert_eq!(
             failure_of(open_sftp_channel(&target(port, &host_key, wrong)).await),
             SshFailure::PasswordRefused

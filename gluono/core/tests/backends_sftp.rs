@@ -82,12 +82,12 @@ fn sign_in_key() -> StorageKey {
             ..SftpSignInFields::default()
         },
     };
-    sftp_storage_key("glu032-test", address().sign_in, fields).unwrap()
+    sftp_storage_key("gluono-sftp-test", address().sign_in, fields).unwrap()
 }
 
 fn storage_with(address: SftpAddress, key: &StorageKey) -> Box<dyn Backend> {
     let storage = Storage {
-        name: "glu032-test".to_owned(),
+        name: "gluono-sftp-test".to_owned(),
         address: StorageAddress::Sftp(address),
     };
     open_backend(&storage, Some(key)).unwrap()
@@ -109,9 +109,9 @@ fn ssh_failure_of(error: &StorageRequestError) -> SshFailure {
     }
 }
 
-/// Returns a new key prefix of the suite, `glu032-<test>-<random>/`.
+/// Returns a new key prefix of the suite, `gluono-sftp-<test>-<random>/`.
 fn new_prefix(test: &str) -> String {
-    format!("glu032-{test}-{:08x}/", getrandom::u32().unwrap())
+    format!("gluono-sftp-{test}-{:08x}/", getrandom::u32().unwrap())
 }
 
 fn key(text: &str) -> ObjectKey {
@@ -389,8 +389,8 @@ async fn each_fault_of_a_connection_is_named() {
 
     // The sign-in.
     let password = StorageKey::SftpPassword(SftpPassword {
-        name: "glu032-test".to_owned(),
-        password: Secret::new("glu032-wrong-password".to_owned()),
+        name: "gluono-sftp-test".to_owned(),
+        password: Secret::new("gluono-sftp-wrong-password".to_owned()),
     });
     let mut by_password = address();
     by_password.sign_in = SftpSignInKind::Password;
@@ -408,7 +408,7 @@ async fn each_fault_of_a_connection_is_named() {
     );
     let other_file = variable("OTHER_KEY_FILE").unwrap();
     let other = sftp_storage_key(
-        "glu032-test",
+        "gluono-sftp-test",
         SftpSignInKind::Key,
         SftpSignInFields {
             key_file: Some(other_file.into()),
@@ -425,7 +425,7 @@ async fn each_fault_of_a_connection_is_named() {
     let missing = scratch.path().join("no_such_key");
     for file in [&garbage, &missing] {
         let refusal = sftp_storage_key(
-            "glu032-test",
+            "gluono-sftp-test",
             SftpSignInKind::Key,
             SftpSignInFields {
                 key_file: Some(file.clone()),
@@ -439,12 +439,12 @@ async fn each_fault_of_a_connection_is_named() {
         for (passphrase, code) in [
             (None, RefusalCode::SshPassphraseMissing),
             (
-                Some("glu032-wrong-passphrase"),
+                Some("gluono-sftp-wrong-passphrase"),
                 RefusalCode::SshPassphraseWrong,
             ),
         ] {
             let refusal = sftp_storage_key(
-                "glu032-test",
+                "gluono-sftp-test",
                 SftpSignInKind::Key,
                 SftpSignInFields {
                     key_file: Some(file.clone().into()),
@@ -459,7 +459,7 @@ async fn each_fault_of_a_connection_is_named() {
 
     // The host and the port.
     let mut unknown_host = address();
-    unknown_host.host = "glu032-no-such-host.invalid".to_owned();
+    unknown_host.host = "gluono-sftp-no-such-host.invalid".to_owned();
     let found = ssh_failure_of(&storage_of(unknown_host).probe().await.unwrap_err());
     expect(&mut wrong, "unknown host", found, SshFailure::HostUnknown);
     let mut closed_port = address();
@@ -484,7 +484,7 @@ async fn each_fault_of_a_connection_is_named() {
     // The directory.
     let mut missing_path = address();
     missing_path.path = format!(
-        "{}/glu032-not-there",
+        "{}/gluono-sftp-not-there",
         missing_path.path.trim_end_matches('/')
     );
     let error = storage_of(missing_path).probe().await.unwrap_err();

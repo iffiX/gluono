@@ -25,7 +25,7 @@ use fakes::{
     unused_port, write_signed_in,
 };
 
-/// The dead address iffi's repository named in `.git/config`.
+/// The dead address a repository named in `.git/config`.
 const DEAD_LFS_URL: &str = "http://127.0.0.1:9/no-lfs-storage-until-gluono";
 
 /// The tracking line of `*.bin`.

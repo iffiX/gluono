@@ -59,7 +59,7 @@ fn s3_backend() -> S3Backend {
         is_path_style: variable("PATH_STYLE") == "true",
     };
     let key = S3Key {
-        name: "glu010-test".to_owned(),
+        name: "gluono-trash-test".to_owned(),
         access_key_id: variable("ACCESS_KEY_ID"),
         secret_access_key: Secret::new(variable("SECRET_ACCESS_KEY")),
     };
@@ -86,11 +86,11 @@ fn storage() -> Box<dyn Backend> {
         host_key: sftp("HOST_KEY"),
     };
     let key = StorageKey::SftpPassword(SftpPassword {
-        name: "glu032-test".to_owned(),
+        name: "gluono-sftp-test".to_owned(),
         password: Secret::new(sftp("PASSWORD")),
     });
     let storage = Storage {
-        name: "glu032-test".to_owned(),
+        name: "gluono-sftp-test".to_owned(),
         address: StorageAddress::Sftp(address),
     };
     open_backend(&storage, Some(&key)).unwrap()
@@ -120,7 +120,7 @@ fn planned(plan: &LfsCleanupPlan) -> Vec<Oid> {
 #[ignore = "needs a real storage: packaging/lab/trash_check.sh"]
 fn a_clean_a_restore_and_the_purge_on_a_real_storage() {
     let mut scratch = LfsScratch::new().expect("git is not on the PATH");
-    let account = format!("glu010-{:08x}", getrandom::u32().unwrap());
+    let account = format!("gluono-trash-{:08x}", getrandom::u32().unwrap());
     let repository = format!("{account}/atlas");
     let history = build_e8_of(&mut scratch, &repository);
     let prefix = RepositoryPrefix::new(&account, "atlas").unwrap();
@@ -248,7 +248,7 @@ fn a_clean_a_restore_and_the_purge_on_a_real_storage() {
 #[ignore = "needs a real storage: packaging/lab/trash_check.sh"]
 fn a_clean_s_list_and_the_emptying_of_the_trash_on_a_real_storage() {
     let mut scratch = LfsScratch::new().expect("git is not on the PATH");
-    let account = format!("glu027-{:08x}", getrandom::u32().unwrap());
+    let account = format!("gluono-purge-{:08x}", getrandom::u32().unwrap());
     let repository = format!("{account}/atlas");
     let history = build_e8_of(&mut scratch, &repository);
     let prefix = RepositoryPrefix::new(&account, "atlas").unwrap();
@@ -389,7 +389,7 @@ fn a_clean_s_list_and_the_emptying_of_the_trash_on_a_real_storage() {
 #[ignore = "needs a real storage: packaging/lab/trash_check.sh"]
 async fn downloads_take_1000_objects_back_from_the_trash_in_batches_of_100() {
     let random = getrandom::u32().unwrap();
-    let account = format!("glu037-{random:08x}");
+    let account = format!("gluono-takeback-{random:08x}");
     let prefix = RepositoryPrefix::new(&account, "atlas").unwrap();
     let backend: Arc<dyn Backend> = Arc::from(storage());
     let oids: Vec<Oid> = (0..1000u32)
@@ -409,7 +409,12 @@ async fn downloads_take_1000_objects_back_from_the_trash_in_batches_of_100() {
     while let Some(put) = puts.join_next().await {
         put.unwrap();
     }
-    let endpoint = LfsEndpoint::new("glu037-test", prefix.clone(), Arc::clone(&backend), 23245);
+    let endpoint = LfsEndpoint::new(
+        "gluono-takeback-test",
+        prefix.clone(),
+        Arc::clone(&backend),
+        23245,
+    );
     let started = Instant::now();
     let mut taken_back = Vec::new();
     for batch in oids.chunks(100) {

@@ -31,8 +31,9 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECKOUT="$(cd "$HERE/../.." && pwd)"
-CPUS=2-7,10-15
-REPO=r013-export
+cpus=()
+[[ -z "${GLUONO_LAB_CPUSET:-}" ]] || cpus=(--cpuset-cpus "$GLUONO_LAB_CPUSET")
+REPO=lab-export
 PASSPHRASE=Lab-Export-2026
 TOKEN=lab-token-013
 
@@ -82,18 +83,18 @@ step "build the release program and the lab's images"
 (cd "$CHECKOUT" && cargo build -q -p gluono --release)
 program="${CARGO_TARGET_DIR:-$CHECKOUT/target}/release/gluono"
 if ! docker image inspect "glu${round}-machine:${variant}" >/dev/null 2>&1; then
-    docker build -q --cpuset-cpus "$CPUS" -f "$HERE/machine.Dockerfile" \
+    docker build -q "${cpus[@]}" -f "$HERE/machine.Dockerfile" \
         --build-arg "VARIANT=${variant}" -t "glu${round}-machine:${variant}" "$HERE" >/dev/null
 fi
 if ! docker image inspect "glu${round}-minio:lab" >/dev/null 2>&1; then
-    docker build -q --cpuset-cpus "$CPUS" -f "$HERE/minio.Dockerfile" \
+    docker build -q "${cpus[@]}" -f "$HERE/minio.Dockerfile" \
         -t "glu${round}-minio:lab" "$HERE" >/dev/null
 fi
 
 step "lab up"
 trap finish EXIT
 "$HERE/lab.sh" up "$round" "$variant"
-docker update --cpuset-cpus "$CPUS" "$p-minio" "$m1" "$m2" >/dev/null
+[[ ${#cpus[@]} -eq 0 ]] || docker update "${cpus[@]}" "$p-minio" "$m1" "$m2" >/dev/null
 for machine in "$m1" "$m2"; do
     docker cp "$program" "$machine:/usr/local/bin/gluono"
     on "$machine" <<'SCRIPT'
