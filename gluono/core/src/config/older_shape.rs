@@ -158,10 +158,10 @@ mod tests {
     use crate::constants::GLUONO_VERSION;
     use crate::platforms::{self, PlatformEnvironment};
 
-    /// The files `gluono storage add` of an S3 storage on the lab's MinIO
-    /// and of a directory, `gluono settings set --language zh-CN --theme
-    /// dark` and `gluono settings export` wrote, one folder per release.
-    /// The machine key is replaced by a sample value.
+    /// The files `gluono storage add` of an S3 storage on a MinIO and of a
+    /// directory, `gluono settings set --language zh-CN --theme dark` and
+    /// `gluono settings export` wrote, one folder per release. The machine
+    /// key, the MinIO's address and its key are replaced by sample values.
     const RELEASES: [(&str, &str, &str, &str); 2] = [
         (
             "0.1.0",
@@ -186,7 +186,7 @@ mod tests {
         };
         assert_eq!(document.storages[0].name, "lab-minio");
         assert_eq!(address.provider, S3Provider::Minio);
-        assert_eq!(address.endpoint, "http://minio:9000");
+        assert_eq!(address.endpoint, "http://192.0.2.10:9000");
         assert!(matches!(
             document.storages[1].address,
             StorageAddress::Directory(_)
@@ -197,8 +197,8 @@ mod tests {
         let Some(StorageKey::S3(key)) = key else {
             panic!("{release}: the key of lab-minio is no S3 key");
         };
-        assert_eq!(key.access_key_id, "gluono");
-        assert_eq!(key.secret_access_key.expose(), "12345678");
+        assert_eq!(key.access_key_id, "sample-key-id");
+        assert_eq!(key.secret_access_key.expose(), "sample-secret-key");
     }
 
     #[test]

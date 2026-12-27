@@ -7,7 +7,7 @@
       "address": {
         "kind": "s3",
         "provider": "minio",
-        "endpoint": "http://minio:9000",
+        "endpoint": "http://192.0.2.10:9000",
         "bucket": "gluono",
         "region": "us-east-1",
         "is_path_style": true
