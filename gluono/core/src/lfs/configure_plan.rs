@@ -10,8 +10,8 @@ use crate::constants::{
 use crate::errors::Refusal;
 use crate::lfs::git_attributes::remove_tracked_patterns;
 use crate::lfs::{
-    LfsAttributeFiles, LfsConfig, LfsState, TrackedPattern, is_trackable_pattern,
-    parse_tracked_patterns, rewrite_tracked_patterns,
+    LfsAttributeFiles, LfsConfig, LfsConfigureLeftover, LfsState, TrackedPattern,
+    is_trackable_pattern, parse_tracked_patterns, rewrite_tracked_patterns,
 };
 
 /// Returns the text of a pair of bytes the parsers read, invalid UTF-8
@@ -192,6 +192,10 @@ pub struct LfsCommittedFiles {
     /// The settings of git's configuration that give git-lfs an LFS address
     /// before `.lfsconfig`, in every scope, in git's order.
     pub address_settings: Vec<LfsAddressSetting>,
+    /// What a configure run the system stopped left, or `None`.
+    /// `.git/info/attributes` of [`LfsCommittedFiles::other_files`] has its
+    /// bytes from before that run.
+    pub leftover: Option<LfsConfigureLeftover>,
 }
 
 impl LfsCommittedFiles {
@@ -374,6 +378,9 @@ pub struct LfsConfigurePlan {
     /// those the clone has. A repository whose patterns had nothing on the
     /// site's LFS gets a storage with it.
     pub is_upload_site_objects: bool,
+    /// What a configure run the system stopped left, which the run removes
+    /// before its writes, or `None`.
+    pub leftover: Option<LfsConfigureLeftover>,
 }
 
 impl LfsConfigurePlan {
@@ -584,6 +591,7 @@ impl LfsConfigurePlan {
             removed_settings,
             replaced_address,
             is_upload_site_objects,
+            leftover: committed.leftover.clone(),
         })
     }
 
@@ -617,6 +625,7 @@ mod tests {
             other_files: Vec::new(),
             other_patterns: Vec::new(),
             address_settings: Vec::new(),
+            leftover: None,
         }
     }
 

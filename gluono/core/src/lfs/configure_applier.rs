@@ -5,19 +5,26 @@
 //! identity when the person configured none.
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::constants::{
     LFS_ADDRESS_SETTINGS_PATTERN, LFS_ATTRIBUTES_FILE_NAME, LFS_COMMIT_EMAIL, LFS_COMMIT_NAME,
     LFS_CONFIG_FILE_NAME, LFS_CONVERT_INDEX_FILE_NAME, LFS_INFO_ATTRIBUTES_LABEL,
-    LFS_INFO_ATTRIBUTES_NAME, LFS_LOCAL_OBJECTS_DIR,
+    LFS_INFO_ATTRIBUTES_NAME, LFS_LOCAL_OBJECTS_DIR, LFS_RUN_LOCK_FILE_NAME, LFS_RUN_LOCK_STEP,
+    LFS_RUN_LOCK_WAIT, LFS_RUN_RECORD_FILE_NAME,
 };
 use crate::errors::{GitCommandError, LfsConfigureError, Refusal, RepositoryLfsError};
+use crate::lfs::configure_leftover::{
+    LfsFoundFile, LfsRunFile, LfsRunRecord, LfsTemporaryFile, is_convert_index, is_temporary_of,
+    temporary_name,
+};
 use crate::lfs::{
-    LfsAddressSetting, LfsAttributeFiles, LfsAttributesBytes, LfsCommittedFiles, LfsConfigurePlan,
-    LfsPlannedFile, read_listed_pointers,
+    LfsAddressSetting, LfsAttributeFiles, LfsAttributesBytes, LfsCommittedFiles,
+    LfsConfigureLeftover, LfsConfigurePlan, LfsPlannedFile, read_listed_pointers,
 };
 use crate::sites::{is_remote_of, push_scope_refusal};
 use crate::system::{GitIdentity, GitIndexEntry, GitLfsProgress, GitOperator};
@@ -94,19 +101,66 @@ fn entries_of(entries: &[GitIndexEntry], path: &str) -> Vec<GitIndexEntry> {
 /// Replaces a file with bytes. They go into a file beside it, flushed to the
 /// disk, which is then renamed over it.
 fn replace_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut temporary_name = path.file_name().unwrap_or_default().to_os_string();
-    temporary_name.push(format!(".gluono-{}.tmp", std::process::id()));
-    let temporary = path.with_file_name(temporary_name);
+    replace_bytes_noting(path, bytes, &mut |_| Ok(()))
+}
+
+/// Replaces a file with bytes as [`replace_bytes`] does, and passes the
+/// moment the file system keeps for the new file to a callback before the
+/// rename. An error of the callback stops the replacement.
+fn replace_bytes_noting(
+    path: &Path,
+    bytes: &[u8],
+    note: &mut dyn FnMut(SystemTime) -> io::Result<()>,
+) -> io::Result<()> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temporary = path.with_file_name(temporary_name(&name, std::process::id()));
     let written = File::create(&temporary).and_then(|mut file| {
         file.write_all(bytes)?;
         file.sync_all()
     });
-    let replaced = written.and_then(|()| fs::rename(&temporary, path));
+    let replaced = written
+        .and_then(|()| fs::metadata(&temporary)?.modified())
+        .and_then(&mut *note)
+        .and_then(|()| fs::rename(&temporary, path));
     if replaced.is_err() {
         // The new file is removed. The first error is the one returned.
         let _ = fs::remove_file(&temporary);
     }
     replaced
+}
+
+/// Removes a file. A missing file is no failure.
+fn remove_if_present(path: &Path) -> Result<(), RepositoryLfsError> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(RepositoryLfsError::File {
+            path: path.to_path_buf(),
+            source: error,
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// Returns the names of the files of a folder, or none when it cannot be
+/// read.
+fn file_names(folder: &Path) -> Vec<String> {
+    fs::read_dir(folder)
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Writes a configure run's record, whole or not at all.
+fn write_record(path: &Path, record: &LfsRunRecord) -> Result<(), RepositoryLfsError> {
+    serde_json::to_vec(record)
+        .map_err(io::Error::other)
+        .and_then(|bytes| replace_bytes(path, &bytes))
+        .map_err(|source| RepositoryLfsError::File {
+            path: path.to_path_buf(),
+            source,
+        })
 }
 
 /// The applier of a repository's LFS plan, in the top folder of its working
@@ -115,6 +169,9 @@ fn replace_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
 pub struct LfsConfigureApplier<'a> {
     git: &'a GitOperator,
     folder: PathBuf,
+    /// A test's stop of the run at a point, as the system's stop.
+    #[cfg(test)]
+    stop: Option<fn(LfsRunPoint)>,
 }
 
 impl<'a> LfsConfigureApplier<'a> {
@@ -131,6 +188,8 @@ impl<'a> LfsConfigureApplier<'a> {
         Ok(Self {
             git,
             folder: top_folder(git, folder)?,
+            #[cfg(test)]
+            stop: None,
         })
     }
 
@@ -142,7 +201,9 @@ impl<'a> LfsConfigureApplier<'a> {
     /// Returns `.lfsconfig` and `.gitattributes` of the commit at HEAD, and
     /// every other attributes file git applies: each `.gitattributes` with
     /// its bytes at HEAD and `.git/info/attributes` with its bytes, and
-    /// their tracked patterns in the working tree.
+    /// their tracked patterns in the working tree. It also returns what a
+    /// stopped run left, and `.git/info/attributes` as it was before that
+    /// run.
     ///
     /// # Errors
     ///
@@ -150,6 +211,19 @@ impl<'a> LfsConfigureApplier<'a> {
     /// * [`RepositoryLfsError::File`] when an attributes file that exists
     ///   cannot be read.
     pub fn committed_files(&self) -> Result<LfsCommittedFiles, RepositoryLfsError> {
+        let run_paths = self.run_paths()?;
+        let leftover = match self.find_leftover(&run_paths)? {
+            None => None,
+            Some(_) => match LfsRunLock::take(&run_paths.lock, Duration::ZERO) {
+                Some(_lock) => self.find_leftover(&run_paths)?,
+                None => None,
+            },
+        };
+        let info_before = leftover
+            .iter()
+            .flat_map(|leftover| &leftover.put_backs)
+            .find(|put_back| put_back.name == LFS_INFO_ATTRIBUTES_LABEL)
+            .and_then(|put_back| put_back.bytes.clone());
         let attribute_files = LfsAttributeFiles::read(self.git, &self.folder)?;
         let other_patterns = attribute_files
             .tracked_patterns()
@@ -163,15 +237,21 @@ impl<'a> LfsConfigureApplier<'a> {
             .collect();
         let mut other_files = Vec::with_capacity(paths.len());
         for path in paths {
-            let bytes = if path == LFS_INFO_ATTRIBUTES_LABEL {
-                let info = self.info_attributes_path()?;
-                Some(
-                    fs::read(&info)
-                        .map_err(|source| RepositoryLfsError::File { path: info, source })?,
-                )
-            } else {
-                self.git.committed_file(&self.folder, path)?
-            };
+            let bytes =
+                if path == LFS_INFO_ATTRIBUTES_LABEL {
+                    match &info_before {
+                        Some(before) => before.clone(),
+                        None => {
+                            let info = self.info_attributes_path()?;
+                            Some(fs::read(&info).map_err(|source| RepositoryLfsError::File {
+                                path: info,
+                                source,
+                            })?)
+                        }
+                    }
+                } else {
+                    self.git.committed_file(&self.folder, path)?
+                };
             other_files.push(LfsAttributesBytes {
                 path: path.to_owned(),
                 bytes,
@@ -198,16 +278,18 @@ impl<'a> LfsConfigureApplier<'a> {
             git_attributes: self
                 .git
                 .committed_file(&self.folder, LFS_ATTRIBUTES_FILE_NAME)?,
+            leftover,
         })
     }
 
-    /// Runs a plan: the first commit, the removal of the clone's LFS
-    /// settings the plan names, the conversion when the plan asks for it,
-    /// and the push when the plan asks for it and the branch holds commits
-    /// its remote branch lacks. Before the push, a plan that uploads the
-    /// site's objects uploads those the clone has. It passes each step's
-    /// start and end, each result and each progress line of a transfer to a
-    /// callback, and returns what it made.
+    /// Runs a plan: the removal of what a stopped run left when the plan
+    /// names it and the run finds it again, the first commit, the removal
+    /// of the clone's LFS settings the plan names, the conversion when the
+    /// plan asks for it, and the push when the plan asks for it and the
+    /// branch holds commits its remote branch lacks. Before the push, a plan
+    /// that uploads the site's objects uploads those the clone has. It
+    /// passes each step's start and end, each result and each progress line
+    /// of a transfer to a callback, and returns what it made.
     ///
     /// # Arguments
     ///
@@ -218,9 +300,10 @@ impl<'a> LfsConfigureApplier<'a> {
     ///
     /// # Errors
     ///
-    /// * [`LfsConfigureError::Commit`] when the first commit was refused or
-    ///   failed. The plan's files and their index entries are then as before
-    ///   the run, and the refusal `lfs_file_uncommitted` changes nothing.
+    /// * [`LfsConfigureError::Commit`] when the removal of a stopped run's
+    ///   leftover failed, or the first commit was refused or failed. The
+    ///   plan's files and their index entries are then as before the first
+    ///   commit, and the refusal `lfs_file_uncommitted` changes nothing.
     /// * [`LfsConfigureError::Settings`] when a setting could not be
     ///   removed. The first commit stays.
     /// * [`LfsConfigureError::Convert`] when the conversion failed.
@@ -234,11 +317,26 @@ impl<'a> LfsConfigureApplier<'a> {
         on_event: &mut dyn FnMut(LfsConfigureEvent<'_>),
     ) -> Result<LfsConfigureOutcome, LfsConfigureError> {
         let identity = self.commit_identity().map_err(LfsConfigureError::Commit)?;
+        let paths = self.run_paths().map_err(LfsConfigureError::Commit)?;
+        let lock = LfsRunLock::take(&paths.lock, LFS_RUN_LOCK_WAIT);
+        let mut record = None;
+        if lock.is_some() {
+            let found = self
+                .find_leftover(&paths)
+                .map_err(LfsConfigureError::Commit)?;
+            if let Some(found) = found.filter(|found| plan.leftover.as_ref() == Some(found)) {
+                self.remove_leftover(&found, &paths)
+                    .map_err(LfsConfigureError::Commit)?;
+            }
+            if fs::symlink_metadata(&paths.record).is_err() {
+                record = Some(paths.record.as_path());
+            }
+        }
         let mut is_committed = false;
         if !plan.files.is_empty() {
             on_event(LfsConfigureEvent::Started(LfsConfigureStep::Commit));
             is_committed = self
-                .commit_files(plan, identity)
+                .commit_files(plan, identity, record)
                 .map_err(LfsConfigureError::Commit)?;
             if is_committed {
                 on_event(LfsConfigureEvent::Committed);
@@ -298,6 +396,7 @@ impl<'a> LfsConfigureApplier<'a> {
             on_event(LfsConfigureEvent::Ended(LfsConfigureStep::Push));
         }
         let is_pushed = push.is_some();
+        drop(lock);
         Ok(LfsConfigureOutcome {
             is_committed,
             converted,
@@ -456,10 +555,17 @@ impl<'a> LfsConfigureApplier<'a> {
     /// none in the index, are no such changes. `.git/info/attributes` is
     /// written and never added. A failed write, `git add` or commit puts
     /// back each file and each index entry of the plan as it was.
+    ///
+    /// # Arguments
+    ///
+    /// * `record_path` - Where the run keeps its record from before its
+    ///   first write to the end of the commit, or `None` for no record. A
+    ///   failure whose files could not all be put back keeps it.
     fn commit_files(
         &self,
         plan: &LfsConfigurePlan,
         identity: Option<GitIdentity<'_>>,
+        record_path: Option<&Path>,
     ) -> Result<bool, RepositoryLfsError> {
         let names: Vec<&str> = plan
             .files
@@ -482,11 +588,7 @@ impl<'a> LfsConfigureApplier<'a> {
         }
         let mut written = Vec::with_capacity(plan.files.len());
         for file in &plan.files {
-            let path = if file.is_committed() {
-                self.folder.join(&file.name)
-            } else {
-                self.info_attributes_path()?
-            };
+            let path = self.file_path(&file.name)?;
             written.push(LfsWrittenFile {
                 before: read_bytes(&path)?,
                 path,
@@ -494,38 +596,99 @@ impl<'a> LfsConfigureApplier<'a> {
             });
         }
         let entries = self.git.index_entries(&self.folder, &names)?;
-        let committed = self.write_and_commit(plan, &names, &written, identity);
+        let mut record = match record_path {
+            Some(record_path) => {
+                let mut files = Vec::with_capacity(plan.files.len());
+                for (file, written) in plan.files.iter().zip(&written) {
+                    files.push(LfsRunFile {
+                        name: file.name.clone(),
+                        head: if file.is_committed() {
+                            self.git.committed_file(&self.folder, &file.name)?
+                        } else {
+                            None
+                        },
+                        before: written.before.clone(),
+                        planned: file.bytes.clone(),
+                        written_at: None,
+                    });
+                }
+                let record = LfsRunRecord {
+                    files,
+                    entries: entries.clone(),
+                    is_adding: false,
+                };
+                write_record(record_path, &record)?;
+                Some((record_path, record))
+            }
+            None => None,
+        };
+        self.reach(LfsRunPoint::RecordWritten);
+        let committed = self.write_and_commit(plan, &names, &written, identity, &mut record);
+        let record_path = record.map(|(path, _)| path);
         if let Err(failure) = committed {
             return Err(match self.restore(&names, &written, &entries) {
-                Ok(()) => failure,
+                Ok(()) => {
+                    if let Some(record_path) = record_path {
+                        // A record left behind names files as they were before the run,
+                        // and the next run removes it.
+                        let _ = fs::remove_file(record_path);
+                    }
+                    failure
+                }
                 Err(restore) => RepositoryLfsError::NotRestored {
                     failure: Box::new(failure),
                     restore: Box::new(restore),
                 },
             });
         }
+        self.reach(LfsRunPoint::Committed);
+        if let Some(record_path) = record_path {
+            // A record left behind names files HEAD now holds, and the next run
+            // removes it.
+            let _ = fs::remove_file(record_path);
+        }
         committed
     }
 
     /// Writes each file of the plan, then adds and commits the committed
-    /// ones. It returns whether it made the commit.
+    /// ones. It returns whether it made the commit. The record notes the
+    /// moment of each written file before its rename, and the start of
+    /// the add.
     fn write_and_commit(
         &self,
         plan: &LfsConfigurePlan,
         names: &[&str],
         written: &[LfsWrittenFile<'_>],
         identity: Option<GitIdentity<'_>>,
+        record: &mut Option<(&Path, LfsRunRecord)>,
     ) -> Result<bool, RepositoryLfsError> {
-        for file in written {
-            replace_bytes(&file.path, file.bytes).map_err(|source| RepositoryLfsError::File {
+        for (index, file) in written.iter().enumerate() {
+            replace_bytes_noting(&file.path, file.bytes, &mut |moment| {
+                self.reach(LfsRunPoint::TemporaryWritten);
+                let Some((record_path, record)) = record.as_mut() else {
+                    return Ok(());
+                };
+                if let Some(noted) = record.files.get_mut(index) {
+                    noted.written_at = Some(moment);
+                }
+                write_record(record_path, record).map_err(io::Error::other)
+            })
+            .map_err(|source| RepositoryLfsError::File {
                 path: file.path.clone(),
                 source,
             })?;
+            self.reach(LfsRunPoint::FileWritten);
         }
         if names.is_empty() {
             return Ok(false);
         }
+        if let Some((record_path, record)) = record.as_mut() {
+            record.is_adding = true;
+            write_record(record_path, record)?;
+        }
+        self.reach(LfsRunPoint::Adding);
         self.git.force_add(&self.folder, names)?;
+        self.reach(LfsRunPoint::Added);
         self.git
             .commit_only(&self.folder, &plan.message, names, identity)?;
         Ok(true)
@@ -638,6 +801,184 @@ impl<'a> LfsConfigureApplier<'a> {
         Ok(converted)
     }
 
+    /// Returns the files a configure run keeps in the git directory.
+    fn run_paths(&self) -> Result<LfsRunPaths, RepositoryLfsError> {
+        let record = self
+            .git
+            .git_path(&self.folder, LFS_RUN_RECORD_FILE_NAME)
+            .map_err(GitCommandError::from)?;
+        Ok(LfsRunPaths {
+            lock: record.with_file_name(LFS_RUN_LOCK_FILE_NAME),
+            record,
+        })
+    }
+
+    /// Returns the path of a file the plan names: a file of the working
+    /// tree, or `.git/info/attributes`.
+    fn file_path(&self, name: &str) -> Result<PathBuf, RepositoryLfsError> {
+        if name == LFS_INFO_ATTRIBUTES_LABEL {
+            self.info_attributes_path()
+        } else {
+            Ok(self.folder.join(name))
+        }
+    }
+
+    /// Returns what a configure run the system stopped left: the record of
+    /// a run, its files that hold the run's changes, and the temporary files
+    /// of a run. Returns `None` when there is none, and when a file holds a
+    /// change the record does not explain. The caller holds the lock of a
+    /// run, so no run in flight wrote any of them.
+    fn find_leftover(
+        &self,
+        paths: &LfsRunPaths,
+    ) -> Result<Option<LfsConfigureLeftover>, RepositoryLfsError> {
+        let recorded = read_bytes(&paths.record)?;
+        let record: Option<LfsRunRecord> = recorded
+            .as_deref()
+            .and_then(|bytes| serde_json::from_slice(bytes).ok());
+        let mut temporary_paths = Vec::new();
+        if let Some(git_dir) = paths.record.parent() {
+            for name in file_names(git_dir) {
+                if is_convert_index(&name) || is_temporary_of(&name, LFS_RUN_RECORD_FILE_NAME) {
+                    temporary_paths.push(git_dir.join(name));
+                }
+            }
+        }
+        for file in record.iter().flat_map(|record| &record.files) {
+            let path = self.file_path(&file.name)?;
+            let (Some(folder), Some(base)) = (path.parent(), path.file_name()) else {
+                continue;
+            };
+            let base = base.to_string_lossy();
+            for name in file_names(folder) {
+                if is_temporary_of(&name, &base) {
+                    temporary_paths.push(folder.join(name));
+                }
+            }
+        }
+        temporary_paths.sort();
+        temporary_paths.dedup();
+        if recorded.is_none() && temporary_paths.is_empty() {
+            return Ok(None);
+        }
+        let put_backs = match &record {
+            Some(record) => record.put_backs(&self.found_files(record)?),
+            None => Some(Vec::new()),
+        };
+        let Some(put_backs) = put_backs else {
+            return Ok(None);
+        };
+        let temporary_files = temporary_paths
+            .into_iter()
+            .map(|path| LfsTemporaryFile {
+                name: path.strip_prefix(&self.folder).map_or_else(
+                    |_| path.display().to_string(),
+                    |relative| relative.to_string_lossy().replace('\\', "/"),
+                ),
+                path,
+            })
+            .collect();
+        Ok(Some(LfsConfigureLeftover {
+            put_backs,
+            temporary_files,
+            is_recorded: recorded.is_some(),
+        }))
+    }
+
+    /// Returns each file of a record as it is now.
+    fn found_files(&self, record: &LfsRunRecord) -> Result<Vec<LfsFoundFile>, RepositoryLfsError> {
+        let names: Vec<&str> = record
+            .files
+            .iter()
+            .filter(|file| file.is_committed())
+            .map(|file| file.name.as_str())
+            .collect();
+        let entries = self.git.index_entries(&self.folder, &names)?;
+        let mut found = Vec::with_capacity(record.files.len());
+        for file in &record.files {
+            let path = self.file_path(&file.name)?;
+            let bytes = read_bytes(&path)?;
+            let modified = fs::metadata(&path)
+                .and_then(|metadata| metadata.modified())
+                .ok();
+            found.push(if file.is_committed() {
+                LfsFoundFile {
+                    head: self.git.committed_file(&self.folder, &file.name)?,
+                    bytes,
+                    modified,
+                    entries: entries_of(&entries, &file.name),
+                    planned_oid: if record.is_adding {
+                        Some(
+                            self.git
+                                .hash_bytes_at(&self.folder, &file.name, &file.planned)?,
+                        )
+                    } else {
+                        None
+                    },
+                }
+            } else {
+                LfsFoundFile {
+                    head: None,
+                    bytes,
+                    modified,
+                    entries: Vec::new(),
+                    planned_oid: None,
+                }
+            });
+        }
+        Ok(found)
+    }
+
+    /// Puts back each file and index entry of a stopped run's leftover,
+    /// removes its temporary files, then its record. A stop in between
+    /// leaves the record, and the next run finds the rest.
+    fn remove_leftover(
+        &self,
+        leftover: &LfsConfigureLeftover,
+        paths: &LfsRunPaths,
+    ) -> Result<(), RepositoryLfsError> {
+        for put_back in &leftover.put_backs {
+            let Some(bytes) = &put_back.bytes else {
+                continue;
+            };
+            let path = self.file_path(&put_back.name)?;
+            match bytes {
+                Some(bytes) => replace_bytes(&path, bytes)
+                    .map_err(|source| RepositoryLfsError::File { path, source })?,
+                None => remove_if_present(&path)?,
+            }
+        }
+        self.reach(LfsRunPoint::PuttingBack);
+        let (mut removed, mut added) = (Vec::new(), Vec::new());
+        for (now, before) in leftover
+            .put_backs
+            .iter()
+            .filter_map(|put_back| put_back.entries.as_ref())
+        {
+            removed.extend(now.iter().cloned());
+            added.extend(before.iter().cloned());
+        }
+        self.git
+            .replace_index_entries(&self.folder, &removed, &added)?;
+        for file in &leftover.temporary_files {
+            remove_if_present(&file.path)?;
+        }
+        if leftover.is_recorded {
+            remove_if_present(&paths.record)?;
+        }
+        Ok(())
+    }
+
+    /// Passes a point of the run to the stop a test set.
+    fn reach(&self, point: LfsRunPoint) {
+        #[cfg(test)]
+        if let Some(stop) = self.stop {
+            stop(point);
+        }
+        #[cfg(not(test))]
+        let _ = point;
+    }
+
     /// Returns the path of `.git/info/attributes` in the git directory.
     fn info_attributes_path(&self) -> Result<PathBuf, RepositoryLfsError> {
         Ok(self
@@ -702,6 +1043,7 @@ impl<'a> LfsConfigureApplier<'a> {
     ) -> Result<Vec<String>, RepositoryLfsError> {
         self.git.read_head_into(&self.folder, index)?;
         self.git.renormalize_into(&self.folder, index, candidates)?;
+        self.reach(LfsRunPoint::Converting);
         let converted = self.git.staged_paths_in(&self.folder, index)?;
         if !converted.is_empty() {
             self.git
@@ -781,6 +1123,73 @@ struct LfsWrittenFile<'a> {
     bytes: &'a [u8],
 }
 
+/// The files a configure run keeps in the git directory.
+struct LfsRunPaths {
+    /// The run's record.
+    record: PathBuf,
+    /// The file a run locks.
+    lock: PathBuf,
+}
+
+/// The lock of a configure run on a repository. The system releases it
+/// when it stops the run, and the file stays.
+struct LfsRunLock {
+    file: File,
+}
+
+impl LfsRunLock {
+    /// Takes the lock, waiting up to a time for another run. Returns `None`
+    /// when another run keeps it or the file cannot be opened.
+    fn take(path: &Path, wait: Duration) -> Option<Self> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .ok()?;
+        let started = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Some(Self { file }),
+                Err(TryLockError::WouldBlock) if started.elapsed() < wait => {
+                    thread::sleep(LFS_RUN_LOCK_STEP);
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+}
+
+impl Drop for LfsRunLock {
+    fn drop(&mut self) {
+        // Closing the file releases the lock as well.
+        let _ = self.file.unlock();
+    }
+}
+
+/// A point between two steps of a configure run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LfsRunPoint {
+    /// The record is written, and no file yet.
+    RecordWritten,
+    /// A file's bytes are in the file beside it, before the record notes
+    /// them and the rename.
+    TemporaryWritten,
+    /// A file is renamed over its own.
+    FileWritten,
+    /// The record says the add starts.
+    Adding,
+    /// The files are added.
+    Added,
+    /// The first commit is made, and its record is there.
+    Committed,
+    /// The conversion's temporary index is filled.
+    Converting,
+    /// A stopped run's files are put back, and its index entries not yet.
+    PuttingBack,
+}
+
 /// The push a branch needs.
 enum LfsPush {
     /// `git push` with the person's settings.
@@ -806,8 +1215,361 @@ enum LfsPush {
     clippy::indexing_slicing
 )]
 mod tests {
+    use std::cell::Cell;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
     use super::*;
+    use crate::backends::RepositoryPrefix;
     use crate::errors::RefusalCode;
+    use crate::lfs::{LfsConfigureChoice, LfsStorageChoice};
+
+    /// A change of the person's to a scratch clone.
+    type Change = fn(&Scratch);
+
+    thread_local! {
+        /// The point a test stops the run at.
+        static STOP_AT: Cell<Option<LfsRunPoint>> = const { Cell::new(None) };
+    }
+
+    /// Stops the run at the point the test named, as the system's stop does:
+    /// no step after it runs.
+    fn stop(point: LfsRunPoint) {
+        if STOP_AT.get() == Some(point) {
+            panic!("stopped at {point:?}");
+        }
+    }
+
+    /// A scratch clone with one commit, and a git with an identity and the
+    /// LFS filter.
+    struct Scratch {
+        _scratch: tempfile::TempDir,
+        global: PathBuf,
+        folder: PathBuf,
+        git: GitOperator,
+    }
+
+    impl Scratch {
+        fn new() -> Option<Self> {
+            let scratch = tempfile::tempdir().unwrap();
+            let global = scratch.path().join("gitconfig");
+            fs::write(
+                &global,
+                "[user]\n\tname = Test\n\temail = test@example.invalid\n\
+                 [init]\n\tdefaultBranch = main\n\
+                 [filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\
+                 \tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\
+                 \trequired = true\n",
+            )
+            .unwrap();
+            let git = GitOperator::new(Some(global.clone()));
+            if git.version().is_err() {
+                return None;
+            }
+            let folder = scratch.path().join("atlas");
+            fs::create_dir_all(&folder).unwrap();
+            let clone = Self {
+                _scratch: scratch,
+                global,
+                folder,
+                git,
+            };
+            clone.run(&["init", "-q"]);
+            fs::write(clone.folder.join("readme.txt"), "atlas\n").unwrap();
+            fs::write(clone.folder.join("cover.psd"), "a large picture\n").unwrap();
+            clone.run(&["add", "-A"]);
+            clone.run(&["commit", "-q", "-m", "first"]);
+            Some(clone)
+        }
+
+        fn run(&self, arguments: &[&str]) -> String {
+            let mut command = std::process::Command::new("git");
+            for name in crate::constants::ENV_GIT_LOCAL_VARIABLES {
+                command.env_remove(name);
+            }
+            let output = command
+                .arg("-C")
+                .arg(&self.folder)
+                .args(arguments)
+                .env("GIT_CONFIG_GLOBAL", &self.global)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "git {arguments:?}: {output:?}");
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        }
+
+        fn applier(&self, stop_at: Option<LfsRunPoint>) -> LfsConfigureApplier<'_> {
+            STOP_AT.set(stop_at);
+            let mut applier = LfsConfigureApplier::new(&self.git, &self.folder).unwrap();
+            applier.stop = Some(stop);
+            applier
+        }
+
+        /// Returns the plan of tracking patterns in the storage `nas`.
+        fn plan(&self, patterns: &[&str], is_convert: bool) -> LfsConfigurePlan {
+            let committed = self.applier(None).committed_files().unwrap();
+            let choice = LfsConfigureChoice {
+                storage: Some(LfsStorageChoice::Storage("nas".to_owned())),
+                tracked_patterns: patterns
+                    .iter()
+                    .map(|pattern| (*pattern).to_owned())
+                    .collect(),
+                is_convert,
+                is_push: false,
+                message: None,
+            };
+            let prefix = RepositoryPrefix::new("acme", "atlas").unwrap();
+            LfsConfigurePlan::new(
+                &committed,
+                &choice,
+                Some(&prefix),
+                &["nas".to_owned()],
+                23245,
+                Some(false),
+            )
+            .unwrap()
+        }
+
+        /// Runs a plan to the point named, where it stops as the system's
+        /// stop would, or to its end.
+        fn apply(
+            &self,
+            plan: &LfsConfigurePlan,
+            stop_at: Option<LfsRunPoint>,
+        ) -> Option<Result<LfsConfigureOutcome, LfsConfigureError>> {
+            let applier = self.applier(stop_at);
+            let ran = catch_unwind(AssertUnwindSafe(|| applier.apply(plan, None, &mut |_| {})));
+            STOP_AT.set(None);
+            ran.ok()
+        }
+
+        /// Returns the bytes of `.gitattributes` at HEAD.
+        fn head_attributes(&self) -> String {
+            self.run(&["show", "HEAD:.gitattributes"])
+        }
+
+        /// Returns the files of the clone and of its git directory whose
+        /// names hold `gluono-`, and the record.
+        fn run_files(&self) -> Vec<String> {
+            let mut names: Vec<String> = file_names(&self.folder)
+                .into_iter()
+                .chain(file_names(&self.folder.join(".git")))
+                .chain(file_names(&self.folder.join(".git/info")))
+                .filter(|name| name.contains("gluono-") && name != LFS_RUN_LOCK_FILE_NAME)
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    /// Stops a run that tracks `*.psd` at a point, then runs one that tracks
+    /// `*.bin`, and returns what the second plan named.
+    fn stop_then_track_bin(clone: &Scratch, point: LfsRunPoint) -> Vec<String> {
+        let first = clone.plan(&["*.psd"], false);
+        assert!(clone.apply(&first, Some(point)).is_none(), "{point:?}");
+        let second = clone.plan(&["*.bin"], false);
+        let named = second
+            .leftover
+            .as_ref()
+            .map(LfsConfigureLeftover::named_files)
+            .unwrap_or_default();
+        clone.apply(&second, None).unwrap().unwrap();
+        named
+    }
+
+    #[test]
+    fn a_run_stopped_at_any_point_of_its_first_commit_is_put_back_by_a_run_of_another_choice() {
+        let Some(_) = Scratch::new() else {
+            return;
+        };
+        let both = vec![".lfsconfig".to_owned(), ".gitattributes".to_owned()];
+        for (point, expected) in [
+            (LfsRunPoint::RecordWritten, Vec::new()),
+            (
+                LfsRunPoint::TemporaryWritten,
+                vec![".lfsconfig.gluono-{pid}.tmp".to_owned()],
+            ),
+            (LfsRunPoint::FileWritten, vec![".lfsconfig".to_owned()]),
+            (LfsRunPoint::Adding, both.clone()),
+            (LfsRunPoint::Added, both.clone()),
+        ] {
+            let clone = Scratch::new().unwrap();
+            let named = stop_then_track_bin(&clone, point);
+            let expected: Vec<String> = expected
+                .iter()
+                .map(|name| name.replace("{pid}", &std::process::id().to_string()))
+                .collect();
+            assert_eq!(named, expected, "{point:?}");
+            assert_eq!(
+                clone.head_attributes(),
+                "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+                "{point:?}"
+            );
+            assert_eq!(clone.run(&["status", "--porcelain"]), "", "{point:?}");
+            assert_eq!(clone.run(&["rev-list", "--count", "HEAD"]), "2\n");
+            assert!(
+                clone.run_files().is_empty(),
+                "{point:?}: {:?}",
+                clone.run_files()
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_stopped_after_its_commit_leaves_the_commit_and_the_next_run_goes_on_from_it() {
+        let Some(clone) = Scratch::new() else {
+            return;
+        };
+        assert!(stop_then_track_bin(&clone, LfsRunPoint::Committed).is_empty());
+        assert_eq!(
+            clone.head_attributes(),
+            "*.bin filter=lfs diff=lfs merge=lfs -text\n"
+        );
+        assert_eq!(clone.run(&["rev-list", "--count", "HEAD"]), "3\n");
+        assert_eq!(clone.run(&["status", "--porcelain"]), "");
+        assert!(clone.run_files().is_empty(), "{:?}", clone.run_files());
+    }
+
+    #[test]
+    fn a_run_stopped_in_its_conversion_leaves_a_temporary_index_the_next_run_removes() {
+        let Some(clone) = Scratch::new() else {
+            return;
+        };
+        if crate::system::GitLfsOperator::new(Some(clone.global.clone()))
+            .version()
+            .is_err()
+        {
+            return;
+        }
+        let first = clone.plan(&["*.psd"], true);
+        assert!(clone.apply(&first, Some(LfsRunPoint::Converting)).is_none());
+        let index = format!("{LFS_CONVERT_INDEX_FILE_NAME}{}", std::process::id());
+        assert_eq!(clone.run_files(), std::slice::from_ref(&index));
+        let second = clone.plan(&["*.psd", "*.bin"], true);
+        assert_eq!(
+            second.leftover.as_ref().unwrap().named_files(),
+            [format!(".git/{index}")]
+        );
+        let outcome = clone.apply(&second, None).unwrap().unwrap();
+        assert_eq!(outcome.converted, ["cover.psd"]);
+        assert!(clone.run_files().is_empty(), "{:?}", clone.run_files());
+    }
+
+    #[test]
+    fn a_stop_while_putting_back_is_finished_by_the_next_run() {
+        let Some(clone) = Scratch::new() else {
+            return;
+        };
+        let first = clone.plan(&["*.psd"], false);
+        assert!(clone.apply(&first, Some(LfsRunPoint::Added)).is_none());
+        let second = clone.plan(&["*.bin"], false);
+        assert!(
+            clone
+                .apply(&second, Some(LfsRunPoint::PuttingBack))
+                .is_none()
+        );
+        // The files are put back, and their index entries not yet.
+        assert_eq!(
+            clone.run(&[
+                "status",
+                "--porcelain",
+                "--",
+                ".gitattributes",
+                ".lfsconfig"
+            ]),
+            "AD .gitattributes\nAD .lfsconfig\n"
+        );
+        let third = clone.plan(&["*.bin"], false);
+        assert_eq!(
+            third.leftover.as_ref().unwrap().named_files(),
+            [".lfsconfig", ".gitattributes"]
+        );
+        clone.apply(&third, None).unwrap().unwrap();
+        assert_eq!(
+            clone.head_attributes(),
+            "*.bin filter=lfs diff=lfs merge=lfs -text\n"
+        );
+        assert_eq!(clone.run(&["status", "--porcelain"]), "");
+        assert!(clone.run_files().is_empty(), "{:?}", clone.run_files());
+    }
+
+    #[test]
+    fn a_change_of_the_person_s_after_a_stop_is_never_put_back_and_is_refused_as_before() {
+        let Some(_) = Scratch::new() else {
+            return;
+        };
+        let edited = "*.psd filter=lfs diff=lfs merge=lfs -text\n*.wav filter=lfs\n";
+        let changes: [(&str, Change); 3] = [
+            ("edited", |clone| {
+                fs::write(
+                    clone.folder.join(".gitattributes"),
+                    "*.psd filter=lfs diff=lfs merge=lfs -text\n*.wav filter=lfs\n",
+                )
+                .unwrap();
+            }),
+            ("touched", |clone| {
+                File::options()
+                    .write(true)
+                    .open(clone.folder.join(".gitattributes"))
+                    .unwrap()
+                    .set_modified(SystemTime::now() + Duration::from_secs(60))
+                    .unwrap();
+            }),
+            ("unstaged", |clone| {
+                clone.run(&["rm", "-q", "--cached", ".gitattributes"]);
+                clone.run(&["add", "-N", ".gitattributes"]);
+            }),
+        ];
+        for (name, change) in changes {
+            let clone = Scratch::new().unwrap();
+            let first = clone.plan(&["*.psd"], false);
+            assert!(clone.apply(&first, Some(LfsRunPoint::Added)).is_none());
+            change(&clone);
+            let bytes = fs::read(clone.folder.join(".gitattributes")).unwrap();
+            let status = clone.run(&["status", "--porcelain"]);
+            let second = clone.plan(&["*.bin"], false);
+            assert_eq!(second.leftover, None, "{name}");
+            let error = clone.apply(&second, None).unwrap().unwrap_err();
+            match error {
+                LfsConfigureError::Commit(RepositoryLfsError::Refused(refusal)) => {
+                    assert_eq!(refusal.code(), RefusalCode::LfsFileUncommitted, "{name}");
+                }
+                other => panic!("{name}: {other:?}"),
+            }
+            assert_eq!(
+                fs::read(clone.folder.join(".gitattributes")).unwrap(),
+                bytes
+            );
+            assert_eq!(clone.run(&["status", "--porcelain"]), status, "{name}");
+            if name == "edited" {
+                assert_eq!(String::from_utf8_lossy(&bytes), edited);
+            }
+        }
+    }
+
+    #[test]
+    fn a_pattern_a_stopped_run_removed_from_the_info_attributes_comes_back() {
+        let Some(clone) = Scratch::new() else {
+            return;
+        };
+        let info = clone.folder.join(".git/info/attributes");
+        fs::create_dir_all(info.parent().unwrap()).unwrap();
+        let line = "*.iso filter=lfs diff=lfs merge=lfs -text\n";
+        fs::write(&info, line).unwrap();
+        let first = clone.plan(&["*.psd"], false);
+        assert!(first.file(LFS_INFO_ATTRIBUTES_LABEL).is_some());
+        assert!(clone.apply(&first, Some(LfsRunPoint::Added)).is_none());
+        assert_eq!(fs::read_to_string(&info).unwrap(), "");
+        let second = clone.plan(&["*.bin", "*.iso (.git/info/attributes)"], false);
+        assert_eq!(
+            second.leftover.as_ref().unwrap().named_files(),
+            [".lfsconfig", ".gitattributes", ".git/info/attributes"]
+        );
+        assert!(second.file(LFS_INFO_ATTRIBUTES_LABEL).is_none());
+        clone.apply(&second, None).unwrap().unwrap();
+        assert_eq!(fs::read_to_string(&info).unwrap(), line);
+        assert_eq!(clone.run(&["status", "--porcelain"]), "");
+    }
 
     fn failed_push(output: &str) -> GitCommandError {
         GitCommandError::Failed {

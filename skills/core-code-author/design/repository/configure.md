@@ -50,7 +50,9 @@ working tree. A run the system stopped between its writes and its commit
 leaves the plan's bytes in the working tree. A plan read from there finds
 nothing to change, and the written files are never committed. A change of
 the person's to a file the plan writes is caught by the first commit's
-check.
+check. The plan names what a stopped run left, and the run puts it back
+first ("What a stopped run leaves"). The plan reads `.git/info/attributes`
+as it was before that run.
 
 | Repository at HEAD | Choice | Files written |
 | --- | --- | --- |
@@ -109,18 +111,21 @@ aside, as the person's own commit.
    `lfs_file_uncommitted`, before anything is written.
 1. The bytes of each file the plan writes and the index entries of its
    committed files are read, as they are before the run.
+1. The run's record is written ("What a stopped run leaves").
 1. Each file is written to a file beside it and renamed over it,
-   `.git/info/attributes` among them.
-1. `git add -- <files>` adds them, `.git/info/attributes` left out.
+   `.git/info/attributes` among them. The record notes the moment of each
+   before its rename.
+1. The record notes the add, and `git add -- <files>` adds them,
+   `.git/info/attributes` left out.
 1. `git commit --only -m <message> -- <files>` commits them, with every
    path read literally. A plan that writes `.git/info/attributes` alone
-   makes no commit.
+   makes no commit. The record is removed.
 
 | Rule | Reason |
 | --- | --- |
 | A failed write, `git add` or commit puts back each file and index entry that step 2 read. A file the run created is removed and its entry dropped. `git update-index --index-info` writes the entries. HEAD, every other file and every other entry are untouched. | iffi, 2026-12-24: "上一次commit了然后这个第二次commit+push能成功". The next run starts from the state before the failed one, whatever the person chooses in it. A repository with no commit is put back the same way. |
 | The failure the run returns is the one that stopped it, with git's and the hooks' output. A failure to put a file or an entry back is reported after it. | The person reads why the commit failed. A file left as the run wrote it is named. |
-| A file's changes are a leftover when the working tree holds the plan's bytes, and the index holds the plan's bytes or HEAD's. A leftover of a run with another choice is refused with `lfs_file_uncommitted`. | Only a run the system stopped leaves one. `git lfs track` by the person writes the lines a plan of another choice writes. Without a record of the run, no rule tells the two apart. |
+| Without a record, a file's changes are a leftover when the working tree holds the plan's bytes and the index holds them or HEAD's. A leftover of a run with another choice is refused with `lfs_file_uncommitted`. | `git lfs track` by the person writes the lines a plan of another choice writes. Only a record tells the two apart ("What a stopped run leaves"). |
 | A new file is added before the commit, as `git add --force`. No other path of Gluono's is added with `--force`. | E7, an experiment on real git recorded in the work file `tmp-docs/0.1.0.md`, showed that `git commit --only` refuses a path git does not know. A `.gitignore` that names `.gitattributes` or `.lfsconfig` makes `git add` refuse them on git 2.34.1 and 2.56.1. iffi, 2026-12-24: "可以强制添加，我同意". |
 | The check of step 1 lists the plan's files an ignore rule names too, as `git status --ignored=matching`. | An ignored `.lfsconfig` of the person's is then refused with `lfs_file_uncommitted`, and the forced add never commits it. |
 | The commit runs with `--only` and the paths. | E7 showed that the person's other staged and unstaged changes then stay out of the commit and stay as they were. The hooks see the plan's files alone. |
@@ -216,8 +221,9 @@ Each row was settled by iffi on 2026-12-24: "你能不能保证commit一定成�
 | --- | --- | --- |
 | A refusal | Nothing changed. | The same refusal, until its cause is gone. |
 | Writing a file, `git add`, or the first commit with its hooks | Nothing changed: each file the plan wrote and each index entry of its committed files put back. | Plans from HEAD again, with any choice, and commits. |
-| Putting a file or an entry back | The failure of the run, then the one of putting back. What could not be put back is as the failed step left it. | Finds a leftover of the same choice and commits it. Another choice is refused with `lfs_file_uncommitted` until the person discards the leftover. |
-| The system stops the run between its writes and its commit | The plan's files written, and the index entries the run had added. | The same as after a failure of putting back. |
+| Putting a file or an entry back | The failure of the run, then the one of putting back. What could not be put back is as the failed step left it, and the run's record stays. | Names what the record explains and puts it back, with any choice. A file the record does not explain is refused with `lfs_file_uncommitted` for another choice, as it was. |
+| The system stops the run between its writes and its commit | The plan's files written, the index entries the run had added, its temporary files, and its record. | The same as after a failure of putting back. |
+| The system stops the conversion | The first commit made, and the temporary index in the git directory. | Names the temporary index and removes it, then plans no first commit and converts. |
 | Removing a setting of the clone's git configuration | The first commit made, and the setting still there. | Plans no first commit. The person removes the setting with `git config --local --unset-all`, as the error says. |
 | The second commit with its hooks | The first commit made. HEAD's other files, the index and the working tree as after it. The temporary index removed. | Plans no first commit, and converts. |
 | The push | Both commits made, and nothing pushed. | Pushes them with any choice, as the branch holds commits its remote branch lacks. |
@@ -225,6 +231,52 @@ Each row was settled by iffi on 2026-12-24: "你能不能保证commit一定成�
 Every git that Gluono starts runs with `GIT_TERMINAL_PROMPT=0`
 ([git_setup.md](../general/git_setup.md)). The commands of this page run with no time
 limit, since a hook or a conversion of a large file runs for minutes.
+
+## What a stopped run leaves
+
+A run the system stops, by a kill, a shutdown or a stop of the service,
+runs none of its later steps. It leaves its record, the files it had
+written and added, and its temporary files. The next configure finds them,
+names them in its plan, and puts them back before it writes,
+whatever choice either run had. `find_leftover` of `configure_applier.rs`
+decides it, and `gluono repo lfs set`, the service's `configure_lfs` and
+the document's `leftover_files` all read it through `committed_files`.
+
+The record is `gluono-configure.json` in the git directory, at the path
+`git rev-parse --git-path` gives. It is written to a file beside it and
+renamed over it, so a stop leaves it whole or as it was. For each file the
+plan writes, it holds the bytes at HEAD, before the run and as the run
+writes them. It holds the moment the file system keeps for the written
+file.
+It also holds the index entries of the committed files before the run,
+and whether the add started.
+
+| Step of the run | What the record holds after it |
+| --- | --- |
+| Before its first write | Each file before the run and as the run writes it, and the index entries. |
+| Each file written beside the file it replaces | The moment of that file, before its rename. |
+| Before `git add` | That the add starts. |
+| After the commit, or after a failure put everything back | Nothing: the record is removed. |
+
+A file of the record is the stopped run's when each of these holds, and
+the person's otherwise:
+
+| Rule | Reason |
+| --- | --- |
+| Its bytes at HEAD are the record's. A file whose version at HEAD moved is left alone. | A commit since the stop, by the run or by the person, holds the file now. |
+| The working tree file holds its bytes from before the run, or the bytes the run wrote with the moment the record noted. | A change of the person's gives the file another moment, even with the same bytes. The record notes the moment before the rename, so no written file lacks it. |
+| Its index entries are the ones before the run, or, once the add started, one entry of the blob `git hash-object --path` gives the run's bytes. | `git add` of the run's bytes gives that entry and no other. |
+| When a file of the record is the person's, nothing of the record is put back, and the record stays. The first commit's check then refuses the file with `lfs_file_uncommitted` as before. | A change the person made is never taken for Gluono's. |
+
+| Rule | Reason |
+| --- | --- |
+| A run locks `gluono-configure.lock` in the git directory from its start to its end, and the system releases the lock when it stops the run. A record or a temporary file is a stopped run's only while no run holds the lock. The lock file stays. | A run in flight has the same files, and they are never taken from it. A file removed while another run waits on it gives two runs a lock. |
+| A run waits up to 2 s for the lock. It then runs with no record and puts nothing back, as before. | Two configures of one folder at once, from the command line and the window, are rare and short. |
+| The temporary files are those of the record's files, `<name>.gluono-<process id>.tmp`, the record's, and the conversion's `gluono-convert-index-<process id>` with git's `.lock` of it. | Gluono alone writes these names, and the lock says no run of Gluono writes them now. |
+| Putting back writes each file's bytes from before the run or removes it, then the index entries, then removes the temporary files and the record. A stop in between leaves the record, and the next run finds the rest. A file already put back holds its bytes from before the run. | Each step is safe to run again. |
+| The run puts back only what its plan named, found again under the lock. Anything else it finds it leaves, and it writes no record over another run's. | The person confirmed what the plan named. |
+| The plan names the files put back, then the temporary files, as paths from the top folder. `gluono repo lfs set` prints `Puts back what a stopped configure left: <files>.` The window shows the line of [window.md](../ui/window.md), "Configure LFS". A plan with nothing else to do still runs to put them back. | The plan names what the run removes as it names what it changes. |
+| A stop between the conversion's commit and the reset of its files is not recorded. The index then holds those files' entries from before the conversion. | The commit and the reset are one git command apart. |
 
 ## What each pattern matches
 

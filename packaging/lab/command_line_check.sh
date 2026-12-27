@@ -30,6 +30,10 @@
 #   gitignore     on m1, a repository whose .gitignore names .gitattributes,
 #                 .lfsconfig and *.data: both files committed and pushed, an
 #                 ignored file of the person's left out
+#   killed        on m1, a configure stopped by a signal in its commit's
+#                 hook, then a configure of another pattern that puts back
+#                 what the first left and commits; a kill of the whole group
+#                 leaves git's index.lock, which git's words name
 #
 # The lab is taken down when the suite ends, whether it passed or not.
 set -euo pipefail
@@ -379,4 +383,54 @@ gluono repo clone lab/ignored-flow --into ~/work --yes
 cd ~/work/ignored-flow
 sha256sum -c SHA256SUMS
 echo "PASS clone on m2"
+SCRIPT
+
+step "killed: a configure the system stops in its commit's hook, then one of another pattern, on m1"
+on "$m1" <<'SCRIPT'
+set -euo pipefail
+cd ~/work/empty-flow
+failed=0
+check() {
+    if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: expected [$3], got [$2]"; failed=1; fi
+}
+# Starts a configure of a pattern in a process group of its own, waits for
+# its commit's hook, and stops the group with a signal.
+stop_in_hook() {
+    printf '#!/bin/sh\nsleep 60\n' > .git/hooks/pre-commit
+    chmod +x .git/hooks/pre-commit
+    set -m
+    gluono repo lfs set --track "$1" --yes > /dev/null 2>&1 &
+    local group=$!
+    set +m
+    for _ in $(seq 1 100); do pgrep -f 'sleep 60' > /dev/null && break; sleep 0.1; done
+    kill "-$2" -- "-$group"
+    wait "$group" || true
+    rm .git/hooks/pre-commit
+}
+head="$(git rev-parse HEAD)"
+stop_in_hook '*.killed' TERM
+check "the stopped run left its change" "$(git status --porcelain=v1 .gitattributes)" "M  .gitattributes"
+check "and its record" "$(ls .git/gluono-configure.json)" ".git/gluono-configure.json"
+gluono repo lfs set --track '*.other' --yes > /tmp/killed.txt
+grep -q 'Puts back what a stopped configure left: .gitattributes.' /tmp/killed.txt \
+    && echo "PASS the plan names the leftover" || { echo "FAIL the plan"; cat /tmp/killed.txt; failed=1; }
+check "one commit" "$(git rev-list --count "$head"..HEAD)" "1"
+check "the other pattern alone" "$(git show HEAD:.gitattributes | grep -c 'killed\|other')" "1"
+check "nothing left" "$(git status --porcelain=v1 .gitattributes .lfsconfig; ls .git | grep 'gluono-' | grep -v lock || true)" ""
+head="$(git rev-parse HEAD)"
+stop_in_hook '*.again' KILL
+check "a kill of the group leaves git's lock" "$(ls .git/index.lock)" ".git/index.lock"
+if gluono repo lfs set --track '*.third' --yes > /tmp/locked.txt 2>&1; then
+    echo "FAIL a run passed git's lock"; failed=1
+else
+    grep -q 'index.lock' /tmp/locked.txt && echo "PASS git's words name its lock" || { cat /tmp/locked.txt; failed=1; }
+fi
+rm .git/index.lock
+gluono repo lfs set --track '*.third' --yes > /tmp/killed.txt
+grep -q 'Puts back what a stopped configure left' /tmp/killed.txt \
+    && echo "PASS the plan names the leftover" || { echo "FAIL the plan"; cat /tmp/killed.txt; failed=1; }
+check "one commit" "$(git rev-list --count "$head"..HEAD)" "1"
+check "the third pattern alone" "$(git show HEAD:.gitattributes | grep -c 'again\|third')" "1"
+check "nothing left" "$(git status --porcelain=v1 .gitattributes .lfsconfig; ls .git | grep 'gluono-' | grep -v lock || true)" ""
+exit "$failed"
 SCRIPT

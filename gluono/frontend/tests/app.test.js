@@ -500,6 +500,29 @@ test("the commit block names Gluono's identity in amber when git has none", () =
   }
 });
 
+test("the commit block names a stopped configure's files in amber and takes a press for them", () => {
+  for (const leftover_files of [[], [".lfsconfig", ".git/gluono-convert-index-48213"]]) {
+    const overlay = open_configure({ patterns: ["*.png"], pattern_files: {}, suggestions: [],
+      leftover_files });
+    const lines = overlay.descendants().filter((node) => node.classList.contains("warn"));
+    const commit = overlay.descendants().find((node) => node.tagName === "BUTTON"
+      && node.classList.contains("commit"));
+    if (!leftover_files.length) {
+      assert.deepStrictEqual(lines, []);
+      assert.ok(commit.hasAttribute("disabled"));
+      continue;
+    }
+    assert.strictEqual(lines.length, 1);
+    assert.ok(lines[0].classList.contains("reason"));
+    assert.strictEqual(lines[0].textContent, "configure.leftover");
+    const block = overlay.descendants().find((node) => node.classList.contains("block")
+      && node.descendants().includes(lines[0]));
+    assert.ok(block.descendants().some((node) => node.classList.contains("field")
+      && node.children[0].textContent === "configure.files"), "the line is in the commit block");
+    assert.ok(!commit.hasAttribute("disabled"));
+  }
+});
+
 test("the commit button takes a press with a change, or with the push on and a push due", () => {
   // The dialog's commit button and push switch, as drawn now.
   const parts = (overlay) => {

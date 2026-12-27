@@ -5,7 +5,8 @@
 // use of every site's sign-in off, and ?long_account gives the first site an
 // account name of 38 characters. ?no_identity gives
 // every repository with a local folder a git with no identity, and ?push_due
-// a branch with commits to push. ?lfs_settings gives field-notes a tracked
+// a branch with commits to push. ?leftover gives each of them the files a
+// configure the system stopped left. ?lfs_settings gives field-notes a tracked
 // pattern with nothing on the site, an lfs.url of its git configuration and
 // another LFS server in its .lfsconfig. ?not_set_up gives an account that is
 // not set up, whose init dialog opens. ?configure gives the first repository
@@ -54,6 +55,15 @@ window.addEventListener("load", () => {
       for (const site of DEMO_STATE.sites) {
         for (const repository of site.repositories) {
           repository.is_gluono_identity = Boolean(repository.folder);
+        }
+      }
+      present(JSON.parse(JSON.stringify(DEMO_STATE)));
+    }
+    if (query.has("leftover")) {
+      for (const site of DEMO_STATE.sites) {
+        for (const repository of site.repositories) {
+          repository.leftover_files = repository.folder
+            ? [".lfsconfig", ".gitattributes", ".git/gluono-convert-index-48213"] : [];
         }
       }
       present(JSON.parse(JSON.stringify(DEMO_STATE)));

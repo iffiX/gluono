@@ -1382,6 +1382,37 @@ impl GitOperator {
         Ok(nul_fields(&succeeded("diff", output)?.stdout))
     }
 
+    /// Returns the blob id `git add` gives bytes at a path, through the
+    /// filters the path's attributes name.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The path from the top of the working tree.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GitCommandError`] when git failed.
+    pub fn hash_bytes_at(
+        &self,
+        folder: &Path,
+        path: &str,
+        bytes: &[u8],
+    ) -> Result<String, GitCommandError> {
+        let path = format!("--path={path}");
+        let output = self.run_in_with_input(
+            folder,
+            &["hash-object", "--stdin", path.as_str()],
+            &[],
+            bytes,
+            None,
+        )?;
+        Ok(
+            String::from_utf8_lossy(&succeeded("hash-object", output)?.stdout)
+                .trim_end()
+                .to_owned(),
+        )
+    }
+
     /// Returns the blob id of each working tree file's bytes, as they are
     /// before any filter, in the order of the paths. A path holds no line
     /// end and starts with no `"`.
@@ -1915,7 +1946,7 @@ pub struct GitUpstream {
 }
 
 /// An entry of the index, as `git ls-files --stage` prints it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GitIndexEntry {
     /// The mode, as `100644`.
     pub mode: String,

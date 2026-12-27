@@ -153,6 +153,7 @@
   "configure.convert_note": "Whether files already committed move to LFS in a second commit",
   "configure.files": "Files",
   "configure.identity": "git has no name and email set. This commit uses {name} <{email}>",
+  "configure.leftover": "Puts back what a stopped configure left: {files}",
   "configure.message": "Commit message",
   "configure.pattern_add": "*.psd or assets/**",
   "configure.patterns": "Tracked patterns",

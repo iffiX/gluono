@@ -23,8 +23,9 @@ use crate::constants::{
 use crate::errors::{LfsConfigureError, Refusal, RepositoryLfsError};
 use crate::lfs::{
     LfsAddressSetting, LfsConfigureApplier, LfsConfigureChoice, LfsConfigureEvent,
-    LfsConfigurePlan, LfsConfigureStep, LfsPlannedFile, LfsStorageChoice, LfsSuggestion,
-    TrackedPattern, is_gluono_identity, scan_suggestions, shown_address, tracking_line,
+    LfsConfigureLeftover, LfsConfigurePlan, LfsConfigureStep, LfsPlannedFile, LfsStorageChoice,
+    LfsSuggestion, TrackedPattern, is_gluono_identity, scan_suggestions, shown_address,
+    tracking_line,
 };
 use crate::sites::{
     FolderRepository, SiteObjectsRequest, choose_local_folder, site_objects_of_plan,
@@ -155,7 +156,11 @@ pub(super) fn run(invocation: &Invocation, arguments: &RepoLfsSetArguments) -> E
     if arguments.is_dry_run {
         return ExitCode::SUCCESS;
     }
-    if plan.files.is_empty() && !plan.is_convert {
+    let has_leftover = plan
+        .leftover
+        .as_ref()
+        .is_some_and(|leftover| !leftover.named_files().is_empty());
+    if plan.files.is_empty() && !plan.is_convert && !has_leftover {
         let is_push_due = plan.is_push
             && match applier.is_push_due(site_repository) {
                 Ok(is_due) => is_due,
@@ -386,6 +391,14 @@ fn describe_plan(
     lines.push(words.word("lfs.patterns", &[("patterns", &patterns)]));
     if let Some(address) = &plan.replaced_address {
         lines.push(words.word("lfs.plan_replace", &[("address", &shown_address(address))]));
+    }
+    let left = plan
+        .leftover
+        .as_ref()
+        .map(LfsConfigureLeftover::named_files)
+        .unwrap_or_default();
+    if !left.is_empty() {
+        lines.push(words.word("lfs.plan_leftover", &[("files", &left.join(", "))]));
     }
     for file in &plan.files {
         lines.push(words.word("lfs.plan_write", &[("file", &file.name)]));

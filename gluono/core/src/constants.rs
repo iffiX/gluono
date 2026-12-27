@@ -346,6 +346,28 @@ pub const LFS_SITE_LFS_WORDS: &str = "site LFS";
 /// inside the repository's git directory. The process id ends its name.
 pub const LFS_CONVERT_INDEX_FILE_NAME: &str = "gluono-convert-index-";
 
+/// The record a configure run keeps in the repository's git directory from
+/// before its first write to the end of its first commit.
+pub const LFS_RUN_RECORD_FILE_NAME: &str = "gluono-configure.json";
+
+/// The file a configure run locks in the repository's git directory while
+/// it runs. A run the system stopped holds no lock.
+pub const LFS_RUN_LOCK_FILE_NAME: &str = "gluono-configure.lock";
+
+/// How long a configure waits for the lock of another run. It then runs
+/// with no record and removes nothing another run left.
+pub const LFS_RUN_LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// The pause between two tries of a configure run's lock.
+pub const LFS_RUN_LOCK_STEP: Duration = Duration::from_millis(50);
+
+/// The middle of the name of the file a configure writes beside another
+/// and renames over it: `<name>.gluono-<process id>.tmp`.
+pub const LFS_TEMPORARY_FILE_INFIX: &str = ".gluono-";
+
+/// The end of the name of the file a configure writes beside another.
+pub const LFS_TEMPORARY_FILE_SUFFIX: &str = ".tmp";
+
 /// The start of the temporary attributes file that numbers the tracked
 /// patterns for `repo lfs show`, inside the git directory. The process id ends
 /// its name.

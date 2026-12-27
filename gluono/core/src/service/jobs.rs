@@ -24,8 +24,8 @@ use crate::errors::{
 };
 use crate::git_setup::{GitConfigApplier, InitPlan, credential_helpers_for, site_helper_settings};
 use crate::lfs::{
-    LfsAttributeFiles, LfsConfigureApplier, LfsConfigurePlan, LfsObjectMove, LfsTrash,
-    count_pattern_matches, is_gluono_identity, local_clones_of, plan_storage_clean,
+    LfsAttributeFiles, LfsConfigureApplier, LfsConfigureLeftover, LfsConfigurePlan, LfsObjectMove,
+    LfsTrash, count_pattern_matches, is_gluono_identity, local_clones_of, plan_storage_clean,
     read_clean_usages, read_folder_storage, read_storage_figures, scan_suggestions, shown_address,
 };
 use crate::lfs::{list_clean, list_trash, read_in_use};
@@ -430,6 +430,11 @@ pub(super) async fn read_local_clone(
                 .filter(|setting| setting.is_local())
                 .map(|setting| (setting.key.clone(), setting.shown_value()))
                 .collect(),
+            leftover_files: committed
+                .iter()
+                .flat_map(|committed| &committed.leftover)
+                .flat_map(LfsConfigureLeftover::named_files)
+                .collect(),
             lfs_server: committed
                 .and_then(|committed| committed.other_server_address(environment.named_port))
                 .map(|address| shown_address(&address)),
@@ -449,6 +454,7 @@ pub(super) async fn read_local_clone(
             held.is_push_due = read.is_push_due;
             held.lfs_settings = read.lfs_settings;
             held.lfs_server = read.lfs_server;
+            held.leftover_files = read.leftover_files;
         });
     }
 }

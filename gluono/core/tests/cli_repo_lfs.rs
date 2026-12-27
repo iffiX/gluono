@@ -372,12 +372,16 @@ fn set_commits_the_two_files_then_the_converted_files_and_leaves_the_rest() {
         "{config}"
     );
     let git_dir = repository.join(".git");
-    let left: Vec<String> = fs::read_dir(git_dir)
+    let left: Vec<String> = fs::read_dir(&git_dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|name| name.starts_with("gluono-"))
         .collect();
-    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(left, ["gluono-configure.lock"]);
+    assert_eq!(
+        fs::read(git_dir.join("gluono-configure.lock")).unwrap(),
+        b""
+    );
     let again = lab.gluono(&repository, SET_ON_NAS);
     assert!(again.status.success(), "{again:?}");
     assert!(

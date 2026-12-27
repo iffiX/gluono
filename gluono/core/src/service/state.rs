@@ -207,6 +207,9 @@ fn compose_repository(
             })
             .unwrap_or_default(),
         lfs_server: local.and_then(|held| held.lfs_server.clone()),
+        leftover_files: local
+            .map(|held| held.leftover_files.clone())
+            .unwrap_or_default(),
         job: held.and_then(repository_job),
         failure: match missing {
             Some(folder) => Some(ControlFailure::of(&Refusal::folder_missing(folder))),
@@ -529,6 +532,9 @@ pub struct ControlRepository {
     /// The address of another LFS server that the local clone's
     /// `.lfsconfig` names, which a configure to a storage replaces.
     pub lfs_server: Option<String>,
+    /// The files a configure run the system stopped left in the local
+    /// clone, which the next configure puts back or removes.
+    pub leftover_files: Vec<String>,
     /// The job running on the repository.
     pub job: Option<ControlJob>,
     /// The failure of the last action on the repository.
@@ -1124,6 +1130,7 @@ mod tests {
                 "is_push_due",
                 "lfs_settings",
                 "lfs_server",
+                "leftover_files",
                 "job",
                 "failure",
             ])

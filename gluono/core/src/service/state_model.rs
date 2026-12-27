@@ -123,6 +123,9 @@ pub(super) struct RepositoryModel {
     /// The address of another LFS server that `.lfsconfig` names, with its
     /// password masked.
     pub(super) lfs_server: Option<String>,
+    /// The files a configure run the system stopped left, which the next
+    /// configure puts back or removes.
+    pub(super) leftover_files: Vec<String>,
     /// The job running on the repository, with its percentage.
     pub(super) job: Option<(JobKind, Option<u8>)>,
     /// The step of a running configure, with the progress of its transfer.

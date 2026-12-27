@@ -8,6 +8,7 @@ mod attribute_files;
 mod batch;
 mod cleanup_plan;
 mod configure_applier;
+mod configure_leftover;
 mod configure_plan;
 mod file_versions;
 mod git_attributes;
@@ -33,6 +34,7 @@ pub use configure_applier::{
     LfsConfigureApplier, LfsConfigureEvent, LfsConfigureOutcome, LfsConfigureStep,
     is_gluono_identity, top_folder,
 };
+pub use configure_leftover::LfsConfigureLeftover;
 pub use configure_plan::{
     LfsAddressSetting, LfsAttributesBytes, LfsCommittedFiles, LfsConfigureChoice, LfsConfigurePlan,
     LfsPlannedFile, LfsStorageChoice, shown_address,
