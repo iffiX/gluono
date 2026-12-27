@@ -16,6 +16,7 @@ use bytes::Bytes;
 use futures_core::Stream;
 use tokio::sync::Mutex;
 
+use crate::backends::flush_pace::FlushPace;
 use crate::backends::sftp_connection::{ConnectionUse, PendingReply, SftpConnection};
 use crate::backends::sftp_packet::{SftpAttributes, SftpReply, SftpRequest};
 use crate::backends::ssh_session::{SftpTransport, SshTarget, open_sftp_channel};
@@ -33,8 +34,8 @@ use crate::constants::{
     SFTP_PACKET_REMOVE, SFTP_PACKET_RENAME, SFTP_PACKET_RMDIR, SFTP_PACKET_STAT, SFTP_PACKET_WRITE,
     SFTP_REQUEST_ATTEMPTS, SFTP_RETRY_PAUSE, SFTP_STATUS_EOF, SFTP_STATUS_NAMES,
     SFTP_STATUS_NO_SUCH_FILE, SFTP_STATUS_OK, SFTP_STATUS_OP_UNSUPPORTED,
-    SFTP_STATUS_PERMISSION_DENIED, SFTP_TRANSFER_WINDOW_BYTES, STORAGE_FOLDER_CREATE_ATTEMPTS,
-    STORAGE_LIST_PAGE_SIZE, STORAGE_PARTIAL_FILE_SUFFIX,
+    SFTP_STATUS_PERMISSION_DENIED, SFTP_TRANSFER_WINDOW_BYTES, STORAGE_FLUSH_STEP_BYTES,
+    STORAGE_FOLDER_CREATE_ATTEMPTS, STORAGE_LIST_PAGE_SIZE, STORAGE_PARTIAL_FILE_SUFFIX,
 };
 use crate::errors::{SshFailure, StorageRequestError};
 
@@ -336,7 +337,10 @@ impl SftpBackend {
     }
 
     /// Writes a body into a new temporary file beside the target, flushes
-    /// it to the server's disk and renames it over the target.
+    /// it to the server's disk and renames it over the target. On a server
+    /// that offers `fsync@openssh.com`, the bytes are flushed after each
+    /// `STORAGE_FLUSH_STEP_BYTES` as they arrive, so a slow disk slows the
+    /// write instead of the flush at its end.
     async fn put_file(
         &self,
         key: &ObjectKey,
@@ -349,8 +353,11 @@ impl SftpBackend {
         let mut in_flight: VecDeque<(u64, PendingReply)> = VecDeque::new();
         let mut in_flight_bytes = 0;
         let mut offset = 0_u64;
+        let has_fsync = connection.features().has_fsync;
+        let mut pace = FlushPace::new(STORAGE_FLUSH_STEP_BYTES);
         while let Some(chunk) = body.next_chunk().await {
             let mut chunk = chunk?;
+            let is_flush_due = pace.wrote(chunk.len() as u64) && has_fsync;
             while !chunk.is_empty() {
                 let piece = chunk.split_to(
                     chunk
@@ -377,6 +384,13 @@ impl SftpBackend {
                     expect_ok(reply.await?)?;
                     in_flight_bytes -= length;
                 }
+            }
+            if is_flush_due {
+                while let Some((_, reply)) = in_flight.pop_front() {
+                    expect_ok(reply.await?)?;
+                }
+                in_flight_bytes = 0;
+                flush_written(&connection, &handle).await?;
             }
         }
         while let Some((_, reply)) = in_flight.pop_front() {
@@ -790,21 +804,31 @@ async fn finish_written(
     handle: &Bytes,
 ) -> Result<(), StorageRequestError> {
     if connection.features().has_fsync {
-        expect_ok(
-            connection
-                .request_unbounded(|id| {
-                    SftpRequest::new(SFTP_PACKET_EXTENDED, id)
-                        .string(SFTP_EXTENSION_FSYNC.as_bytes())
-                        .string(handle)
-                        .finish()
-                })
-                .await?,
-        )?;
+        flush_written(connection, handle).await?;
     }
     expect_ok(
         connection
             .request_unbounded(|id| {
                 SftpRequest::new(SFTP_PACKET_CLOSE, id)
+                    .string(handle)
+                    .finish()
+            })
+            .await?,
+    )
+}
+
+/// Flushes an open file's written bytes to the server's disk with
+/// `fsync@openssh.com`, with no time limit. The server offers the
+/// extension.
+async fn flush_written(
+    connection: &SftpConnection,
+    handle: &Bytes,
+) -> Result<(), StorageRequestError> {
+    expect_ok(
+        connection
+            .request_unbounded(|id| {
+                SftpRequest::new(SFTP_PACKET_EXTENDED, id)
+                    .string(SFTP_EXTENSION_FSYNC.as_bytes())
                     .string(handle)
                     .finish()
             })
@@ -1503,6 +1527,25 @@ mod tests {
             std::fs::read(scratch.path().join("big/y")).unwrap(),
             contents
         );
+    }
+
+    #[tokio::test]
+    async fn an_object_of_several_flush_steps_round_trips_with_and_without_the_server_s_flush() {
+        let size = STORAGE_FLUSH_STEP_BYTES * 2 + 12_345;
+        let contents: Vec<u8> = (0..size).map(|n| (n % 251) as u8).collect();
+        for denied in [&[][..], &[SFTP_EXTENSION_FSYNC][..]] {
+            let scratch = tempfile::tempdir().unwrap();
+            let Some(storage) = storage_with(scratch.path(), denied) else {
+                return;
+            };
+            let body = ObjectBody::from_reader(std::io::Cursor::new(contents.clone()), size);
+            storage.put(&key("big/x"), body).await.unwrap();
+            assert_eq!(
+                std::fs::read(scratch.path().join("big/x")).unwrap(),
+                contents,
+                "{denied:?}"
+            );
+        }
     }
 
     #[tokio::test]

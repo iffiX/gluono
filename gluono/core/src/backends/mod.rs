@@ -4,6 +4,7 @@
 
 mod backend;
 mod directory;
+mod flush_pace;
 mod google_drive;
 mod google_drive_api;
 mod google_drive_setup;

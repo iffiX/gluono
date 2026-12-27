@@ -11,12 +11,14 @@ use std::time::{Duration, SystemTime};
 
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
+use crate::backends::flush_pace::FlushPace;
 use crate::backends::{
     Backend, BackendFuture, ListPosition, ObjectBody, ObjectInfo, ObjectKey, ObjectListPage,
     ObjectRange, SignedMethod,
 };
 use crate::constants::{
-    STORAGE_FOLDER_CREATE_ATTEMPTS, STORAGE_LIST_PAGE_SIZE, STORAGE_PARTIAL_FILE_SUFFIX,
+    STORAGE_FLUSH_STEP_BYTES, STORAGE_FOLDER_CREATE_ATTEMPTS, STORAGE_LIST_PAGE_SIZE,
+    STORAGE_PARTIAL_FILE_SUFFIX,
 };
 use crate::errors::StorageRequestError;
 
@@ -67,7 +69,9 @@ impl DirectoryBackend {
     }
 
     /// Writes a body into a new temporary file beside the target, flushes it
-    /// to the disk and renames it over the target.
+    /// to the disk and renames it over the target. The bytes are flushed
+    /// after each `STORAGE_FLUSH_STEP_BYTES` as they arrive, so a slow disk
+    /// slows the write instead of the flush at its end.
     async fn put_file(
         &self,
         key: &ObjectKey,
@@ -91,8 +95,13 @@ impl DirectoryBackend {
         })
         .await?;
         let mut file = tokio::fs::File::from_std(file);
+        let mut pace = FlushPace::new(STORAGE_FLUSH_STEP_BYTES);
         while let Some(chunk) = body.next_chunk().await {
-            file.write_all(&chunk?).await?;
+            let chunk = chunk?;
+            file.write_all(&chunk).await?;
+            if pace.wrote(chunk.len() as u64) {
+                file.sync_data().await?;
+            }
         }
         file.flush().await?;
         file.sync_all().await?;
@@ -485,6 +494,22 @@ mod tests {
         let info = storage.stat(&key("a/b/c")).await.unwrap();
         assert_eq!(info.size, 10);
         assert!(scratch.path().join("a/b/c").is_file());
+    }
+
+    #[tokio::test]
+    async fn an_object_of_several_flush_steps_round_trips_and_leaves_no_temporary_file() {
+        let scratch = tempfile::tempdir().unwrap();
+        let storage = DirectoryBackend::new(scratch.path());
+        let size = STORAGE_FLUSH_STEP_BYTES * 2 + 12_345;
+        let contents: Vec<u8> = (0..size).map(|n| (n % 251) as u8).collect();
+        let body = ObjectBody::from_reader(std::io::Cursor::new(contents.clone()), size);
+        storage.put(&key("big/x"), body).await.unwrap();
+        assert_eq!(read(&storage, "big/x", None).await, contents);
+        let names: Vec<_> = fs::read_dir(scratch.path().join("big"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["x"]);
     }
 
     #[tokio::test]

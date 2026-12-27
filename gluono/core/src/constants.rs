@@ -1038,6 +1038,12 @@ pub const STORAGE_FILE_CHUNK_BYTES: usize = 256 * 1024;
 /// leaves such files out.
 pub const STORAGE_PARTIAL_FILE_SUFFIX: &str = ".gluono-partial";
 
+/// The bytes of a directory or SFTP write between two flushes to the disk.
+/// Each flush, and the one at the write's end, covers these bytes at most:
+/// 16 s on a disk of 1 MB/s, under git-lfs's 30 s without a byte. A step of
+/// 64 MiB at 1 MB/s ran past it.
+pub const STORAGE_FLUSH_STEP_BYTES: u64 = 16 * 1024 * 1024;
+
 /// The attempts of a directory storage's write or copy to create its folder
 /// and its file in it. A delete beside it removes the folder while it is
 /// empty.
