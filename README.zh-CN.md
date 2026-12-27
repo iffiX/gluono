@@ -287,4 +287,4 @@ git-annex 是另一套做法：它有自己的命令，文件变成指向 `.git/
 
 ## 许可证
 
-胶子使用 [MIT](LICENSE) 许可证分发。作者 Muhan Li / iffiX。
+胶子使用 [MIT](LICENSE) 许可证分发。作者 Muhan Li / iffiX。 <!-- gitleaks:allow -->

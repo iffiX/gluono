@@ -5,3 +5,23 @@ useDefault = true
 # A `--dev` run writes its own machine key here. The folder is gitignored.
 [allowlist]
 paths = ['''(^|/)gluono_dev_root/''']
+
+# Google's client secret and tokens. The default rules name none of them and
+# find one only beside a word such as `secret`.
+[[rules]]
+id = "google-oauth-client-secret"
+description = "A Google OAuth client secret"
+regex = '''GOCSPX-[A-Za-z0-9_-]{28}'''
+keywords = ["gocspx-"]
+
+[[rules]]
+id = "google-oauth-access-token"
+description = "A Google OAuth access token"
+regex = '''ya29\.[A-Za-z0-9_-]{30,}'''
+keywords = ["ya29."]
+
+[[rules]]
+id = "google-oauth-refresh-token"
+description = "A Google OAuth refresh token"
+regex = '''1//0[A-Za-z0-9_-]{40,}'''
+keywords = ["1//0"]

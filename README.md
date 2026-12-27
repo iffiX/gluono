@@ -287,4 +287,4 @@ Spend more of it on whatever made you build one in the first place.
 
 ## Licence
 
-Gluono is distributed under the [MIT](LICENSE) licence. Author: Muhan Li / iffiX.
+Gluono is distributed under the [MIT](LICENSE) licence. Author: Muhan Li / iffiX. <!-- gitleaks:allow -->

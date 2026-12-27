@@ -1,0 +1,64 @@
+# The identity scan of the tracked tree: what tells whose machine or whose
+# hands a line came from, and matches no vendor's token format. It runs
+# beside the secret scan of `.gitleaks.toml` and holds none of its rules.
+title = "Gluono identity scan"
+
+# Folders git ignores. Nothing in them is committed.
+[allowlist]
+paths = [
+    '''(^|/)tmp-docs/''',
+    '''(^|/)gluono_dev_root/''',
+    '''(^|/)target/''',
+    '''(^|/)node_modules/''',
+    '''(^|/)\.claude/''',
+    '''(^|/)\.playwright-mcp/''',
+]
+
+# The owner's names and accounts, between two characters that are not
+# letters. An account before a repository's name is an address and is left.
+[[rules]]
+id = "owner-name"
+description = "The owner's name or account outside a copyright line and an address"
+regex = '''(?i)(?:^|[^a-z])((?:github[./_])?iffi-?x(?:[^a-z/]|/(?:\W|$)|$)|iffi(?:[^a-z-]|-(?:[^x]|$)|$)|muhan[\W\d_]*li(?:[^a-z]|$))''' # gitleaks:allow
+keywords = ["iffi", "muhan"]
+secretGroup = 1
+
+    [[rules.allowlists]]
+    description = "A copyright line names its holder"
+    regexTarget = "line"
+    regexes = ['''(?i)\bcopyright\b''']
+
+    [[rules.allowlists]]
+    description = "The account after `github` in an application id"
+    regexTarget = "match"
+    regexes = ['''(?i)github[./_]iffi-?x'''] # gitleaks:allow
+
+# An address outside the ranges that identify nobody: private, loopback,
+# link-local, CGNAT, multicast, the ranges reserved for documentation, and
+# the public resolvers.
+[[rules]]
+id = "public-address"
+description = "An IPv4 address that can identify a machine"
+regex = '''(?:^|[^\w./])((?:\d{1,3}\.){3}\d{1,3})(?:[^\w.]|$)'''
+secretGroup = 1
+
+    [[rules.allowlists]]
+    description = "Ranges that identify nobody"
+    regexes = [
+        '''^(?:0|10|127|224|240|255)\.''',
+        '''^169\.254\.''',
+        '''^192\.168\.''',
+        '''^172\.(?:1[6-9]|2\d|3[01])\.''',
+        '''^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.''',
+        '''^192\.0\.2\.''',
+        '''^198\.51\.100\.''',
+        '''^203\.0\.113\.''',
+        '''^(?:1\.1\.1\.1|8\.8\.8\.8|8\.8\.4\.4|9\.9\.9\.9)$''',
+    ]
+
+# A network card's address with the bits of a globally unique, single card.
+[[rules]]
+id = "hardware-address"
+description = "A network card's address"
+regex = '''(?:^|[^0-9A-Fa-f:])([0-9A-Fa-f][048cC](?::[0-9A-Fa-f]{2}){5})(?:[^0-9A-Fa-f:]|$)'''
+secretGroup = 1

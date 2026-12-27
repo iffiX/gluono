@@ -103,3 +103,4 @@ jobs:
           echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" dir . --redact
+          "$RUNNER_TEMP/gitleaks" dir . --redact -c .gitleaks_identity.toml
