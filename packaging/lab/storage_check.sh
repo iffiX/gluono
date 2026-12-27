@@ -9,6 +9,9 @@
 #                                curl on m2
 #   storage_check.sh env         against the storage the environment names,
 #                                from this machine
+#   storage_check.sh drive       the Google Drive kind's tests of
+#                                gluono/core/tests/backends_google_drive.rs
+#                                against the account the environment names
 #
 # `env` reads the storage from GLUONO_TEST_S3_ENDPOINT, _BUCKET, _REGION,
 # _PATH_STYLE (true or false), _ACCESS_KEY_ID and _SECRET_ACCESS_KEY, and
@@ -16,6 +19,12 @@
 # from the environment alone: set it from a file by shell substitution,
 #
 #   GLUONO_TEST_S3_SECRET_ACCESS_KEY="$(cat <key-file>)" storage_check.sh env
+#
+# `drive` reads the client from GLUONO_TEST_DRIVE_CLIENT_ID and
+# _CLIENT_SECRET, and the sign-in from _REFRESH_TOKEN, each set from a file
+# by shell substitution. Its tests work in folders named gluono-test- and a
+# random part at the top of My Drive, and its last step deletes every such
+# folder the client sees and shows that none is left.
 #
 # Every object the suite writes is under a key starting with gluono-lab-, and
 # the suite deletes each one it wrote. The signed PUT sends 200 MB.
@@ -29,7 +38,7 @@ SFTP_BIG_BYTES=1073741824
 SFTP_AT_ONCE_BYTES=67108864
 
 usage() {
-    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -283,6 +292,22 @@ env_storage() {
     step "env: every case passed"
 }
 
+drive() {
+    local name
+    for name in CLIENT_ID CLIENT_SECRET REFRESH_TOKEN; do
+        [[ -n "$(printenv "GLUONO_TEST_DRIVE_$name" || true)" ]] ||
+            { echo "GLUONO_TEST_DRIVE_$name is not set" >&2; exit 2; }
+    done
+    step "build"
+    local suite
+    suite="$(build backends_google_drive)"
+    step "the Google Drive kind's tests against the account"
+    "$suite" --ignored --skip real_no_test_folder_is_left --nocapture --test-threads=1
+    step "no test folder is left"
+    "$suite" --ignored --exact real_no_test_folder_is_left --nocapture --test-threads=1
+    step "drive: every case passed"
+}
+
 [[ $# -ge 1 ]] || usage
 case "$1" in
     lab)
@@ -292,6 +317,10 @@ case "$1" in
     env)
         [[ $# -eq 1 ]] || usage
         env_storage
+        ;;
+    drive)
+        [[ $# -eq 1 ]] || usage
+        drive
         ;;
     *)
         usage

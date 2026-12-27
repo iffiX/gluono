@@ -8,6 +8,9 @@
 #   trash_check.sh lab <NNN> [old|new]   against the MinIO and the sftp
 #                                        host of `lab.sh up <NNN>
 #                                        <variant>`, new when none is named
+#   trash_check.sh drive                 against the Google Drive account
+#                                        the environment names, as
+#                                        storage_check.sh drive reads it
 #
 # Each run writes its objects under a prefix gluono-trash-<random>/atlas of the
 # bucket `gluono` or of the account's storage, and deletes them at its end.
@@ -18,7 +21,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECKOUT="$(cd "$HERE/../.." && pwd)"
 
 usage() {
-    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -26,13 +29,15 @@ step() {
     echo "== $*" >&2
 }
 
-# Prints the path of the built test program of gluono/core/tests/lfs_trash.rs.
+# Prints the path of the built test program of a file of gluono/core/tests/,
+# lfs_trash when none is named.
 build() {
-    (cd "$CHECKOUT" && cargo test -q -p gluono --test lfs_trash --no-run --message-format=json) |
-        python3 -I -c 'import json,sys
+    local test="${1:-lfs_trash}"
+    (cd "$CHECKOUT" && cargo test -q -p gluono --test "$test" --no-run --message-format=json) |
+        TEST="$test" python3 -I -c 'import json,os,sys
 for line in sys.stdin:
     m = json.loads(line)
-    if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == "lfs_trash":
+    if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == os.environ["TEST"]:
         print(m["executable"])'
 }
 
@@ -66,6 +71,27 @@ lab() {
     step "lab: every case passed"
 }
 
+drive() {
+    local name
+    for name in CLIENT_ID CLIENT_SECRET REFRESH_TOKEN; do
+        [[ -n "$(printenv "GLUONO_TEST_DRIVE_$name" || true)" ]] ||
+            { echo "GLUONO_TEST_DRIVE_$name is not set" >&2; exit 2; }
+    done
+    step "build"
+    local suite sweep
+    suite="$(build)"
+    sweep="$(build backends_google_drive)"
+    step "Google Drive: clean, restore, purge, list, empty, take back"
+    "$suite" --ignored --nocapture --test-threads=1
+    step "no test folder is left"
+    "$sweep" --ignored --exact real_no_test_folder_is_left --nocapture --test-threads=1
+    step "drive: every case passed"
+}
+
+if [[ $# -eq 1 && "$1" == drive ]]; then
+    drive
+    exit 0
+fi
 [[ ($# -eq 2 || $# -eq 3) && "$1" == lab && "$2" =~ ^[0-9]{3}$ ]] || usage
 variant="${3:-new}"
 [[ "$variant" == old || "$variant" == new ]] || usage

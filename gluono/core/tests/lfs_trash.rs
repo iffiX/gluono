@@ -7,8 +7,12 @@
 //! An SFTP storage is read from `GLUONO_TEST_SFTP_HOST`, `_USER` and
 //! `_PATH`. Without `GLUONO_TEST_SFTP_HOST`, an S3 storage is read from
 //! `GLUONO_TEST_S3_ENDPOINT`, `_BUCKET`, `_REGION`, `_PATH_STYLE` (`true` or
-//! `false`), `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY`. The trash must hold
-//! nothing of another prefix, since the purge acts on the whole trash.
+//! `false`), `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY`. A Google Drive
+//! storage is read from `GLUONO_TEST_DRIVE_CLIENT_ID`, `_CLIENT_SECRET` and
+//! `_REFRESH_TOKEN` before both, in a folder named `gluono-test-` and a
+//! random part that `packaging/lab/trash_check.sh drive` deletes. The trash
+//! must hold nothing of another prefix, since the purge acts on the whole
+//! trash.
 
 // A test fails by panicking.
 #![allow(
@@ -28,8 +32,10 @@ use std::time::{Duration, Instant, SystemTime};
 use bytes::Bytes;
 use fakes::{E8_IN_USE, E8_OBSOLETE, LfsScratch, build_e8_of};
 use gluono::backends::{
-    Backend, ObjectBody, ObjectKey, Oid, RepositoryPrefix, S3Backend, S3Provider,
-    list_every_object, object_key, objects_list_prefix, open_backend, trash_key, trash_list_prefix,
+    Backend, GoogleClient, GoogleDriveBackend, GoogleEndpoints, GoogleGrant, GoogleOauth,
+    ObjectBody, ObjectKey, Oid, RepositoryPrefix, S3Backend, S3Provider, google_drive_account,
+    google_drive_address, google_drive_key, list_every_object, object_key, objects_list_prefix,
+    open_backend, trash_key, trash_list_prefix,
 };
 use gluono::config::{
     S3Address, S3Key, Secret, SftpAddress, SftpPassword, SftpSignInKind, Storage, StorageAddress,
@@ -68,10 +74,70 @@ fn s3_backend() -> S3Backend {
     S3Backend::new(&address, &key).unwrap()
 }
 
-/// Returns the storage the environment names: an SFTP storage when
+/// Returns a Google Drive storage in a new folder of the real account when
+/// `GLUONO_TEST_DRIVE_REFRESH_TOKEN` is set. The folder is made on a thread
+/// of its own, since a test calls this from inside its runtime.
+fn drive_backend() -> Option<GoogleDriveBackend> {
+    let refresh_token = std::env::var("GLUONO_TEST_DRIVE_REFRESH_TOKEN").ok()?;
+    fn drive(name: &str) -> String {
+        std::env::var(format!("GLUONO_TEST_DRIVE_{name}"))
+            .unwrap_or_else(|_| panic!("GLUONO_TEST_DRIVE_{name} is not set"))
+    }
+    fn client() -> GoogleClient {
+        GoogleClient::new(drive("CLIENT_ID"), Secret::new(drive("CLIENT_SECRET")))
+    }
+    let made = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let endpoints = GoogleEndpoints::google();
+            let refresh_token = Secret::new(refresh_token);
+            let oauth = GoogleOauth::new(client(), &endpoints).unwrap();
+            let token = oauth.refresh(&refresh_token).await.unwrap();
+            let grant = GoogleGrant {
+                access_token: token.token,
+                refresh_token,
+                expires_in: Duration::from_secs(1800),
+            };
+            let account = google_drive_account(&grant, client(), &endpoints)
+                .await
+                .unwrap();
+            let folder = format!("gluono-test-{:08x}", getrandom::u32().unwrap());
+            println!("folder {folder}");
+            let address = google_drive_address(
+                "gluono-drive-test",
+                &account,
+                &folder,
+                &grant,
+                client(),
+                &endpoints,
+            )
+            .await
+            .unwrap();
+            (address, google_drive_key("gluono-drive-test", &grant))
+        })
+    });
+    let (address, key) = made.join().unwrap();
+    Some(
+        GoogleDriveBackend::new(
+            "gluono-drive-test",
+            &address,
+            &key,
+            None,
+            client(),
+            &GoogleEndpoints::google(),
+        )
+        .unwrap(),
+    )
+}
+
+/// Returns the storage the environment names: a Google Drive storage when
+/// `GLUONO_TEST_DRIVE_REFRESH_TOKEN` is set, an SFTP storage when
 /// `GLUONO_TEST_SFTP_HOST` is set, with `_USER`, `_PASSWORD`, `_PATH` and
 /// `_HOST_KEY`, else the S3 storage.
 fn storage() -> Box<dyn Backend> {
+    if let Some(drive) = drive_backend() {
+        return Box::new(drive);
+    }
     let Ok(host) = std::env::var("GLUONO_TEST_SFTP_HOST") else {
         return Box::new(s3_backend());
     };
