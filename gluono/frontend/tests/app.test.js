@@ -9,6 +9,7 @@ const vm = require("node:vm");
 
 const ROOT = path.join(__dirname, "..", "..", "..");
 const APP = fs.readFileSync(path.join(ROOT, "gluono", "frontend", "app.js"), "utf8");
+const HOST = fs.readFileSync(path.join(ROOT, "gluono", "gui", "data", "host.js"), "utf8");
 const ENGLISH = JSON.parse(fs.readFileSync(path.join(ROOT, "gluono", "frontend", "locales", "en.json"), "utf8"));
 const ERRORS = fs.readFileSync(path.join(ROOT, "gluono", "core", "src", "errors.rs"), "utf8");
 const HOST_ERRORS = fs.readFileSync(path.join(ROOT, "gluono", "gui", "src", "errors.rs"), "utf8");
@@ -154,8 +155,9 @@ class FakeNode {
 }
 
 // Loads gluono/frontend/app.js over the fake document and a bridge with no
-// document, and returns the page's functions.
-function load_page() {
+// document, and returns the page's functions. With a document, the window
+// program's host script runs first and has that document before the page.
+function load_page(early_document) {
   const elements = {};
   const listeners = {};
   const document = {
@@ -178,6 +180,11 @@ function load_page() {
     gluono_bridge: { state: async () => null, ask: async () => null },
   };
   const context = { window, document, setTimeout, clearTimeout, console };
+  if (early_document) {
+    window.location = { origin: "http://127.0.0.1:23245" };
+    vm.runInNewContext(HOST.replace("{origins}", '["http://127.0.0.1:23245"]'), context);
+    window.gluono_deliver_state(early_document);
+  }
   vm.runInNewContext(APP, context);
   context.listeners = listeners;
   return context;
@@ -201,6 +208,15 @@ function rows_of(card) {
   const buttons = block.descendants().filter((node) => node.tagName === "BUTTON");
   return { block, buttons };
 }
+
+test("a document that arrives before the page's script is drawn at once", () => {
+  const document = { revision: 1, machine: { language: "en", theme: "dark" },
+    sites: [sample_site("ok")], storages: [], sign_in: null };
+  const page = load_page(document);
+  const content = page.document.getElementById("content");
+  assert.ok(text_of(content).includes("lantern"), text_of(content));
+  assert.strictEqual(page.document.getElementById("tabs").children.length, 3);
+});
 
 test("git's switch is the last item of a site card's title row and asks to turn it over", async () => {
   const page = load_page();

@@ -130,9 +130,6 @@ function ask_init() {
   init_dialog();
 }
 
-// The window program calls this with every document of the stream.
-window.gluono_state = present;
-
 // Draws a document that waits, when nothing holds it back.
 function settle() {
   if (!is_draw_owed || is_press_held) return;
@@ -1880,4 +1877,8 @@ async function start() {
   present(await window.gluono_bridge.state());
 }
 
+// The window program calls this with every document of the stream, and at
+// once when one arrived before this line. That call draws the page, so each
+// constant of this file is defined above it.
+window.gluono_state = present;
 start();
